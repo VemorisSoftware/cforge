@@ -1070,14 +1070,19 @@ funcion tipo_de(v) { retornar dyn_texto(dyn_nombre_tipo(v)) }
 
 funcion dyn_cambiar_letras(v, desde, hasta, operacion) {
     sea s = dyn_texto_de(v, operacion)
-    sea r = str_nuevo(str_largo(s))
+    sea n = str_largo(s)
+    sea r = str_nuevo(n)
+    sea o = str_datos(s)
+    sea d = str_datos(r)
     sea i = 0
-    mientras (i < str_largo(s)) {
-        sea b = str_byte(s, i)
+    mientras (i < n) {
+        sea b = __cargar8(o + i)
         si (b >= desde y b <= hasta) { b = __xo_bits(b, 32) }
-        str_agregar_byte(r, b)
+        __guardar8(d + i, b)
         i = i + 1
     }
+    __guardar8(d + n, 0)
+    __guardar64(r, n)
     retornar dyn_texto(r)
 }
 
@@ -2123,8 +2128,8 @@ funcion dyn_ordenar_natural(l) {
 funcion dyn_cat_usado_dir(datos, cap) { retornar datos + __y_bits(cap + 8, 0 - 8) }
 
 funcion dyn_cat_nuevo(cap) {
-    sea s = mem_reservar(32)
-    sea datos = mem_reservar(__y_bits(cap + 8, 0 - 8) + 8)
+    sea datos = mem_reservar_datos(__y_bits(cap + 8, 0 - 8) + 8)
+    sea s = mem_reservar_lleno(32)
     __guardar64(s, 0)
     __guardar64(s + 8, cap)
     __guardar64(s + 16, datos)
@@ -2134,6 +2139,23 @@ funcion dyn_cat_nuevo(cap) {
 }
 
 funcion dyn_texto_sumar(a, b) {
+    // texto + entero chico (sin búfer compartido): de una vez, sin el texto
+    // intermedio del número
+    si (__y_bits(b, 1) == 1 y __cargar64(dyn_dato(a) + 24) != 2) {
+        sea sa0 = dyn_dato(a)
+        sea la0 = __cargar64(sa0)
+        sea k = dyn_valor_entero(b)
+        sea lb0 = str_largo_entero(k)
+        si (la0 + lb0 < 32 o mem_global(34) != 0) {
+            sea r0 = str_nuevo(la0 + lb0)
+            sea d0 = __cargar64(r0 + 16)
+            mem_copiar(d0, __cargar64(sa0 + 16), la0)
+            str_escribir_entero(d0 + la0, k, lb0)
+            __guardar8(d0 + la0 + lb0, 0)
+            __guardar64(r0, la0 + lb0)
+            retornar dyn_texto(r0)
+        }
+    }
     // b como bytes (los números, nulo, etc. se escriben como en a_texto)
     sea sb = 0
     si (dyn_tipo(b) == 1) {
@@ -2205,12 +2227,12 @@ funcion dyn_lista_repetir_rapido(v, n) {
 // (ancho 8) o bytes (ancho 1). Solo viven dentro de una función turbo.
 
 funcion dyn_crudo_cabecera(cap, ancho) {
-    sea h = mem_reservar(32)
+    sea d = mem_reservar_datos(cap * ancho)
+    sea h = mem_reservar_lleno(32)
     __guardar64(h, 0)
     __guardar64(h + 8, cap)
-    __guardar64(h + 16, mem_reservar(cap * ancho))
+    __guardar64(h + 16, d)
     __guardar64(h + 24, ancho)
-    gc_sin_punteros(__cargar64(h + 16))
     retornar h
 }
 

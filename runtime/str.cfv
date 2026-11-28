@@ -7,10 +7,10 @@
 
 funcion str_nuevo(capacidad) {
     si (capacidad < 15) { capacidad = 15 }
-    sea s = mem_reservar(32)
+    sea datos = mem_reservar_datos(capacidad + 1)
+    sea s = mem_reservar_lleno(32)
     __guardar64(s, 0)
     __guardar64(s + 8, capacidad)
-    sea datos = mem_reservar(capacidad + 1)
     __guardar8(datos, 0)
     __guardar64(s + 16, datos)
     __guardar64(s + 24, 1)
@@ -34,7 +34,7 @@ funcion str_asegurar(s, minimo) {
     si (__cargar64(s + 24) == 2) { nueva = minimo }
     si (nueva < minimo) { nueva = minimo }
     si (nueva < 15) { nueva = 15 }
-    sea datos = mem_reservar(nueva + 1)
+    sea datos = mem_reservar_datos(nueva + 1)
     mem_copiar(datos, __cargar64(s + 16), __cargar64(s))
     __guardar8(datos + __cargar64(s), 0)
     si (__cargar64(s + 24) == 1) { mem_liberar(__cargar64(s + 16)) }
@@ -60,6 +60,19 @@ funcion str_agregar(s, otro) {
     str_asegurar(s, largo + extra)
     sea datos = __cargar64(s + 16)
     mem_copiar(datos + largo, __cargar64(otro + 16), extra)
+    __guardar8(datos + largo + extra, 0)
+    __guardar64(s, largo + extra)
+    retornar s
+}
+
+// Agrega los bytes [inicio, fin) de otro (sin texto intermedio).
+funcion str_agregar_trozo(s, otro, inicio, fin) {
+    sea extra = fin - inicio
+    si (extra <= 0) { retornar s }
+    sea largo = __cargar64(s)
+    str_asegurar(s, largo + extra)
+    sea datos = __cargar64(s + 16)
+    mem_copiar(datos + largo, __cargar64(otro + 16) + inicio, extra)
     __guardar8(datos + largo + extra, 0)
     __guardar64(s, largo + extra)
     retornar s
@@ -98,28 +111,48 @@ funcion str_igual(a, b) {
 
 // Agrega n en decimal al final de r, escribiendo los dígitos en su lugar
 // (sin textos temporales). Vale también para el mínimo entero.
-funcion str_agregar_entero(r, n) {
-    sea cifras = 1
-    sea m = n / 10
-    mientras (m != 0) {
-        cifras = cifras + 1
-        m = m / 10
+// Cifras de n en base 10 (con el "-" si es negativo).
+funcion str_largo_entero(n) {
+    sea k = 1
+    sea m = n
+    si (n < 0) { k = 2 }
+    // comparando, sin dividir (hasta 10^18)
+    si (m < 0) {
+        si (m == 0 - 9223372036854775807 - 1) { retornar 20 }
+        m = 0 - m
     }
-    sea total = cifras
-    si (n < 0) { total = total + 1 }
+    sea p = 10
+    mientras (k < 20 y m >= p) {
+        k = k + 1
+        si (p > 922337203685477580) { retornar k }
+        p = p * 10
+    }
+    retornar k
+}
+
+// Escribe n (total bytes, de str_largo_entero) en p, sin el 0 final.
+funcion str_escribir_entero(p, n, total) {
+    sea i = total - 1
+    si (n < 0) { __guardar8(p, 45) }
+    sea primera = 0
+    si (n < 0) { primera = 1 }
+    mientras (i >= primera) {
+        sea q = n / 10
+        sea d = n - q * 10
+        si (d < 0) { d = 0 - d }
+        __guardar8(p + i, 48 + d)
+        n = q
+        i = i - 1
+    }
+    retornar 0
+}
+
+funcion str_agregar_entero(r, n) {
+    sea total = str_largo_entero(n)
     sea largo = __cargar64(r)
     str_asegurar(r, largo + total + 1)
     sea p = __cargar64(r + 16) + largo
-    si (n < 0) { __guardar8(p, 45) }
-    sea i = total - 1
-    mientras (cifras > 0) {
-        sea d = n % 10
-        si (d < 0) { d = 0 - d }
-        __guardar8(p + i, 48 + d)
-        n = n / 10
-        i = i - 1
-        cifras = cifras - 1
-    }
+    str_escribir_entero(p, n, total)
     __guardar64(r, largo + total)
     __guardar8(p + total, 0)
     retornar 0
