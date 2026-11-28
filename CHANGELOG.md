@@ -57,6 +57,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   los bloques vivos; `x == nulo` sin llamar al runtime. Árboles binarios:
   ~6,9 s → ~1,6 s; mapas con 3 M de operaciones: ~4,3 s → ~2,2 s; textos:
   ~0,8 s → ~0,3 s. El compilador también sale ~7 % más chico.
+- **Textos más rápidos:** los datos de los textos y de las listas crudas
+  no los recorre el recolector; texto + entero de una vez (sin el texto
+  intermedio del número), y `texto_reemplazar`, `texto_buscar` y
+  `texto_mayusculas` sin copias ni llamadas por byte. Textos: ~0,3 s →
+  ~0,15 s; mapas con claves de texto: ~2,2 s → ~1,6 s.
 - **comptime con tope de 10 s:** si la evaluación al compilar no termina, el
   compilador da un error claro en vez de quedarse esperando.
 - **Regex:** tope de trabajo por llamada (error capturable) y el motor es

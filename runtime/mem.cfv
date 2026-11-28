@@ -38,8 +38,15 @@ funcion mem_tamano_clase(clase) {
 funcion mem_reservar_sin_cerrojo(bytes) { retornar mem_reservar_cuenta(bytes, 0) }
 
 // Como mem_reservar, pero quien pide escribe los primeros "desde" bytes:
-// con el recolector, solo se pone en cero el resto del bloque.
+// con el recolector, solo se pone en cero el resto del bloque. desde < 0:
+// datos sin punteros (textos, listas crudas): el recolector no los recorre
+// (bit 32 de la cabecera) y no hace falta ponerlos en cero.
 funcion mem_reservar_cuenta(bytes, desde) {
+    sea bandera = 0
+    si (desde < 0) {
+        desde = bytes
+        bandera = 32
+    }
     // Tamaños negativos (cálculos desbordados) o absurdos (> 1 TiB) nunca
     // llegan a sumarse con la cabecera ni a redondearse a páginas.
     si (bytes < 0 o bytes > 1099511627776) { rt_panico("reserva de memoria inválida (tamaño negativo o mayor que 1 TiB)") }
@@ -55,13 +62,18 @@ funcion mem_reservar_cuenta(bytes, desde) {
         si (grande < 0) { rt_panico("sin memoria") }
         __guardar64(grande, 0 - paginas)
         __guardar64(__globales() + 112, __cargar64(__globales() + 112) + paginas)
-        si (__cargar64(__globales() + 144) != 0) { gc_registrar_grande(grande) }
+        si (__cargar64(__globales() + 144) != 0) {
+            gc_registrar_grande(grande)
+            si (bandera != 0) { gc_sin_punteros(grande + 8) }
+        }
         retornar grande + 8
     }
     sea libre = __cargar64(__globales() + (2 + clase) * 8)
+    si (gc == 0) { bandera = 0 }
+    si (bandera != 0) { desde = __desplazar_izq(16, clase) }
     si (libre != 0) {
         __guardar64(__globales() + (2 + clase) * 8, __cargar64(libre))
-        __guardar64(libre - 8, clase)
+        __guardar64(libre - 8, clase + bandera)
         __guardar64(__globales() + 112, __cargar64(__globales() + 112) + __desplazar_izq(16, clase))
         // Con el recolector, un bloque reciclado empieza en cero: punteros
         // viejos en su parte sin usar retendrían basura.
@@ -111,10 +123,10 @@ funcion mem_reservar_cuenta(bytes, desde) {
             __guardar64(__globales() + (2 + mayor) * 8, mitad)
             __guardar64(__globales() + 448, __o_bits(__cargar64(__globales() + 448), __desplazar_izq(1, mayor)))
         }
-        __guardar64(bloque - 8, clase)
+        __guardar64(bloque - 8, clase + bandera)
         __guardar64(__globales() + 112, __cargar64(__globales() + 112) + __desplazar_izq(16, clase))
         si (gc != 0) {
-            mem_poner_cero(bloque + desde, __desplazar_izq(16, clase) - 8 - desde)
+            mem_poner_cero(bloque + __y_bits(desde, 0 - 8), __desplazar_izq(16, clase) - 8 - __y_bits(desde, 0 - 8))
             gc_marcar_inicio(bloque - 8)
         }
         retornar bloque
@@ -129,7 +141,7 @@ funcion mem_reservar_cuenta(bytes, desde) {
         __guardar64(__globales() + 8, arena + 67108864)
     }
     __guardar64(__globales() + 0, cursor + tamano)
-    __guardar64(cursor, clase)
+    __guardar64(cursor, clase + bandera)
     __guardar64(__globales() + 112, __cargar64(__globales() + 112) + tamano)
     si (__cargar64(__globales() + 144) != 0) { gc_marcar_inicio(cursor) }
     retornar cursor + 8
@@ -145,6 +157,7 @@ funcion mem_liberar_sin_cerrojo(puntero) {
         retornar 0
     }
     si (cabecera >= 128) { retornar 0 }                         // ya libre
+    cabecera = __y_bits(cabecera, 31)                           // sin la marca "sin punteros"
     __guardar64(puntero, __cargar64(__globales() + (2 + cabecera) * 8))
     __guardar64(__globales() + (2 + cabecera) * 8, puntero)
     __guardar64(__globales() + 448, __o_bits(__cargar64(__globales() + 448), __desplazar_izq(1, cabecera)))
@@ -271,6 +284,16 @@ funcion mem_reservar(bytes) {
     retornar p
 }
 
+// Datos sin punteros (textos, listas crudas): ni se recorren ni se ponen
+// en cero.
+funcion mem_reservar_datos(bytes) {
+    si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, 0 - 1) }
+    mem_cerrar()
+    sea p = mem_reservar_cuenta(bytes, 0 - 1)
+    mem_abrir()
+    retornar p
+}
+
 // Bloque que quien pide llena entero (los primeros "bytes").
 funcion mem_reservar_lleno(bytes) {
     si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, bytes) }
@@ -323,7 +346,7 @@ funcion gc_activar(fin_globales, minimo) {
         sea p = inicio
         mientras (p < cursor) {
             si (__cargar64(p) < 128) { gc_marcar_inicio(p) }        // solo los usados
-            p = p + mem_tamano_clase(__y_bits(__cargar64(p), 127))
+            p = p + mem_tamano_clase(__y_bits(__cargar64(p), 31))
         }
     }
     retornar 0
@@ -575,7 +598,10 @@ funcion gc_recolectar(gc) {
         sea w = __cargar64(__cargar64(gc + 32) + tope * 8)
         sea cabecera = __cargar64(w - 8)
         sea bytes = 0
-        si (cabecera < 0) { bytes = 0 - cabecera - 8 } sino { bytes = mem_tamano_clase(cabecera) - 8 }
+        si (cabecera < 0) { bytes = 0 - cabecera - 8 } sino {
+            bytes = mem_tamano_clase(__y_bits(cabecera, 31)) - 8
+            si (__y_bits(cabecera, 32) != 0) { bytes = 0 }            // sin punteros
+        }
         gc_escanear(gc, w, w + bytes)
     }
     // Barrido de las arenas: lo vivo sin marcar va a las listas libres.
@@ -605,6 +631,7 @@ funcion gc_recolectar(gc) {
                     si (__y_bits(muertos, 1) != 0) {
                         sea cabecera = __cargar64(p)
                         si (cabecera >= 0 y cabecera < 128) {
+                            cabecera = __y_bits(cabecera, 31)
                             sea lista = libres + cabecera * 8
                             __guardar64(p + 8, __cargar64(lista))
                             __guardar64(lista, p + 8)
