@@ -227,6 +227,39 @@ disponible para errores lanzados con `lanzar`.
 
 ---
 
+### 3.5 `enum` ✅ (6.0)
+
+```cfv
+enum Forma {
+    Circulo(radio),
+    Rect(ancho, alto),
+    Vacio
+}
+
+funcion area(f) {
+    retornar coincidir f {
+        Forma.Circulo(r) => 3 * r * r,
+        Rect(a, b) => a * b,        // sin "Forma." si el nombre es único
+        Vacio => 0
+    }
+}
+
+mostrar(area(Forma.Rect(3, 4)))     // 12
+mostrar(Forma.Circulo(2))           // Forma.Circulo(2)
+```
+
+Un `enum` (también `enumeracion`) se declara fuera de las funciones y se
+puede usar antes de su declaración. Cada variante lleva datos con nombre o
+ninguno; `Enum.Variante(…)` crea el valor (sin datos: `Enum.Variante`), los
+datos se leen por nombre (`f.radio`) y dos valores son iguales si tienen la
+misma variante y los mismos datos. `tipo_de` da el nombre del enum.
+
+En `coincidir`, el patrón `Enum.Variante(a, b)` (o `Variante(a, b)` si solo
+un enum la tiene) liga los datos en orden; `_` ignora uno. Si no hay rama
+`_`, el compilador exige todas las variantes: `coincidir: faltan casos de
+Forma: Vacio`. También son errores al compilar una variante o una cantidad
+de datos que no existen, un caso repetido y mezclar variantes de dos enum.
+
 ## 4. Control de flujo ✅
 
 ```cfv

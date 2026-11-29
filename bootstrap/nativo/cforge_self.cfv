@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(592)
-    mem_llenar(c, 0, 592)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(600)
+    mem_llenar(c, 0, 600)                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -869,6 +869,9 @@ funcion registrar_funciones(c) {
         si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y (str_igual(lex, "clase") o str_igual(lex, "estructura")) y __cargar64(vec_obtener(tokens, i + 1)) == 1) {
             i = registrar_clase(c, i)
         }
+        si (profundidad == 0 y modo >= 2 y es_inicio_enum(tokens, i)) {
+            registrar_enum(c, i)
+        }
         si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "sea") y __cargar64(vec_obtener(tokens, i + 1)) == 1) {
             sea global = __cargar64(vec_obtener(tokens, i + 1) + 8)
             si (indice_global(c, global) < 0) { vec_agregar(__cargar64(c + 224), global) }
@@ -900,6 +903,185 @@ funcion registrar_funciones(c) {
 }
 
 funcion lexema_en(tokens, i) { retornar __cargar64(vec_obtener(tokens, i) + 8) }
+
+// ── enum ──────────────────────────────────────────────────────────────────
+// enum Forma { Circulo(radio), Rect(ancho, alto), Vacio }
+// Registro de enum: [nombre][variantes]. Variante: [nombre][campos][enum][orden].
+// Un valor es un mapa {"__enum", "__variante", "__orden", campo: valor…}.
+funcion es_inicio_enum(tokens, i) {
+    sea t = vec_obtener(tokens, i)
+    si (__cargar64(t) != 1) { retornar 0 }
+    sea lex = __cargar64(t + 8)
+    si (str_igual(lex, "enum") == 0 y str_igual(lex, "enumeracion") == 0) { retornar 0 }
+    si (i + 2 >= vec_largo(tokens)) { retornar 0 }
+    retornar __cargar64(vec_obtener(tokens, i + 1)) == 1 y es_simbolo(vec_obtener(tokens, i + 2), "{")
+}
+
+funcion enums(c) {
+    si (__cargar64(c + 592) == 0) { __guardar64(c + 592, vec_nuevo()) }
+    retornar __cargar64(c + 592)
+}
+
+funcion buscar_enum(c, nombre) {
+    sea lista = __cargar64(c + 592)
+    si (lista == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        sea e = vec_obtener(lista, i)
+        si (str_igual(__cargar64(e), nombre)) { retornar e }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion buscar_variante(e, nombre) {
+    sea vs = __cargar64(e + 8)
+    sea i = 0
+    mientras (i < vec_largo(vs)) {
+        sea v = vec_obtener(vs, i)
+        si (str_igual(__cargar64(v), nombre)) { retornar v }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Variante sin calificar (Circulo en vez de Forma.Circulo): -1 si hay
+// varias con ese nombre.
+funcion buscar_variante_suelta(c, nombre) {
+    sea lista = __cargar64(c + 592)
+    si (lista == 0) { retornar 0 }
+    sea hallada = 0
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        sea v = buscar_variante(vec_obtener(lista, i), nombre)
+        si (v != 0) {
+            si (hallada != 0) { retornar 0 - 1 }
+            hallada = v
+        }
+        i = i + 1
+    }
+    retornar hallada
+}
+
+funcion error_enum(c, tokens, j, mensaje) {
+    sea m = ubicacion(c, __cargar64(vec_obtener(tokens, j) + 16))
+    str_agregar(m, ": ")
+    str_agregar(m, mensaje)
+    rt_panico(m)
+    retornar 0
+}
+
+funcion registrar_enum(c, i) {
+    sea tokens = __cargar64(c)
+    sea nombre = lexema_en(tokens, i + 1)
+    si (buscar_enum(c, nombre) != 0) { error_enum(c, tokens, i, str_concatenar("enum definido dos veces: ", nombre)) }
+    si (buscar_clase(c, nombre) != 0) { error_enum(c, tokens, i, str_concatenar("ya hay una clase con ese nombre: ", nombre)) }
+    sea e = mem_reservar(16)
+    __guardar64(e, nombre)
+    __guardar64(e + 8, vec_nuevo())
+    sea j = i + 3
+    mientras (es_simbolo(vec_obtener(tokens, j), "}") == 0) {
+        sea t = vec_obtener(tokens, j)
+        si (__cargar64(t) != 1) { error_enum(c, tokens, j, str_concatenar("enum: se esperaba el nombre de una variante en ", nombre)) }
+        sea vn = __cargar64(t + 8)
+        si (buscar_variante(e, vn) != 0) { error_enum(c, tokens, j, str_concatenar("enum: variante repetida ", vn)) }
+        sea v = mem_reservar(32)
+        __guardar64(v, vn)
+        __guardar64(v + 8, vec_nuevo())
+        __guardar64(v + 16, e)
+        sea orden = str_nuevo(8)
+        j = j + 1
+        si (es_simbolo(vec_obtener(tokens, j), "(")) {
+            j = j + 1
+            mientras (es_simbolo(vec_obtener(tokens, j), ")") == 0) {
+                sea f = vec_obtener(tokens, j)
+                si (__cargar64(f) != 1) { error_enum(c, tokens, j, str_concatenar("enum: se esperaba el nombre de un dato en ", vn)) }
+                sea fn = __cargar64(f + 8)
+                sea k = 0
+                mientras (k < vec_largo(__cargar64(v + 8))) {
+                    si (str_igual(vec_obtener(__cargar64(v + 8), k), fn)) { error_enum(c, tokens, j, str_concatenar("enum: dato repetido ", fn)) }
+                    k = k + 1
+                }
+                si (str_igual(fn, "__enum") o str_igual(fn, "__variante") o str_igual(fn, "__orden")) { error_enum(c, tokens, j, "enum: nombre de dato reservado") }
+                vec_agregar(__cargar64(v + 8), fn)
+                si (str_largo(orden) > 0) { str_agregar_byte(orden, 44) }
+                str_agregar(orden, fn)
+                j = j + 1
+                si (es_simbolo(vec_obtener(tokens, j), ":")) { j = j + 2 }
+                si (es_simbolo(vec_obtener(tokens, j), ",")) { j = j + 1 }
+            }
+            j = j + 1
+        }
+        __guardar64(v + 24, orden)
+        vec_agregar(__cargar64(e + 8), v)
+        si (es_simbolo(vec_obtener(tokens, j), ",")) { j = j + 1 }
+    }
+    si (vec_largo(__cargar64(e + 8)) == 0) { error_enum(c, tokens, i, str_concatenar("enum sin variantes: ", nombre)) }
+    vec_agregar(enums(c), e)
+    retornar j
+}
+
+funcion lleva_datos(n) {
+    sea m = str_concatenar(" lleva ", str_desde_entero(n))
+    si (n == 1) { str_agregar(m, " dato") } sino { str_agregar(m, " datos") }
+    retornar m
+}
+
+// Forma.Circulo(2) / Forma.Vacio (tras leer "Forma").
+funcion valor_enum(c, e) {
+    requerir(c, ".")
+    si (tok_tipo(c) != 1) { error_en(c, "se esperaba un nombre") }
+    sea vn = tok_lexema(c)
+    sea v = buscar_variante(e, vn)
+    si (v == 0) { error_en(c, str_concatenar(str_concatenar(__cargar64(e), " no tiene la variante "), vn)) }
+    avanzar(c)
+    llamar_runtime(c, "dyn_mapa_nuevo", 0)
+    empujar(c)
+    campo_texto(c, "__enum", comillas(__cargar64(e)))
+    campo_texto(c, "__variante", comillas(vn))
+    sea campos = __cargar64(v + 8)
+    sea n = vec_largo(campos)
+    si (n > 0) {
+        campo_texto(c, "__orden", comillas(__cargar64(v + 24)))
+        requerir(c, "(")
+        sea i = 0
+        mientras (i < n) {
+            si (i > 0) { requerir(c, ",") }
+            si (ver(c, ")")) { error_en(c, str_concatenar(str_concatenar(str_concatenar("faltan datos: ", __cargar64(e)), "."), str_concatenar(vn, lleva_datos(n)))) }
+            op_duplicar(c)
+            cargar_caja(c, vec_obtener(campos, i))
+            empujar(c)
+            expresion(c)
+            empujar(c)
+            fijar_indice_rapido(c)
+            i = i + 1
+        }
+        si (ver(c, ")") == 0) { error_en(c, str_concatenar(str_concatenar(str_concatenar("sobran datos: ", __cargar64(e)), "."), str_concatenar(vn, lleva_datos(n)))) }
+        requerir(c, ")")
+    } sino {
+        si (ver(c, "(")) {
+            avanzar(c)
+            si (ver(c, ")") == 0) { error_en(c, str_concatenar(str_concatenar(str_concatenar(__cargar64(e), "."), vn), " no lleva datos")) }
+            avanzar(c)
+        }
+    }
+    op_sacar(c, 0)
+    fijar_tipo(c, 0)
+    retornar 0
+}
+
+// enum … { … } como sentencia: ya registrado, no genera código.
+funcion saltar_enum(c) {
+    avanzar(c)
+    avanzar(c)
+    requerir(c, "{")
+    mientras (ver(c, "}") == 0) {
+        si (tok_tipo(c) == 5) { error_en(c, "enum: falta '}'") }
+        avanzar(c)
+    }
+    avanzar(c)
+    retornar 0
+}
 
 // ¿Tiene la firma un parámetro "...resto"? (j apunta tras el "(")
 funcion es_variadica(tokens, j) {
@@ -2759,6 +2941,9 @@ funcion coincidir(c) {
     cargar_inmediato(c, 0)
     guardar_local(c, resultado)
     sea fin = nueva_etiqueta(c)
+    sea enum_usado = 0
+    sea cubiertas = vec_nuevo()
+    sea comodin = 0
     requerir(c, "{")
     mientras (ver(c, "}") == 0) {
         si (tok_tipo(c) == 5) { error_en(c, "coincidir: falta '}'") }
@@ -2768,8 +2953,68 @@ funcion coincidir(c) {
         __guardar64(c + 232, __cargar64(c + 232) + 1)
         sea k = 0
         si (tok_tipo(c) == 1) { k = variante_de(tok_lexema(c)) }
-        si (ver(c, "_")) {
+        sea pv = 0
+        si (tok_tipo(c) == 1 y ver(c, "_") == 0) {
+            sea lx = tok_lexema(c)
+            sea en = buscar_enum(c, lx)
+            si (en != 0 y str_igual(tok_siguiente_lexema(c), ".")) {
+                avanzar(c)
+                avanzar(c)
+                si (tok_tipo(c) != 1) { error_en(c, "se esperaba un nombre") }
+                sea vn = tok_lexema(c)
+                pv = buscar_variante(en, vn)
+                si (pv == 0) { error_en(c, str_concatenar(str_concatenar(lx, " no tiene la variante "), vn)) }
+                avanzar(c)
+            } sino {
+                si (k == 0 y resolver(c, lx) == 0) {
+                    pv = buscar_variante_suelta(c, lx)
+                    si (pv == 0 - 1) { error_en(c, str_concatenar(str_concatenar("variante en varios enum: ", lx), "; escribe Enum.Variante")) }
+                    si (pv != 0) { avanzar(c) }
+                }
+            }
+        }
+        si (pv != 0) {
+            sea pe = __cargar64(pv + 16)
+            si (enum_usado != 0 y enum_usado != pe) { error_en(c, str_concatenar(str_concatenar(str_concatenar("coincidir mezcla variantes de ", __cargar64(enum_usado)), " y "), __cargar64(pe))) }
+            enum_usado = pe
+            sea q = 0
+            mientras (q < vec_largo(cubiertas)) {
+                si (vec_obtener(cubiertas, q) == pv) { error_en(c, str_concatenar(str_concatenar(str_concatenar("caso repetido: ", __cargar64(pe)), "."), __cargar64(pv))) }
+                q = q + 1
+            }
+            vec_agregar(cubiertas, pv)
+            cargar_local(c, sujeto)
+            empujar(c)
+            cargar_caja(c, __cargar64(pe))
+            empujar(c)
+            cargar_caja(c, __cargar64(pv))
+            empujar(c)
+            llamar_runtime(c, "dyn_es_variante", 3)
+            op_saltar_si_cero(c, siguiente)
+            si (tomar(c, "(")) {
+                sea campos = __cargar64(pv + 8)
+                sea n = vec_largo(campos)
+                sea i = 0
+                mientras (ver(c, ")") == 0) {
+                    si (i > 0) { requerir(c, ",") }
+                    si (i >= n) { error_en(c, str_concatenar(str_concatenar(str_concatenar(__cargar64(pe), "."), __cargar64(pv)), lleva_datos(n))) }
+                    sea ligado = requerir_ident(c)
+                    si (str_igual(ligado, "_") == 0) {
+                        cargar_local(c, sujeto)
+                        empujar(c)
+                        cargar_caja(c, vec_obtener(campos, i))
+                        empujar(c)
+                        llamar_runtime(c, "dyn_campo", 2)
+                        declarar_usuario(c, ligado)
+                    }
+                    i = i + 1
+                }
+                si (i != n) { error_en(c, str_concatenar(str_concatenar(str_concatenar(__cargar64(pe), "."), __cargar64(pv)), lleva_datos(n))) }
+                requerir(c, ")")
+            }
+        } sino { si (ver(c, "_")) {
             avanzar(c)
+            comodin = 1
         } sino {
             si (k > 0) {
                 avanzar(c)
@@ -2800,7 +3045,7 @@ funcion coincidir(c) {
                 llamar_runtime(c, "dyn_igual_crudo", 2)
                 op_saltar_si_cero(c, siguiente)
             }
-        }
+        } }
         requerir_flecha(c)
         si (ver(c, "{")) {
             bloque_sin_nivel(c)
@@ -2814,6 +3059,31 @@ funcion coincidir(c) {
         __guardar64(locales, marca)
         op_saltar(c, fin)
         definir_etiqueta(c, siguiente)
+    }
+    si (enum_usado != 0 y comodin == 0) {
+        sea faltan = str_nuevo(16)
+        sea vs = __cargar64(enum_usado + 8)
+        sea i = 0
+        mientras (i < vec_largo(vs)) {
+            sea v = vec_obtener(vs, i)
+            sea q = 0
+            sea esta = 0
+            mientras (q < vec_largo(cubiertas)) {
+                si (vec_obtener(cubiertas, q) == v) { esta = 1 }
+                q = q + 1
+            }
+            si (esta == 0) {
+                si (str_largo(faltan) > 0) { str_agregar(faltan, ", ") }
+                str_agregar(faltan, __cargar64(v))
+            }
+            i = i + 1
+        }
+        si (str_largo(faltan) > 0) {
+            sea m = str_concatenar(str_concatenar("coincidir: faltan casos de ", __cargar64(enum_usado)), ": ")
+            str_agregar(m, faltan)
+            str_agregar(m, " (agrégalos o usa _)")
+            error_en(c, m)
+        }
     }
     requerir(c, "}")
     definir_etiqueta(c, fin)
@@ -3250,6 +3520,13 @@ funcion primaria_dinamica(c) {
     si (tipo == 1) {
         sea nombre = __cargar64(avanzar(c) + 8)
         sea a = resolver(c, nombre)
+        si (a == 0 y ver(c, ".") y dinamico(c)) {
+            sea en = buscar_enum(c, nombre)
+            si (en != 0) {
+                valor_enum(c, en)
+                retornar 0
+            }
+        }
         si (a == 0 y ver(c, "<")) {
             // Nombre<Tipo>(...): genéricos en la instancia o llamada.
             sea fin_gen = fin_genericos(__cargar64(c), __cargar64(c + 8))
@@ -4700,6 +4977,11 @@ funcion sentencia(c) {
     }
     si (dinamico(c) y ver(c, "extern") y tok_tipo_en(c, 1) == 3) {
         declaracion_externa(c)
+        retornar 0
+    }
+    si (dinamico(c) y es_inicio_enum(__cargar64(c), __cargar64(c + 8))) {
+        si (__cargar64(c + 456) > 0) { error_en(c, "enum solo se puede declarar fuera de las funciones") }
+        saltar_enum(c)
         retornar 0
     }
     si (dinamico(c) y (ver(c, "clase") o ver(c, "estructura") o ver(c, "interfaz") o ver(c, "abstracto")) y tok_tipo_en(c, 1) == 1) {
