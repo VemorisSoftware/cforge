@@ -8726,6 +8726,99 @@ funcion tb_rutina_radix(c) {
     definir_etiqueta(c, pcf)
     e3(c, 77, 133, 255)                                            // test r15, r15
     tb_jcc(c, 4, hecho)                                            // todos iguales
+    // Muchos y 3 cifras: primero por la cifra alta (MSD) y cada grupo, que
+    // ya cabe en la caché, con esta misma rutina (2 cifras, LSD).
+    sea lsd = nueva_etiqueta(c)
+    sea mc = nueva_etiqueta(c)
+    sea mcf = nueva_etiqueta(c)
+    sea mp = nueva_etiqueta(c)
+    sea mpf = nueva_etiqueta(c)
+    sea ms = nueva_etiqueta(c)
+    sea msf = nueva_etiqueta(c)
+    sea mb = nueva_etiqueta(c)
+    sea mbs = nueva_etiqueta(c)
+    sea mbf = nueva_etiqueta(c)
+    tb_op_inm(c, 7, 15, 3)                                         // cmp r15, 3
+    tb_jcc(c, 5, lsd)
+    tb_op_inm(c, 7, 6, 65536)                                      // cmp rsi, 65536
+    tb_jcc(c, 12, lsd)
+    e3(c, 73, 137, 252)                                            // mov r12, rdi
+    e1(c, 185) e32(c, 2048)                                        // mov ecx, 2048
+    e2(c, 49, 192)                                                 // xor eax, eax
+    e3(c, 243, 72, 171)                                            // rep stosq
+    e3(c, 76, 137, 231)                                            // mov rdi, r12
+    e4(c, 65, 107, 207, 11)                                        // imul ecx, r15d, 11
+    e3(c, 131, 233, 11)                                            // sub ecx, 11 (cifra alta)
+    e2(c, 49, 219)                                                 // xor ebx, ebx
+    definir_etiqueta(c, mc)
+    tb_rr(c, 57, 3, 6)
+    tb_jcc(c, 13, mcf)
+    tb_elemento(c, 0, 8, 0, 8, 3)                                  // rax = v
+    tb_rr(c, 41, 0, 10)                                            // sub rax, r10
+    e3(c, 72, 211, 232)                                            // shr rax, cl
+    e1(c, 37) e32(c, 2047)                                         // and eax, 2047
+    e4(c, 72, 255, 4, 199)                                         // inc qword [rdi + rax·8]
+    e3(c, 72, 255, 195)                                            // inc rbx
+    op_saltar(c, mc)
+    definir_etiqueta(c, mcf)
+    e2(c, 49, 219)                                                 // xor ebx, ebx
+    e3(c, 69, 49, 237)                                             // xor r13d, r13d
+    definir_etiqueta(c, mp)
+    tb_op_inm(c, 7, 3, 2048)
+    tb_jcc(c, 13, mpf)
+    tb_elemento(c, 0, 8, 0, 7, 3)                                  // rax = [rdi + rbx·8]
+    tb_elemento(c, 1, 8, 13, 7, 3)                                 // posición
+    e4(c, 76, 137, 172, 223) e32(c, 16384)                         // mov [rdi + rbx·8 + 16384], r13 (inicio)
+    tb_rr(c, 1, 13, 0)
+    e3(c, 72, 255, 195)
+    op_saltar(c, mp)
+    definir_etiqueta(c, mpf)
+    e2(c, 49, 219)
+    definir_etiqueta(c, ms)
+    tb_rr(c, 57, 3, 6)
+    tb_jcc(c, 13, msf)
+    tb_elemento(c, 0, 8, 0, 8, 3)                                  // rax = v
+    tb_mov(c, 13, 0)
+    tb_rr(c, 41, 13, 10)
+    e3(c, 73, 211, 237)                                            // shr r13, cl
+    e3(c, 65, 129, 229) e32(c, 2047)                               // and r13d, 2047
+    tb_elemento(c, 0, 8, 11, 7, 13)                                // r11 = posición
+    tb_elemento(c, 1, 8, 0, 9, 11)                                 // [r9 + r11·8] = v
+    e3(c, 73, 255, 195)                                            // inc r11
+    tb_elemento(c, 1, 8, 11, 7, 13)
+    e3(c, 72, 255, 195)
+    op_saltar(c, ms)
+    definir_etiqueta(c, msf)
+    // cada grupo [inicio, fin) del búfer, con el original de apoyo
+    e3(c, 73, 137, 252)                                            // mov r12, rdi (contadores)
+    e3(c, 77, 137, 205)                                            // mov r13, r9 (búfer)
+    e3(c, 73, 137, 247)                                            // mov r15, rsi (n)
+    e2(c, 49, 219)
+    definir_etiqueta(c, mb)
+    tb_op_inm(c, 7, 3, 2048)
+    tb_jcc(c, 13, mbf)
+    e4(c, 73, 139, 132, 220) e32(c, 16384)                         // mov rax, [r12 + rbx·8 + 16384]
+    tb_elemento(c, 0, 8, 6, 12, 3)                                 // rsi = fin
+    tb_rr(c, 41, 6, 0)                                             // rsi = largo
+    tb_op_inm(c, 7, 6, 2)
+    tb_jcc(c, 12, mbs)
+    e4(c, 73, 141, 124, 197) e1(c, 0)                              // lea rdi, [r13 + rax·8]
+    e4(c, 73, 141, 20, 198)                                        // lea rdx, [r14 + rax·8]
+    e4(c, 73, 141, 140, 36) e32(c, 32768)                          // lea rcx, [r12 + 32768]
+    op_llamar(c, rutina)
+    definir_etiqueta(c, mbs)
+    // el grupo, todavía en la caché, a su lugar en el original
+    e4(c, 73, 139, 132, 220) e32(c, 16384)                         // mov rax, [r12 + rbx·8 + 16384]
+    tb_elemento(c, 0, 8, 1, 12, 3)                                 // rcx = fin
+    tb_rr(c, 41, 1, 0)                                             // rcx = largo
+    e4(c, 73, 141, 60, 198)                                        // lea rdi, [r14 + rax·8]
+    e4(c, 73, 141, 116, 197) e1(c, 0)                              // lea rsi, [r13 + rax·8]
+    e3(c, 243, 72, 165)                                            // rep movsq
+    e3(c, 72, 255, 195)
+    op_saltar(c, mb)
+    definir_etiqueta(c, mbf)
+    op_saltar(c, fin)
+    definir_etiqueta(c, lsd)
     // contadores en cero
     e3(c, 73, 137, 252)                                            // mov r12, rdi
     e3(c, 73, 105, 207) e32(c, 2048)                               // imul rcx, r15, 2048
@@ -11677,6 +11770,48 @@ funcion tb_menciones(e, nombre) {
     retornar 0
 }
 
+// sea o = ordenar(l) al nivel de la función, sin usar l después ni haberla
+// copiado a otra variable: se ordena l misma (sin la copia).
+funcion tb_ordenar_sin_copia(p, cuerpo) {
+    sea k = 0
+    mientras (k < vec_largo(cuerpo)) {
+        sea s = vec_obtener(cuerpo, k)
+        si ((__cargar64(s) == 20 o __cargar64(s) == 21) y __cargar64(__cargar64(s + 16)) == 36) {
+            sea e = __cargar64(s + 16)
+            sea x = __cargar64(e + 8)
+            si (__cargar64(x) == 2 y tb_declarada(__cargar64(p + 40), __cargar64(x + 8)) == 0 y str_igual(__cargar64(s + 8), __cargar64(x + 8)) == 0) {
+                sea nombre = __cargar64(x + 8)
+                sea resto = vec_nuevo()
+                sea j = k + 1
+                mientras (j < vec_largo(cuerpo)) {
+                    vec_agregar(resto, vec_obtener(cuerpo, j))
+                    j = j + 1
+                }
+                si (tb_usa_como_lista(resto, nombre) == 0 y tb_escalar(resto, nombre) == 0 y tb_copia_lista(cuerpo, nombre) == 0) { __guardar64(e + 16, 1) }
+            }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// ¿Alguna "x = l" / "sea x = l" (dos nombres para la misma lista)?
+funcion tb_copia_lista(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si ((t == 20 o t == 21) y __cargar64(__cargar64(s + 16)) == 2 y str_igual(__cargar64(__cargar64(s + 16) + 8), nombre)) { retornar 1 }
+        si (t == 22) {
+            si (tb_copia_lista(__cargar64(s + 16), nombre)) { retornar 1 }
+            si (__cargar64(s + 24) != 0 y tb_copia_lista(__cargar64(s + 24), nombre)) { retornar 1 }
+        }
+        si (t == 23 y tb_copia_lista(__cargar64(s + 16), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
 funcion tb_marcar_en_sitio(g, raiz, e) {
     sea t = __cargar64(e)
     si (t == 36) {
@@ -12286,6 +12421,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
         jl = jl + 1
     }
     tb_inl(cuerpo, tb_tabla(c), fl, nombres_lista)
+    tb_ordenar_sin_copia(p, cuerpo)
     // 2) Entrada normal (convención del lenguaje).
     definir_etiqueta(c, normal)
     si (especial) {
