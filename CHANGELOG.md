@@ -2,7 +2,11 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.0.1 beta — 2026-11-29
+
+Versión preliminar de la 6.0 (fase de rendimiento). La versión estable sigue
+siendo la 5.1.0.
+
 
 - **Funciones `i64` con registros (x86-64):** las funciones con parámetros y
   resultado `i64` que solo hacen cuentas con enteros se compilan con
