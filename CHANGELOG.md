@@ -2,6 +2,13 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- **`enum`:** variantes con y sin datos (`enum Forma { Circulo(radio), Vacio }`),
+  patrones en `coincidir` que ligan los datos y aviso al compilar si faltan
+  casos, sobran datos o la variante no existe. Se pueden imprimir, comparar
+  y leer por nombre (`f.radio`).
+
 ## 6.0.1 beta — 2026-11-29
 
 Versión preliminar de la 6.0 (fase de rendimiento). La versión estable sigue

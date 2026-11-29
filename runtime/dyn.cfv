@@ -94,6 +94,10 @@ funcion dyn_mapa_nuevo() { retornar dyn_caja(3, map_nuevo()) }
 
 funcion dyn_nombre_tipo(v) {
     sea t = dyn_tipo(v)
+    si (t == 3) {
+        sea e = map_obtener_o(dyn_dato(v), "__enum", 0)
+        si (dyn_tipo(e) == 1 y map_tiene(dyn_dato(v), "__variante")) { retornar dyn_dato(e) }
+    }
     si (t == 0) { retornar "nulo" }
     si (t == 1) { retornar "texto" }
     si (t == 2) { retornar "lista" }
@@ -460,6 +464,7 @@ funcion dyn_agregar_valor(r, v, comillas) {
         str_agregar_byte(r, 93)
         retornar 0
     }
+    si (t == 3 y dyn_agregar_enum(r, dyn_dato(v), comillas)) { retornar 0 }
     si (t == 3) {
         sea m = dyn_dato(v)
         str_agregar_byte(r, 123)
@@ -797,6 +802,46 @@ funcion dyn_variante(v, k) {
     sea p = map_obtener(m, "presente") == 4
     si (k == 3) { retornar p }
     retornar p == 0
+}
+
+// ¿Es v la variante e.nv de un enum? (raw 0/1)
+funcion dyn_es_variante(v, e, nv) {
+    si (dyn_tipo(v) != 3) { retornar 0 }
+    sea m = dyn_dato(v)
+    sea x = map_obtener_o(m, "__variante", 0)
+    si (dyn_tipo(x) != 1) { retornar 0 }
+    si (str_igual(dyn_dato(x), dyn_dato(nv)) == 0) { retornar 0 }
+    sea y = map_obtener_o(m, "__enum", 0)
+    si (dyn_tipo(y) != 1) { retornar 0 }
+    retornar str_igual(dyn_dato(y), dyn_dato(e))
+}
+
+// Forma.Rect(2, 3): el enum, la variante y sus datos en orden.
+funcion dyn_agregar_enum(r, m, comillas) {
+    sea e = map_obtener_o(m, "__enum", 0)
+    sea x = map_obtener_o(m, "__variante", 0)
+    si (dyn_tipo(e) != 1 o dyn_tipo(x) != 1) { retornar 0 }
+    str_agregar(r, dyn_dato(e))
+    str_agregar_byte(r, 46)
+    str_agregar(r, dyn_dato(x))
+    sea o = map_obtener_o(m, "__orden", 0)
+    si (dyn_tipo(o) != 1) { retornar 1 }
+    sea orden = dyn_dato(o)
+    str_agregar_byte(r, 40)
+    sea i = 0
+    sea desde = 0
+    mientras (i <= str_largo(orden)) {
+        si (i == str_largo(orden) o str_byte(orden, i) == 44) {
+            si (desde > 0) { str_agregar(r, ", ") }
+            sea campo = str_rebanar(orden, desde, i)
+            dyn_agregar_valor(r, map_obtener_o(m, campo, 0), 0)
+            str_liberar(campo)
+            desde = i + 1
+        }
+        i = i + 1
+    }
+    str_agregar_byte(r, 41)
+    retornar 1
 }
 
 // Lo que envuelve la variante: el error para Error(e), el valor si no.
