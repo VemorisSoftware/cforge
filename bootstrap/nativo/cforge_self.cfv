@@ -8266,6 +8266,61 @@ funcion tb_ancho_expr(g, e) {
     retornar 8
 }
 
+funcion tb_es_bit(e) { retornar __cargar64(e) == 1 y (__cargar64(e + 8) == 0 o __cargar64(e + 8) == 1) }
+
+// ¿Todo lo que se escribe en la lista es 0 o 1, y solo se usa con l[i],
+// longitud(l) y l.agregar(…)? (no se ordena, no se copia ni sale)
+funcion tb_lista_de_bits(g, nombre) {
+    sea cuerpo = __cargar64(g + 144)
+    si (tb_declarada(__cargar64(g + 160), nombre)) { retornar 0 }
+    si (tb_lista_como_valor(cuerpo, nombre) o tb_copia_lista(cuerpo, nombre)) { retornar 0 }
+    retornar tb_escrituras_bit(cuerpo, nombre)
+}
+
+// Como tb_escalar, pero "sea l = [] / lista_repetir(…)" no cuenta.
+funcion tb_lista_como_valor(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 20 o t == 21) {
+            sea k = __cargar64(__cargar64(s + 16))
+            si (str_igual(__cargar64(s + 8), nombre) y (t == 21 o (k != 30 y k != 31))) { retornar 1 }
+            si (tb_escalar_expr(__cargar64(s + 16), nombre)) { retornar 1 }
+        }
+        si ((t == 24 o t == 27) y tb_escalar_expr(__cargar64(s + 8), nombre)) { retornar 1 }
+        si (t == 33 y (tb_escalar_expr(__cargar64(s + 16), nombre) o tb_escalar_expr(__cargar64(s + 24), nombre))) { retornar 1 }
+        si (t == 34 y tb_escalar_expr(__cargar64(s + 16), nombre)) { retornar 1 }
+        si (t == 22) {
+            si (tb_escalar_expr(__cargar64(s + 8), nombre) o tb_lista_como_valor(__cargar64(s + 16), nombre)) { retornar 1 }
+            si (__cargar64(s + 24) != 0 y tb_lista_como_valor(__cargar64(s + 24), nombre)) { retornar 1 }
+        }
+        si (t == 23 y (tb_escalar_expr(__cargar64(s + 8), nombre) o tb_lista_como_valor(__cargar64(s + 16), nombre))) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tb_escrituras_bit(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 33 y str_igual(__cargar64(s + 8), nombre) y tb_es_bit(__cargar64(s + 24)) == 0) { retornar 0 }
+        si (t == 34 y str_igual(__cargar64(s + 8), nombre) y tb_es_bit(__cargar64(s + 16)) == 0) { retornar 0 }
+        // ordenar(l) en cualquier lado
+        si ((t == 20 o t == 21) y tb_ordena_expr(__cargar64(s + 16), nombre)) { retornar 0 }
+        si ((t == 24 o t == 27) y tb_ordena_expr(__cargar64(s + 8), nombre)) { retornar 0 }
+        si (t == 22) {
+            si (tb_escrituras_bit(__cargar64(s + 16), nombre) == 0) { retornar 0 }
+            si (__cargar64(s + 24) != 0 y tb_escrituras_bit(__cargar64(s + 24), nombre) == 0) { retornar 0 }
+        }
+        si (t == 23 y tb_escrituras_bit(__cargar64(s + 16), nombre) == 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion tb_es_byte(e) { retornar __cargar64(e) == 1 y __cargar64(e + 8) >= 0 y __cargar64(e + 8) <= 255 }
 
 // ¿Toda escritura a la lista "nombre" en v es una constante 0..255?
@@ -8964,8 +9019,63 @@ funcion tb_indice(g, e, d) {
     sea ri = tb_fuente(g, __cargar64(e + 16), d)
     tb_marcar_sin_comprobar(g, nombre, __cargar64(e + 16))
     b = tb_datos_comprobados(g, nombre, ri, b)
+    si (tb_lista_ancho(g, nombre) == 0) { retornar tb_bit_leer(c, r, b, ri) }
     tb_elemento(c, 0, tb_lista_ancho(g, nombre), r, b, ri)
     retornar 0
+}
+
+// r = bit i de los datos b (r distinto de b e i)
+funcion tb_bit_leer(c, r, b, i) {
+    si (i == r) {
+        tb_mov(c, 0, i)                                             // el índice, aparte
+        i = 0
+    }
+    si (es_arm64(c)) {
+        sea xr = tba_f(r)
+        sea xi = tba_f(i)
+        a64(c, 3544644608 + xi * 32 + xr)                           // lsr xr, xi, #6
+        a64(c, 4167071744 + xr * 65536 + tba_f(b) * 32 + xr)        // ldr xr, [xb, xr, lsl #3]
+        a64(c, 2596283392 + xi * 65536 + xr * 32 + xr)              // lsr xr, xr, xi
+        retornar a64(c, 2453667840 + xr * 32 + xr)                  // and xr, xr, #1
+    }
+    tb_mov(c, r, i)
+    tb_rex(c, 0, r)
+    e2(c, 193, 232 + __y_bits(r, 7)) e1(c, 6)                       // shr r, 6
+    tb_elemento(c, 0, 8, r, b, r)                                   // r = [b + r·8]
+    sea x = 72
+    si (i >= 8) { x = x + 4 }
+    si (r >= 8) { x = x + 1 }
+    e4(c, x, 15, 163, 192 + __y_bits(i, 7) * 8 + __y_bits(r, 7))     // bt r, i
+    x = 72
+    si (r >= 8) { x = x + 5 }
+    e3(c, x, 25, 192 + __y_bits(r, 7) * 9)                          // sbb r, r
+    tb_rex(c, 0, r)
+    retornar e2(c, 247, 216 + __y_bits(r, 7))                       // neg r
+}
+
+// bit i de los datos b = v (0 o 1); t es un registro libre
+funcion tb_bit_escribir(c, b, i, t, v) {
+    si (es_arm64(c)) {
+        sea xt = tba_f(t)
+        sea xi = tba_f(i)
+        sea xb = tba_f(b)
+        a64(c, 3544644608 + xi * 32 + xt)                           // lsr xt, xi, #6
+        a64(c, 4167071744 + xt * 65536 + xb * 32 + 16)              // ldr x16, [xb, xt, lsl #3]
+        a64_constante(c, 17, 1)
+        a64(c, 2596282368 + xi * 65536 + 17 * 32 + 17)              // lsl x17, x17, xi
+        si (v != 0) { a64(c, 2853241360) } sino { a64(c, 2318467600) }   // orr / bic x16, x16, x17
+        retornar a64(c, 4162877440 + xt * 65536 + xb * 32 + 16)     // str x16, [xb, xt, lsl #3]
+    }
+    tb_mov(c, t, i)
+    tb_rex(c, 0, t)
+    e2(c, 193, 232 + __y_bits(t, 7)) e1(c, 6)                       // shr t, 6
+    tb_elemento(c, 0, 8, 0, b, t)                                   // rax = [b + t·8]
+    sea x = 72
+    si (i >= 8) { x = x + 4 }
+    sea op = 171                                                    // bts
+    si (v == 0) { op = 179 }                                        // btr
+    e4(c, x, 15, op, 192 + __y_bits(i, 7) * 8)                       // bts/btr rax, i
+    retornar tb_elemento(c, 1, 8, 0, b, t)                          // [b + t·8] = rax
 }
 
 // Si e es una variable que vive en un registro, ese registro (se usa como
@@ -9750,6 +9860,8 @@ funcion tb_sentencia_gen(g, s) {
         si (k == 36) { ancho = tb_ancho_expr(g, inicial) }
         si (k == 30 y tb_escrituras_byte(__cargar64(g + 144), nombre)) { ancho = 1 }
         si (k == 31 y tb_es_byte(__cargar64(inicial + 8)) y tb_escrituras_byte(__cargar64(g + 144), nombre)) { ancho = 1 }
+        // solo 0 y 1, y la lista no se usa como valor: un bit por elemento
+        si (ancho == 1 y (k == 30 o tb_es_bit(__cargar64(inicial + 8))) y tb_lista_de_bits(g, nombre)) { ancho = 0 }
         __guardar64(g + 136, ancho)
         tb_lista_expr(g, inicial, 0)
         vec_agregar(__cargar64(g + 120), nombre)
@@ -9774,6 +9886,12 @@ funcion tb_sentencia_gen(g, s) {
             tbf_elemento(c, 1, 0, b, i)
             si (tbf_hay_que_vigilar(g, valor)) { tbf_vigilar_final(g, 0) }
             retornar 0
+        }
+        si (ancho == 0) {
+            i = tb_fuente(g, __cargar64(s + 16), 1)
+            tb_marcar_sin_comprobar(g, nombre, __cargar64(s + 16))
+            b = tb_datos_comprobados(g, nombre, i, b)
+            retornar tb_bit_escribir(c, b, i, v, __cargar64(valor + 8))
         }
         si (inmediato == 0) { v = tb_fuente(g, valor, 0) }
         i = tb_fuente(g, __cargar64(s + 16), 1)
@@ -9800,6 +9918,14 @@ funcion tb_sentencia_gen(g, s) {
             tbf_a_r(c, v, 0)
         } sino {
             tb_expr(g, __cargar64(s + 16), 0)
+        }
+        si (tb_lista_ancho(g, nombre) == 0) {
+            tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, nombre)))
+            sea args_b = vec_nuevo()
+            vec_agregar(args_b, h)
+            vec_agregar(args_b, v)
+            tb_runtime(g, 0, "dyn_crudo_agregar_bit", args_b)
+            retornar 0
         }
         definir_etiqueta(c, otra_vez)
         tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, nombre)))
@@ -11146,7 +11272,7 @@ funcion tb_nn_expr(g, e) {
         si (op == 5) { retornar tb_nn_expr(g, __cargar64(e + 16)) }
         retornar 0
     }
-    si (t == 32) { retornar tb_es_lista_gen(g, __cargar64(e + 8)) y tb_lista_ancho(g, __cargar64(e + 8)) == 1 }
+    si (t == 32) { retornar tb_es_lista_gen(g, __cargar64(e + 8)) y tb_lista_ancho(g, __cargar64(e + 8)) <= 1 }
     si (t == 35) { retornar 1 }
     retornar 0
 }

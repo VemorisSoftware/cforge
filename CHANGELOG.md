@@ -57,6 +57,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   los bloques vivos; `x == nulo` sin llamar al runtime. Árboles binarios:
   ~6,9 s → ~1,6 s; mapas con 3 M de operaciones: ~4,3 s → ~2,2 s; textos:
   ~0,8 s → ~0,3 s. El compilador también sale ~7 % más chico.
+- Listas de 0 y 1 en un bit por elemento: criba 50 M ~0,34 s → ~0,21 s, por delante de C++ y Rust.
 - **Listas cortas llenas con ceros:** siempre empiezan en cero, también
   cuando reusan memoria recién liberada.
 - **`ordenar` más rápido:** con muchos elementos, primero por la cifra

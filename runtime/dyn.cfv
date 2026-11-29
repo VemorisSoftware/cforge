@@ -2226,11 +2226,19 @@ funcion dyn_lista_repetir_rapido(v, n) {
 // Cabecera {largo, capacidad, datos, ancho}: elementos i64 sin etiqueta
 // (ancho 8) o bytes (ancho 1). Solo viven dentro de una función turbo.
 
+// Bytes de datos para cap elementos (ancho 0: un bit por elemento, en
+// palabras de 64).
+funcion dyn_crudo_bytes(cap, ancho) {
+    si (ancho == 0) { retornar __desplazar_der(cap + 63, 6) * 8 }
+    retornar cap * ancho
+}
+
 funcion dyn_crudo_cabecera(cap, ancho) {
-    sea d = mem_reservar_datos(cap * ancho)
+    sea bytes = dyn_crudo_bytes(cap, ancho)
+    sea d = mem_reservar_datos(bytes)
     // la capacidad empieza en cero (dyn_crudo_llenar lo supone); los bloques
     // grandes ya vienen así del sistema
-    si (cap * ancho <= 32760) { mem_poner_cero(d, __y_bits(cap * ancho + 7, 0 - 8)) }
+    si (bytes <= 32760) { mem_poner_cero(d, __y_bits(bytes + 7, 0 - 8)) }
     sea h = mem_reservar_lleno(32)
     __guardar64(h, 0)
     __guardar64(h + 8, cap)
@@ -2248,16 +2256,53 @@ funcion dyn_crudo_repetir(v, n, ancho) {
     sea d = __cargar64(h + 16)
     // con el recolector, la memoria nueva ya viene en cero
     si (v != 0 o __cargar64(__globales() + 144) == 0) {
-        si (ancho == 8) { __llenar64(d, v, n) } sino { mem_llenar(d, v, n) }
+        si (ancho == 0) { dyn_bits_llenar(d, 0, n, v) } sino si (ancho == 8) { __llenar64(d, v, n) } sino { mem_llenar(d, v, n) }
     }
     __guardar64(h, n)
     retornar h
 }
 
+// Bits [desde, desde + n) en v (0 o 1).
+funcion dyn_bits_llenar(d, desde, n, v) {
+    sea i = desde
+    sea fin = desde + n
+    mientras (i < fin y __y_bits(i, 63) != 0) {
+        dyn_bit_poner(d, i, v)
+        i = i + 1
+    }
+    sea palabra = 0
+    si (v != 0) { palabra = 0 - 1 }
+    mientras (i + 64 <= fin) {
+        __guardar64(d + __desplazar_der(i, 6) * 8, palabra)
+        i = i + 64
+    }
+    mientras (i < fin) {
+        dyn_bit_poner(d, i, v)
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion dyn_bit_poner(d, i, v) {
+    sea p = d + __desplazar_der(i, 6) * 8
+    sea m = __desplazar_izq(1, __y_bits(i, 63))
+    si (v != 0) { __guardar64(p, __o_bits(__cargar64(p), m)) } sino { __guardar64(p, __y_bits(__cargar64(p), 0 - 1 - m)) }
+    retornar 0
+}
+
+// l.agregar(v) en una lista de bits.
+funcion dyn_crudo_agregar_bit(h, v) {
+    dyn_crudo_reservar(h, 1)
+    sea n = __cargar64(h)
+    dyn_bit_poner(__cargar64(h + 16), n, v)
+    __guardar64(h, n + 1)
+    retornar 0
+}
+
 funcion dyn_crudo_crecer(h) {
     sea cap = __cargar64(h + 8)
     sea ancho = __cargar64(h + 24)
-    __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), __cargar64(h) * ancho, cap * 2 * ancho))
+    __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), dyn_crudo_bytes(__cargar64(h), ancho), dyn_crudo_bytes(cap * 2, ancho)))
     __guardar64(h + 8, cap * 2)
     gc_sin_punteros(__cargar64(h + 16))
     retornar 0
@@ -2288,7 +2333,7 @@ funcion dyn_crudo_llenar(h, v, cuantos) {
     sea d = __cargar64(h + 16)
     // con el recolector, la capacidad nueva ya viene en cero
     si (v != 0 o __cargar64(__globales() + 144) == 0 o n > 0) {
-        si (ancho == 8) { __llenar64(d + n * 8, v, cuantos) } sino { mem_llenar(d + n, v, cuantos) }
+        si (ancho == 0) { dyn_bits_llenar(d, n, cuantos, v) } sino si (ancho == 8) { __llenar64(d + n * 8, v, cuantos) } sino { mem_llenar(d + n, v, cuantos) }
     }
     __guardar64(h, n + cuantos)
     retornar 0
@@ -2300,7 +2345,7 @@ funcion dyn_crudo_reservar(h, cuantos) {
     sea cap = __cargar64(h + 8)
     si (quiere <= cap) { retornar 0 }
     sea ancho = __cargar64(h + 24)
-    __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), __cargar64(h) * ancho, quiere * ancho))
+    __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), dyn_crudo_bytes(__cargar64(h), ancho), dyn_crudo_bytes(quiere, ancho)))
     __guardar64(h + 8, quiere)
     gc_sin_punteros(__cargar64(h + 16))
     retornar 0
