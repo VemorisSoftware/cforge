@@ -636,8 +636,9 @@ archivo** (usa gdb a través de la extensión C/C++).
 
 - `--target linux-riscv64`: backend RISC-V 64 propio (RV64IMAFD, sin
   instrucciones comprimidas). Pasa las pruebas en qemu y `cforge` se compila
-  a sí mismo en RISC-V con el mismo resultado byte por byte. Por ahora sin
-  modo turbo, sin `extern` de C y sin información de depuración.
+  a sí mismo en RISC-V con el mismo resultado byte por byte. Con `extern`
+  de C (ABI lp64d; las variádicas reciben los decimales en registros
+  enteros) e información de depuración (`-g`). Sin modo turbo todavía.
 - `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
   (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
   Sin empaquetado como APK.
@@ -1004,7 +1005,7 @@ json = "usuario/repo@v1.2"     # rama, etiqueta o nada (rama por defecto)
   `LC_CODE_SIGNATURE` (CodeDirectory 0x20400 con el SHA-256 de cada página,
   calculado por un SHA-256 escrito en C-Forge). `codesign -v` la acepta.
 - `--target linux-arm64`: ELF AArch64 con `runtime/sys_linux_arm64*.cfv`
-  (sin `extern` por ahora); `make linux-arm64-check` lo valida con qemu.
+  (con `extern` desde 6.0); `make linux-arm64-check` lo valida con qemu.
 - CI en Apple Silicon real: **Stage 2 = Stage 3 = el Mach-O ARM64 compilado
   de forma cruzada desde Linux y desde Windows**, byte por byte; 25/25
   `tests/cfv`, 32/32 ejemplos del sitio y 22/22 `ejemplos/` (SDL2 incluido).

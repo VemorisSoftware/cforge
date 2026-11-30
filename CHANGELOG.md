@@ -4,6 +4,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **`extern` en Linux ARM64 y RISC-V:** las librerías C se cargan con el
+  cargador del sistema; en ARM64 la pila del lenguaje va en su propia memoria
+  y C usa la del sistema.
 - **Depurador en macOS, Windows y RISC-V:** `cforge build -g` agrega DWARF y
   símbolos también a los ejecutables Mach-O (lldb), PE (lldb) y RISC-V;
   `cforge depurar` usa lldb en macOS y Windows, y la extensión de VS Code usa

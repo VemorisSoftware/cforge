@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(616)
-    mem_llenar(c, 0, 616)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(624)
+    mem_llenar(c, 0, 624)                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -1396,6 +1396,9 @@ funcion declaracion_externa(c) {
         i = i + 1
     }
     __guardar64(c + 448, resultado)
+    // RISC-V: las variádicas (printf, scanf…) reciben los decimales en
+    // registros enteros (c + 616).
+    __guardar64(c + 616, str_buscar_en(__cargar64(e), "printf") >= 0 o str_buscar_en(__cargar64(e), "scanf") >= 0)
     op_llamada_externa(c, casilla, tipos, convertidos)
     si (resultado == 1) {
         op_resultado_flotante(c)
@@ -5799,6 +5802,7 @@ funcion tablas_dinamicas(c, base, inicio_datos) {
     __guardar64(r, str_largo(datos))
     sea interprete = "/lib64/ld-linux-x86-64.so.2"
     si (es_arm64(c)) { interprete = "/lib/ld-linux-aarch64.so.1" }
+    si (es_riscv(c)) { interprete = "/lib/ld-linux-riscv64-lp64d.so.1" }
     str_agregar(datos, interprete)
     str_agregar_byte(datos, 0)
     __guardar64(r + 8, str_largo(interprete) + 1)
@@ -5852,6 +5856,7 @@ funcion tablas_dinamicas(c, base, inicio_datos) {
         bytes_le(datos, dir + __cargar64(c + 272) + i * 8, 8)
         sea tipo_reubicacion = 6                               // R_X86_64_GLOB_DAT
         si (es_arm64(c)) { tipo_reubicacion = 1025 }           // R_AARCH64_GLOB_DAT
+        si (es_riscv(c)) { tipo_reubicacion = 2 }              // R_RISCV_64
         bytes_le(datos, __o_bits(__desplazar_izq(i + 1, 32), tipo_reubicacion), 8)
         bytes_le(datos, 0, 8)
         i = i + 1
@@ -14933,3 +14938,4 @@ funcion cr_modificados_por_llamadas(c, tokens, desde, hasta, locales, modificado
     }
     retornar 0
 }
+

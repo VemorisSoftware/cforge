@@ -336,6 +336,10 @@ funcion a64_hilo(c) {
     a64(c, 2432697340)                                                  // mov x28, sp
     a64_constante(c, 29, 0)
     a64_empujar_fis(c, 16)
+    // sp 7 MiB más abajo (1 MiB sobre el fondo de la pila de 8 MiB): ahí
+    // corre C sin pisar la pila del lenguaje.
+    a64_restar_inm(c, 16, 28, 7340032)
+    a64(c, 2432696863)                                                  // mov sp, x16
     a64(c, 3594453536)                                                  // blr x17
     a64_constante(c, 0, 0)
     a64_constante(c, 8, 93)                                            // exit (solo este hilo)
@@ -476,7 +480,17 @@ funcion a64_inicio(c, principal) {
         a64_mov(c, 0, 2)
         a64_guardar_absoluto(c, 2, 496)
     } sino {
-        a64(c, 2432697340)                                             // mov x28, sp
+        // Linux: la pila del lenguaje (x28) va en 64 MiB propios (mmap), y sp
+        // queda para C (extern) y las señales.
+        a64_constante(c, 0, 0)
+        a64_constante(c, 1, 67108864)
+        a64_constante(c, 2, 3)                                         // PROT_READ | PROT_WRITE
+        a64_constante(c, 3, 16418)                                     // MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE
+        a64_constante(c, 4, 0 - 1)
+        a64_constante(c, 5, 0)
+        a64_constante(c, 8, 222)                                       // mmap
+        a64(c, 3556769793)                                             // svc #0
+        a64_sumar_inm(c, 28, 0, 67108864)
     }
     a64_mov(c, 0, 28)
     a64_guardar_absoluto(c, 2, 504)
