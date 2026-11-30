@@ -900,11 +900,7 @@ funcion huesped_instanciar(datos, importaciones) {
             sea off = _hu_const({"t": d["offset"], "p": 0}, inst["globales"])
             sea mem = inst["memoria"]["bytes"]
             si (off + longitud(d["bytes"]) > longitud(mem)) { lanzar "wasm: datos fuera de la memoria" }
-            sea k = 0
-            mientras (k < longitud(d["bytes"])) {
-                mem[off + k] = byte_en(d["bytes"], k)
-                k = k + 1
-            }
+            bytes_copiar_en(mem, off, d["bytes"], 0, longitud(d["bytes"]))
         }
     }
     si (m["inicio"] != nulo) { _hu_invocar(inst, m["inicio"], []) }
@@ -912,13 +908,9 @@ funcion huesped_instanciar(datos, importaciones) {
 }
 
 funcion _hu_memoria_nueva(paginas) {
-    sea b = []
-    sea k = 0
-    mientras (k < paginas * 65536) {
-        b.agregar(0)
-        k = k + 1
-    }
-    retornar {"bytes": b, "paginas": paginas}
+    // La memoria es un búfer de bytes (texto mutable): el recolector no la
+    // recorre y las cargas leen varios bytes de una vez.
+    retornar {"bytes": bytes_ceros(paginas * 65536), "paginas": paginas}
 }
 
 // ---------- intérprete ----------
@@ -931,25 +923,9 @@ funcion _hu_dir(mem, base, off, n) {
     retornar d
 }
 
-funcion _hu_leer_mem(mem, d, n) {
-    sea v = 0
-    sea k = n - 1
-    mientras (k >= 0) {
-        v = v * 256 + mem[d + k]
-        k = k - 1
-    }
-    retornar v
-}
+funcion _hu_leer_mem(mem, d, n) { retornar bytes_leer_entero(mem, d, n, 1) }
 
-funcion _hu_escribir_mem(mem, d, v, n) {
-    sea x = v
-    sea k = 0
-    mientras (k < n) {
-        mem[d + k] = x % 256
-        x = piso(x / 256)
-        k = k + 1
-    }
-}
+funcion _hu_escribir_mem(mem, d, v, n) { bytes_escribir_entero(mem, d, n, piso(v)) }
 
 funcion _hu_invocar(inst, idx, args) {
     sea fn = inst["funcs"][idx]
@@ -1001,7 +977,11 @@ funcion _hu_llamar_host(h, a, inst) {
     si (n == 3) { retornar h(a[0], a[1], a[2]) }
     si (n == 4) { retornar h(a[0], a[1], a[2], a[3]) }
     si (n == 5) { retornar h(a[0], a[1], a[2], a[3], a[4]) }
-    retornar h(a[0], a[1], a[2], a[3], a[4], a[5])
+    si (n == 6) { retornar h(a[0], a[1], a[2], a[3], a[4], a[5]) }
+    si (n == 7) { retornar h(a[0], a[1], a[2], a[3], a[4], a[5], a[6]) }
+    si (n == 8) { retornar h(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) }
+    si (n == 9) { retornar h(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]) }
+    retornar h(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])
 }
 
 // Ejecuta un cuerpo decodificado. Devuelve la lista de resultados.
@@ -1177,11 +1157,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
             pila = _hu_quitar(pila, 1)
             sea viejo = inst["memoria"]["paginas"]
             si (viejo + d > inst["max_paginas"] o viejo + d > 1024) { pila.agregar(_HU_2_32 - 1) } sino {
-                sea k = 0
-                mientras (k < d * 65536) {
-                    mem.agregar(0)
-                    k = k + 1
-                }
+                bytes_crecer(mem, d * 65536)
                 inst["memoria"]["paginas"] = viejo + d
                 pila.agregar(viejo)
             }
@@ -1472,17 +1448,7 @@ funcion _hu_ext(inst, x, pila) {
         sea s = pila[n - 2]
         sea d = pila[n - 3]
         si (s + c > longitud(mem) o d + c > longitud(mem)) { _hu_trampa("memory.copy fuera de la memoria") }
-        sea tmp = []
-        sea k = 0
-        mientras (k < c) {
-            tmp.agregar(mem[s + k])
-            k = k + 1
-        }
-        k = 0
-        mientras (k < c) {
-            mem[d + k] = tmp[k]
-            k = k + 1
-        }
+        bytes_copiar_en(mem, d, mem, s, c)
         retornar _hu_quitar(pila, 3)
     }
     si (sub == 11) {
@@ -1490,11 +1456,7 @@ funcion _hu_ext(inst, x, pila) {
         sea v = pila[n - 2] % 256
         sea d = pila[n - 3]
         si (d + c > longitud(mem)) { _hu_trampa("memory.fill fuera de la memoria") }
-        sea k = 0
-        mientras (k < c) {
-            mem[d + k] = v
-            k = k + 1
-        }
+        bytes_llenar(mem, d, v, c)
         retornar _hu_quitar(pila, 3)
     }
     _hu_trampa("instrucción 0xFC " + sub + " no soportada")
@@ -1601,31 +1563,21 @@ funcion huesped_exportaciones(inst) {
 funcion huesped_leer(inst, dir, n) {
     sea mem = inst["memoria"]["bytes"]
     si (dir + n > longitud(mem)) { lanzar "wasm: lectura fuera de la memoria" }
-    sea partes = []
-    sea k = 0
-    mientras (k < n) {
-        partes.agregar(bytes_entero(mem[dir + k], 1, 0))
-        k = k + 1
-    }
-    retornar unir(partes, "")
+    retornar subtexto(mem, dir, dir + n)
 }
 
 /// Escribe bytes en la memoria.
 funcion huesped_escribir(inst, dir, datos) {
     sea mem = inst["memoria"]["bytes"]
     si (dir + longitud(datos) > longitud(mem)) { lanzar "wasm: escritura fuera de la memoria" }
-    sea k = 0
-    mientras (k < longitud(datos)) {
-        mem[dir + k] = byte_en(datos, k)
-        k = k + 1
-    }
+    bytes_copiar_en(mem, dir, datos, 0, longitud(datos))
 }
 
 /// Texto terminado en cero desde la memoria.
 funcion huesped_texto_c(inst, dir) {
     sea mem = inst["memoria"]["bytes"]
-    sea k = dir
-    mientras (k < longitud(mem) y mem[k] != 0) { k = k + 1 }
+    sea k = bytes_buscar(mem, char_de(0), dir)
+    si (k < 0) { k = longitud(mem) }
     retornar huesped_leer(inst, dir, k - dir)
 }
 

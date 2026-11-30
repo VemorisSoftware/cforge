@@ -1,0 +1,480 @@
+// Generador del puente de Go de cforge bindgen (lo ejecuta "go run").
+// Uso: go run gen.go DIRECTORIO_DEL_PAQUETE RUTA_DE_IMPORTACION LIB
+// Escribe cforge_capa.go (paquete main con funciones //export) y api.json.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"sort"
+	"strings"
+)
+
+type param struct {
+	Nombre string `json:"nombre"`
+	Tipo   string `json:"tipo"`
+}
+
+type funcion struct {
+	Nombre  string  `json:"nombre"`
+	Simbolo string  `json:"simbolo"`
+	Params  []param `json:"params"`
+	Ret     string  `json:"ret"`
+	Firma   string  `json:"firma"`
+}
+
+type api struct {
+	Funciones []funcion `json:"funciones"`
+	Omitidas  []string  `json:"omitidas"`
+	Paquete   string    `json:"paquete"`
+}
+
+// Forma de un tipo de Go en la capa: tipo para C-Forge, tipo C del
+// parámetro/resultado y cómo convertir.
+type forma struct {
+	tipo  string // entero, largo, numero, booleano, texto, lista_num, lista_texto, objeto:T, nulo
+	c     string // tipo cgo en la firma exportada
+	clase string // prim, str, lnum, ltex, obj, objval, err
+	goT   string // tipo de Go (con el paquete)
+}
+
+var structs = map[string]bool{}
+var pkgAlias = "p"
+
+func nombreTipo(e ast.Expr) string {
+	switch t := e.(type) {
+	case *ast.Ident:
+		return t.Name
+	case *ast.StarExpr:
+		return "*" + nombreTipo(t.X)
+	case *ast.ArrayType:
+		if t.Len == nil {
+			return "[]" + nombreTipo(t.Elt)
+		}
+		return "[?]" + nombreTipo(t.Elt)
+	case *ast.SelectorExpr:
+		return nombreTipo(t.X) + "." + t.Sel.Name
+	case *ast.MapType:
+		return "map[" + nombreTipo(t.Key) + "]" + nombreTipo(t.Value)
+	case *ast.FuncType:
+		return "func(…)"
+	case *ast.InterfaceType:
+		return "interface{…}"
+	case *ast.Ellipsis:
+		return "..." + nombreTipo(t.Elt)
+	case *ast.ChanType:
+		return "chan " + nombreTipo(t.Value)
+	}
+	return "?"
+}
+
+var enteros = map[string]bool{"int": true, "int8": true, "int16": true, "int32": true, "int64": true, "uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true, "uintptr": true, "byte": true, "rune": true}
+
+func formaDe(e ast.Expr) (forma, bool) {
+	n := nombreTipo(e)
+	switch {
+	case enteros[n]:
+		return forma{"largo", "C.longlong", "prim", n}, true
+	case n == "float64" || n == "float32":
+		return forma{"numero", "C.double", "prim", n}, true
+	case n == "bool":
+		return forma{"booleano", "C.bool", "bool", n}, true
+	case n == "string":
+		return forma{"texto", "*C.char", "str", n}, true
+	case n == "error":
+		return forma{"nulo", "", "err", n}, true
+	case strings.HasPrefix(n, "[]"):
+		el := n[2:]
+		if enteros[el] || el == "float64" || el == "float32" {
+			return forma{"lista_num", "*C.char", "lnum", n}, true
+		}
+		if el == "string" {
+			return forma{"lista_texto", "*C.char", "ltex", n}, true
+		}
+	case strings.HasPrefix(n, "*") && structs[n[1:]]:
+		return forma{"objeto:" + n[1:], "C.uintptr_t", "obj", pkgAlias + "." + n[1:]}, true
+	case structs[n]:
+		return forma{"objeto:" + n, "C.uintptr_t", "objval", pkgAlias + "." + n}, true
+	}
+	return forma{}, false
+}
+
+func arg(f forma, v string) string {
+	switch f.clase {
+	case "prim":
+		return f.goT + "(" + v + ")"
+	case "bool":
+		return "bool(" + v + ")"
+	case "str":
+		return "C.GoString(" + v + ")"
+	case "lnum":
+		return "cfxVnum[" + f.goT[2:] + "](C.GoString(" + v + "))"
+	case "ltex":
+		return "cfxVtex(C.GoString(" + v + "))"
+	case "obj":
+		return "cgo.Handle(" + v + ").Value().(*" + f.goT + ")"
+	case "objval":
+		return "*cgo.Handle(" + v + ").Value().(*" + f.goT + ")"
+	}
+	return v
+}
+
+func ret(f forma, v string) string {
+	switch f.clase {
+	case "prim":
+		return f.c + "(" + v + ")"
+	case "bool":
+		return "C.bool(" + v + ")"
+	case "str":
+		return "cfxRtex(" + v + ")"
+	case "lnum":
+		return "cfxRvnum(" + v + ")"
+	case "ltex":
+		return "cfxRtex(strings.Join(" + v + ", \"\\x1f\"))"
+	case "obj":
+		return "C.uintptr_t(cgo.NewHandle(" + v + "))"
+	case "objval":
+		return "C.uintptr_t(cgo.NewHandle(&" + v + "))"
+	}
+	return v
+}
+
+func cero(f forma) string {
+	switch f.c {
+	case "*C.char":
+		return "nil"
+	case "C.bool":
+		return "false"
+	}
+	return "0"
+}
+
+const prologo = `// Capa C generada por cforge bindgen. No editar.
+package main
+
+/*
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"fmt"
+	"runtime/cgo"
+	"strconv"
+	"strings"
+	"sync"
+	"unsafe"
+
+	p "IMPORT"
+)
+
+var _ = strconv.Itoa
+var _ = cgo.NewHandle
+var _ = strings.Join
+var _ = unsafe.Pointer(nil)
+var _ = fmt.Sprint
+var _ = p.CFX_NADA
+
+var cfxMu sync.Mutex
+var cfxErr string
+var cfxE *C.char
+var cfxRet *C.char
+
+//export __LIB__error
+func __LIB__error() *C.char {
+	cfxMu.Lock()
+	defer cfxMu.Unlock()
+	if cfxE != nil {
+		C.free(unsafe.Pointer(cfxE))
+	}
+	cfxE = C.CString(strings.ReplaceAll(cfxErr, "\x00", " "))
+	cfxErr = ""
+	return cfxE
+}
+
+func cfxFallo(e string) {
+	cfxMu.Lock()
+	cfxErr = e
+	cfxMu.Unlock()
+}
+
+func cfxPanico() {
+	if r := recover(); r != nil {
+		cfxFallo(fmt.Sprintf("pánico: %v", r))
+	}
+}
+
+func cfxRtex(s string) *C.char {
+	cfxMu.Lock()
+	defer cfxMu.Unlock()
+	if cfxRet != nil {
+		C.free(unsafe.Pointer(cfxRet))
+	}
+	cfxRet = C.CString(strings.ReplaceAll(s, "\x00", " "))
+	return cfxRet
+}
+
+type cfxNum interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64
+}
+
+func cfxVnum[T cfxNum](s string) []T {
+	r := []T{}
+	if s == "" {
+		return r
+	}
+	for _, x := range strings.Split(s, ",") {
+		f, _ := strconv.ParseFloat(x, 64)
+		r = append(r, T(f))
+	}
+	return r
+}
+
+func cfxRvnum[T cfxNum](v []T) *C.char {
+	partes := make([]string, len(v))
+	for i, x := range v {
+		partes[i] = strconv.FormatFloat(float64(x), 'g', -1, 64)
+	}
+	return cfxRtex(strings.Join(partes, ","))
+}
+
+func cfxVtex(s string) []string {
+	if s == "" {
+		return []string{}
+	}
+	return strings.Split(s, "\x1f")
+}
+
+func main() {}
+`
+
+func main() {
+	dir, importacion, lib := os.Args[1], os.Args[2], os.Args[3]
+	fs := token.NewFileSet()
+	paquetes, err := parser.ParseDir(fs, dir, func(fi os.FileInfo) bool {
+		return !strings.HasSuffix(fi.Name(), "_test.go")
+	}, 0)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var paquete *ast.Package
+	nombres := []string{}
+	for n := range paquetes {
+		nombres = append(nombres, n)
+	}
+	sort.Strings(nombres)
+	for _, n := range nombres {
+		if n != "main" && !strings.HasSuffix(n, "_test") {
+			paquete = paquetes[n]
+			break
+		}
+	}
+	if paquete == nil {
+		fmt.Fprintln(os.Stderr, "no hay un paquete importable en", dir)
+		os.Exit(1)
+	}
+	archivos := []string{}
+	for n := range paquete.Files {
+		archivos = append(archivos, n)
+	}
+	sort.Strings(archivos)
+	// Tipos struct exportados (objetos opacos).
+	for _, n := range archivos {
+		for _, d := range paquete.Files[n].Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.TYPE {
+				continue
+			}
+			for _, s := range g.Specs {
+				ts := s.(*ast.TypeSpec)
+				if _, es := ts.Type.(*ast.StructType); es && ts.Name.IsExported() && ts.TypeParams == nil {
+					structs[ts.Name.Name] = true
+				}
+			}
+		}
+	}
+	a := api{Paquete: paquete.Name}
+	capa := []string{}
+	vistos := map[string]bool{}
+	usados := map[string]bool{}
+	for _, n := range archivos {
+		for _, d := range paquete.Files[n].Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || !fd.Name.IsExported() {
+				continue
+			}
+			firma := "func "
+			nombre := lib + "_" + fd.Name.Name
+			receptor := ""
+			var recForma forma
+			if fd.Recv != nil && len(fd.Recv.List) == 1 {
+				rt := nombreTipo(fd.Recv.List[0].Type)
+				base := strings.TrimPrefix(rt, "*")
+				if !structs[base] {
+					continue
+				}
+				firma += "(" + rt + ") "
+				nombre = lib + "_" + base + "_" + fd.Name.Name
+				receptor = base
+				recForma = forma{"objeto:" + base, "C.uintptr_t", "obj", pkgAlias + "." + base}
+			}
+			firma += fd.Name.Name + "("
+			if fd.Type.TypeParams != nil {
+				a.Omitidas = append(a.Omitidas, firma+"…) (genérica)")
+				continue
+			}
+			ps := []param{}
+			formas := []forma{}
+			bien := true
+			razon := ""
+			nombresP := []string{}
+			if receptor != "" {
+				ps = append(ps, param{"yo", recForma.tipo})
+				formas = append(formas, recForma)
+				nombresP = append(nombresP, "yo")
+				usados[receptor] = true
+			}
+			i := 0
+			for _, campo := range fd.Type.Params.List {
+				f, ok := formaDe(campo.Type)
+				if !ok || f.clase == "err" {
+					bien = false
+					razon = "parámetro " + nombreTipo(campo.Type)
+				}
+				nombresCampo := campo.Names
+				if len(nombresCampo) == 0 {
+					nombresCampo = []*ast.Ident{ast.NewIdent(fmt.Sprintf("a%d", i))}
+				}
+				for _, id := range nombresCampo {
+					firma += id.Name + " " + nombreTipo(campo.Type) + ", "
+					ps = append(ps, param{id.Name, f.tipo})
+					formas = append(formas, f)
+					nombresP = append(nombresP, fmt.Sprintf("x%d", len(nombresP)))
+					if strings.HasPrefix(f.tipo, "objeto:") {
+						usados[strings.TrimPrefix(f.tipo, "objeto:")] = true
+					}
+					i++
+				}
+			}
+			firma = strings.TrimSuffix(firma, ", ") + ")"
+			var resultado forma = forma{"nulo", "", "nada", ""}
+			conError := false
+			if fd.Type.Results != nil {
+				rs := []ast.Expr{}
+				for _, r := range fd.Type.Results.List {
+					k := len(r.Names)
+					if k == 0 {
+						k = 1
+					}
+					for j := 0; j < k; j++ {
+						rs = append(rs, r.Type)
+					}
+				}
+				partes := []string{}
+				for _, r := range rs {
+					partes = append(partes, nombreTipo(r))
+				}
+				firma += " (" + strings.Join(partes, ", ") + ")"
+				if len(rs) >= 1 && nombreTipo(rs[len(rs)-1]) == "error" {
+					conError = true
+					rs = rs[:len(rs)-1]
+				}
+				if len(rs) > 1 {
+					bien = false
+					razon = "varios resultados"
+				} else if len(rs) == 1 {
+					f, ok := formaDe(rs[0])
+					if !ok {
+						bien = false
+						razon = "resultado " + nombreTipo(rs[0])
+					} else {
+						resultado = f
+						if strings.HasPrefix(f.tipo, "objeto:") {
+							usados[strings.TrimPrefix(f.tipo, "objeto:")] = true
+						}
+					}
+				}
+			}
+			if !bien {
+				a.Omitidas = append(a.Omitidas, firma+" ("+razon+")")
+				continue
+			}
+			if vistos[nombre] {
+				continue
+			}
+			vistos[nombre] = true
+			simbolo := "cfgo_" + nombre
+			// Firma exportada y llamada.
+			cparams := []string{}
+			args := []string{}
+			for k, f := range formas {
+				cparams = append(cparams, nombresP[k]+" "+f.c)
+				if k == 0 && receptor != "" {
+					continue
+				}
+				args = append(args, arg(f, nombresP[k]))
+			}
+			llamada := pkgAlias + "." + fd.Name.Name + "(" + strings.Join(args, ", ") + ")"
+			if receptor != "" {
+				llamada = arg(recForma, "yo") + "." + fd.Name.Name + "(" + strings.Join(args, ", ") + ")"
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, "//export %s\nfunc %s(%s)", simbolo, simbolo, strings.Join(cparams, ", "))
+			if resultado.tipo != "nulo" {
+				fmt.Fprintf(&b, " (cfxR %s)", resultado.c)
+			}
+			b.WriteString(" {\n\tdefer cfxPanico()\n")
+			switch {
+			case resultado.tipo == "nulo" && !conError:
+				fmt.Fprintf(&b, "\t%s\n", llamada)
+			case resultado.tipo == "nulo" && conError:
+				fmt.Fprintf(&b, "\tif e := %s; e != nil {\n\t\tcfxFallo(e.Error())\n\t}\n", llamada)
+			case !conError:
+				fmt.Fprintf(&b, "\tcfxR = %s\n\tr := %s\n\tcfxR = %s\n", cero(resultado), llamada, ret(resultado, "r"))
+			default:
+				fmt.Fprintf(&b, "\tcfxR = %s\n\tr, e := %s\n\tif e != nil {\n\t\tcfxFallo(e.Error())\n\t\treturn\n\t}\n\tcfxR = %s\n", cero(resultado), llamada, ret(resultado, "r"))
+			}
+			b.WriteString("\treturn\n}\n")
+			capa = append(capa, b.String())
+			a.Funciones = append(a.Funciones, funcion{nombre, simbolo, ps, resultado.tipo, firma})
+		}
+	}
+	// Liberar los objetos.
+	tipos := []string{}
+	for t := range usados {
+		tipos = append(tipos, t)
+	}
+	sort.Strings(tipos)
+	for _, t := range tipos {
+		nombre := lib + "_" + t + "_liberar"
+		simbolo := "cfgo_" + nombre
+		capa = append(capa, fmt.Sprintf("//export %s\nfunc %s(h C.uintptr_t) {\n\tdefer cfxPanico()\n\tcgo.Handle(h).Delete()\n}\n", simbolo, simbolo))
+		a.Funciones = append(a.Funciones, funcion{nombre, simbolo, []param{{"yo", "objeto:" + t}}, "nulo", "liberar " + t})
+	}
+	codigo := strings.ReplaceAll(prologo, "IMPORT", importacion)
+	codigo = strings.ReplaceAll(codigo, "__LIB__error", "__"+lib+"__error")
+	codigo = strings.Replace(codigo, "var _ = p.CFX_NADA\n", "", 1)
+	if len(a.Funciones) == 0 {
+		codigo = strings.Replace(codigo, "\tp \""+importacion+"\"\n", "\t_ \""+importacion+"\"\n", 1)
+	}
+	codigo += "\n" + strings.Join(capa, "\n")
+	if err := os.WriteFile("cforge_capa.go", []byte(codigo), 0644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if a.Funciones == nil {
+		a.Funciones = []funcion{}
+	}
+	if a.Omitidas == nil {
+		a.Omitidas = []string{}
+	}
+	j, _ := json.MarshalIndent(a, "", "  ")
+	os.WriteFile("api.json", j, 0644)
+}

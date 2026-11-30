@@ -1,0 +1,64 @@
+// Lector de la API pública de un archivo de Zig para cforge bindgen (lo
+// ejecuta "zig run"). Escribe una línea por declaración:
+//   F dueño nombre tipo_param… -> tipo_resultado
+//   S nombre
+const std = @import("std");
+const L = @import("lib");
+
+// Tipos de los parámetros (Zig 0.14–0.15: "params"; 0.16+: "param_types").
+fn tipos_param(comptime info: anytype) []const ?type {
+    comptime {
+        if (@hasField(@TypeOf(info), "param_types")) return info.param_types;
+        var r: [info.params.len]?type = undefined;
+        for (info.params, 0..) |p, k| r[k] = p.type;
+        const fijo = r;
+        return &fijo;
+    }
+}
+
+fn funcion(comptime dueno: []const u8, comptime nombre: []const u8, comptime T: type) void {
+    const info = @typeInfo(T).@"fn";
+    std.debug.print("F {s} {s}", .{ dueno, nombre });
+    inline for (comptime tipos_param(info)) |p| {
+        if (p) |pt| {
+            std.debug.print("\t{s}", .{@typeName(pt)});
+        } else {
+            std.debug.print("\t?", .{});
+        }
+    }
+    if (info.return_type) |r| {
+        std.debug.print("\t-> {s}\n", .{@typeName(r)});
+    } else {
+        std.debug.print("\t-> ?\n", .{});
+    }
+}
+
+// Nombres de las declaraciones (Zig 0.14–0.15 usa "decls"; 0.16+ "decl_names").
+fn nombres(comptime T: type) []const []const u8 {
+    comptime {
+        const i = @typeInfo(T).@"struct";
+        if (@hasField(@TypeOf(i), "decl_names")) return i.decl_names;
+        var r: [i.decls.len][]const u8 = undefined;
+        for (i.decls, 0..) |d, k| r[k] = d.name;
+        const fijo = r;
+        return &fijo;
+    }
+}
+
+pub fn main() void {
+    inline for (comptime nombres(L)) |n| {
+        const v = @field(L, n);
+        const T = @TypeOf(v);
+        if (@typeInfo(T) == .@"fn") {
+            funcion("-", n, T);
+        } else if (T == type) {
+            if (@typeInfo(v) == .@"struct") {
+                std.debug.print("S {s}\t{s}\n", .{ n, @typeName(v) });
+                inline for (comptime nombres(v)) |m| {
+                    const w = @field(v, m);
+                    if (@typeInfo(@TypeOf(w)) == .@"fn") funcion(n, m, @TypeOf(w));
+                }
+            }
+        }
+    }
+}

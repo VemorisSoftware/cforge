@@ -1,0 +1,198 @@
+// stdlib/wasi.cfv — WASI (wasi_snapshot_preview1) para el intérprete de
+// WebAssembly de C-Forge (huesped): programas y bibliotecas compilados a
+// wasm32-wasi desde C, C++, Rust, Zig, Go (TinyGo) o AssemblyScript corren
+// dentro de un programa C-Forge.
+//
+//   importar "wasi"
+//   sea r = wasi_ejecutar(leer_archivo("hola.wasm"), {"args": ["hola", "x"]})
+//   mostrar(r["codigo"])                         // código de salida
+//
+//   sea inst = wasi_instanciar(leer_archivo("lib.wasm"), {})
+//   mostrar(huesped_llamar(inst, "sumar", [2, 3]))
+//
+// Soporta: argumentos, entorno, stdout/stderr (al programa o capturados en
+// "salida"), stdin desde opciones["entrada"], reloj, números aleatorios y
+// proc_exit. Sin acceso a archivos (no hay carpetas preabiertas: el módulo
+// queda en su caja). Lo demás responde ENOSYS.
+// En inglés: wasi_run, wasi_instantiate.
+
+importar "huesped"
+
+sea _WASI_EBADF = 8
+sea _WASI_ENOSYS = 52
+sea _WASI_ESPIPE = 70
+sea _WASI_ENOTCAPABLE = 76
+
+funcion _wasi_mem(ref) { retornar ref["inst"]["memoria"]["bytes"] }
+
+funcion _wasi_u32(ref, dir) {
+    retornar bytes_leer_entero(_wasi_mem(ref), dir, 4, 1)
+}
+
+funcion _wasi_poner32(ref, dir, v) { huesped_escribir(ref["inst"], dir, bytes_entero(v, 4, 1)) }
+funcion _wasi_poner64(ref, dir, v) { huesped_escribir(ref["inst"], dir, bytes_entero(v, 8, 1)) }
+
+// Escribe una lista de textos como argv/environ (punteros + bytes con ceros).
+funcion _wasi_lista(ref, lista, punteros, buf) {
+    sea p = buf
+    sea k = 0
+    para t en lista {
+        _wasi_poner32(ref, punteros + k * 4, p)
+        huesped_escribir(ref["inst"], p, t + char_de(0))
+        p = p + longitud(t) + 1
+        k = k + 1
+    }
+    retornar 0
+}
+
+funcion _wasi_tam(lista) {
+    sea n = 0
+    para t en lista { n = n + longitud(t) + 1 }
+    retornar n
+}
+
+funcion _wasi_funciones(ref, op) {
+    sea args = op["args"] ?? ["programa"]
+    sea entorno = []
+    para k en claves(op["entorno"] ?? {}) { entorno.agregar(k + "=" + op["entorno"][k]) }
+    sea entrada = {"t": "" + (op["entrada"] ?? ""), "p": 0}
+    sea capturar = op["capturar"] ?? falso
+    sea w = {}
+    w["args_sizes_get"] = funcion(pa, pb) {
+        _wasi_poner32(ref, pa, longitud(args))
+        _wasi_poner32(ref, pb, _wasi_tam(args))
+        retornar 0
+    }
+    w["args_get"] = funcion(pa, pb) { retornar _wasi_lista(ref, args, pa, pb) }
+    w["environ_sizes_get"] = funcion(pa, pb) {
+        _wasi_poner32(ref, pa, longitud(entorno))
+        _wasi_poner32(ref, pb, _wasi_tam(entorno))
+        retornar 0
+    }
+    w["environ_get"] = funcion(pa, pb) { retornar _wasi_lista(ref, entorno, pa, pb) }
+    w["fd_write"] = funcion(fd, iovs, n, pescritos) {
+        si (fd != 1 y fd != 2) { retornar _WASI_EBADF }
+        sea total = 0
+        sea partes = []
+        para k en lista_rango(0, n) {
+            sea base = _wasi_u32(ref, iovs + k * 8)
+            sea largo = _wasi_u32(ref, iovs + k * 8 + 4)
+            si (largo > 0) { partes.agregar(huesped_leer(ref["inst"], base, largo)) }
+            total = total + largo
+        }
+        sea t = unir(partes, "")
+        si (capturar) { ref[si(fd == 1, "salida", "errores")].agregar(t) } sino { escribir(t) }
+        _wasi_poner32(ref, pescritos, total)
+        retornar 0
+    }
+    w["fd_read"] = funcion(fd, iovs, n, pleidos) {
+        si (fd != 0) { retornar _WASI_EBADF }
+        sea total = 0
+        para k en lista_rango(0, n) {
+            sea base = _wasi_u32(ref, iovs + k * 8)
+            sea largo = _wasi_u32(ref, iovs + k * 8 + 4)
+            sea resto = longitud(entrada["t"]) - entrada["p"]
+            sea m = minimo(largo, resto)
+            si (m > 0) {
+                huesped_escribir(ref["inst"], base, subtexto(entrada["t"], entrada["p"], entrada["p"] + m))
+                entrada["p"] = entrada["p"] + m
+                total = total + m
+            }
+        }
+        _wasi_poner32(ref, pleidos, total)
+        retornar 0
+    }
+    w["fd_close"] = funcion(fd) { retornar 0 }
+    w["fd_seek"] = funcion(fd, desp, desde, pnuevo) { retornar _WASI_ESPIPE }
+    w["fd_sync"] = funcion(fd) { retornar 0 }
+    w["fd_fdstat_get"] = funcion(fd, p) {
+        si (fd > 2) { retornar _WASI_EBADF }
+        huesped_escribir(ref["inst"], p, bytes_entero(2, 1, 1) + bytes_entero(0, 1, 1) + bytes_entero(0, 2, 1) + bytes_entero(0, 4, 1) + bytes_entero(0 - 1, 8, 1) + bytes_entero(0 - 1, 8, 1))
+        retornar 0
+    }
+    w["fd_fdstat_set_flags"] = funcion(fd, f) { retornar 0 }
+    w["fd_prestat_get"] = funcion(fd, p) { retornar _WASI_EBADF }
+    w["fd_prestat_dir_name"] = funcion(fd, p, n) { retornar _WASI_EBADF }
+    w["fd_filestat_get"] = funcion(fd, p) { retornar _WASI_EBADF }
+    w["path_open"] = funcion(a, b, c, d, e, f, g, h, i) { retornar _WASI_ENOTCAPABLE }
+    w["path_filestat_get"] = funcion(a, b, c, d, e) { retornar _WASI_ENOTCAPABLE }
+    w["clock_res_get"] = funcion(id, p) {
+        _wasi_poner64(ref, p, 1000)
+        retornar 0
+    }
+    w["clock_time_get"] = funcion(id, precision, p) {
+        _wasi_poner64(ref, p, piso(reloj_ms()) * 1000000)
+        retornar 0
+    }
+    w["random_get"] = funcion(p, n) {
+        si (n > 0) { huesped_escribir(ref["inst"], p, bytes_aleatorios(n)) }
+        retornar 0
+    }
+    w["sched_yield"] = funcion() { retornar 0 }
+    w["proc_exit"] = funcion(codigo) {
+        ref["codigo"] = codigo
+        lanzar "__wasi_salida__"
+    }
+    retornar w
+}
+
+// Importaciones para el módulo: WASI y, para lo que no esté, ENOSYS.
+funcion _wasi_importaciones(m, ref, op) {
+    sea w = _wasi_funciones(ref, op)
+    sea imp = {}
+    para k en claves(op["importaciones"] ?? {}) { imp[k] = op["importaciones"][k] }
+    sea propias = imp["wasi_snapshot_preview1"] ?? {}
+    para k en claves(propias) { w[k] = propias[k] }
+    para i en m["importaciones"] {
+        si (i["clase"] == 0 y (i["modulo"] == "wasi_snapshot_preview1" o i["modulo"] == "wasi_unstable") y tiene_clave(w, i["nombre"]) == falso) {
+            sea n = longitud(m["tipos"][i["tipo"]]["params"])
+            si (n == 0) { w[i["nombre"]] = funcion() { retornar _WASI_ENOSYS } }
+            sino si (n == 1) { w[i["nombre"]] = funcion(a) { retornar _WASI_ENOSYS } }
+            sino si (n == 2) { w[i["nombre"]] = funcion(a, b) { retornar _WASI_ENOSYS } }
+            sino si (n == 3) { w[i["nombre"]] = funcion(a, b, c) { retornar _WASI_ENOSYS } }
+            sino si (n == 4) { w[i["nombre"]] = funcion(a, b, c, d) { retornar _WASI_ENOSYS } }
+            sino si (n == 5) { w[i["nombre"]] = funcion(a, b, c, d, e) { retornar _WASI_ENOSYS } }
+            sino si (n == 6) { w[i["nombre"]] = funcion(a, b, c, d, e, f) { retornar _WASI_ENOSYS } }
+            sino si (n == 7) { w[i["nombre"]] = funcion(a, b, c, d, e, f, g) { retornar _WASI_ENOSYS } }
+            sino si (n == 8) { w[i["nombre"]] = funcion(a, b, c, d, e, f, g, h) { retornar _WASI_ENOSYS } }
+            sino { w[i["nombre"]] = funcion(a, b, c, d, e, f, g, h, k) { retornar _WASI_ENOSYS } }
+        }
+    }
+    imp["wasi_snapshot_preview1"] = w
+    imp["wasi_unstable"] = w
+    retornar imp
+}
+
+/// Instancia un módulo con WASI (sin ejecutar _start). opciones: "args",
+/// "entorno" (mapa), "entrada" (stdin), "capturar" (verdadero: la salida va
+/// a inst["wasi"]["salida"]), "importaciones" (otras, como en huesped).
+funcion wasi_instanciar(datos, opciones) {
+    sea op = opciones ?? {}
+    sea m = datos
+    si (tipo(datos) == "texto") { m = huesped_modulo(datos) }
+    sea ref = {"inst": nulo, "codigo": nulo, "salida": [], "errores": []}
+    sea inst = huesped_instanciar(m, _wasi_importaciones(m, ref, op))
+    ref["inst"] = inst
+    inst["wasi"] = ref
+    // Reactores (bibliotecas): _initialize prepara el runtime de C/Rust.
+    si (tiene_clave(m["exportaciones"], "_initialize")) { huesped_llamar(inst, "_initialize", []) }
+    retornar inst
+}
+
+/// Ejecuta un programa WASI (_start). Devuelve {"codigo", "salida",
+/// "errores"} (estos dos con "capturar": verdadero).
+funcion wasi_ejecutar(datos, opciones) {
+    sea inst = wasi_instanciar(datos, opciones)
+    sea ref = inst["wasi"]
+    intentar {
+        huesped_llamar(inst, "_start", [])
+        si (ref["codigo"] == nulo) { ref["codigo"] = 0 }
+    } capturar (e) {
+        si (ref["codigo"] == nulo) { lanzar e }
+    }
+    retornar {"codigo": ref["codigo"], "salida": unir(ref["salida"], ""), "errores": unir(ref["errores"], ""), "instancia": inst}
+}
+
+// English names.
+funcion wasi_run(data, options) { retornar wasi_ejecutar(data, options) }
+funcion wasi_instantiate(data, options) { retornar wasi_instanciar(data, options) }

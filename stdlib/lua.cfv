@@ -1,0 +1,305 @@
+// stdlib/lua.cfv — Lua dentro de un programa C-Forge con la API C de Lua
+// (5.1–5.4 y LuaJIT). La biblioteca se carga al iniciar: $CFORGE_LUA o los
+// nombres habituales (liblua5.4.so, liblua.dylib, lua54.dll, libluajit…).
+//
+//   importar "lua"
+//   sea L = lua_nuevo()
+//   lua_ejecutar(L, "function doble(x) return x * 2 end")
+//   mostrar(lua_llamar(L, "doble", [21]))          // 42
+//   lua_fijar(L, "config", {"nombre": "forja", "n": [1, 2, 3]})
+//   mostrar(lua_ejecutar(L, "return config.nombre, #config.n"))  // [forja, 3]
+//   lua_cerrar(L)
+//
+// Valores: nulo ↔ nil, booleano, entero ↔ integer, número ↔ float, texto
+// ↔ string, lista ↔ tabla 1..n, mapa ↔ tabla. Una función devuelve nulo
+// (sin resultados), el valor (uno) o una lista (varios). Los errores de Lua
+// llegan como errores capturables ("lua: …").
+// En inglés: lua_new, lua_run, lua_call, lua_set, lua_get, lua_close.
+
+// Cualquier extern activa el enlazador dinámico (dlopen de liblua). La
+// declaración va dentro de una función que nunca se llama.
+funcion __lua_declaraciones() {
+    extern "libc" funcion __lua_enlace_dinamico(): entero como "getpid"
+}
+
+sea _LUA_NOMBRES = ["liblua5.4.so.0", "liblua5.4.so", "liblua.so.5.4", "liblua-5.4.so", "liblua54.so", "liblua.5.4.dylib", "liblua5.4.dylib", "lua54.dll", "lua5.4.dll",
+    "liblua.so", "liblua.dylib", "lua.dll", "liblua5.3.so.0", "liblua.so.5.3", "liblua.5.3.dylib", "lua53.dll", "libluajit-5.1.so.2", "libluajit-5.1.so", "libluajit-5.1.2.dylib", "libluajit-5.1.dylib", "lua51.dll",
+    "liblua5.1.so.0", "liblua.so.5.1"]
+
+sea _LUA_LIB = nulo
+
+funcion _lua_biblioteca() {
+    si (_LUA_LIB != nulo) { retornar _LUA_LIB }
+    sea cands = []
+    sea e = variable_entorno("CFORGE_LUA")
+    si (e != nulo y e != "") { cands.agregar(e) }
+    para n en _LUA_NOMBRES { cands.agregar(n) }
+    para n en cands {
+        sea h = c_biblioteca(n)
+        si (h != nulo) {
+            _LUA_LIB = {"h": h, "nombre": n, "f": {}}
+            retornar _LUA_LIB
+        }
+    }
+    lanzar "lua: no encontré la biblioteca de Lua (instala lua 5.4 o LuaJIT, o define CFORGE_LUA)"
+}
+
+funcion _lua_f(nombre) {
+    sea lib = _lua_biblioteca()
+    sea f = lib["f"][nombre] ?? nulo
+    si (f == nulo) {
+        f = c_simbolo(lib["h"], nombre)
+        si (f == nulo) { f = falso }
+        lib["f"][nombre] = f
+    }
+    si (f == falso) { retornar nulo }
+    retornar f
+}
+
+funcion _lua_req(nombre) {
+    sea f = _lua_f(nombre)
+    si (f == nulo) { lanzar "lua: la biblioteca no tiene " + nombre }
+    retornar f
+}
+
+// LUA_GLOBALSINDEX de Lua 5.1 y LuaJIT.
+sea _LUA_GLOBALES_51 = 0 - 10002
+
+// Serializa valores de Lua a un texto simple que C-Forge lee (sin perder
+// precisión en los float).
+sea _LUA_PRELUDIO = "local fmt, tp, pr = string.format, type, pairs\nlocal mt = math.type\nfunction __cforge_ser(...)\n  local out = {}\n  local function s(v, d)\n    local t = tp(v)\n    if t == 'nil' then out[#out+1] = 'n'\n    elseif t == 'boolean' then out[#out+1] = v and 't' or 'f'\n    elseif t == 'number' then\n      local ent = false\n      if mt then ent = mt(v) == 'integer' else ent = v % 1 == 0 and v > -9007199254740992 and v < 9007199254740992 end\n      if ent then out[#out+1] = 'i' .. fmt('%d', v) .. ';' else out[#out+1] = 'd' .. fmt('%.17g', v) .. ';' end\n    elseif t == 'string' then out[#out+1] = 's' .. #v .. ':' .. v\n    elseif t == 'table' then\n      if d > 64 then error('tabla demasiado profunda') end\n      local n, k, lista = #v, 0, true\n      for key in pr(v) do\n        k = k + 1\n        if tp(key) ~= 'number' or key < 1 or key > n or key % 1 ~= 0 then lista = false end\n      end\n      if lista and k == n then\n        out[#out+1] = 'l' .. n .. ';'\n        for i = 1, n do s(v[i], d + 1) end\n      else\n        out[#out+1] = 'm' .. k .. ';'\n        for key, val in pr(v) do s(tostring(key), d + 1) s(val, d + 1) end\n      end\n    else out[#out+1] = 's' .. #tostring(v) .. ':' .. tostring(v) end\n  end\n  local n = select('#', ...)\n  out[1] = 'l' .. n .. ';'\n  for i = 1, n do s((select(i, ...)), 0) end\n  return table.concat(out)\nend\n"
+
+/// Estado de Lua nuevo con las bibliotecas estándar abiertas.
+funcion lua_nuevo() {
+    sea p = c_llamar(_lua_req("luaL_newstate"))
+    si (p == 0) { lanzar "lua: luaL_newstate falló" }
+    c_llamar(_lua_req("luaL_openlibs"), p)
+    sea L = {"p": p, "lua": _lua_biblioteca()["nombre"]}
+    _lua_cargar(L, _LUA_PRELUDIO, "=cforge")
+    _lua_pcall(L, 0, 0)
+    retornar L
+}
+
+/// Cierra el estado.
+funcion lua_cerrar(L) {
+    si (L["p"] != nulo) { c_llamar(_lua_req("lua_close"), L["p"]) }
+    L["p"] = nulo
+    retornar nulo
+}
+
+funcion _lua_p(L) {
+    si (tipo(L) != "mapa" o (L["p"] ?? nulo) == nulo) { lanzar "lua: estado cerrado o inválido" }
+    retornar L["p"]
+}
+
+funcion _lua_tope(L) { retornar c_i32(c_llamar(_lua_req("lua_gettop"), _lua_p(L))) }
+funcion _lua_fijar_tope(L, n) { c_llamar(_lua_req("lua_settop"), _lua_p(L), n) }
+
+// Texto en el índice idx (copia, admite ceros).
+funcion _lua_texto(L, idx) {
+    sea len = c_reservar(8)
+    sea q = c_llamar(_lua_req("lua_tolstring"), _lua_p(L), idx, len)
+    sea n = c_leer64(len, 0)
+    c_liberar(len)
+    si (q == 0) { retornar "" }
+    retornar c_bytes(q, n)
+}
+
+funcion _lua_cargar(L, codigo, nombre) {
+    sea f = _lua_f("luaL_loadbufferx")
+    sea r = 0
+    sea t = "" + codigo
+    si (f != nulo) { r = c_llamar(f, _lua_p(L), t, longitud(t), nombre, nulo) } sino { r = c_llamar(_lua_req("luaL_loadbuffer"), _lua_p(L), t, longitud(t), nombre) }
+    si (c_i32(r) != 0) {
+        sea m = _lua_texto(L, 0 - 1)
+        _lua_fijar_tope(L, 0 - 2)
+        lanzar "lua: " + m
+    }
+}
+
+// lua_pcall (5.1) o lua_pcallk (5.2+); deja los resultados en la pila.
+funcion _lua_pcall(L, nargs, nres) {
+    sea k = _lua_f("lua_pcallk")
+    sea r = 0
+    si (k != nulo) { r = c_llamar(k, _lua_p(L), nargs, nres, 0, 0, 0) } sino { r = c_llamar(_lua_req("lua_pcall"), _lua_p(L), nargs, nres, 0) }
+    si (c_i32(r) != 0) {
+        sea m = _lua_texto(L, 0 - 1)
+        _lua_fijar_tope(L, 0 - 2)
+        lanzar "lua: " + m
+    }
+}
+
+funcion _lua_global(L, nombre) {
+    sea g = _lua_f("lua_getglobal")
+    si (g != nulo) { c_llamar(g, _lua_p(L), "" + nombre) } sino { c_llamar(_lua_req("lua_getfield"), _lua_p(L), _LUA_GLOBALES_51, "" + nombre) }
+}
+
+funcion _lua_fijar_global(L, nombre) {
+    sea g = _lua_f("lua_setglobal")
+    si (g != nulo) { c_llamar(g, _lua_p(L), "" + nombre) } sino { c_llamar(_lua_req("lua_setfield"), _lua_p(L), _LUA_GLOBALES_51, "" + nombre) }
+}
+
+// Apila un valor de C-Forge.
+funcion _lua_apilar(L, v, prof) {
+    si (prof > 64) { lanzar "lua: valor demasiado profundo" }
+    sea p = _lua_p(L)
+    sea t = tipo(v)
+    si (v == nulo) { c_llamar(_lua_req("lua_pushnil"), p) retornar nulo }
+    si (t == "booleano") { c_llamar(_lua_req("lua_pushboolean"), p, si(v, 1, 0)) retornar nulo }
+    si (t == "entero" o t == "largo") { c_llamar(_lua_req("lua_pushinteger"), p, v) retornar nulo }
+    si (t == "numero" o t == "decimal") {
+        sea s = numero_preciso(v)
+        sea f = _lua_f("lua_stringtonumber")
+        si (f != nulo) {
+            si (c_llamar(f, p, s) == 0) { c_llamar(_lua_req("lua_pushnil"), p) }
+        } sino {
+            _lua_cargar(L, "return " + s, "=cforge")
+            _lua_pcall(L, 0, 1)
+        }
+        retornar nulo
+    }
+    si (t == "texto") { c_llamar(_lua_req("lua_pushlstring"), p, v, longitud(v)) retornar nulo }
+    si (t == "lista") {
+        c_llamar(_lua_req("lua_createtable"), p, longitud(v), 0)
+        sea i = 1
+        para x en v {
+            _lua_apilar(L, x, prof + 1)
+            c_llamar(_lua_req("lua_rawseti"), p, 0 - 2, i)
+            i = i + 1
+        }
+        retornar nulo
+    }
+    si (t == "mapa") {
+        c_llamar(_lua_req("lua_createtable"), p, 0, longitud(claves(v)))
+        para k en claves(v) {
+            _lua_apilar(L, v[k], prof + 1)
+            c_llamar(_lua_req("lua_setfield"), p, 0 - 2, "" + k)
+        }
+        retornar nulo
+    }
+    // Otros (funciones, objetos): como texto.
+    sea s = "" + v
+    c_llamar(_lua_req("lua_pushlstring"), p, s, longitud(s))
+    retornar nulo
+}
+
+// Lee el texto de __cforge_ser.
+funcion _lua_leer(st) {
+    sea t = st["t"]
+    sea c = subtexto(t, st["i"], st["i"] + 1)
+    st["i"] = st["i"] + 1
+    si (c == "n") { retornar nulo }
+    si (c == "t") { retornar verdadero }
+    si (c == "f") { retornar falso }
+    si (c == "i" o c == "d" o c == "l" o c == "m") {
+        sea fin = texto_indice_desde(t, ";", st["i"])
+        sea num = subtexto(t, st["i"], fin)
+        st["i"] = fin + 1
+        si (c == "i") { retornar a_numero(num) }
+        si (c == "d") {
+            si (num == "inf") { retornar 1e308 * 10 }
+            si (num == "-inf") { retornar 0 - 1e308 * 10 }
+            si (num == "nan" o num == "-nan") { retornar (1e308 * 10) - (1e308 * 10) }
+            sea x = a_numero(num)
+            retornar x
+        }
+        sea n = a_numero(num)
+        si (c == "l") {
+            sea r = []
+            para k en lista_rango(0, n) { r.agregar(_lua_leer(st)) }
+            retornar r
+        }
+        sea m = {}
+        para k en lista_rango(0, n) {
+            sea clave = _lua_leer(st)
+            m[clave] = _lua_leer(st)
+        }
+        retornar m
+    }
+    si (c == "s") {
+        sea dos = texto_indice_desde(t, ":", st["i"])
+        sea n = a_numero(subtexto(t, st["i"], dos))
+        sea r = subtexto(t, dos + 1, dos + 1 + n)
+        st["i"] = dos + 1 + n
+        retornar r
+    }
+    lanzar "lua: respuesta ilegible"
+}
+
+funcion _lua_convertir(L, base) {
+    sea n = _lua_tope(L) - base
+    si (n <= 0) {
+        _lua_fijar_tope(L, base)
+        retornar nulo
+    }
+    // __cforge_ser(resultados…) sin mover la pila: se copian encima.
+    _lua_global(L, "__cforge_ser")
+    para k en lista_rango(1, n + 1) { c_llamar(_lua_req("lua_pushvalue"), _lua_p(L), base + k) }
+    _lua_pcall(L, n, 1)
+    sea texto = _lua_texto(L, 0 - 1)
+    _lua_fijar_tope(L, base)
+    sea vals = _lua_leer({"t": texto, "i": 0})
+    si (longitud(vals) == 1) { retornar vals[0] }
+    retornar vals
+}
+
+/// Ejecuta código Lua; devuelve lo que retorne (nulo, un valor o una lista).
+funcion lua_ejecutar(L, codigo) {
+    sea base = _lua_tope(L)
+    _lua_cargar(L, codigo, "=cforge")
+    _lua_pcall(L, 0, 0 - 1)
+    retornar _lua_convertir(L, base)
+}
+
+/// Ejecuta un archivo .lua.
+funcion lua_archivo(L, ruta) {
+    si (existe_archivo(ruta) == falso) { lanzar "lua: no existe " + ruta }
+    sea base = _lua_tope(L)
+    _lua_cargar(L, leer_archivo(ruta), "@" + ruta)
+    _lua_pcall(L, 0, 0 - 1)
+    retornar _lua_convertir(L, base)
+}
+
+/// Llama a la función global (o "tabla.campo") con una lista de argumentos.
+funcion lua_llamar(L, nombre, args) {
+    sea base = _lua_tope(L)
+    si (texto_contiene("" + nombre, ".") o texto_contiene("" + nombre, ":")) {
+        _lua_cargar(L, "return " + texto_reemplazar("" + nombre, ":", "."), "=cforge")
+        _lua_pcall(L, 0, 1)
+    } sino { _lua_global(L, nombre) }
+    si (c_i32(c_llamar(_lua_req("lua_type"), _lua_p(L), 0 - 1)) != 6) {
+        _lua_fijar_tope(L, base)
+        lanzar "lua: " + nombre + " no es una función"
+    }
+    sea a = args ?? []
+    si (tipo(a) != "lista") { a = [a] }
+    para v en a { _lua_apilar(L, v, 0) }
+    _lua_pcall(L, longitud(a), 0 - 1)
+    retornar _lua_convertir(L, base)
+}
+
+/// Fija una variable global de Lua.
+funcion lua_fijar(L, nombre, valor) {
+    _lua_apilar(L, valor, 0)
+    _lua_fijar_global(L, nombre)
+    retornar nulo
+}
+
+/// Valor de una variable global de Lua.
+funcion lua_obtener(L, nombre) {
+    sea base = _lua_tope(L)
+    _lua_global(L, nombre)
+    retornar _lua_convertir(L, base)
+}
+
+/// Versión de la biblioteca cargada (p. ej. "Lua 5.4").
+funcion lua_version(L) { retornar lua_obtener(L, "_VERSION") }
+
+// English names.
+funcion lua_new() { retornar lua_nuevo() }
+funcion lua_run(L, code) { retornar lua_ejecutar(L, code) }
+funcion lua_run_file(L, path) { retornar lua_archivo(L, path) }
+funcion lua_call(L, name, args) { retornar lua_llamar(L, name, args) }
+funcion lua_set(L, name, value) { retornar lua_fijar(L, name, value) }
+funcion lua_get(L, name) { retornar lua_obtener(L, name) }
+funcion lua_close(L) { retornar lua_cerrar(L) }

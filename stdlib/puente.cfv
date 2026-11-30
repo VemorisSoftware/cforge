@@ -26,6 +26,8 @@
 
 importar "sistema"
 importar "json"
+importar "huesped"
+importar "base64"
 
 // ---------- utilidades ----------
 
@@ -891,6 +893,364 @@ funcion _ptn_rs_funcion(ctx, e, lib, vistos) {
 
 sea _PTN_RS_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\n#![allow(unused, clippy::all)]\nuse std::ffi::{c_char, c_void, CStr, CString};\nuse std::cell::RefCell;\nthread_local! { static CFX_ERR: RefCell<String> = RefCell::new(String::new()); static CFX_RET: RefCell<CString> = RefCell::new(CString::default()); static CFX_E: RefCell<CString> = RefCell::new(CString::default()); }\n#[no_mangle] pub extern \"C\" fn __LIB__error() -> *const c_char { let e = CFX_ERR.with(|x| std::mem::take(&mut *x.borrow_mut())); CFX_E.with(|x| { *x.borrow_mut() = CString::new(e.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_str<'a>(p: *const c_char) -> &'a str { if p.is_null() { \"\" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(\"\") } }\nfn cfx_rtex(s: &str) -> *const c_char { CFX_RET.with(|x| { *x.borrow_mut() = CString::new(s.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_vnum<T: std::str::FromStr + Default>(p: *const c_char) -> Vec<T> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split(',').map(|x| x.parse::<f64>().ok().and_then(|f| { let t = if f.fract() == 0.0 { format!(\"{}\", f as i128) } else { format!(\"{}\", f) }; t.parse::<T>().ok() }).unwrap_or_default()).collect() }\nfn cfx_vtex(p: *const c_char) -> Vec<String> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split('\\u{1f}').map(|x| x.to_string()).collect() }\nfn cfx_rvnum(v: Vec<f64>) -> *const c_char { cfx_rtex(&v.iter().map(|x| format!(\"{:?}\", x)).collect::<Vec<_>>().join(\",\")) }\nfn cfx_rvtex(v: Vec<String>) -> *const c_char { cfx_rtex(&v.join(\"\\u{1f}\")) }\nfn cfx_run<R, F: FnOnce() -> Result<R, String>>(f: F) -> Option<R> { static H: std::sync::Once = std::sync::Once::new(); H.call_once(|| std::panic::set_hook(Box::new(|_| {}))); match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) { Ok(Ok(v)) => Some(v), Ok(Err(e)) => { CFX_ERR.with(|x| *x.borrow_mut() = e); None } Err(p) => { let m = if let Some(s) = p.downcast_ref::<&str>() { s.to_string() } else if let Some(s) = p.downcast_ref::<String>() { s.clone() } else { \"pánico\".to_string() }; CFX_ERR.with(|x| *x.borrow_mut() = format!(\"pánico: {}\", m)); None } } }\nstruct CfxW<'a, T>(&'a T);\ntrait CfxDisplay { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Display> CfxDisplay for &&CfxW<'_, T> { fn cfx(&self) -> String { self.0.to_string() } }\ntrait CfxDebug { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Debug> CfxDebug for &CfxW<'_, T> { fn cfx(&self) -> String { format!(\"{:?}\", self.0) } }\ntrait CfxNada { fn cfx(&self) -> String; }\nimpl<T> CfxNada for CfxW<'_, T> { fn cfx(&self) -> String { \"error\".to_string() } }\nmacro_rules! cfx_msg { ($e:expr) => {{ let e = $e; (&&&CfxW(&e)).cfx() }} }\n"
 
+// ---------- Go ----------
+
+sea _PTN_STDLIB = nulo
+
+/// Carpeta de la biblioteca estándar (la fija `cforge bindgen`).
+funcion puente_stdlib(ruta) { _PTN_STDLIB = ruta }
+
+funcion _ptn_archivo_stdlib(nombre) {
+    sea cands = []
+    si (_PTN_STDLIB != nulo) { cands.agregar(_PTN_STDLIB) }
+    sea e = variable_entorno("CFORGE_STDLIB")
+    si (e != nulo y e != "") { cands.agregar(e) }
+    cands.agregar("stdlib")
+    para d en cands {
+        si (existe_archivo(d + "/" + nombre)) { retornar d + "/" + nombre }
+    }
+    lanzar "puente: no se encontró " + nombre + " en la biblioteca estándar (usa CFORGE_STDLIB)"
+}
+
+funcion _ptn_go_nombre(spec) {
+    sea s = spec
+    si (texto_contiene(s, "@")) { s = texto_dividir(s, "@")[0] }
+    mientras (texto_termina_con(s, "/")) { s = subtexto(s, 0, longitud(s) - 1) }
+    sea n = subtexto(s, _ptn_ultimo(s, "/") + 1, longitud(s))
+    retornar texto_reemplazar(texto_reemplazar(n, "-", "_"), ".", "_")
+}
+
+funcion _ptn_go_modulo(gomod) {
+    para l0 en texto_dividir(gomod, "\n") {
+        sea l = texto_recortar(l0)
+        si (texto_empieza_con(l, "module ")) { retornar texto_recortar(texto_reemplazar(subtexto(l, 7, longitud(l)), "\"", "")) }
+    }
+    lanzar "puente: go.mod sin línea module"
+}
+
+/// Genera el módulo para un paquete de Go: "github.com/x/y@v1.2.3", un
+/// paquete de la biblioteca estándar ("strings") o la ruta de un módulo
+/// local con go.mod. Compila una capa cgo con -buildmode=c-shared.
+/// opciones: "lib" (prefijo de las funciones), "salida".
+funcion puente_go(spec, opciones) {
+    sea op = opciones ?? {}
+    sea lib = op["lib"] ?? _ptn_go_nombre(spec)
+    sea dest = puente_directorio() + "/go_" + lib
+    sistema_comando("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest + "/gen"))
+    sea gomod = "module cforge_capa_" + lib + "\n\ngo 1.21\n"
+    sea importacion = spec
+    sea local = texto_empieza_con(spec, ".") o texto_empieza_con(spec, "/") o existe_archivo(spec + "/go.mod")
+    si (local) {
+        sea ruta = _ptn_absoluta(spec)
+        si (existe_archivo(ruta + "/go.mod") == falso) { lanzar "puente: no hay go.mod en " + spec }
+        importacion = _ptn_go_modulo(leer_archivo(ruta + "/go.mod"))
+        gomod = gomod + "\nrequire " + importacion + " v0.0.0\nreplace " + importacion + " => " + ruta + "\n"
+    } sino si (texto_contiene(spec, "@")) {
+        importacion = texto_dividir(spec, "@")[0]
+    }
+    escribir_archivo(dest + "/go.mod", gomod)
+    sea env = "cd " + _ptn_comillas(dest) + " && GOFLAGS=-mod=mod "
+    si (local == falso y texto_contiene(importacion, ".")) {
+        sea g = _ptn_ejecutar(env + "go get " + _ptn_comillas(spec))
+        si (g["codigo"] != 0) { lanzar "puente: go get " + spec + " falló:\n" + g["salida"] }
+    }
+    sea dl = _ptn_ejecutar(env + "go list -f '{{.Dir}}' " + _ptn_comillas(importacion))
+    si (dl["codigo"] != 0) { lanzar "puente: go no encuentra " + importacion + ":\n" + dl["salida"] }
+    sea dir = texto_recortar(dl["salida"])
+    // 1. Generador (go/parser): escribe cforge_capa.go y api.json.
+    sistema_comando("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_go.txt")) + " " + _ptn_comillas(dest + "/gen/gen.go"))
+    sea r = _ptn_ejecutar(env + "go run ./gen " + _ptn_comillas(dir) + " " + _ptn_comillas(importacion) + " " + _ptn_comillas(lib))
+    si (r["codigo"] != 0) { lanzar "puente: no se pudo leer el paquete " + importacion + ":\n" + r["salida"] }
+    sistema_comando("rm -rf " + _ptn_comillas(dest + "/gen"))
+    sea a = json_parsear(leer_archivo(dest + "/api.json"))
+    // 2. Biblioteca compartida.
+    sea so = dest + "/lib" + lib + "_cforge" + _ptn_ext_dinamica()
+    sea b = _ptn_ejecutar(env + "CGO_ENABLED=1 go build -buildmode=c-shared -o " + _ptn_comillas(so) + " .")
+    si (b["codigo"] != 0) { lanzar "puente: no se pudo compilar la capa de Go:\n" + b["salida"] }
+    sea api = {"lib": lib, "so": so, "origen": "go:" + spec, "lenguaje": "Go", "funciones": a["funciones"], "omitidas": a["omitidas"]}
+    sea modulo = _ptn_modulo(api)
+    sea ruta = puente_directorio() + "/go_" + lib + ".cfv"
+    escribir_archivo(ruta, modulo)
+    si ((op["salida"] ?? nulo) != nulo) { escribir_archivo(op["salida"], modulo) }
+    retornar {"modulo": modulo, "ruta": ruta, "so": so, "funciones": longitud(a["funciones"]), "omitidas": a["omitidas"]}
+}
+
+funcion _ptn_ext_dinamica() {
+    sea so = sistema_comando("uname -s") ?? ""
+    si (texto_contiene(so, "Darwin")) { retornar ".dylib" }
+    si (texto_contiene(so, "MINGW") o texto_contiene(so, "MSYS") o texto_contiene(so, "CYGWIN")) { retornar ".dll" }
+    retornar ".so"
+}
+
+// ---------- Zig ----------
+
+sea _PTN_ZIG_ENTEROS = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "c_int", "c_uint", "c_long", "c_ulong", "c_short", "c_ushort", "c_longlong", "c_ulonglong", "comptime_int"]
+
+// Tipo de Zig (texto de @typeName) → {"tipo", "c", "forma", "zig"} o nulo.
+funcion _ptn_zig_tipo(t, structs) {
+    si (lista_contiene(_PTN_ZIG_ENTEROS, t)) { retornar {"tipo": "largo", "c": "i64", "forma": "int", "zig": t} }
+    si (t == "f32" o t == "f64" o t == "c_longdouble" o t == "f16") { retornar {"tipo": "numero", "c": "f64", "forma": "float", "zig": t} }
+    si (t == "bool") { retornar {"tipo": "booleano", "c": "bool", "forma": "bool", "zig": t} }
+    si (t == "void") { retornar {"tipo": "nulo", "c": "void", "forma": "void"} }
+    si (t == "mem.Allocator") { retornar {"tipo": "asignador", "forma": "alloc"} }
+    si (t == "[]const u8" o t == "[]u8" o t == "[:0]const u8" o t == "[:0]u8") { retornar {"tipo": "texto", "c": "?[*:0]const u8", "forma": "str", "mut": t == "[]u8" o t == "[:0]u8", "zig": t} }
+    si (texto_empieza_con(t, "[]")) {
+        sea mut = texto_empieza_con(t, "[]const ") == falso
+        sea e = si(mut, subtexto(t, 2, longitud(t)), subtexto(t, 8, longitud(t)))
+        si (lista_contiene(_PTN_ZIG_ENTEROS, e) o e == "f32" o e == "f64") { retornar {"tipo": "lista_num", "c": "?[*:0]const u8", "forma": "lnum", "mut": mut, "zig": e} }
+        si (e == "[]const u8" o e == "[]u8") { retornar {"tipo": "lista_texto", "c": "?[*:0]const u8", "forma": "ltex", "mut": mut, "zig": e} }
+        retornar nulo
+    }
+    para k en claves(structs) {
+        sea completo = structs[k]
+        si (t == completo) { retornar {"tipo": "objeto:" + k, "c": "usize", "forma": "objval", "zig": "L." + k} }
+        si (t == "*" + completo o t == "*const " + completo) { retornar {"tipo": "objeto:" + k, "c": "usize", "forma": "objptr", "zig": "L." + k} }
+    }
+    retornar nulo
+}
+
+funcion _ptn_zig_defecto(f) {
+    si (f["c"] == "void") { retornar "" }
+    si (f["c"] == "bool") { retornar "false" }
+    si (f["c"] == "f64") { retornar "0" }
+    si (f["c"] == "?[*:0]const u8") { retornar "\"\"" }
+    retornar "0"
+}
+
+// Una función de la API → {"api", "zig"} o el motivo de omitirla.
+funcion _ptn_zig_funcion(lib, dueno, nombre, params, ret, structs) {
+    sea firma = "fn " + si(dueno == "-", "", dueno + ".") + nombre + "(" + unir(params, ", ") + ") " + ret
+    sea err = falso
+    sea rt = ret
+    si (texto_contiene(rt, "!")) {
+        err = verdadero
+        rt = subtexto(rt, _ptn_ultimo(rt, "!") + 1, longitud(rt))
+    }
+    sea fr = _ptn_zig_tipo(rt, structs)
+    si (fr == nulo o fr["forma"] == "alloc") { retornar firma + " (resultado " + rt + ")" }
+    sea simbolo = "cfzig_" + lib + "_" + si(dueno == "-", "", dueno + "_") + nombre
+    sea ps = []
+    sea cps = []
+    sea pre = []
+    sea args = []
+    sea defecto = _ptn_zig_defecto(fr)
+    sea i = 0
+    para t en params {
+        sea f = _ptn_zig_tipo(t, structs)
+        si (f == nulo) { retornar firma + " (parámetro " + t + ")" }
+        si (f["forma"] == "alloc") { args.agregar("A") } sino {
+            si (f["mut"] ?? falso) { retornar firma + " (parámetro mutable " + t + ")" }
+            sea a = "a" + i
+            ps.agregar({"nombre": si(dueno != "-" y i == 0, "yo", ""), "tipo": f["tipo"]})
+            cps.agregar(a + ": " + f["c"])
+            sea x = "x" + i
+            sea forma = f["forma"]
+            si (forma == "int") { pre.agregar("    const " + x + " = std.math.cast(" + f["zig"] + ", " + a + ") orelse { cfxFallo(\"entero fuera de rango\"); return " + defecto + "; };") }
+            sino si (forma == "float") { pre.agregar("    const " + x + ": " + f["zig"] + " = @floatCast(" + a + ");") }
+            sino si (forma == "bool") { pre.agregar("    const " + x + " = " + a + ";") }
+            sino si (forma == "str") { pre.agregar("    const " + x + " = cfxStr(" + a + ");") }
+            sino si (forma == "lnum") { pre.agregar("    const " + x + " = cfxVnum(" + f["zig"] + ", " + a + ") orelse { cfxFallo(\"sin memoria\"); return " + defecto + "; };\n    defer A.free(" + x + ");") }
+            sino si (forma == "ltex") { pre.agregar("    const " + x + " = cfxVtex(" + a + ") orelse { cfxFallo(\"sin memoria\"); return " + defecto + "; };\n    defer A.free(" + x + ");") }
+            sino {
+                pre.agregar("    if (" + a + " == 0) { cfxFallo(\"objeto nulo\"); return " + defecto + "; }")
+                pre.agregar("    const " + x + ": *" + f["zig"] + " = @ptrFromInt(" + a + ");")
+                si (forma == "objval") { x = x + ".*" }
+            }
+            args.agregar(x)
+        }
+        i = i + 1
+    }
+    sea llamada = "L." + si(dueno == "-", "", dueno + ".") + nombre + "(" + unir(args, ", ") + ")"
+    si (err) { llamada = llamada + " catch |e| { cfxFallo(@errorName(e)); return " + defecto + "; }" }
+    sea cuerpo = []
+    sea forma = fr["forma"]
+    si (forma == "void") { cuerpo.agregar("    " + llamada + ";") } sino {
+        cuerpo.agregar("    const r = " + llamada + ";")
+        si (forma == "int") { cuerpo.agregar("    return std.math.cast(i64, r) orelse { cfxFallo(\"entero fuera de rango\"); return 0; };") }
+        sino si (forma == "float") { cuerpo.agregar("    return @floatCast(r);") }
+        sino si (forma == "bool") { cuerpo.agregar("    return r;") }
+        sino si (forma == "str") { cuerpo.agregar("    return cfxRtex(r);") }
+        sino si (forma == "lnum") { cuerpo.agregar("    return cfxRvnum(" + fr["zig"] + ", r);") }
+        sino si (forma == "ltex") { cuerpo.agregar("    return cfxRvtex(r);") }
+        sino si (forma == "objptr") { cuerpo.agregar("    return @intFromPtr(r);") }
+        sino {
+            cuerpo.agregar("    const p = A.create(" + fr["zig"] + ") catch { cfxFallo(\"sin memoria\"); return 0; };")
+            cuerpo.agregar("    p.* = r;")
+            cuerpo.agregar("    return @intFromPtr(p);")
+        }
+    }
+    sea cret = si(fr["c"] == "?[*:0]const u8", "[*:0]const u8", fr["c"])
+    sea zig = "export fn " + simbolo + "(" + unir(cps, ", ") + ") " + cret + " {\n" + unir(pre, "\n") + si(longitud(pre) > 0, "\n", "") + unir(cuerpo, "\n") + "\n}\n"
+    sea nom = lib + "_" + si(dueno == "-", "", dueno + "_") + nombre
+    retornar {"api": {"nombre": nom, "simbolo": simbolo, "params": ps, "ret": fr["tipo"], "firma": firma}, "zig": zig}
+}
+
+sea _PTN_ZIG_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\nconst std = @import(\"std\");\nconst L = @import(\"lib\");\nconst A = std.heap.c_allocator;\nvar cfx_err: ?[:0]u8 = null;\nvar cfx_e: ?[:0]u8 = null;\nvar cfx_ret: ?[:0]u8 = null;\nfn cfxDup(m: []const u8) ?[:0]u8 {\n    const b = A.alloc(u8, m.len + 1) catch return null;\n    @memcpy(b[0..m.len], m);\n    b[m.len] = 0;\n    return b[0..m.len :0];\n}\nfn cfxFallo(m: []const u8) void {\n    if (cfx_err) |x| A.free(x);\n    cfx_err = cfxDup(m);\n}\nexport fn __LIB__error() [*:0]const u8 {\n    if (cfx_e) |x| A.free(x);\n    cfx_e = cfx_err;\n    cfx_err = null;\n    return if (cfx_e) |x| x.ptr else \"\";\n}\nfn cfxStr(p: ?[*:0]const u8) []const u8 {\n    return if (p) |q| std.mem.span(q) else \"\";\n}\nfn cfxRtex(s: []const u8) [*:0]const u8 {\n    if (cfx_ret) |x| A.free(x);\n    cfx_ret = cfxDup(s);\n    return if (cfx_ret) |x| x.ptr else \"\";\n}\nfn cfxCuenta(s: []const u8, c: u8) usize {\n    var n: usize = 1;\n    for (s) |b| {\n        if (b == c) n += 1;\n    }\n    return n;\n}\nfn cfxVnum(comptime T: type, p: ?[*:0]const u8) ?[]T {\n    const s = cfxStr(p);\n    if (s.len == 0) return A.alloc(T, 0) catch null;\n    const r = A.alloc(T, cfxCuenta(s, ',')) catch return null;\n    var it = std.mem.splitScalar(u8, s, ',');\n    var i: usize = 0;\n    while (it.next()) |x| : (i += 1) {\n        const f = std.fmt.parseFloat(f64, x) catch 0;\n        r[i] = if (@typeInfo(T) == .float) @floatCast(f) else (std.math.cast(T, @as(i128, @intFromFloat(@trunc(f)))) orelse 0);\n    }\n    return r;\n}\nfn cfxVtex(p: ?[*:0]const u8) ?[][]const u8 {\n    const s = cfxStr(p);\n    if (s.len == 0) return A.alloc([]const u8, 0) catch null;\n    const r = A.alloc([]const u8, cfxCuenta(s, 31)) catch return null;\n    var it = std.mem.splitScalar(u8, s, 31);\n    var i: usize = 0;\n    while (it.next()) |x| : (i += 1) r[i] = x;\n    return r;\n}\nfn cfxRvnum(comptime T: type, v: []const T) [*:0]const u8 {\n    const b = A.alloc(u8, v.len * 40 + 1) catch return \"\";\n    defer A.free(b);\n    var n: usize = 0;\n    for (v, 0..) |x, i| {\n        if (i > 0) {\n            b[n] = ',';\n            n += 1;\n        }\n        const t = (if (@typeInfo(T) == .float) std.fmt.bufPrint(b[n..], \"{d}\", .{@as(f64, @floatCast(x))}) else std.fmt.bufPrint(b[n..], \"{d}\", .{x})) catch return \"\";\n        n += t.len;\n    }\n    return cfxRtex(b[0..n]);\n}\nfn cfxRvtex(v: []const []const u8) [*:0]const u8 {\n    var total: usize = 0;\n    for (v) |x| total += x.len + 1;\n    const b = A.alloc(u8, total + 1) catch return \"\";\n    defer A.free(b);\n    var n: usize = 0;\n    for (v, 0..) |x, i| {\n        if (i > 0) {\n            b[n] = 31;\n            n += 1;\n        }\n        @memcpy(b[n .. n + x.len], x);\n        n += x.len;\n    }\n    return cfxRtex(b[0..n]);\n}\n"
+
+/// Genera el módulo para un archivo de Zig (zig:ruta/archivo.zig): sus
+/// funciones públicas y las de sus structs públicos. Necesita zig 0.14+.
+/// opciones: "lib" (prefijo de las funciones), "salida".
+funcion puente_zig(spec, opciones) {
+    sea op = opciones ?? {}
+    sea ruta = _ptn_absoluta(spec)
+    si (existe_archivo(ruta) == falso) { lanzar "puente: no existe " + spec }
+    sea base = subtexto(ruta, _ptn_ultimo(ruta, "/") + 1, longitud(ruta))
+    si (texto_termina_con(base, ".txt")) { base = subtexto(base, 0, longitud(base) - 4) }
+    si (texto_termina_con(base, ".zig")) { base = subtexto(base, 0, longitud(base) - 4) }
+    sea lib = op["lib"] ?? texto_reemplazar(texto_reemplazar(base, "-", "_"), ".", "_")
+    sea dest = puente_directorio() + "/zig_" + lib
+    sistema_comando("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest))
+    sea fuente = dest + "/" + base + ".zig"
+    sistema_comando("cp " + _ptn_comillas(ruta) + " " + _ptn_comillas(fuente))
+    // 1. API pública con @typeInfo.
+    sistema_comando("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_zig.txt")) + " " + _ptn_comillas(dest + "/api.zig"))
+    sea cd = "cd " + _ptn_comillas(dest) + " && "
+    sea r = _ptn_ejecutar(cd + "zig run --dep lib -Mroot=api.zig -Mlib=" + _ptn_comillas(fuente))
+    si (r["codigo"] != 0) { lanzar "puente: zig no pudo leer " + spec + ":\n" + r["salida"] }
+    eliminar_archivo(dest + "/api.zig")
+    sea structs = {}
+    sea lineas = []
+    para l en texto_dividir(r["salida"], "\n") {
+        si (texto_empieza_con(l, "S ")) {
+            sea p = texto_dividir(subtexto(l, 2, longitud(l)), "\t")
+            structs[p[0]] = p[1]
+        } sino si (texto_empieza_con(l, "F ")) { lineas.agregar(l) }
+    }
+    sea funciones = []
+    sea omitidas = []
+    sea capa = []
+    sea usados = {}
+    para l en lineas {
+        sea partes = texto_dividir(subtexto(l, 2, longitud(l)), "\t")
+        sea cab = texto_dividir(partes[0], " ")
+        sea params = []
+        sea ret = "?"
+        para k en lista_rango(1, longitud(partes)) {
+            si (texto_empieza_con(partes[k], "-> ")) { ret = subtexto(partes[k], 3, longitud(partes[k])) } sino { params.agregar(partes[k]) }
+        }
+        sea f = _ptn_zig_funcion(lib, cab[0], cab[1], params, ret, structs)
+        si (tipo(f) == "texto") { omitidas.agregar(f) } sino {
+            funciones.agregar(f["api"])
+            capa.agregar(f["zig"])
+            para p en f["api"]["params"] { si (texto_empieza_con(p["tipo"], "objeto:")) { usados[subtexto(p["tipo"], 7, longitud(p["tipo"]))] = verdadero } }
+            si (texto_empieza_con(f["api"]["ret"], "objeto:")) { usados[subtexto(f["api"]["ret"], 7, longitud(f["api"]["ret"]))] = verdadero }
+        }
+    }
+    para t en ordenar(claves(usados), nulo) {
+        sea simbolo = "cfzig_" + lib + "_" + t + "_liberar"
+        capa.agregar("export fn " + simbolo + "(h: usize) void {\n    if (h != 0) A.destroy(@as(*L." + t + ", @ptrFromInt(h)));\n}\n")
+        funciones.agregar({"nombre": lib + "_" + t + "_liberar", "simbolo": simbolo, "params": [{"nombre": "yo", "tipo": "objeto:" + t}], "ret": "nulo", "firma": "liberar " + t + " (solo objetos creados por C-Forge)"})
+    }
+    escribir_archivo(dest + "/capa.zig", texto_reemplazar(_PTN_ZIG_PROLOGO, "__LIB__error", "__" + lib + "__error") + "\n" + unir(capa, "\n"))
+    // 2. Biblioteca compartida.
+    sea so = dest + "/lib" + lib + "_cforge" + _ptn_ext_dinamica()
+    sea b = _ptn_ejecutar(cd + "zig build-lib -dynamic -O ReleaseSafe -lc --dep lib -Mroot=capa.zig -Mlib=" + _ptn_comillas(fuente) + " -femit-bin=" + _ptn_comillas(so))
+    si (b["codigo"] != 0) { lanzar "puente: no se pudo compilar la capa de Zig:\n" + b["salida"] }
+    sea api = {"lib": lib, "so": so, "origen": "zig:" + spec, "lenguaje": "Zig", "funciones": funciones, "omitidas": omitidas}
+    sea modulo = _ptn_modulo(api)
+    sea salida = puente_directorio() + "/zig_" + lib + ".cfv"
+    escribir_archivo(salida, modulo)
+    si ((op["salida"] ?? nulo) != nulo) { escribir_archivo(op["salida"], modulo) }
+    retornar {"modulo": modulo, "ruta": salida, "so": so, "funciones": longitud(funciones), "omitidas": omitidas}
+}
+
+// ---------- WebAssembly ----------
+
+funcion _ptn_identificador(n) {
+    sea r = []
+    para k en lista_rango(0, longitud(n)) {
+        sea b = byte_en(n, k)
+        si ((b >= 48 y b <= 57) o (b >= 65 y b <= 90) o (b >= 97 y b <= 122) o b == 95) { r.agregar(char_de(b)) } sino { r.agregar("_") }
+    }
+    retornar unir(r, "")
+}
+
+/// Genera el módulo para un .wasm (wasm:ruta/lib.wasm): una función por
+/// cada función exportada, sobre el intérprete huesped con WASI. El .wasm
+/// queda dentro del módulo (el programa no lo necesita al ejecutarse).
+/// opciones: "lib", "salida".
+funcion puente_wasm(spec, opciones) {
+    sea op = opciones ?? {}
+    sea ruta = _ptn_absoluta(spec)
+    si (existe_archivo(ruta) == falso) { lanzar "puente: no existe " + spec }
+    sea base = subtexto(ruta, _ptn_ultimo(ruta, "/") + 1, longitud(ruta))
+    si (texto_termina_con(base, ".wasm")) { base = subtexto(base, 0, longitud(base) - 5) }
+    sea lib = op["lib"] ?? _ptn_identificador(base)
+    sea datos = leer_archivo(ruta)
+    sea m = nulo
+    intentar { m = huesped_modulo(datos) } capturar (e) { lanzar "puente: " + spec + " no es un módulo WebAssembly válido: " + e }
+    sea l = []
+    l.agregar("// Módulo generado por `cforge bindgen` desde wasm:" + spec + " (WebAssembly). No editar:")
+    l.agregar("// corre en el intérprete de C-Forge (huesped) con WASI; el .wasm va incluido.")
+    l.agregar("importar \"wasi\"")
+    l.agregar("importar \"base64\"")
+    l.agregar("")
+    l.agregar("sea _" + lib + "_instancia = nulo")
+    l.agregar("sea _" + lib + "_wasm = \"" + base64_codificar(datos) + "\"")
+    l.agregar("")
+    l.agregar("/// La instancia (se crea en la primera llamada). opciones de wasi_instanciar.")
+    l.agregar("funcion " + lib + "__instancia() {")
+    l.agregar("    si (_" + lib + "_instancia == nulo) { _" + lib + "_instancia = wasi_instanciar(base64_decodificar(_" + lib + "_wasm), {}) }")
+    l.agregar("    retornar _" + lib + "_instancia")
+    l.agregar("}")
+    l.agregar("")
+    l.agregar("/// Texto (terminado en cero) en la memoria del módulo.")
+    l.agregar("funcion " + lib + "__texto(dir) { retornar huesped_texto_c(" + lib + "__instancia(), dir) }")
+    l.agregar("/// Bytes de la memoria del módulo.")
+    l.agregar("funcion " + lib + "__leer(dir, n) { retornar huesped_leer(" + lib + "__instancia(), dir, n) }")
+    l.agregar("funcion " + lib + "__escribir(dir, datos) { retornar huesped_escribir(" + lib + "__instancia(), dir, datos) }")
+    sea ex = m["exportaciones"]
+    sea asignador = nulo
+    para cand en ["malloc", "cabi_realloc", "alloc", "__alloc"] {
+        si (asignador == nulo y tiene_clave(ex, cand) y ex[cand]["clase"] == 0) { asignador = cand }
+    }
+    si (asignador != nulo) {
+        l.agregar("/// Copia un texto a la memoria del módulo (con su " + asignador + "): la dirección.")
+        l.agregar("funcion " + lib + "__texto_nuevo(t) {")
+        l.agregar("    sea b = \"\" + t + char_de(0)")
+        si (asignador == "cabi_realloc") { l.agregar("    sea p = huesped_llamar(" + lib + "__instancia(), \"cabi_realloc\", [0, 0, 1, longitud(b)])") } sino { l.agregar("    sea p = huesped_llamar(" + lib + "__instancia(), \"" + asignador + "\", [longitud(b)])") }
+        l.agregar("    huesped_escribir(" + lib + "__instancia(), p, b)")
+        l.agregar("    retornar p")
+        l.agregar("}")
+    }
+    sea funciones = 0
+    sea vistos = {}
+    sea nombres = ordenar(claves(ex), nulo)
+    para n en nombres {
+        sea e = ex[n]
+        si (e["clase"] == 0 y texto_empieza_con(n, "_") == falso y n != "cabi_realloc") {
+            sea ident = lib + "_" + _ptn_identificador(n)
+            si (tiene_clave(vistos, ident) == falso) {
+                vistos[ident] = verdadero
+                sea idx = e["indice"]
+                sea t = nulo
+                sea n_imp = 0
+                para i en m["importaciones"] { si (i["clase"] == 0) { n_imp = n_imp + 1 } }
+                si (idx < n_imp) {
+                    sea k = 0
+                    para i en m["importaciones"] {
+                        si (i["clase"] == 0) {
+                            si (k == idx) { t = m["tipos"][i["tipo"]] }
+                            k = k + 1
+                        }
+                    }
+                } sino { t = m["tipos"][m["funciones"][idx - n_imp]["tipo"]] }
+                sea ps = []
+                para k en lista_rango(0, longitud(t["params"])) { ps.agregar("a" + k + "_") }
+                l.agregar("")
+                l.agregar("/// " + n + "(" + unir(t["params"], ", ") + ")" + si(longitud(t["resultados"]) > 0, " -> " + unir(t["resultados"], ", "), ""))
+                l.agregar("funcion " + ident + "(" + unir(ps, ", ") + ") { retornar huesped_llamar(" + lib + "__instancia(), \"" + n + "\", [" + unir(ps, ", ") + "]) }")
+                funciones = funciones + 1
+            }
+        }
+    }
+    sea modulo = unir(l, "\n") + "\n"
+    sea salida = puente_directorio() + "/wasm_" + lib + ".cfv"
+    escribir_archivo(salida, modulo)
+    si ((op["salida"] ?? nulo) != nulo) { escribir_archivo(op["salida"], modulo) }
+    retornar {"modulo": modulo, "ruta": salida, "so": ruta, "funciones": funciones, "omitidas": []}
+}
+
 // ---------- cforge bindgen ----------
 
 /// Lo que hace `cforge bindgen` con una cabecera C++ o un crate de Rust.
@@ -915,7 +1275,19 @@ funcion puente_cli(args) {
     sea r = nulo
     sea importar_como = ""
     intentar {
-        si (texto_empieza_con(origen, "rust:")) {
+        si (texto_empieza_con(origen, "wasm:")) {
+            si (lib != nulo) { op["lib"] = lib }
+            r = puente_wasm(subtexto(origen, 5, longitud(origen)), op)
+            importar_como = "wasm:" + _ptn_ultimo_nombre(r["ruta"], "wasm_")
+        } sino si (texto_empieza_con(origen, "zig:")) {
+            si (lib != nulo) { op["lib"] = lib }
+            r = puente_zig(subtexto(origen, 4, longitud(origen)), op)
+            importar_como = "zig:" + _ptn_ultimo_nombre(r["ruta"], "zig_")
+        } sino si (texto_empieza_con(origen, "go:")) {
+            si (lib != nulo) { op["lib"] = lib }
+            r = puente_go(subtexto(origen, 3, longitud(origen)), op)
+            importar_como = "go:" + _ptn_ultimo_nombre(r["ruta"], "go_")
+        } sino si (texto_empieza_con(origen, "rust:")) {
             si (lib != nulo) { op["lib"] = lib }
             r = puente_rust(subtexto(origen, 5, longitud(origen)), op)
             importar_como = "rust:" + _ptn_ultimo_nombre(r["ruta"], "rust_")

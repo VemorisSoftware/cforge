@@ -2,6 +2,31 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.4 beta — 2026-11-30
+
+Cuarta versión preliminar de la 6.0 (bibliotecas de otros lenguajes). La
+versión estable sigue siendo la 5.1.0.
+
+- **Go:** `cforge bindgen go:paquete` e `importar "go:paquete"` (módulos,
+  biblioteca estándar o una ruta local): funciones, structs con métodos,
+  slices, `error` y pánicos.
+- **Zig:** `cforge bindgen zig:archivo.zig` e `importar "zig:archivo"`:
+  funciones, structs con métodos, slices, uniones de error y `Allocator`.
+- **Lua y LuaJIT:** `importar "lua"` ejecuta Lua dentro del programa (API C);
+  tablas ↔ listas y mapas, `require` y errores capturables.
+- **WebAssembly:** `cforge bindgen wasm:lib.wasm` e `importar "wasi"` para
+  bibliotecas y programas WASI (C, Rust, Zig, Go…); el intérprete es hasta
+  75 veces más rápido con programas grandes.
+- **C-Forge como biblioteca de otros lenguajes:** `cforge build lib.cfv
+  --lib -o libnombre.so` (Linux x86-64) genera una `.so` con las funciones
+  `#[Exportar]` y su cabecera `.h`; se usa desde C, C++, Python (ctypes),
+  Go (cgo), Rust y cualquier lenguaje con FFI. Los errores se leen con
+  `nombre_error()` y el recolector de basura funciona dentro de la
+  biblioteca.
+- **FFI dinámico:** `c_biblioteca`, `c_simbolo` y `c_llamar` con textos.
+- Nuevas funciones de búfer: `bytes_ceros`, `bytes_fijar`,
+  `bytes_escribir_entero`, `bytes_copiar_en`, `bytes_llenar`, `bytes_crecer`.
+
 ## 6.0.3 beta — 2026-11-30
 
 Tercera versión preliminar de la 6.0. La versión estable sigue siendo la
