@@ -11,9 +11,10 @@ Soporte oficial del lenguaje **C-Forge** (`.cfv`) — [c-forge.org](https://c-fo
     biblioteca del lenguaje y de las palabras clave;
   - ir a la definición (F12) e información al pasar el cursor;
   - formateo del documento (`cforge fmt`, Shift+Alt+F).
-- **Depuración** (Linux): puntos de parada en los `.cfv`, paso a paso, pila de
-  llamadas y variables con sus valores de C-Forge. Usa `cforge build -g` y gdb
-  a través de la extensión C/C++ de Microsoft: F5 o *C-Forge: Depurar archivo*.
+- **Depuración** (Linux, macOS y Windows): puntos de parada en los `.cfv`, paso
+  a paso, pila de llamadas y variables con sus valores de C-Forge. Usa
+  `cforge build -g`; en Linux, gdb con la extensión C/C++ de Microsoft; en macOS
+  y Windows, lldb con CodeLLDB. F5 o *C-Forge: Depurar archivo*.
 - Resaltado de sintaxis, fragmentos y cierre automático de llaves y comillas.
 - Comandos: *C-Forge: Ejecutar archivo*, *Comprobar archivo*, *Formatear
   archivo* y *Reiniciar el servidor de lenguaje*.

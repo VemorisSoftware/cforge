@@ -2,6 +2,16 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- **Depurador en macOS, Windows y RISC-V:** `cforge build -g` agrega DWARF y
+  símbolos también a los ejecutables Mach-O (lldb), PE (lldb) y RISC-V;
+  `cforge depurar` usa lldb en macOS y Windows, y la extensión de VS Code usa
+  CodeLLDB allí.
+- **Carreras de datos a través de funciones:** la revisión sigue las funciones
+  que llama la tarea (y las que esas llaman) y detecta las globales y los
+  argumentos que modifican.
+
 ## 6.0.2 beta — 2026-11-30
 
 Segunda versión preliminar de la 6.0 (herramientas). La versión estable

@@ -53,7 +53,7 @@ function runInTerminal(args) {
 // dentro del ejecutable.
 function compilarConDepuracion(programa) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cforge-depurar-"));
-  const salida = path.join(dir, path.basename(programa, ".cfv"));
+  const salida = path.join(dir, path.basename(programa, ".cfv") + (process.platform === "win32" ? ".exe" : ""));
   return new Promise((resolve, reject) => {
     childProcess.execFile(cforgePath(), ["build", "-g", programa, "-o", salida], { cwd: path.dirname(programa) }, (error, _out, stderr) => {
       if (error) reject(new Error((stderr || error.message).trim()));
@@ -73,14 +73,15 @@ class ProveedorDepuracion {
       if (!editor || editor.document.languageId !== "cforge") return undefined;
       config = { type: "cforge", request: "launch", name: "C-Forge: depurar archivo", program: editor.document.uri.fsPath };
     }
-    if (process.platform !== "linux") {
-      vscode.window.showErrorMessage("C-Forge: por ahora la depuración funciona en Linux (x86-64 y ARM64).");
-      return undefined;
-    }
-    if (!vscode.extensions.getExtension("ms-vscode.cpptools")) {
-      const instalar = "Instalar C/C++";
-      const r = await vscode.window.showErrorMessage("C-Forge: para depurar hace falta la extensión C/C++ de Microsoft (usa gdb).", instalar);
-      if (r === instalar) vscode.commands.executeCommand("workbench.extensions.installExtension", "ms-vscode.cpptools");
+    const conLldb = process.platform !== "linux";
+    const necesaria = conLldb ? "vadimcn.vscode-lldb" : "ms-vscode.cpptools";
+    if (!vscode.extensions.getExtension(necesaria)) {
+      const instalar = conLldb ? "Instalar CodeLLDB" : "Instalar C/C++";
+      const texto = conLldb
+        ? "C-Forge: para depurar en macOS y Windows hace falta la extensión CodeLLDB (usa lldb)."
+        : "C-Forge: para depurar hace falta la extensión C/C++ de Microsoft (usa gdb).";
+      const r = await vscode.window.showErrorMessage(texto, instalar);
+      if (r === instalar) vscode.commands.executeCommand("workbench.extensions.installExtension", necesaria);
       return undefined;
     }
     const programa = config.program || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.fsPath);
@@ -93,6 +94,17 @@ class ProveedorDepuracion {
     } catch (error) {
       vscode.window.showErrorMessage(`C-Forge: ${error.message}`);
       return undefined;
+    }
+    if (conLldb) {
+      return {
+        type: "lldb",
+        request: "launch",
+        name: config.name || "C-Forge",
+        program: compilado.salida,
+        args: config.args || [],
+        cwd: config.cwd || path.dirname(programa),
+        initCommands: [`command script import "${path.join(__dirname, "cforge_lldb.py")}"`]
+      };
     }
     return {
       type: "cppdbg",

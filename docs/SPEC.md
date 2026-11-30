@@ -482,9 +482,10 @@ y las funciones `async`:
 
 Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
 el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
-canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión cubre lo que
-se ve en el código de la tarea; lo que hacen por dentro las funciones que
-llama no se sigue.
+canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión sigue las funciones del programa que llama la tarea (y las que
+esas llaman): si modifican una global o un argumento que les pasa la tarea,
+cuenta como modificado por la tarea. Las funciones que se pasan como valor
+(cierres guardados en variables) no se siguen.
 
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 
@@ -617,7 +618,8 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 
 ### 12.1 Depuración ✅ (6.0)
 
-`cforge build -g archivo.cfv` agrega al ejecutable de Linux (x86-64 y ARM64)
+`cforge build -g archivo.cfv` agrega al ejecutable (Linux x86-64, ARM64 y
+RISC-V; macOS Intel y Apple Silicon; Windows x64 y ARM64)
 la tabla de líneas, las funciones con sus parámetros y variables, el marco de
 cada función (para la pila de llamadas) y un script de gdb que muestra los
 valores como C-Forge los imprime (`Forma.Circulo(2)`, `["a", "b"]`,

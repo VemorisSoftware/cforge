@@ -6076,6 +6076,14 @@ funcion alinear(n, a) {
 // Una sola sección .text (RWX) en RVA 0x1000: código, datos, tablas de
 // importación y, sin ocupar archivo, las globales. ImageBase fija 0x400000
 // sin relocaciones (las direcciones absolutas de 32 bits son válidas).
+funcion dbg_nombre_pe(k) {
+    si (k == 0) { retornar ".debug_abbrev" }
+    si (k == 1) { retornar ".debug_info" }
+    si (k == 2) { retornar ".debug_line" }
+    si (k == 3) { retornar ".debug_loc" }
+    retornar ".debug_frame"
+}
+
 funcion empaquetar_pe(c) {
     sea base = 4194304
     // Windows ARM64 no carga imágenes por debajo de 4 GiB.
@@ -6177,21 +6185,65 @@ funcion empaquetar_pe(c) {
         reloc = pe_reubicaciones(c, rva_datos)
         tam_imagen = alinear(rva_reloc + str_largo(reloc), 4096)
     }
-    sea pe = str_nuevo(512 + tam_crudo)
+    // -g: secciones DWARF (lldb las lee del .exe) y tabla de símbolos COFF.
+    sea dbg = dbg_activo(c)
+    sea cab = 512
+    sea secciones = 0
+    sea nombres_largos = str_nuevo(64)
+    bytes_le(nombres_largos, 0, 4)
+    sea simbolos = str_nuevo(64)
+    sea nsimbolos = 0
+    sea off_reloc = cab + tam_crudo
+    sea fin_crudo = cab + tam_crudo
+    si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+    sea rva_dwarf = vec_nuevo()
+    sea off_dwarf = vec_nuevo()
+    si (dbg) {
+        cab = 1024
+        off_reloc = cab + tam_crudo
+        fin_crudo = off_reloc
+        si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+        secciones = dbg_secciones(c, base + rva_seccion)
+        sea k = 0
+        mientras (k < 5) {
+            sea contenido = __cargar64(secciones + k * 8)
+            vec_agregar(rva_dwarf, tam_imagen)
+            vec_agregar(off_dwarf, fin_crudo)
+            tam_imagen = alinear(tam_imagen + str_largo(contenido) + 1, 4096)
+            fin_crudo = fin_crudo + alinear(str_largo(contenido) + 1, 512)
+            k = k + 1
+        }
+        sea todas = __cargar64(__cargar64(c + 600) + 16)
+        k = 0
+        mientras (k < vec_largo(todas)) {
+            sea fn = vec_obtener(todas, k)
+            bytes_le(simbolos, 0, 4)
+            bytes_le(simbolos, str_largo(nombres_largos), 4)
+            d_cadena(nombres_largos, dbg_nombre_simbolo(fn))
+            bytes_le(simbolos, __cargar64(fn + 8), 4)          // desde el inicio de .text
+            bytes_le(simbolos, 1, 2)
+            bytes_le(simbolos, 32, 2)                          // función
+            str_agregar_byte(simbolos, 2)                      // EXTERNAL
+            str_agregar_byte(simbolos, 0)
+            nsimbolos = nsimbolos + 1
+            k = k + 1
+        }
+    }
+    sea nsecciones = 1
+    si (arm) { nsecciones = 2 }
+    si (dbg) { nsecciones = nsecciones + 5 }
+    sea pe = str_nuevo(cab + tam_crudo)
     // Encabezado DOS.
     bytes_le(pe, 23117, 2)                                     // "MZ"
     bytes_le(pe, 0, 58)
     bytes_le(pe, 64, 4)                                        // e_lfanew
     bytes_le(pe, 17744, 4)                                     // "PE\0\0"
     // Encabezado COFF.
-    si (arm) {
-        bytes_le(pe, 43620, 2)                                 // ARM64
-        bytes_le(pe, 2, 2)                                     // .text y .reloc
-    } sino {
-        bytes_le(pe, 34404, 2)                                 // AMD64
-        bytes_le(pe, 1, 2)                                     // 1 sección
-    }
-    bytes_le(pe, 0, 12)
+    si (arm) { bytes_le(pe, 43620, 2) } sino { bytes_le(pe, 34404, 2) }   // ARM64 / AMD64
+    bytes_le(pe, nsecciones, 2)
+    bytes_le(pe, 0, 4)
+    si (dbg) { bytes_le(pe, fin_crudo, 4) } sino { bytes_le(pe, 0, 4) }   // tabla de símbolos
+    bytes_le(pe, nsimbolos, 4)
     bytes_le(pe, 240, 2)                                       // tamaño del opcional
     si (arm) { bytes_le(pe, 34, 2) } sino { bytes_le(pe, 35, 2) }   // (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
     // Encabezado opcional PE32+.
@@ -6214,7 +6266,7 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, menor, 2)
     bytes_le(pe, 0, 4)
     bytes_le(pe, tam_imagen, 4)
-    bytes_le(pe, 512, 4)                                       // SizeOfHeaders
+    bytes_le(pe, cab, 4)                                       // SizeOfHeaders
     bytes_le(pe, 0, 4)
     bytes_le(pe, 3, 2)                                         // consola
     si (arm) { bytes_le(pe, 33120, 2) } sino { bytes_le(pe, 0, 2) }   // ARM64: DYNAMIC_BASE | HIGH_ENTROPY_VA | NX_COMPAT | TS_AWARE
@@ -6248,7 +6300,7 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, tam_virtual, 4)
     bytes_le(pe, rva_seccion, 4)
     bytes_le(pe, tam_crudo, 4)
-    bytes_le(pe, 512, 4)
+    bytes_le(pe, cab, 4)
     bytes_le(pe, 0, 12)
     bytes_le(pe, 3758096480, 4)                                // CODE | INITIALIZED | EXECUTE | READ | WRITE
     si (arm) {
@@ -6257,18 +6309,47 @@ funcion empaquetar_pe(c) {
         bytes_le(pe, str_largo(reloc), 4)
         bytes_le(pe, rva_reloc, 4)
         bytes_le(pe, alinear(str_largo(reloc), 512), 4)
-        bytes_le(pe, 512 + tam_crudo, 4)
+        bytes_le(pe, off_reloc, 4)
         bytes_le(pe, 0, 12)
         bytes_le(pe, 1107296320, 4)                            // INITIALIZED | DISCARDABLE | READ
     }
-    mientras (str_largo(pe) < 512) { str_agregar_byte(pe, 0) }
+    si (dbg) {
+        sea k = 0
+        mientras (k < 5) {
+            sea contenido = __cargar64(secciones + k * 8)
+            sea nombre = str_concatenar("/", str_desde_entero(str_largo(nombres_largos)))
+            d_cadena(nombres_largos, dbg_nombre_pe(k))
+            str_agregar(pe, nombre)
+            bytes_le(pe, 0, 8 - str_largo(nombre))
+            bytes_le(pe, str_largo(contenido), 4)
+            bytes_le(pe, vec_obtener(rva_dwarf, k), 4)
+            bytes_le(pe, alinear(str_largo(contenido) + 1, 512), 4)
+            bytes_le(pe, vec_obtener(off_dwarf, k), 4)
+            bytes_le(pe, 0, 12)
+            bytes_le(pe, 1108344896, 4)                        // INITIALIZED | ALIGN_1 | DISCARDABLE | READ
+            k = k + 1
+        }
+    }
+    mientras (str_largo(pe) < cab) { str_agregar_byte(pe, 0) }
     str_agregar(pe, codigo)
-    mientras (str_largo(pe) < 512 + inicio_datos) { str_agregar_byte(pe, 0) }
+    mientras (str_largo(pe) < cab + inicio_datos) { str_agregar_byte(pe, 0) }
     str_agregar(pe, datos)
-    mientras (str_largo(pe) < 512 + tam_crudo) { str_agregar_byte(pe, 0) }
+    mientras (str_largo(pe) < cab + tam_crudo) { str_agregar_byte(pe, 0) }
     si (arm) {
         str_agregar(pe, reloc)
         mientras (str_largo(pe) % 512 != 0) { str_agregar_byte(pe, 0) }
+    }
+    si (dbg) {
+        sea k = 0
+        mientras (k < 5) {
+            sea contenido = __cargar64(secciones + k * 8)
+            str_agregar(pe, contenido)
+            mientras (str_largo(pe) % 512 != 0 o str_largo(pe) < vec_obtener(off_dwarf, k) + str_largo(contenido) + 1) { str_agregar_byte(pe, 0) }
+            k = k + 1
+        }
+        str_agregar(pe, simbolos)
+        parchear32(nombres_largos, 0, str_largo(nombres_largos))
+        str_agregar(pe, nombres_largos)
     }
     retornar pe
 }
@@ -6383,6 +6464,14 @@ funcion seccion_macho(s, nombre, segmento, addr, tam, offset, alineacion, bander
     retornar 0
 }
 
+funcion dbg_nombre_macho(k) {
+    si (k == 0) { retornar "__debug_abbrev" }
+    si (k == 1) { retornar "__debug_info" }
+    si (k == 2) { retornar "__debug_line" }
+    si (k == 3) { retornar "__debug_loc" }
+    retornar "__debug_frame"
+}
+
 funcion empaquetar_macho(c) {
     // x86-64: carga fija en 0x400000, páginas de 4 KiB, sin firma.
     // ARM64: PIE en 0x100000000 (dyld reubica los punteros de datos),
@@ -6396,8 +6485,10 @@ funcion empaquetar_macho(c) {
     }
     sea codigo = ctx_codigo(c)
     sea datos = ctx_datos(c)
+    sea dbg = dbg_activo(c)
     sea tam_comandos = 72 + 152 + 152 + 72 + 48 + 24 + 80 + 32 + 24 + 56 + 24
     si (arm) { tam_comandos = tam_comandos + 16 }
+    si (dbg) { tam_comandos = tam_comandos + 72 + 80 * 5 }       // segmento __DWARF
     sea inicio_codigo = alinear(32 + tam_comandos, 16)
     sea tam_texto = alinear(inicio_codigo + str_largo(codigo), pagina)
     // Punteros de libSystem (los llena dyld) al final de los datos.
@@ -6436,11 +6527,48 @@ funcion empaquetar_macho(c) {
     sea inicio_globales = alinear(str_largo(datos), 16)
     sea tam_datos_memoria = alinear(inicio_globales + 512 + vec_largo(__cargar64(c + 224)) * 8, pagina)
     aplicar_arreglos(c, base + inicio_codigo, va_datos, va_datos + inicio_globales, got)
-    sea inicio_enlace = tam_texto + tam_datos_archivo
+    // -g: DWARF en un segmento __DWARF (lldb lo lee del ejecutable) y los
+    // símbolos de las funciones en LC_SYMTAB.
+    sea secciones = 0
+    sea inicio_dwarf = tam_texto + tam_datos_archivo
+    sea tam_dwarf = 0
+    sea simbolos = str_nuevo(16)
+    sea nombres = str_nuevo(16)
+    bytes_le(nombres, 0, 1)
+    sea nsimbolos = 0
+    si (dbg) {
+        secciones = dbg_secciones(c, base + inicio_codigo)
+        sea k = 0
+        mientras (k < 5) {
+            tam_dwarf = tam_dwarf + alinear(str_largo(__cargar64(secciones + k * 8)) + 1, 8)
+            k = k + 1
+        }
+        tam_dwarf = alinear(tam_dwarf, pagina)
+        sea todas = __cargar64(__cargar64(c + 600) + 16)
+        k = 0
+        mientras (k < vec_largo(todas)) {
+            sea f = vec_obtener(todas, k)
+            bytes_le(simbolos, str_largo(nombres), 4)
+            str_agregar_byte(nombres, 95)
+            d_cadena(nombres, dbg_nombre_simbolo(f))
+            str_agregar_byte(simbolos, 14)                     // N_SECT
+            str_agregar_byte(simbolos, 1)                      // __text
+            bytes_le(simbolos, 0, 2)
+            bytes_le(simbolos, base + inicio_codigo + __cargar64(f + 8), 8)
+            nsimbolos = nsimbolos + 1
+            k = k + 1
+        }
+        mientras (str_largo(nombres) % 8 != 0) { str_agregar_byte(nombres, 0) }
+    }
+    sea va_dwarf = va_datos + tam_datos_memoria
+    sea inicio_enlace = inicio_dwarf + tam_dwarf
     sea inicio_bind = inicio_enlace + str_largo(rebase)
-    sea tabla_cadenas = inicio_bind + str_largo(enlaces)
-    sea tam_enlace = str_largo(rebase) + str_largo(enlaces) + 8
-    sea inicio_firma = alinear(tabla_cadenas + 8, 16)
+    sea inicio_simbolos = inicio_bind + str_largo(enlaces)
+    sea tabla_cadenas = inicio_simbolos + str_largo(simbolos)
+    sea tam_cadenas = 8
+    si (dbg) { tam_cadenas = str_largo(nombres) }
+    sea tam_enlace = str_largo(rebase) + str_largo(enlaces) + str_largo(simbolos) + tam_cadenas
+    sea inicio_firma = alinear(tabla_cadenas + tam_cadenas, 16)
     sea tam_firma = 0
     si (arm) {
         tam_firma = tamano_firma(inicio_firma)
@@ -6466,7 +6594,18 @@ funcion empaquetar_macho(c) {
     seccion_macho(m, "__text", "__TEXT", base + inicio_codigo, str_largo(codigo), inicio_codigo, 4, 2147484672)
     comando_segmento(m, "__DATA", va_datos, tam_datos_memoria, tam_texto, tam_datos_archivo, 3, 3, 1)
     seccion_macho(m, "__data", "__DATA", va_datos, str_largo(datos), tam_texto, 3, 0)
-    comando_segmento(m, "__LINKEDIT", va_datos + tam_datos_memoria, alinear(tam_enlace, pagina), inicio_enlace, tam_enlace, 1, 1, 0)
+    si (dbg) {
+        comando_segmento(m, "__DWARF", va_dwarf, tam_dwarf, inicio_dwarf, tam_dwarf, 1, 1, 5)
+        sea desplazamiento = 0
+        sea k = 0
+        mientras (k < 5) {
+            sea contenido = __cargar64(secciones + k * 8)
+            seccion_macho(m, dbg_nombre_macho(k), "__DWARF", va_dwarf + desplazamiento, str_largo(contenido), inicio_dwarf + desplazamiento, 0, 33554432)   // S_ATTR_DEBUG
+            desplazamiento = desplazamiento + alinear(str_largo(contenido) + 1, 8)
+            k = k + 1
+        }
+    }
+    comando_segmento(m, "__LINKEDIT", va_dwarf + tam_dwarf, alinear(tam_enlace, pagina), inicio_enlace, tam_enlace, 1, 1, 0)
     bytes_le(m, 2147483682, 4)                                 // LC_DYLD_INFO_ONLY
     bytes_le(m, 48, 4)
     si (arm) {
@@ -6480,13 +6619,18 @@ funcion empaquetar_macho(c) {
     bytes_le(m, 0, 24)                                         // weak, lazy, export
     bytes_le(m, 2, 4)                                          // LC_SYMTAB
     bytes_le(m, 24, 4)
+    bytes_le(m, inicio_simbolos, 4)
+    bytes_le(m, nsimbolos, 4)
     bytes_le(m, tabla_cadenas, 4)
-    bytes_le(m, 0, 4)
-    bytes_le(m, tabla_cadenas, 4)
-    bytes_le(m, 8, 4)
+    bytes_le(m, tam_cadenas, 4)
     bytes_le(m, 11, 4)                                         // LC_DYSYMTAB
     bytes_le(m, 80, 4)
-    bytes_le(m, 0, 72)
+    bytes_le(m, 0, 4)                                          // ilocalsym
+    bytes_le(m, nsimbolos, 4)                                  // nlocalsym
+    bytes_le(m, nsimbolos, 4)                                  // iextdefsym
+    bytes_le(m, 0, 4)
+    bytes_le(m, nsimbolos, 4)                                  // iundefsym
+    bytes_le(m, 0, 52)
     bytes_le(m, 14, 4)                                         // LC_LOAD_DYLINKER
     bytes_le(m, 32, 4)
     bytes_le(m, 12, 4)
@@ -6530,10 +6674,24 @@ funcion empaquetar_macho(c) {
     str_agregar(m, codigo)
     mientras (str_largo(m) < tam_texto) { str_agregar_byte(m, 0) }
     str_agregar(m, datos)
+    si (dbg) {
+        mientras (str_largo(m) < inicio_dwarf) { str_agregar_byte(m, 0) }
+        sea k = 0
+        mientras (k < 5) {
+            sea contenido = __cargar64(secciones + k * 8)
+            sea desde = str_largo(m)
+            str_agregar(m, contenido)
+            mientras (str_largo(m) < desde + alinear(str_largo(contenido) + 1, 8)) { str_agregar_byte(m, 0) }
+            k = k + 1
+        }
+    }
     mientras (str_largo(m) < inicio_enlace) { str_agregar_byte(m, 0) }
     str_agregar(m, rebase)
     str_agregar(m, enlaces)
-    bytes_le(m, 0, 8)                                          // tabla de cadenas vacía
+    si (dbg) {
+        str_agregar(m, simbolos)
+        str_agregar(m, nombres)
+    } sino { bytes_le(m, 0, 8) }                               // tabla de cadenas vacía
     si (arm) {
         mientras (str_largo(m) < inicio_firma) { str_agregar_byte(m, 0) }
         firma_adhoc(m, inicio_firma, tam_texto)
@@ -13271,7 +13429,7 @@ funcion dbg_pedido() {
 }
 
 funcion dbg_preparar(c) {
-    si (dbg_pedido() == 0 o es_wasm(c) o es_windows(c) o es_macos(c) o es_riscv(c) o mem_global(40) != 0) { retornar 0 }
+    si (dbg_pedido() == 0 o es_wasm(c) o es_ios(c) o mem_global(40) != 0) { retornar 0 }
     sea d = mem_reservar(48)
     __guardar64(d, vec_nuevo())
     __guardar64(d + 8, vec_nuevo())
@@ -13609,11 +13767,15 @@ funcion dbg_emitir_funcion(c, info, loc, f, tipo) {
         d_uleb(info, 2)
         str_agregar_byte(info, 141)                                // DW_OP_breg29
         d_sleb(info, 0)
+    } sino { si (es_riscv(c)) {
+        d_uleb(info, 2)
+        str_agregar_byte(info, 120)                                // DW_OP_breg8 (s0)
+        d_sleb(info, 0)
     } sino {
         d_uleb(info, 2)
         str_agregar_byte(info, 118)                                // DW_OP_breg6 (rbp)
         d_sleb(info, 0)
-    }
+    } }
     bytes_le(info, dbg_archivo_de(c, __cargar64(f + 48)), 2)
     bytes_le(info, dbg_linea_relativa(c, __cargar64(f + 48)), 4)
     sea vars = __cargar64(f + 24)
@@ -13705,7 +13867,13 @@ funcion dbg_seccion_frame(c, va) {
     bytes_le(s, 4294967295, 4)
     bytes_le(s, 1, 1)
     str_agregar_byte(s, 0)
-    si (es_arm64(c)) {
+    si (es_riscv(c)) {
+        d_uleb(s, 4)
+        d_sleb(s, 0 - 8)
+        str_agregar_byte(s, 1)
+        str_agregar_byte(s, 12) d_uleb(s, 2) d_uleb(s, 0)         // def_cfa sp, 0
+        str_agregar_byte(s, 8) d_uleb(s, 1)                       // same_value ra
+    } sino { si (es_arm64(c)) {
         d_uleb(s, 4)
         d_sleb(s, 0 - 8)
         str_agregar_byte(s, 30)
@@ -13718,7 +13886,7 @@ funcion dbg_seccion_frame(c, va) {
         str_agregar_byte(s, 16)
         str_agregar_byte(s, 12) d_uleb(s, 7) d_uleb(s, 8)         // def_cfa rsp, 8
         str_agregar_byte(s, 144) d_uleb(s, 1)                     // offset r16 (rip), cfa-8
-    }
+    } }
     mientras (str_largo(s) % 8 != 0) { str_agregar_byte(s, 0) }
     parchear32(s, 0, str_largo(s) - 4)
     sea todas = __cargar64(d + 16)
@@ -13727,18 +13895,31 @@ funcion dbg_seccion_frame(c, va) {
         sea f = vec_obtener(todas, i)
         sea p = __cargar64(f + 8)
         sea ok = 0
-        si (es_arm64(c)) {
+        si (es_riscv(c)) {
+            ok = p + 20 <= str_largo(codigo) y a64_palabra(codigo, p) == 4286644499 y a64_palabra(codigo, p + 4) == 1126435 y a64_palabra(codigo, p + 12) == 8466467 y a64_palabra(codigo, p + 16) == 66579
+        } sino { si (es_arm64(c)) {
             ok = p + 12 <= str_largo(codigo) y a64_palabra(codigo, p) == 4162817920 + 30 y a64_palabra(codigo, p + 4) == 4162817920 + 29
         } sino {
             ok = p + 4 <= str_largo(codigo) y str_byte(codigo, p) == 85 y str_byte(codigo, p + 1) == 72 y str_byte(codigo, p + 2) == 137 y str_byte(codigo, p + 3) == 229
-        }
+        } }
         si (ok y __cargar64(f + 16) > p) {
             sea inicio = str_largo(s)
             bytes_le(s, 0, 4)
             bytes_le(s, 0, 4)                                      // CIE en 0
             bytes_le(s, va + p, 8)
             bytes_le(s, __cargar64(f + 16) - p, 8)
-            si (es_arm64(c)) {
+            si (es_riscv(c)) {
+                str_agregar_byte(s, 65)                            // addi sp, sp, -8
+                str_agregar_byte(s, 14) d_uleb(s, 8)
+                str_agregar_byte(s, 65)                            // sd ra
+                str_agregar_byte(s, 128 + 1) d_uleb(s, 1)
+                str_agregar_byte(s, 65)
+                str_agregar_byte(s, 14) d_uleb(s, 16)
+                str_agregar_byte(s, 65)                            // sd s0
+                str_agregar_byte(s, 128 + 8) d_uleb(s, 2)
+                str_agregar_byte(s, 65)                            // mv s0, sp
+                str_agregar_byte(s, 13) d_uleb(s, 8)
+            } sino { si (es_arm64(c)) {
                 str_agregar_byte(s, 65)                            // advance 1 (4 bytes)
                 str_agregar_byte(s, 14) d_uleb(s, 8)
                 str_agregar_byte(s, 128 + 30) d_uleb(s, 1)
@@ -13753,7 +13934,7 @@ funcion dbg_seccion_frame(c, va) {
                 str_agregar_byte(s, 128 + 6) d_uleb(s, 2)         // rbp en cfa-16
                 str_agregar_byte(s, 67)                            // advance 3
                 str_agregar_byte(s, 13) d_uleb(s, 6)              // def_cfa_register rbp
-            }
+            } }
             mientras ((str_largo(s) - inicio) % 8 != 0) { str_agregar_byte(s, 0) }
             parchear32(s, inicio, str_largo(s) - inicio - 4)
         }
@@ -13775,6 +13956,25 @@ funcion dbg_seccion(sh, shstr, nombre, tipo, banderas, direccion, desplazamiento
     bytes_le(sh, alineacion, 8)
     bytes_le(sh, entrada, 8)
     retornar 0
+}
+
+// Las cinco secciones DWARF para el código en va: [abbrev][info][line][loc][frame].
+funcion dbg_secciones(c, va_codigo) {
+    sea tam_codigo = str_largo(ctx_codigo(c))
+    sea r = mem_reservar(40)
+    sea loc = str_nuevo(4096)
+    __guardar64(r, dbg_seccion_abbrev())
+    __guardar64(r + 8, dbg_seccion_info(c, va_codigo, tam_codigo, loc))
+    __guardar64(r + 16, dbg_seccion_line(c, va_codigo, tam_codigo))
+    __guardar64(r + 24, loc)
+    __guardar64(r + 32, dbg_seccion_frame(c, va_codigo))
+    retornar r
+}
+
+funcion dbg_nombre_simbolo(f) {
+    sea nombre = __cargar64(f)
+    si (str_igual(nombre, "<anónima>")) { retornar "funcion_anonima" }
+    retornar nombre
 }
 
 // Agrega al ELF las secciones de depuración, la tabla de símbolos y las
