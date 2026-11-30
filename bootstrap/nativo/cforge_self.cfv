@@ -121,6 +121,7 @@ funcion es_macos(c) { retornar es_darwin_numero(__cargar64(c + 296)) }
 funcion es_darwin_numero(t) { retornar t == 2 o t == 3 o t == 5 o t == 6 }
 funcion es_ios(c) { retornar __cargar64(c + 296) == 5 o __cargar64(c + 296) == 6 }
 funcion es_arm64(c) { retornar __cargar64(c + 296) >= 3 y __cargar64(c + 296) <= 6 }   // 3, 4, 5 y 6 (7: wasm)
+funcion es_riscv(c) { retornar __cargar64(c + 296) == 8 }                                // Linux RISC-V 64
 funcion ctx_modo(c) { retornar __cargar64(c + 104) }
 // 2: programa del usuario · 3: biblioteca del lenguaje (también dinámica)
 funcion dinamico(c) { retornar __cargar64(c + 104) >= 2 }
@@ -1856,7 +1857,7 @@ funcion literal_caja(c, lexema) {
 
 funcion empujar(c) { retornar op_empujar(c) }
 funcion rax_a_rcx_y_sacar(c) {
-    si (es_wasm(c) == 0 y es_arm64(c) == 0 y x64_mirilla_rcx(c)) { retornar 0 }
+    si (es_wasm(c) == 0 y es_arm64(c) == 0 y es_riscv(c) == 0 y x64_mirilla_rcx(c)) { retornar 0 }
     si (es_arm64(c) y a64_mirilla_rcx(c)) { retornar 0 }
     op_mov(c, 1, 0)
     op_sacar(c, 0)
@@ -1884,7 +1885,7 @@ funcion argumentos(c) {
 funcion dos_argumentos(c) {
     sea n = argumentos(c)
     si (n != 2) { error_en(c, "se esperaban 2 argumentos") }
-    si (es_wasm(c) == 0 y es_arm64(c) == 0 y x64_tras_push(c, posicion_codigo(c) - 1)) {
+    si (es_wasm(c) == 0 y es_arm64(c) == 0 y es_riscv(c) == 0 y x64_tras_push(c, posicion_codigo(c) - 1)) {
         // el segundo sigue en rax: sin apilarlo (y, si es simple, directo a rcx)
         __guardar64(ctx_codigo(c), posicion_codigo(c) - 1)
         __guardar64(c + 512, __cargar64(c + 552))
@@ -1947,7 +1948,7 @@ funcion intrinseco(c, nombre) {
     si (str_igual(nombre, "__llenar64") o str_igual(nombre, "__copiar8")) {
         sea n = argumentos(c)
         si (n != 3) { error_en(c, "se esperaban 3 argumentos") }
-        si (es_arm64(c) o es_wasm(c)) {
+        si (es_arm64(c) o es_wasm(c) o es_riscv(c)) {
             si (str_igual(nombre, "__llenar64")) { llamar_runtime(c, "mem_llenar64_lento", 3) } sino { llamar_runtime(c, "mem_copiar_lento", 3) }
             retornar 1
         }
@@ -4009,7 +4010,7 @@ funcion deshacer_apilado_literal(c) {
     sea desde = __cargar64(c + 464)
     sea hasta = __cargar64(c + 472)
     __guardar64(c + 472, 0 - 1)
-    si (es_wasm(c) o desde < 0 o hasta != posicion_codigo(c) o hasta - desde > 24 o hasta <= desde) { retornar 0 }
+    si (es_wasm(c) o es_riscv(c) o desde < 0 o hasta != posicion_codigo(c) o hasta - desde > 24 o hasta <= desde) { retornar 0 }
     sea codigo = ctx_codigo(c)
     si (es_arm64(c)) {
         sea w = str_byte(codigo, desde) + str_byte(codigo, desde + 1) * 256 + str_byte(codigo, desde + 2) * 65536 + str_byte(codigo, desde + 3) * 16777216
@@ -5917,7 +5918,21 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
             parchear32(codigo, posicion, va_codigo + direccion)
         }
         si (tipo == 5) { parchear32(codigo, posicion, vec_obtener(iat, valor)) }
-        si (tipo >= 10) {
+        si (tipo == 30 o tipo >= 40) {
+            sea destino = 0
+            sea k = tipo - 40
+            si (tipo == 30 o k == 4) {
+                destino = vec_obtener(etiquetas, valor)
+                si (destino < 0) { rt_panico("etiqueta sin definir") }
+                destino = va_codigo + destino
+            }
+            si (k == 1) { destino = va_datos + valor }
+            si (k == 2) { destino = va_globales + valor }
+            si (k == 3) { destino = va_datos + __cargar64(c + 192) }
+            si (k == 5) { destino = vec_obtener(iat, valor) }
+            rv_aplicar(codigo, posicion, va_codigo + posicion, destino)
+        }
+        si (tipo >= 10 y tipo < 30) {
             sea destino = 0
             si (tipo == 10 o tipo == 11 o tipo == 24) {
                 destino = vec_obtener(etiquetas, valor)
@@ -6004,11 +6019,11 @@ funcion empaquetar(c) {
     sea codigo = ctx_codigo(c)
     sea datos = ctx_datos(c)
     sea dinamico_elf = vec_largo(__cargar64(c + 256)) > 0
-    // Encabezado ELF + encabezados de programa (1 estático, 3 dinámico).
-    sea cabecera = 120
-    si (dinamico_elf) { cabecera = 232 }
-    sea inicio_datos = cabecera + str_largo(codigo)
-    mientras (inicio_datos % 16 != 0) { inicio_datos = inicio_datos + 1 }
+    // Encabezado ELF + encabezados de programa (2 estático, 4 dinámico):
+    // código de solo lectura y ejecución, datos de lectura y escritura (W^X).
+    sea cabecera = 176
+    si (dinamico_elf) { cabecera = 288 }
+    sea inicio_datos = alinear(cabecera + str_largo(codigo), 4096)
     sea tablas = 0
     si (dinamico_elf) { tablas = tablas_dinamicas(c, base, inicio_datos) }
     sea fin_datos = inicio_datos + str_largo(datos)
@@ -6024,21 +6039,22 @@ funcion empaquetar(c) {
     bytes_le(elf, 1, 1)
     bytes_le(elf, 0, 9)
     bytes_le(elf, 2, 2)                                        // ET_EXEC
-    si (es_arm64(c)) { bytes_le(elf, 183, 2) } sino { bytes_le(elf, 62, 2) }   // AArch64 / x86-64
+    si (es_arm64(c)) { bytes_le(elf, 183, 2) } sino { si (es_riscv(c)) { bytes_le(elf, 243, 2) } sino { bytes_le(elf, 62, 2) } }   // AArch64 / RISC-V / x86-64
     bytes_le(elf, 1, 4)
     bytes_le(elf, base + cabecera, 8)                          // entrada
     bytes_le(elf, 64, 8)
     bytes_le(elf, 0, 8)
-    bytes_le(elf, 0, 4)
+    si (es_riscv(c)) { bytes_le(elf, 4, 4) } sino { bytes_le(elf, 0, 4) }    // RISC-V: ABI con double
     bytes_le(elf, 64, 2)
     bytes_le(elf, 56, 2)
-    si (dinamico_elf) { bytes_le(elf, 3, 2) } sino { bytes_le(elf, 1, 2) }
+    si (dinamico_elf) { bytes_le(elf, 4, 2) } sino { bytes_le(elf, 2, 2) }
     bytes_le(elf, 0, 6)
     si (dinamico_elf) {
         sea interp = inicio_datos + __cargar64(tablas)
         encabezado_programa(elf, 3, 4, interp, base + interp, __cargar64(tablas + 8), __cargar64(tablas + 8), 1)
     }
-    encabezado_programa(elf, 1, 7, 0, base, fin_datos, memoria, 4096)       // PT_LOAD RWX
+    encabezado_programa(elf, 1, 5, 0, base, inicio_datos, inicio_datos, 4096)                       // PT_LOAD R-X
+    encabezado_programa(elf, 1, 6, inicio_datos, base + inicio_datos, fin_datos - inicio_datos, memoria - inicio_datos, 4096)   // PT_LOAD RW-
     si (dinamico_elf) {
         sea dinamica = inicio_datos + __cargar64(tablas + 16)
         sea tam = __cargar64(tablas + 24) * 16
@@ -7224,12 +7240,14 @@ funcion numero_plataforma(nombre) {
     si (str_igual(nombre, "windows") o str_igual(nombre, "win64")) { retornar 1 }
     si (str_igual(nombre, "macos") o str_igual(nombre, "macos-x64") o str_igual(nombre, "darwin")) { retornar 2 }
     si (str_igual(nombre, "macos-arm64") o str_igual(nombre, "macos-aarch64")) { retornar 3 }
-    si (str_igual(nombre, "linux-arm64") o str_igual(nombre, "linux-aarch64")) { retornar 4 }
+    si (str_igual(nombre, "linux-arm64") o str_igual(nombre, "linux-aarch64") o str_igual(nombre, "android") o str_igual(nombre, "android-arm64")) { retornar 4 }
+    si (str_igual(nombre, "android-x64") o str_igual(nombre, "android-x86_64")) { retornar 0 }
     si (str_igual(nombre, "ios-arm64") o str_igual(nombre, "ios")) { retornar 5 }
     si (str_igual(nombre, "ios-sim-arm64") o str_igual(nombre, "ios-simulator")) { retornar 6 }
     si (str_igual(nombre, "linux") o str_igual(nombre, "linux-x64")) { retornar 0 }
+    si (str_igual(nombre, "linux-riscv64") o str_igual(nombre, "riscv64") o str_igual(nombre, "linux-rv64")) { retornar 8 }
     si (str_igual(nombre, "wasm") o str_igual(nombre, "wasm32") o str_igual(nombre, "web")) { retornar 7 }
-    rt_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, windows, macos, macos-arm64, ios-arm64, ios-sim-arm64)")))
+    rt_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, macos, macos-arm64, ios-arm64, ios-sim-arm64, wasm)")))
     retornar 0
 }
 
@@ -8014,7 +8032,7 @@ funcion tb_tabla(c) {
     __guardar64(c + 480, tabla)
     __guardar64(c + 488, __cargar64(c + 40))
     __guardar64(c + 496, 0)                                          // rutina de orden (por pasada)
-    si (es_wasm(c) o mem_global(40) != 0) { retornar tabla }
+    si (es_wasm(c) o es_riscv(c) o mem_global(40) != 0) { retornar tabla }
     si (variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido()) { retornar tabla }
     sea tokens = __cargar64(c)
     sea guardado = __cargar64(c + 8)
@@ -12533,7 +12551,7 @@ funcion tb_emitir(c, e) {
 funcion tb_cierre(c, etiqueta) {
     si (dinamico(c) == 0) { retornar 0 }
     sea tabla = tb_tabla(c)
-    si (es_wasm(c) o mem_global(40) != 0 o variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido()) { retornar 0 }
+    si (es_wasm(c) o es_riscv(c) o mem_global(40) != 0 o variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido()) { retornar 0 }
     sea inicio = __cargar64(c + 8)
     sea p = tb_analizar_funcion(c)
     sea ok = tb_fallo(p) == 0 y tb_cabe_bloque(__cargar64(p + 48)) y tb_termina(__cargar64(p + 48)) y tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p))
@@ -13159,7 +13177,7 @@ funcion dbg_pedido() {
 }
 
 funcion dbg_preparar(c) {
-    si (dbg_pedido() == 0 o es_wasm(c) o es_windows(c) o es_macos(c) o mem_global(40) != 0) { retornar 0 }
+    si (dbg_pedido() == 0 o es_wasm(c) o es_windows(c) o es_macos(c) o es_riscv(c) o mem_global(40) != 0) { retornar 0 }
     sea d = mem_reservar(48)
     __guardar64(d, vec_nuevo())
     __guardar64(d + 8, vec_nuevo())
@@ -14362,7 +14380,7 @@ funcion simd_intrinseco(c, nombre) {
     } sino {
         si (str_igual(nombre, "__f64x_punto")) { modo = 2 n = 3 } sino { modo = 3 n = 2 }
     }
-    si (es_wasm(c)) {
+    si (es_wasm(c) o es_riscv(c)) {
         si (modo <= 1) {
             cargar_inmediato(c, op)
             empujar(c)
@@ -14376,7 +14394,7 @@ funcion simd_intrinseco(c, nombre) {
         i = i + 1
     }
     requerir(c, ")")
-    si (es_wasm(c)) {
+    si (es_wasm(c) o es_riscv(c)) {
         si (modo == 0) { llamar_runtime(c, "simd_lento", 5) }
         si (modo == 1) { llamar_runtime(c, "simd_lento_k", 5) }
         si (modo == 2) { llamar_runtime(c, "simd_punto_lento", 3) }

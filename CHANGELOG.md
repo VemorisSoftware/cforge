@@ -4,6 +4,13 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **RISC-V 64:** `--target linux-riscv64`, con un backend propio; las pruebas
+  pasan en qemu y el compilador se compila a sí mismo en RISC-V.
+- **Android:** `--target android-arm64` y `android-x64` (ejecutables de
+  consola para adb shell o Termux).
+- **Ejecutables de Linux más seguros:** el código ya no se puede escribir y
+  los datos no se pueden ejecutar.
+
 - **SIMD:** nuevo tipo `simd` (decimales contiguos) con `+ - * /`, mín, máx,
   raíz, suma y producto punto de a varios números a la vez (SSE2 en x86-64,
   NEON en ARM64). Con bloques de 4.096 decimales, ~140 veces más rápido que

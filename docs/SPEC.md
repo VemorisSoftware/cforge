@@ -630,6 +630,18 @@ archivo** (usa gdb a través de la extensión C/C++).
 
 ---
 
+### 12.2 Plataformas nuevas ✅ (6.0)
+
+- `--target linux-riscv64`: backend RISC-V 64 propio (RV64IMAFD, sin
+  instrucciones comprimidas). Pasa las pruebas en qemu y `cforge` se compila
+  a sí mismo en RISC-V con el mismo resultado byte por byte. Por ahora sin
+  modo turbo, sin `extern` de C y sin información de depuración.
+- `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
+  (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
+  Sin empaquetado como APK.
+- Los ejecutables de Linux separan el código (lectura y ejecución) de los
+  datos (lectura y escritura).
+
 ## 13. Camino al compilador 100 % C-Forge
 
 ✅ **Cumplido.** `cforge` es un compilador escrito en C-Forge que emite código
