@@ -2950,14 +2950,35 @@ funcion c_leer32(p, desplazamiento) {
 }
 // Texto del lenguaje a partir de una cadena C (terminada en 0) en p.
 funcion c_texto(p) { retornar dyn_texto(str_desde_c(dyn_entero_c(p))) }
-// Llama a la función C en f (puntero, p. ej. de SDL_GL_GetProcAddress) con
-// hasta 8 argumentos enteros o punteros; los que faltan valen 0.
+// Llama a la función C en f (puntero, p. ej. de SDL_GL_GetProcAddress o
+// c_simbolo) con hasta 10 argumentos enteros, punteros o textos (como
+// const char*); los que faltan valen 0.
+funcion c_arg(v) {
+    si (v != 0 y dyn_tipo(v) == 1) { retornar dyn_texto_c(v) }
+    retornar dyn_entero_c(v)
+}
 funcion c_llamar(f, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10) {
     sea r = 0
-    si (a9 == 0 y a10 == 0) { r = __ccall(dyn_entero_c(f), dyn_entero_c(a1), dyn_entero_c(a2), dyn_entero_c(a3), dyn_entero_c(a4), dyn_entero_c(a5), dyn_entero_c(a6), dyn_entero_c(a7), dyn_entero_c(a8)) } sino {
-        r = __ccall(dyn_entero_c(f), dyn_entero_c(a1), dyn_entero_c(a2), dyn_entero_c(a3), dyn_entero_c(a4), dyn_entero_c(a5), dyn_entero_c(a6), dyn_entero_c(a7), dyn_entero_c(a8), dyn_entero_c(a9), dyn_entero_c(a10))
+    si (a9 == 0 y a10 == 0) { r = __ccall(dyn_entero_c(f), c_arg(a1), c_arg(a2), c_arg(a3), c_arg(a4), c_arg(a5), c_arg(a6), c_arg(a7), c_arg(a8)) } sino {
+        r = __ccall(dyn_entero_c(f), c_arg(a1), c_arg(a2), c_arg(a3), c_arg(a4), c_arg(a5), c_arg(a6), c_arg(a7), c_arg(a8), c_arg(a9), c_arg(a10))
     }
     retornar dyn_entero_desde_c(r)
+}
+
+// Carga una biblioteca dinámica (.so, .dylib, .dll) en tiempo de ejecución:
+// un puntero, o nulo si no está. Con c_simbolo y c_llamar es FFI sin
+// declaraciones (como ctypes o dlopen).
+funcion c_biblioteca(nombre) {
+    si (sys_dl_disponible() == 0) { dyn_error("c_biblioteca: este programa no puede cargar bibliotecas dinámicas") }
+    sea h = dyn_abrir_biblioteca(dyn_texto_de(nombre, "c_biblioteca"))
+    si (h == 0) { retornar 0 }
+    retornar dyn_caja(11, h)
+}
+// Dirección de un símbolo de la biblioteca, o nulo.
+funcion c_simbolo(h, nombre) {
+    sea f = sys_simbolo(dyn_entero_c(h), dyn_texto_de(nombre, "c_simbolo"))
+    si (f == 0) { retornar 0 }
+    retornar dyn_caja(11, f)
 }
 
 // Resultado int de C (32 bits con signo) a partir de un valor de 64 bits.
@@ -3087,6 +3108,89 @@ funcion bytes_leer_entero(t, pos, ancho, orden) {
         i = i + 1
     }
     retornar dyn_entero(v)
+}
+
+// ── Búferes de bytes mutables (memoria de WebAssembly, imágenes, red) ────
+// Un texto de n bytes en cero. Los bytes_* de abajo lo cambian en su lugar.
+funcion bytes_ceros(n) {
+    sea k = dyn_valor_entero(n)
+    si (__y_bits(n, 1) != 1 o k < 0 o k > 4294967296) { dyn_error("bytes_ceros: tamaño de 0 a 4 GiB") }
+    sea r = str_nuevo(k)
+    mem_llenar(str_datos(r), 0, k + 1)
+    __guardar64(r, k)
+    retornar dyn_texto(r)
+}
+
+// Búfer propio (sin compartir datos con otro texto) listo para escribir.
+funcion dyn_bytes_mutable(t, quien, pos, ancho) {
+    sea s = dyn_texto_de(t, quien)
+    sea p = dyn_valor_entero(pos)
+    si (__y_bits(pos, 1) != 1 o p < 0 o p + ancho > str_largo(s)) { dyn_error(str_concatenar(quien, ": fuera del búfer")) }
+    str_asegurar(s, str_largo(s))
+    retornar s
+}
+
+funcion bytes_fijar(t, pos, v) {
+    sea s = dyn_bytes_mutable(t, "bytes_fijar", pos, 1)
+    __guardar8(str_datos(s) + dyn_valor_entero(pos), __y_bits(dyn_entero_truncado(v, "bytes_fijar"), 255))
+    retornar 0
+}
+
+// Escribe v en ancho bytes (1 a 8) desde pos, little endian.
+funcion bytes_escribir_entero(t, pos, ancho, v) {
+    sea w = dyn_valor_entero(ancho)
+    si (__y_bits(ancho, 1) != 1 o w < 1 o w > 8) { dyn_error("bytes_escribir_entero: ancho de 1 a 8") }
+    sea s = dyn_bytes_mutable(t, "bytes_escribir_entero", pos, w)
+    sea d = str_datos(s) + dyn_valor_entero(pos)
+    sea x = dyn_entero_truncado(v, "bytes_escribir_entero")
+    sea i = 0
+    mientras (i < w) {
+        __guardar8(d + i, __y_bits(__desplazar_der(x, i * 8), 255))
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Copia n bytes de origen[desde] a destino[pos] (pueden solaparse).
+funcion bytes_copiar_en(destino, pos, origen, desde, n) {
+    sea k = dyn_valor_entero(n)
+    si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_copiar_en: largo inválido") }
+    si (k == 0) { retornar 0 }
+    sea o = dyn_texto_de(origen, "bytes_copiar_en")
+    sea f = dyn_valor_entero(desde)
+    si (__y_bits(desde, 1) != 1 o f < 0 o f + k > str_largo(o)) { dyn_error("bytes_copiar_en: origen fuera del texto") }
+    sea s = dyn_bytes_mutable(destino, "bytes_copiar_en", pos, k)
+    sea d = str_datos(s) + dyn_valor_entero(pos)
+    sea src = str_datos(o) + f
+    si (d > src y d < src + k) {
+        sea i = k - 1
+        mientras (i >= 0) {
+            __guardar8(d + i, __cargar8(src + i))
+            i = i - 1
+        }
+    } sino { mem_copiar(d, src, k) }
+    retornar 0
+}
+
+// Llena n bytes desde pos con v.
+funcion bytes_llenar(t, pos, v, n) {
+    sea k = dyn_valor_entero(n)
+    si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_llenar: largo inválido") }
+    sea s = dyn_bytes_mutable(t, "bytes_llenar", pos, k)
+    mem_llenar(str_datos(s) + dyn_valor_entero(pos), __y_bits(dyn_entero_truncado(v, "bytes_llenar"), 255), k)
+    retornar 0
+}
+
+// Agrega n bytes en cero al final (en su lugar).
+funcion bytes_crecer(t, n) {
+    sea k = dyn_valor_entero(n)
+    si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_crecer: largo inválido") }
+    sea s = dyn_texto_de(t, "bytes_crecer")
+    sea viejo = str_largo(s)
+    str_asegurar(s, viejo + k + 1)
+    mem_llenar(str_datos(s) + viejo, 0, k + 1)
+    __guardar64(s, viejo + k)
+    retornar 0
 }
 
 funcion bytes_xor(a, b) {

@@ -1,6 +1,6 @@
 #!/bin/sh
 # tests/interop/prueba.sh COMPILADOR — Java (JNI), C# (.NET, hostfxr), C++
-# (clang++) y Rust (cargo) dentro de un programa C-Forge. Cada parte se salta
+# (clang++), Rust (cargo), Go (cgo), Zig, Lua y WebAssembly dentro de un programa C-Forge. Cada parte se salta
 # si falta su SDK.
 set -e
 C=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -95,4 +95,103 @@ F
 else
     echo "  - Rust: sin cargo, se salta"
 fi
+if command -v go >/dev/null 2>&1; then
+    mv go/calc/calc.go.txt go/calc/calc.go
+    "$C" bindgen go:go/calc | grep -q '10 funciones; 1 omitidas → importar "go:calc"'
+    "$C" go.cfv > go.txt
+    cat > go.esperado <<'F'
+42
+2.5
+HOLA!
+[uno, dos, tres]
+3.5
+error: calc: división por cero
+error: calc: pánico: boom
+15
+F
+    diff -u go.esperado go.txt
+    "$C" build go.cfv --release -o go_rel >/dev/null
+    ./go_rel | diff -u go.esperado -
+    "$C" bindgen go:strings | grep -q 'importar "go:strings"'
+    printf 'importar "go:strings"\nmostrar(strings_Repeat("ab", 3))\n' > gostd.cfv
+    test "$("$C" gostd.cfv)" = ababab
+    echo "  ✓ Go (cgo): funciones, métodos, structs, slices, error, pánicos y la biblioteca estándar"
+else
+    echo "  - Go: sin go, se salta"
+fi
+if command -v zig >/dev/null 2>&1; then
+    mv zig/vector.zig.txt zig/vector.zig
+    "$C" bindgen zig:zig/vector.zig | grep -q '10 funciones; 1 omitidas → importar "zig:vector"'
+    "$C" zig.cfv > zig.txt
+    cat > zig.esperado <<'F'
+42
+2.5
+verdadero
+Hola Javier desde Zig
+4
+error: vector: Negativo
+[2, 4, 6]
+error: vector: entero fuera de rango
+5
+10
+F
+    diff -u zig.esperado zig.txt
+    "$C" build zig.cfv --release -o zig_rel >/dev/null
+    ./zig_rel | diff -u zig.esperado -
+    echo "  ✓ Zig: funciones, structs con métodos, slices, errores y Allocator"
+else
+    echo "  - Zig: sin zig, se salta"
+fi
+LUA_OK=""
+for l in liblua5.4.so.0 liblua5.4.so liblua.so.5.4 liblua.5.4.dylib liblua.dylib libluajit-5.1.so.2; do
+    for d in /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib /usr/lib64 /usr/local/lib /opt/homebrew/lib; do
+        [ -e "$d/$l" ] && LUA_OK=1
+    done
+done
+if [ -n "$LUA_OK" ]; then
+    cat > lua.esperado <<'F'
+42
+2.5
+HOLA
+[forja, 3, verdadero, nulo]
+{"a": 1, "b": [2, 3.5, x]}
+500000500000
+error: lua: cforge:1: roto
+error: lua: cforge:1: unexpected symbol near '='
+error: lua: noexiste no es una función
+verdadero
+Hola Javier desde Lua
+error: lua: estado cerrado o inválido
+F
+    "$C" lua.cfv | diff -u lua.esperado -
+    "$C" build lua.cfv --release -o lua_rel >/dev/null
+    ./lua_rel | diff -u lua.esperado -
+    echo "  ✓ Lua (API C): código, funciones, tablas ↔ listas y mapas, require y errores"
+    for j in /usr/lib/x86_64-linux-gnu/libluajit-5.1.so.2 /usr/lib/aarch64-linux-gnu/libluajit-5.1.so.2; do
+        if [ -e "$j" ]; then
+            CFORGE_LUA="$j" "$C" lua.cfv | diff -u lua.esperado -
+            echo "  ✓ LuaJIT"
+        fi
+    done
+else
+    echo "  - Lua: sin liblua, se salta"
+fi
+"$C" bindgen wasm:wasm/matematica.wasm | grep -q '6 funciones; 0 omitidas → importar "wasm:matematica"'
+cat > wasm.esperado <<'F'
+42
+2432902008176640000
+5
+6765
+HOLA FORJA
+Hola desde C en WebAssembly (2 args)
+  hola
+  uno
+FORJA=si
+suma=500500
+código: 3
+F
+"$C" wasm.cfv | diff -u wasm.esperado -
+"$C" build wasm.cfv --release -o wasm_rel >/dev/null
+./wasm_rel | diff -u wasm.esperado -
+echo "  ✓ WebAssembly: bindgen wasm: (Zig) y programas WASI (C), sin runtime externo"
 cd /; rm -rf "$T"

@@ -423,6 +423,43 @@ automáticamente; estructuras C por valor y callbacks.
 📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
 opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).
 
+### 8.1 FFI dinámico ✅ (6.0.4)
+
+```cfv
+sea h = c_biblioteca("libz.so.1")              // nulo si no está
+sea version = c_simbolo(h, "zlibVersion")     // nulo si no existe
+mostrar(c_texto(c_llamar(version)))           // 1.3
+```
+
+`c_llamar(f, …)` acepta hasta 10 enteros, punteros o textos (`const char*`)
+y devuelve el entero o puntero de 64 bits del resultado.
+
+### 8.2 Otros lenguajes ✅ (6.0.4)
+
+| Origen | Generar | Usar |
+|---|---|---|
+| Go | `cforge bindgen go:paquete[@versión]` o una ruta con `go.mod` | `importar "go:paquete"` |
+| Zig | `cforge bindgen zig:archivo.zig` | `importar "zig:archivo"` |
+| WebAssembly | `cforge bindgen wasm:lib.wasm` | `importar "wasm:lib"` |
+| Lua / LuaJIT | — | `importar "lua"` |
+| WASI | — | `importar "wasi"` → `wasi_ejecutar(datos, opciones)` |
+
+- **Go:** go/parser lee las funciones y los métodos exportados; una capa cgo
+  (`-buildmode=c-shared`) convierte `int*`, `float*`, `bool`, `string`,
+  slices de números y de textos, structs (como objetos con
+  `paquete_Tipo_liberar`), `error` (error capturable) y `panic`.
+- **Zig:** `@typeInfo` lee las funciones `pub` y las de los structs `pub`;
+  la capa (`export fn`) convierte enteros con verificación de rango,
+  `f32/f64`, `bool`, `[]const u8`, slices de números y textos, structs por
+  valor y por puntero, uniones de error (`!T`) y pasa `std.mem.Allocator`
+  sola (`std.heap.c_allocator`). Los pánicos de Zig terminan el programa.
+- **Lua:** `lua_nuevo`, `lua_ejecutar`, `lua_archivo`, `lua_llamar`,
+  `lua_fijar`, `lua_obtener`, `lua_cerrar`; la biblioteca se busca sola o con
+  `$CFORGE_LUA`.
+- **WebAssembly:** intérprete propio (`huesped`) con la memoria en un búfer
+  de bytes; WASI preview 1: argumentos, entorno, stdout/stderr, stdin, reloj,
+  aleatorios y `proc_exit`, sin acceso a archivos.
+
 ---
 
 ## 9. Concurrencia
