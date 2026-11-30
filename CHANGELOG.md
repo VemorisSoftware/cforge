@@ -2,7 +2,10 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.0.3 beta — 2026-11-30
+
+Tercera versión preliminar de la 6.0. La versión estable sigue siendo la
+5.1.0.
 
 - **`extern` en Linux ARM64 y RISC-V:** las librerías C se cargan con el
   cargador del sistema; en ARM64 la pila del lenguaje va en su propia memoria

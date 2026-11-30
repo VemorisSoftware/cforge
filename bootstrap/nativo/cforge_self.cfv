@@ -121,6 +121,13 @@ funcion es_macos(c) { retornar es_darwin_numero(__cargar64(c + 296)) }
 funcion es_darwin_numero(t) { retornar t == 2 o t == 3 o t == 5 o t == 6 }
 funcion es_ios(c) { retornar __cargar64(c + 296) == 5 o __cargar64(c + 296) == 6 }
 funcion es_arm64(c) { retornar (__cargar64(c + 296) >= 3 y __cargar64(c + 296) <= 6) o __cargar64(c + 296) == 9 }   // 3, 4, 5, 6 y 9 (7: wasm)
+// Dónde quedó el sp inicial (argc, argv, envp): global 63 (504), salvo en
+// Linux ARM64 y RISC-V, donde la 63 es la base de la pila del lenguaje y el
+// sp inicial va en la 60 (480).
+funcion global_argumentos(c) {
+    si ((es_arm64(c) y es_macos(c) == 0 y es_windows(c) == 0) o es_riscv(c)) { retornar 480 }
+    retornar 504
+}
 funcion es_riscv(c) { retornar __cargar64(c + 296) == 8 }                                // Linux RISC-V 64
 funcion ctx_modo(c) { retornar __cargar64(c + 104) }
 // 2: programa del usuario · 3: biblioteca del lenguaje (también dinámica)
@@ -2085,14 +2092,14 @@ funcion intrinseco(c, nombre) {
     }
     si (str_igual(nombre, "__argc")) {
         argumentos(c)
-        op_cargar_global(c, 504)
+        op_cargar_global(c, global_argumentos(c))
         op_cargar(c, 0, 0, 0)
         retornar 1
     }
     si (str_igual(nombre, "__argv")) {
         un_argumento(c)
         op_mov(c, 1, 0)
-        op_cargar_global(c, 504)
+        op_cargar_global(c, global_argumentos(c))
         op_cargar_indexado(c, 8)
         retornar 1
     }
