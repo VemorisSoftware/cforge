@@ -75,8 +75,8 @@ jobs:
 
       - name: Binarios de las demás plataformas (compilación cruzada)
         run: |
-          make windows-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado
-          make linux-arm64-check
+          make windows-cruzado windows-arm64-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado linux-riscv64-cruzado
+          make linux-arm64-check linux-riscv64-check
 
       - name: Empaquetar
         run: |
@@ -92,11 +92,15 @@ jobs:
           empaquetar macos-arm64 dist-macos-arm64/cforge
           empaquetar macos-x64 dist-macos/cforge
           empaquetar windows-x64 dist-windows/cforge.exe
-          for p in linux-x64 linux-arm64 macos-arm64 macos-x64; do cp install.sh "pkg/cforge-${VERSION}-$p/"; done
+          empaquetar windows-arm64 dist-windows-arm64/cforge.exe
+          empaquetar linux-riscv64 dist-linux-riscv64/cforge
+          for p in linux-x64 linux-arm64 linux-riscv64 macos-arm64 macos-x64; do cp install.sh "pkg/cforge-${VERSION}-$p/"; done
           cp install.ps1 "pkg/cforge-${VERSION}-windows-x64/"
+          cp install.ps1 "pkg/cforge-${VERSION}-windows-arm64/"
           cd pkg
-          for p in linux-x64 linux-arm64 macos-arm64 macos-x64; do tar czf "cforge-${VERSION}-$p.tar.gz" "cforge-${VERSION}-$p/"; done
+          for p in linux-x64 linux-arm64 linux-riscv64 macos-arm64 macos-x64; do tar czf "cforge-${VERSION}-$p.tar.gz" "cforge-${VERSION}-$p/"; done
           zip -qr "cforge-${VERSION}-windows-x64.zip" "cforge-${VERSION}-windows-x64/"
+          zip -qr "cforge-${VERSION}-windows-arm64.zip" "cforge-${VERSION}-windows-arm64/"
           cd ..
           bash packaging/debian/build-deb.sh "${VERSION}" amd64 cforge
           bash packaging/debian/build-deb.sh "${VERSION}" arm64 dist-linux-arm64/cforge
@@ -162,6 +166,31 @@ jobs:
           "$C" tests/cfv/01_nucleo.cfv | grep -q '^\[OK\]'
           echo "✓ cforge windows-x64 ${VERSION}"
 
+  verify-windows-arm64:
+    name: Verificar en Windows ARM64
+    needs: [validate-version, build]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.validate-version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquetes
+          path: paquetes
+      - name: Paquete windows-arm64
+        run: |
+          set -e
+          unzip -q "paquetes/pkg/cforge-${VERSION}-windows-arm64.zip"
+          C="$PWD/cforge-${VERSION}-windows-arm64/cforge.exe"
+          export CFORGE_STDLIB="$PWD/cforge-${VERSION}-windows-arm64/stdlib"
+          "$C" --version | grep -q "${VERSION}"
+          "$C" tests/cfv/01_nucleo.cfv | grep -q '^\[OK\]'
+          echo "✓ cforge windows-arm64 ${VERSION}"
+
   # ── 4. Extensión de VS Code (.vsix) ────────────────────────────────────────
   build-vsix:
     name: Extensión de VS Code
@@ -189,7 +218,7 @@ jobs:
   # ── 5. Publicar ────────────────────────────────────────────────────────────
   publish-release:
     name: Publicar Release
-    needs: [validate-version, build, verify-macos, verify-windows, build-vsix]
+    needs: [validate-version, build, verify-macos, verify-windows, verify-windows-arm64, build-vsix]
     if: needs.validate-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
@@ -242,10 +271,12 @@ jobs:
               },
               "linux": {
                 "x64": {"archive": $(archivo tar.gz "cforge-${VERSION}-linux-x64.tar.gz"), "package": $(archivo deb "cforge_${VERSION}_amd64.deb")},
-                "arm64": {"archive": $(archivo tar.gz "cforge-${VERSION}-linux-arm64.tar.gz"), "package": $(archivo deb "cforge_${VERSION}_arm64.deb")}
+                "arm64": {"archive": $(archivo tar.gz "cforge-${VERSION}-linux-arm64.tar.gz"), "package": $(archivo deb "cforge_${VERSION}_arm64.deb")},
+                "riscv64": {"archive": $(archivo tar.gz "cforge-${VERSION}-linux-riscv64.tar.gz")}
               },
               "windows": {
-                "x64": {"portable": $(archivo zip "cforge-${VERSION}-windows-x64.zip")}
+                "x64": {"portable": $(archivo zip "cforge-${VERSION}-windows-x64.zip")},
+                "arm64": {"portable": $(archivo zip "cforge-${VERSION}-windows-arm64.zip")}
               }
             },
             "editor": {
@@ -280,6 +311,8 @@ jobs:
             release-assets/cforge-${VERSION}-macos-arm64.tar.gz \
             release-assets/cforge-${VERSION}-macos-x64.tar.gz \
             release-assets/cforge-${VERSION}-windows-x64.zip \
+            release-assets/cforge-${VERSION}-windows-arm64.zip \
+            release-assets/cforge-${VERSION}-linux-riscv64.tar.gz \
             "release-assets/c-forge-${VERSION}.vsix" \
             release-assets/SHA256SUMS \
             release-assets/release-manifest.json \

@@ -194,6 +194,13 @@ linux-arm64-check: cforge-nativo
 	rm -rf $$dir; echo "  ✓ Linux ARM64 (qemu): pruebas nativas y Stage 2 = Stage 3 = compilación cruzada"
 
 
+## ── Linux RISC-V 64: cforge compilado de forma cruzada ───────────────────
+linux-riscv64-cruzado: cforge-nativo
+	@set -e; rm -rf dist-linux-riscv64; mkdir -p dist-linux-riscv64; \
+	./cforge-nativo -o dist-linux-riscv64/cforge --target linux-riscv64 $(RUNTIME_LINUX_ARM64) bootstrap/nativo/lexer.cfv $(filter-out $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv,$(FUENTES_CFORGE)) >/dev/null; \
+	sha256sum dist-linux-riscv64/cforge; \
+	echo "  ✓ cforge (ELF RISC-V 64) compilado para Linux RISC-V desde Linux x64"
+
 ## ── Linux RISC-V 64: compilación cruzada y pruebas con qemu-riscv64 ──────
 linux-riscv64-check: cforge-nativo build
 	@set -e; command -v qemu-riscv64 >/dev/null || { echo "  - RISC-V: sin qemu-riscv64, se omite"; exit 0; }; \

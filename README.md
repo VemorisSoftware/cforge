@@ -254,6 +254,9 @@ por byte a los compilados en cada sistema: `make windows-cruzado`,
 | Linux x64 | ✅ | ✅ | `.tar.gz`, `.deb` |
 | Linux ARM64 | ✅ (qemu) | ✅ | `.tar.gz`, `.deb` |
 | Windows x64 | ✅ | ✅ | `.zip` |
+| Windows ARM64 | ✅ | ✅ | `.zip` |
+| Linux RISC-V 64 | ✅ (qemu) | ✅ | `.tar.gz` |
+| Android ARM64 / x64 (consola) | ✅ (qemu) | ✅ | vía `cforge build --target android-arm64` |
 | iOS ARM64 (biblioteca `--lib`) | ✅ (simulador) | ✅ | vía `cforge build --lib` |
 
 ---
