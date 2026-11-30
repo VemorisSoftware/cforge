@@ -24,7 +24,7 @@ RUNTIME_NATIVO := runtime/sys_linux.cfv runtime/mem.cfv runtime/str.cfv \
 	runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
 RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
-FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
+FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py
 SEMILLA := bootstrap/semilla/cforge-linux-x64
@@ -33,7 +33,7 @@ SEMILLA := bootstrap/semilla/cforge-linux-x64
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
-	autoalojado-check windows-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado linux-arm64-check
+	autoalojado-check windows-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado linux-arm64-check linux-riscv64-check
 
 ## ── Construcción ───────────────────────────────────────────────────────────────
 
@@ -128,7 +128,7 @@ autoalojado-check: cforge-nativo
 
 ## ── Windows x86-64 (PE64), compilado de forma cruzada desde Linux ───────
 RUNTIME_WINDOWS := runtime/sys_windows.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
-FUENTES_CFORGE_WINDOWS := $(RUNTIME_WINDOWS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
+FUENTES_CFORGE_WINDOWS := $(RUNTIME_WINDOWS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 windows-cruzado: cforge-nativo
 	@set -e; rm -rf dist-windows; mkdir -p dist-windows/pruebas; \
 	./cforge-nativo -o dist-windows/cforge.exe --target windows $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
@@ -140,7 +140,7 @@ windows-cruzado: cforge-nativo
 
 ## ── macOS x86-64 (Mach-O), compilado de forma cruzada ───────────────────
 RUNTIME_MACOS := runtime/sys_macos.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
-FUENTES_CFORGE_MACOS := $(RUNTIME_MACOS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
+FUENTES_CFORGE_MACOS := $(RUNTIME_MACOS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 macos-cruzado: cforge-nativo
 	@set -e; rm -rf dist-macos; mkdir -p dist-macos/pruebas; \
 	./cforge-nativo -o dist-macos/cforge --target macos $(FUENTES_CFORGE_MACOS) >/dev/null; \
@@ -183,6 +183,25 @@ linux-arm64-check: cforge-nativo
 	cmp $$dir/cforge $$dir/stage2; cmp $$dir/stage2 $$dir/stage3; \
 	rm -rf $$dir; echo "  ✓ Linux ARM64 (qemu): pruebas nativas y Stage 2 = Stage 3 = compilación cruzada"
 
+
+## ── Linux RISC-V 64: compilación cruzada y pruebas con qemu-riscv64 ──────
+linux-riscv64-check: cforge-nativo build
+	@set -e; command -v qemu-riscv64 >/dev/null || { echo "  - RISC-V: sin qemu-riscv64, se omite"; exit 0; }; \
+	dir=$$(mktemp -d); \
+	for prueba in 01_memoria 02_textos 03_listas; do \
+		./cforge-nativo -o $$dir/$$prueba --target linux-riscv64 $(RUNTIME_LINUX_ARM64) tests/nativo/$$prueba.cfv >/dev/null; \
+		qemu-riscv64 $$dir/$$prueba | diff -u tests/nativo/$$prueba.salida -; \
+	done; \
+	for prueba in 01_nucleo 03_colecciones 08_clases 21_tareas_async 36_enteros_sin_limite 47_enums 48_hilos_seguros 49_simd; do \
+		CFORGE_STDLIB=./stdlib ./$(TARGET) build tests/cfv/$$prueba.cfv --target linux-riscv64 -o $$dir/p >/dev/null; \
+		(cd tests/cfv && qemu-riscv64 $$dir/p) | grep -q '^\[OK\]' || { echo "  ✗ RISC-V: $$prueba"; exit 1; }; \
+	done; \
+	F="$(RUNTIME_LINUX_ARM64) bootstrap/nativo/lexer.cfv $(filter-out $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv,$(FUENTES_CFORGE))"; \
+	./cforge-nativo -o $$dir/cforge --target linux-riscv64 $$F >/dev/null; \
+	qemu-riscv64 $$dir/cforge -o $$dir/stage2 $$F >/dev/null; \
+	qemu-riscv64 $$dir/stage2 -o $$dir/stage3 $$F >/dev/null; \
+	cmp $$dir/cforge $$dir/stage2; cmp $$dir/stage2 $$dir/stage3; \
+	rm -rf $$dir; echo "  ✓ Linux RISC-V 64 (qemu): pruebas y Stage 2 = Stage 3 = compilación cruzada"
 
 ## ── Pruebas ────────────────────────────────────────────────────────────────────
 
@@ -258,13 +277,13 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés"
 
-## Verificador de tipos: 28 errores detectados al compilar y un programa
+## Verificador de tipos: 33 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 28 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 33 errores detectados antes de ejecutar y un programa válido"
 
 ## WebAssembly (--target wasm): la suite del lenguaje en Node.js (menos
 ## extern C), extern "js" y llamadas desde JavaScript, y el .wasm publicado de

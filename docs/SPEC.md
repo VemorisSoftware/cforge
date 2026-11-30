@@ -260,6 +260,27 @@ un enum la tiene) liga los datos en orden; `_` ignora uno. Si no hay rama
 Forma: Vacio`. También son errores al compilar una variante o una cantidad
 de datos que no existen, un caso repetido y mezclar variantes de dos enum.
 
+### 3.6 `simd` ✅ (6.0)
+
+```cfv
+sea a = simd_de([1, 2, 3, 4])        // o simd(n) en cero, simd_lleno(n, v)
+sea b = simd_lleno(4, 0.5)
+sea c = a * b + a                    // de a varios números a la vez
+mostrar(simd_punto(c, b))            // producto punto
+mostrar(c[0], longitud(c))
+```
+
+Un `simd` guarda decimales seguidos en memoria (sin cajas). `+`, `-`, `*` y
+`/` entre dos del mismo largo, o con un número, operan elemento a elemento con
+instrucciones SIMD (SSE2 en x86-64, NEON en ARM64; en WebAssembly, un bucle
+normal). También: `simd_min`, `simd_max`, `simd_raiz`, `simd_suma`,
+`simd_punto`, `simd_mezclar(a, b, t)`, `simd_copiar` y `simd_lista`. Se
+indexa, se recorre con `para` y se compara como una lista. Para audio,
+gráficos y cálculo numérico: sumar dos bloques de 4.096 muestras es unas 140
+veces más rápido que con listas. Las sumas largas (`simd_suma`,
+`simd_punto`) se agrupan de a 4, así que el último decimal puede diferir de
+sumar uno por uno.
+
 ## 4. Control de flujo ✅
 
 ```cfv
@@ -435,6 +456,36 @@ crearse (sin hilos todavía), con el mismo resultado.
 
 ---
 
+### 9.3 Hilos seguros ✅ (6.0)
+
+```cfv
+sea contador = protegido(0)
+sea tareas = []
+para k en [1, 2, 3, 4] {
+    tareas.agregar(tarea(funcion() {
+        con_bloqueo(contador, funcion(v) { retornar v + 1 })
+    }))
+}
+para t en tareas { esperar(t) }
+mostrar(valor_protegido(contador))   // 4
+```
+
+Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
+y las funciones `async`:
+
+- una tarea puede modificar algo de fuera solo si es suyo hasta `esperar`:
+  no se lanza en un ciclo y quien la lanza no lo usa mientras tanto;
+- quien lanza la tarea no puede modificar lo que la tarea usa hasta
+  `esperar`/`await`;
+- `paralelo` no puede modificar nada de fuera, y una función con nombre que
+  corre en otro hilo no puede modificar globales.
+
+Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
+el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
+canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión cubre lo que
+se ve en el código de la tarea; lo que hacen por dentro las funciones que
+llama no se sigue.
+
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 
 Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y
@@ -578,6 +629,18 @@ agrega puntos de parada en los `.cfv` y la configuración **C-Forge: depurar
 archivo** (usa gdb a través de la extensión C/C++).
 
 ---
+
+### 12.2 Plataformas nuevas ✅ (6.0)
+
+- `--target linux-riscv64`: backend RISC-V 64 propio (RV64IMAFD, sin
+  instrucciones comprimidas). Pasa las pruebas en qemu y `cforge` se compila
+  a sí mismo en RISC-V con el mismo resultado byte por byte. Por ahora sin
+  modo turbo, sin `extern` de C y sin información de depuración.
+- `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
+  (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
+  Sin empaquetado como APK.
+- Los ejecutables de Linux separan el código (lectura y ejecución) de los
+  datos (lectura y escritura).
 
 ## 13. Camino al compilador 100 % C-Forge
 

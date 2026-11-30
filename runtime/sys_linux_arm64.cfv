@@ -1,4 +1,4 @@
-// runtime/sys_linux_arm64.cfv — llamadas al sistema de Linux AArch64.
+// runtime/sys_linux_arm64.cfv — llamadas al sistema de Linux AArch64 y RISC-V 64.
 // Mismas funciones que sys_linux.cfv con la tabla de syscalls genérica de
 // ARM64 (sin open/unlink/readlink: sus variantes *at con AT_FDCWD = -100).
 
@@ -13,7 +13,7 @@ funcion sys_escribir(fd, origen, cantidad) {
 // banderas: 0 = solo lectura; 577 = escritura | crear | truncar;
 // 65536 = O_DIRECTORY de x86-64 (16384 en ARM64)
 funcion sys_abrir(ruta_c, banderas, modo) {
-    si (banderas == 65536) { banderas = 16384 }
+    si (banderas == 65536 y __plataforma() != 8) { banderas = 16384 }   // RISC-V usa el valor genérico
     retornar __syscall(56, 0 - 100, ruta_c, banderas, modo)
 }
 
@@ -95,9 +95,24 @@ funcion sys_entorno(i) { retornar __argv(sys_argc() + 1 + i) }
 
 funcion sys_ceder() { __syscall(124) retornar 0 }                // sched_yield
 funcion sys_es_windows() { retornar 0 }
-funcion sys_nombre_plataforma() { retornar "Linux ARM64" }
+funcion sys_nombre_plataforma() {
+    si (__plataforma() == 8) { retornar "Linux RISC-V" }
+    retornar "Linux ARM64"
+}
 funcion sys_ruta_ejecutable() { retornar sys_leer_enlace(str_c("/proc/self/exe")) }
-funcion sys_ruta_temporal() { retornar "/tmp/" }
+// TMPDIR si está (Termux, adb shell); si no, /tmp, o /data/local/tmp en
+// Android, donde /tmp no existe.
+funcion sys_ruta_temporal() {
+    sea t = sys_variable_entorno("TMPDIR")
+    si (t != 0) {
+        si (str_largo(t) > 0) {
+            si (str_byte(t, str_largo(t) - 1) == 47) { retornar t }
+            retornar str_concatenar(t, "/")
+        }
+    }
+    si (__syscall(48, 0 - 100, str_c("/tmp"), 2, 0) == 0) { retornar "/tmp/" }
+    retornar "/data/local/tmp/"
+}
 
 // Valor de una variable de entorno o 0.
 funcion sys_variable_entorno(nombre) {

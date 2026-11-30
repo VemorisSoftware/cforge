@@ -1,0 +1,386 @@
+// bootstrap/nativo/gen_rv64.cfv — backend RISC-V 64 (RV64IMAFD) del
+// compilador autoalojado.
+//
+// Implementa las operaciones de bootstrap/nativo/gen.cfv con instrucciones
+// de 32 bits (sin compresión). Registros virtuales → físicos:
+//   a → a0 (x10) · b → a1 (x11) · c → a2 (x12) · d → s1 (x9) · pila → sp ·
+//   marco → s0 (x8) · e → a3 · f → a4 · r8, r9 → a5, a6 · r10, r11 → t3, t4 ·
+//   r12-r15 → s2-s5
+// t0-t2 (x5-x7) y t5-t6 (x30, x31) son auxiliares de las secuencias. La
+// pila del lenguaje es sp (palabras de 8 bytes, mismo marco que x86-64).
+// Saltos y llamadas: auipc + jalr (±2 GiB, arreglo 30); los condicionales,
+// rama inversa + ese salto. Direcciones: auipc + addi (arreglo 40 + tipo).
+
+funcion rv_r(r) {
+    si (r <= 2) { retornar 10 + r }
+    si (r == 3) { retornar 9 }
+    si (r == 4) { retornar 2 }
+    si (r == 5) { retornar 8 }
+    si (r == 6) { retornar 13 }
+    si (r == 7) { retornar 14 }
+    si (r == 8) { retornar 15 }
+    si (r == 9) { retornar 16 }
+    si (r == 10) { retornar 28 }
+    si (r == 11) { retornar 29 }
+    retornar r + 6
+}
+
+funcion rv(c, palabra) { retornar e32(c, palabra) }
+
+funcion rv_tipo_r(c, f7, rs2, rs1, f3, rd, op) { retornar rv(c, f7 * 33554432 + rs2 * 1048576 + rs1 * 32768 + f3 * 4096 + rd * 128 + op) }
+funcion rv_tipo_i(c, imm, rs1, f3, rd, op) { retornar rv(c, __y_bits(imm, 4095) * 1048576 + rs1 * 32768 + f3 * 4096 + rd * 128 + op) }
+funcion rv_tipo_s(c, imm, rs2, rs1, f3, op) {
+    sea i = __y_bits(imm, 4095)
+    retornar rv(c, __desplazar_der(i, 5) * 33554432 + rs2 * 1048576 + rs1 * 32768 + f3 * 4096 + __y_bits(i, 31) * 128 + op)
+}
+// Rama con desplazamiento (en bytes, par, ±4 KiB).
+funcion rv_rama(c, f3, rs1, rs2, d) {
+    sea i = __y_bits(d, 8191)
+    sea w = __desplazar_der(i, 12) * 2147483648 + __y_bits(__desplazar_der(i, 5), 63) * 33554432 + rs2 * 1048576 + rs1 * 32768 + f3 * 4096 + __y_bits(__desplazar_der(i, 1), 15) * 256 + __y_bits(__desplazar_der(i, 11), 1) * 128 + 99
+    retornar rv(c, w)
+}
+
+funcion rv_addi(c, rd, rs, imm) { retornar rv_tipo_i(c, imm, rs, 0, rd, 19) }
+funcion rv_mv(c, rd, rs) { retornar rv_addi(c, rd, rs, 0) }
+funcion rv_add(c, rd, a, b) { retornar rv_tipo_r(c, 0, b, a, 0, rd, 51) }
+funcion rv_sub(c, rd, a, b) { retornar rv_tipo_r(c, 32, b, a, 0, rd, 51) }
+funcion rv_ld(c, rd, rs, imm) { retornar rv_tipo_i(c, imm, rs, 3, rd, 3) }
+funcion rv_sd(c, rs2, rs1, imm) { retornar rv_tipo_s(c, imm, rs2, rs1, 3, 35) }
+funcion rv_slli(c, rd, rs, k) { retornar rv_tipo_i(c, k, rs, 1, rd, 19) }
+funcion rv_srli(c, rd, rs, k) { retornar rv_tipo_i(c, k, rs, 5, rd, 19) }
+funcion rv_srai(c, rd, rs, k) { retornar rv_tipo_i(c, 1024 + k, rs, 5, rd, 19) }
+funcion rv_xori(c, rd, rs, k) { retornar rv_tipo_i(c, k, rs, 4, rd, 19) }
+funcion rv_jalr(c, rd, rs, imm) { retornar rv_tipo_i(c, imm, rs, 0, rd, 103) }
+funcion rv_lui(c, rd, hi) { retornar rv(c, __y_bits(hi, 1048575) * 4096 + rd * 128 + 55) }
+funcion rv_ecall(c) { retornar rv(c, 115) }
+funcion rv_ebreak(c) { retornar rv(c, 1048691) }
+
+funcion rv_cabe12(v) { retornar v >= 0 - 2048 y v <= 2047 }
+
+// rd ← constante de 64 bits.
+funcion rv_li(c, rd, v) {
+    si (rv_cabe12(v)) { retornar rv_addi(c, rd, 0, v) }
+    si (v >= 0 - 2147483648 y v <= 2147483647) {
+        sea bajo = __y_bits(v, 4095)
+        si (bajo >= 2048) { bajo = bajo - 4096 }
+        sea alto = __desplazar_aritmetico(v - bajo, 12)
+        rv_lui(c, rd, alto)
+        si (bajo != 0) { rv_tipo_i(c, bajo, rd, 0, rd, 27) }          // addiw
+        si (bajo == 0 y alto == 524288) { rv_tipo_i(c, 0, rd, 0, rd, 27) }
+        retornar 0
+    }
+    sea bajo = __y_bits(v, 4095)
+    si (bajo >= 2048) { bajo = bajo - 4096 }
+    sea resto = __desplazar_aritmetico(v - bajo, 12)
+    sea corrimiento = 12
+    mientras (__y_bits(resto, 1) == 0 y corrimiento < 60) {
+        resto = __desplazar_aritmetico(resto, 1)
+        corrimiento = corrimiento + 1
+    }
+    rv_li(c, rd, resto)
+    rv_slli(c, rd, rd, corrimiento)
+    si (bajo != 0) { rv_addi(c, rd, rd, bajo) }
+    retornar 0
+}
+
+// rd ← rs + imm (cualquier tamaño; usa t5).
+funcion rv_sumar_inm(c, rd, rs, imm) {
+    si (rv_cabe12(imm)) { retornar rv_addi(c, rd, rs, imm) }
+    rv_li(c, 30, imm)
+    retornar rv_add(c, rd, rs, 30)
+}
+
+funcion rv_memoria(c, guardar, t, n, d) {
+    si (rv_cabe12(d) == 0) {
+        rv_li(c, 30, d)
+        rv_add(c, 30, 30, n)
+        n = 30
+        d = 0
+    }
+    si (guardar) { retornar rv_sd(c, t, n, d) }
+    retornar rv_ld(c, t, n, d)
+}
+
+funcion rv_empujar_fis(c, r) {
+    rv_addi(c, 2, 2, 0 - 8)
+    retornar rv_sd(c, r, 2, 0)
+}
+funcion rv_sacar_fis(c, r) {
+    rv_ld(c, r, 2, 0)
+    retornar rv_addi(c, 2, 2, 8)
+}
+
+funcion rv_arreglo(c, tipo, valor) {
+    __guardar64(c + 544, posicion_codigo(c))
+    sea a = mem_reservar(24)
+    __guardar64(a, posicion_codigo(c))
+    __guardar64(a + 8, tipo)
+    __guardar64(a + 16, valor)
+    vec_agregar(__cargar64(c + 32), a)
+    retornar 0
+}
+
+// auipc rd + addi rd, rd (dirección; arreglo 40 + tipo)
+funcion rv_adr(c, rd, tipo, valor) {
+    rv_arreglo(c, 40 + tipo, valor)
+    rv(c, rd * 128 + 23)                                            // auipc rd, 0
+    retornar rv_addi(c, rd, rd, 0)
+}
+// salto (rd = 0) o llamada (rd = ra) a una etiqueta: auipc t0/ra + jalr
+funcion rv_ir(c, rd, etiqueta) {
+    sea base = 5
+    si (rd == 1) { base = 1 }
+    rv_arreglo(c, 30, etiqueta)
+    rv(c, base * 128 + 23)
+    retornar rv_jalr(c, rd, base, 0)
+}
+
+// ── Operaciones ───────────────────────────────────────────────────────────
+
+funcion rv_empujar_reg(c, r) { retornar rv_empujar_fis(c, rv_r(r)) }
+funcion rv_sacar(c, r) { retornar rv_sacar_fis(c, rv_r(r)) }
+funcion rv_mov_op(c, d, o) { retornar rv_mv(c, rv_r(d), rv_r(o)) }
+funcion rv_inmediato(c, v) { retornar rv_li(c, 10, v) }
+funcion rv_cargar(c, destino, base, d) { retornar rv_memoria(c, 0, rv_r(destino), rv_r(base), d) }
+funcion rv_guardar(c, base, d, origen) { retornar rv_memoria(c, 1, rv_r(origen), rv_r(base), d) }
+funcion rv_cargar8(c) { retornar rv_tipo_i(c, 0, 10, 4, 10, 3) }         // lbu a0, 0(a0)
+funcion rv_guardar8(c) { retornar rv_tipo_s(c, 0, 11, 10, 0, 35) }       // sb a1, 0(a0)
+funcion rv_direccion(c, tipo, valor) { retornar rv_adr(c, 10, tipo, valor) }
+funcion rv_cargar_absoluto(c, tipo, valor) {
+    rv_adr(c, 31, tipo, valor)
+    retornar rv_ld(c, 10, 31, 0)
+}
+funcion rv_guardar_absoluto(c, tipo, valor) {
+    rv_adr(c, 31, tipo, valor)
+    retornar rv_sd(c, 10, 31, 0)
+}
+funcion rv_cargar_indexado(c, d) {
+    rv_slli(c, 31, 11, 3)
+    rv_add(c, 31, 31, 10)
+    retornar rv_memoria(c, 0, 10, 31, d)
+}
+funcion rv_empujar_pila(c, d) {
+    rv_memoria(c, 0, 31, 2, d)
+    retornar rv_empujar_fis(c, 31)
+}
+funcion rv_liberar_pila(c, n) { retornar rv_sumar_inm(c, 2, 2, n) }
+
+funcion rv_aritmetica(c, op) {
+    si (op == 1) { rv_add(c, 10, 10, 11) }
+    si (op == 2) { rv_sub(c, 10, 10, 11) }
+    si (op == 3) { rv_tipo_r(c, 1, 11, 10, 0, 10, 51) }             // mul
+    si (op == 4) { rv_tipo_r(c, 1, 11, 10, 4, 10, 51) }             // div
+    si (op == 5) { rv_tipo_r(c, 1, 11, 10, 6, 10, 51) }             // rem
+    si (op == 6) { rv_tipo_r(c, 0, 11, 10, 7, 10, 51) }             // and
+    si (op == 7) { rv_tipo_r(c, 0, 11, 10, 6, 10, 51) }             // or
+    si (op == 8) { rv_tipo_r(c, 0, 11, 10, 4, 10, 51) }             // xor
+    si (op == 9) { rv_tipo_r(c, 0, 11, 10, 1, 10, 51) }             // sll
+    si (op == 10) { rv_tipo_r(c, 0, 11, 10, 5, 10, 51) }            // srl
+    si (op == 11) { rv_tipo_r(c, 32, 11, 10, 5, 10, 51) }           // sra
+    retornar 0
+}
+
+// a0 ← a0 op a1 y salta a etiqueta si desborda.
+funcion rv_aritmetica_vigilada(c, op, etiqueta) {
+    si (op == 1) {
+        rv_add(c, 5, 10, 11)                                        // t0 = a + b
+        rv_tipo_r(c, 0, 10, 5, 2, 6, 51)                           // t1 = t0 < a
+        rv_tipo_i(c, 0, 11, 2, 7, 19)                              // t2 = b < 0
+    }
+    si (op == 2) {
+        rv_sub(c, 5, 10, 11)                                        // t0 = a - b
+        rv_tipo_r(c, 0, 10, 5, 2, 6, 51)                           // t1 = t0 < a
+        rv_tipo_r(c, 0, 11, 0, 2, 7, 51)                           // t2 = 0 < b
+    }
+    si (op == 1 o op == 2) {
+        rv_mv(c, 10, 5)
+        rv_rama(c, 0, 6, 7, 12)                                    // beq t1, t2, +12
+        retornar rv_ir(c, 0, etiqueta)
+    }
+    rv_tipo_r(c, 1, 11, 10, 1, 5, 51)                               // mulh t0, a0, a1
+    rv_tipo_r(c, 1, 11, 10, 0, 10, 51)                              // mul a0, a0, a1
+    rv_srai(c, 6, 10, 63)
+    rv_rama(c, 0, 5, 6, 12)                                        // beq t0, t1, +12
+    retornar rv_ir(c, 0, etiqueta)
+}
+
+funcion rv_negar(c) { retornar rv_sub(c, 10, 0, 10) }
+funcion rv_etiquetar(c, k) {
+    rv_add(c, 10, 10, 10)
+    retornar rv_sumar_inm(c, 10, 10, k)
+}
+funcion rv_intercambiar(c) { retornar rv_tipo_r(c, 7, 11, 10, 3, 10, 47) }   // amoswap.d.aqrl a0, a1, (a0)
+
+funcion rv_comparar(c, codigo) {
+    si (codigo == 156) { retornar rv_tipo_r(c, 0, 11, 10, 2, 10, 51) }   // lt: slt a0, a0, a1
+    si (codigo == 159) { retornar rv_tipo_r(c, 0, 10, 11, 2, 10, 51) }   // gt: slt a0, a1, a0
+    si (codigo == 158) {                                                   // le: !(a1 < a0)
+        rv_tipo_r(c, 0, 10, 11, 2, 10, 51)
+        retornar rv_xori(c, 10, 10, 1)
+    }
+    si (codigo == 157) {                                                   // ge: !(a0 < a1)
+        rv_tipo_r(c, 0, 11, 10, 2, 10, 51)
+        retornar rv_xori(c, 10, 10, 1)
+    }
+    rv_sub(c, 10, 10, 11)
+    si (codigo == 148) { retornar rv_tipo_i(c, 1, 10, 3, 10, 19) }       // eq: sltiu a0, a0, 1
+    retornar rv_tipo_r(c, 0, 10, 0, 3, 10, 51)                            // ne: sltu a0, x0, a0
+}
+funcion rv_es_cero(c) { retornar rv_tipo_i(c, 1, 10, 3, 10, 19) }
+funcion rv_no_cero(c) { retornar rv_tipo_r(c, 0, 10, 0, 3, 10, 51) }
+
+funcion rv_saltar_si(c, cero, etiqueta) {
+    si (cero) { rv_rama(c, 1, 10, 0, 12) } sino { rv_rama(c, 0, 10, 0, 12) }   // bnez/beqz a0, +12
+    retornar rv_ir(c, 0, etiqueta)
+}
+funcion rv_saltar_si_mayor_igual(c, etiqueta) {
+    rv_rama(c, 4, 10, 11, 12)                                       // blt a0, a1, +12
+    retornar rv_ir(c, 0, etiqueta)
+}
+funcion rv_saltar_si_menor_sin_signo(c, etiqueta) {
+    rv_rama(c, 7, 10, 11, 12)                                       // bgeu a0, a1, +12
+    retornar rv_ir(c, 0, etiqueta)
+}
+funcion rv_saltar_reg(c, r) { retornar rv_jalr(c, 0, rv_r(r), 0) }
+funcion rv_llamar_reg(c, r) { retornar rv_jalr(c, 1, rv_r(r), 0) }
+
+// Prólogo: apila el retorno (ra) y el marco (s0), s0 ← sp y reserva el
+// marco con t0 (lui + addiw, parcheados al cerrar la función).
+funcion rv_prologo(c) {
+    rv_empujar_fis(c, 1)
+    rv_empujar_fis(c, 8)
+    rv_mv(c, 8, 2)
+    sea posicion = posicion_codigo(c)
+    rv_lui(c, 5, 0)
+    rv_tipo_i(c, 0, 5, 0, 5, 27)                                    // addiw t0, t0, 0
+    rv_sub(c, 2, 2, 5)
+    retornar posicion
+}
+funcion rv_fijar_marco(c, posicion, tamano) {
+    sea bajo = __y_bits(tamano, 4095)
+    si (bajo >= 2048) { bajo = bajo - 4096 }
+    sea alto = __desplazar_aritmetico(tamano - bajo, 12)
+    sea codigo = ctx_codigo(c)
+    parchear32(codigo, posicion, __y_bits(alto, 1048575) * 4096 + 5 * 128 + 55)
+    parchear32(codigo, posicion + 4, __y_bits(bajo, 4095) * 1048576 + 5 * 32768 + 5 * 128 + 27)
+    retornar 0
+}
+funcion rv_epilogo(c) {
+    rv_mv(c, 2, 8)
+    rv_sacar_fis(c, 8)
+    rv_sacar_fis(c, 1)
+    retornar rv_jalr(c, 0, 1, 0)
+}
+
+// Flotantes: a0/a1 ↔ f0/f1 (D).
+funcion rv_fmv_d_x(c, f, x) { retornar rv_tipo_r(c, 121, 0, x, 0, f, 83) }
+funcion rv_fmv_x_d(c, x, f) { retornar rv_tipo_r(c, 113, 0, f, 0, x, 83) }
+funcion rv_f64(c, operacion) {
+    rv_fmv_d_x(c, 0, 10)
+    rv_fmv_d_x(c, 1, 11)
+    sea f7 = 1                                                      // fadd.d
+    si (operacion == 92) { f7 = 5 }                                 // fsub.d
+    si (operacion == 89) { f7 = 9 }                                 // fmul.d
+    si (operacion == 94) { f7 = 13 }                                // fdiv.d
+    rv_tipo_r(c, f7, 1, 0, 7, 0, 83)
+    retornar rv_fmv_x_d(c, 10, 0)
+}
+funcion rv_f64_desde_entero(c) {
+    rv_tipo_r(c, 105, 2, 10, 7, 0, 83)                              // fcvt.d.l f0, a0
+    retornar rv_fmv_x_d(c, 10, 0)
+}
+funcion rv_f64_a_entero(c) {
+    rv_fmv_d_x(c, 0, 10)
+    retornar rv_tipo_r(c, 97, 2, 0, 1, 10, 83)                      // fcvt.l.d a0, f0, rtz
+}
+funcion rv_f64_raiz(c) {
+    rv_fmv_d_x(c, 0, 10)
+    rv_tipo_r(c, 45, 0, 0, 7, 0, 83)                                // fsqrt.d f0, f0
+    retornar rv_fmv_x_d(c, 10, 0)
+}
+funcion rv_f64_menor(c) {
+    rv_fmv_d_x(c, 0, 10)
+    rv_fmv_d_x(c, 1, 11)
+    rv_tipo_r(c, 81, 0, 1, 0, 10, 83)                               // fle.d a0, f1, f0
+    retornar rv_xori(c, 10, 10, 1)                                  // menor o sin orden
+}
+funcion rv_resultado_flotante(c) { retornar rv_fmv_x_d(c, 10, 10) }
+
+// __syscall(n, a1..a6): número en a7, argumentos en a0..a5.
+funcion rv_syscall(c, n) {
+    sea i = n - 1
+    mientras (i >= 0) {
+        si (i == 0) { rv_sacar_fis(c, 17) } sino { rv_sacar_fis(c, 10 + i - 1) }
+        i = i - 1
+    }
+    retornar rv_ecall(c)
+}
+
+// __hilo(tope_pila, funcion, arg, tid): clone(banderas, pila, ptid, tls,
+// ctid). El hijo corre funcion(arg) sobre su pila y termina con exit.
+funcion rv_hilo(c) {
+    rv_sacar_fis(c, 14)                                             // tid → a4
+    rv_sacar_fis(c, 6)                                              // arg → t1
+    rv_sacar_fis(c, 7)                                              // funcion → t2
+    rv_sacar_fis(c, 11)                                             // tope → a1
+    rv_addi(c, 11, 11, 0 - 16)
+    rv_sd(c, 7, 11, 0)
+    rv_sd(c, 6, 11, 8)
+    rv_mv(c, 12, 14)
+    rv_li(c, 13, 0)
+    rv_li(c, 10, 3477248)
+    rv_li(c, 17, 220)
+    rv_ecall(c)
+    sea padre = nueva_etiqueta(c)
+    rv_saltar_si(c, 0, padre)
+    rv_ld(c, 7, 2, 0)
+    rv_ld(c, 6, 2, 8)
+    rv_addi(c, 2, 2, 16)
+    rv_li(c, 8, 0)
+    rv_empujar_fis(c, 6)
+    rv_jalr(c, 1, 7, 0)
+    rv_li(c, 10, 0)
+    rv_li(c, 17, 93)
+    rv_ecall(c)
+    definir_etiqueta(c, padre)
+    retornar 0
+}
+
+// Entrada (Linux): sp apunta a argc; la pila del lenguaje empieza ahí.
+funcion rv_inicio(c, principal) {
+    rv_mv(c, 10, 2)
+    rv_guardar_absoluto(c, 2, 504)
+    rv_ir(c, 1, principal)
+    rv_li(c, 17, 94)                                                // exit_group
+    retornar rv_ecall(c)
+}
+
+// Resto por una constante sin dividir (ver op_resto_constante).
+funcion rv_resto_constante(c, d, s, m) {
+    rv_mv(c, 6, 10)                                                 // t1 = x
+    rv_li(c, 5, m)
+    rv_tipo_r(c, 1, 5, 6, 1, 10, 51)                                // mulh a0, t1, t0
+    si (s > 0) { rv_srai(c, 10, 10, s) }
+    rv_srai(c, 7, 6, 63)
+    rv_sub(c, 10, 10, 7)
+    rv_li(c, 5, d)
+    rv_tipo_r(c, 1, 5, 10, 0, 10, 51)                               // mul a0, a0, t0
+    retornar rv_sub(c, 10, 6, 10)
+}
+
+// Sin C en RISC-V por ahora: estas llamadas detienen el programa.
+funcion rv_sin_c(c) { retornar rv_ebreak(c) }
+
+// ── Arreglos ──────────────────────────────────────────────────────────────
+
+funcion rv_aplicar(codigo, posicion, pc, destino) {
+    sea delta = destino - pc
+    sea bajo = __y_bits(delta, 4095)
+    si (bajo >= 2048) { bajo = bajo - 4096 }
+    sea alto = __desplazar_aritmetico(delta - bajo, 12)
+    sea w = a64_leer32(codigo, posicion)
+    parchear32(codigo, posicion, w + __y_bits(alto, 1048575) * 4096)
+    sea w2 = a64_leer32(codigo, posicion + 4)
+    parchear32(codigo, posicion + 4, w2 + __y_bits(bajo, 4095) * 1048576)
+    retornar 0
+}

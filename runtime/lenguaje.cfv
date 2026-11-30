@@ -851,3 +851,25 @@ funcion aguardar(v) {
     retornar v
 }
 
+
+// Datos compartidos entre hilos: protegido(v) guarda v junto a un mutex y
+// con_bloqueo(p, f) llama f(valor) con el mutex tomado; si f retorna algo
+// distinto de nulo, ese es el nuevo valor. Devuelve el valor final.
+funcion protegido(v) { retornar {"__protegido": mutex_crear(), "valor": v} }
+
+funcion con_bloqueo(p, f) {
+    si (tipo_de(p) != "mapa" o no tiene_clave(p, "__protegido")) { lanzar "con_bloqueo: espera un valor de protegido(…)" }
+    mutex_bloquear(p["__protegido"])
+    intentar {
+        sea r = f(p["valor"])
+        si (r != nulo) { p["valor"] = r }
+    } capturar (e) {
+        mutex_desbloquear(p["__protegido"])
+        lanzar e
+    }
+    sea final = p["valor"]
+    mutex_desbloquear(p["__protegido"])
+    retornar final
+}
+
+funcion valor_protegido(p) { retornar con_bloqueo(p, funcion(v) { retornar nulo }) }

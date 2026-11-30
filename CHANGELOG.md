@@ -4,6 +4,25 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **RISC-V 64:** `--target linux-riscv64`, con un backend propio; las pruebas
+  pasan en qemu y el compilador se compila a sí mismo en RISC-V.
+- **Android:** `--target android-arm64` y `android-x64` (ejecutables de
+  consola para adb shell o Termux).
+- **Ejecutables de Linux más seguros:** el código ya no se puede escribir y
+  los datos no se pueden ejecutar.
+
+- **SIMD:** nuevo tipo `simd` (decimales contiguos) con `+ - * /`, mín, máx,
+  raíz, suma y producto punto de a varios números a la vez (SSE2 en x86-64,
+  NEON en ARM64). Con bloques de 4.096 decimales, ~140 veces más rápido que
+  con listas.
+- **Memoria:** los bloques grandes liberados se reutilizan sin volver a pedir
+  páginas al sistema.
+
+- **Hilos seguros:** el compilador detecta carreras de datos en `tarea`,
+  `hilo`, `paralelo` y `async` (modificar desde varios hilos lo mismo sin
+  protección). Nuevo `protegido(v)` + `con_bloqueo(p, f)` para compartir
+  datos con un mutex.
+
 - **Depurador:** `cforge build -g` agrega información DWARF (líneas,
   funciones, parámetros, variables y marcos) a los ejecutables de Linux
   x86-64 y ARM64, y `cforge depurar archivo.cfv` abre gdb o lldb con los
