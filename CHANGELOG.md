@@ -4,6 +4,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **Windows ARM64:** `--target windows-arm64` (PE reubicable con .reloc,
+  pila del lenguaje propia y llamadas a Windows con la ABI de ARM64).
+
 - **RISC-V 64:** `--target linux-riscv64`, con un backend propio; las pruebas
   pasan en qemu y el compilador se compila a sí mismo en RISC-V.
 - **Android:** `--target android-arm64` y `android-x64` (ejecutables de

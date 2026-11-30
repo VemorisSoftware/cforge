@@ -639,6 +639,8 @@ archivo** (usa gdb a través de la extensión C/C++).
 - `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
   (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
   Sin empaquetado como APK.
+- `--target windows-arm64`: PE32+ ARM64 reubicable (ASLR) con el backend
+  AArch64; se prueba en CI en Windows 11 ARM.
 - Los ejecutables de Linux separan el código (lectura y ejecución) de los
   datos (lectura y escritura).
 
