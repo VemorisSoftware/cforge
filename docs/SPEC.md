@@ -482,9 +482,10 @@ y las funciones `async`:
 
 Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
 el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
-canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión cubre lo que
-se ve en el código de la tarea; lo que hacen por dentro las funciones que
-llama no se sigue.
+canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión sigue las funciones del programa que llama la tarea (y las que
+esas llaman): si modifican una global o un argumento que les pasa la tarea,
+cuenta como modificado por la tarea. Las funciones que se pasan como valor
+(cierres guardados en variables) no se siguen.
 
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 
@@ -617,7 +618,8 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 
 ### 12.1 Depuración ✅ (6.0)
 
-`cforge build -g archivo.cfv` agrega al ejecutable de Linux (x86-64 y ARM64)
+`cforge build -g archivo.cfv` agrega al ejecutable (Linux x86-64, ARM64 y
+RISC-V; macOS Intel y Apple Silicon; Windows x64 y ARM64)
 la tabla de líneas, las funciones con sus parámetros y variables, el marco de
 cada función (para la pila de llamadas) y un script de gdb que muestra los
 valores como C-Forge los imprime (`Forma.Circulo(2)`, `["a", "b"]`,
@@ -634,8 +636,9 @@ archivo** (usa gdb a través de la extensión C/C++).
 
 - `--target linux-riscv64`: backend RISC-V 64 propio (RV64IMAFD, sin
   instrucciones comprimidas). Pasa las pruebas en qemu y `cforge` se compila
-  a sí mismo en RISC-V con el mismo resultado byte por byte. Por ahora sin
-  modo turbo, sin `extern` de C y sin información de depuración.
+  a sí mismo en RISC-V con el mismo resultado byte por byte. Con `extern`
+  de C (ABI lp64d; las variádicas reciben los decimales en registros
+  enteros) e información de depuración (`-g`). Sin modo turbo todavía.
 - `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
   (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
   Sin empaquetado como APK.
@@ -1002,7 +1005,7 @@ json = "usuario/repo@v1.2"     # rama, etiqueta o nada (rama por defecto)
   `LC_CODE_SIGNATURE` (CodeDirectory 0x20400 con el SHA-256 de cada página,
   calculado por un SHA-256 escrito en C-Forge). `codesign -v` la acepta.
 - `--target linux-arm64`: ELF AArch64 con `runtime/sys_linux_arm64*.cfv`
-  (sin `extern` por ahora); `make linux-arm64-check` lo valida con qemu.
+  (con `extern` desde 6.0); `make linux-arm64-check` lo valida con qemu.
 - CI en Apple Silicon real: **Stage 2 = Stage 3 = el Mach-O ARM64 compilado
   de forma cruzada desde Linux y desde Windows**, byte por byte; 25/25
   `tests/cfv`, 32/32 ejemplos del sitio y 22/22 `ejemplos/` (SDL2 incluido).

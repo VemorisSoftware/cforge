@@ -350,6 +350,7 @@ funcion rv_hilo(c) {
 funcion rv_inicio(c, principal) {
     rv_mv(c, 10, 2)
     rv_guardar_absoluto(c, 2, 504)
+    rv_guardar_absoluto(c, 2, 480)
     rv_ir(c, 1, principal)
     rv_li(c, 17, 94)                                                // exit_group
     retornar rv_ecall(c)
@@ -368,8 +369,93 @@ funcion rv_resto_constante(c, d, s, m) {
     retornar rv_sub(c, 10, 6, 10)
 }
 
-// Sin C en RISC-V por ahora: estas llamadas detienen el programa.
+// Llamadas que solo existen en otras plataformas (macOS, Windows).
 funcion rv_sin_c(c) { retornar rv_ebreak(c) }
+
+// Llamadas a C (ABI lp64d). La pila del lenguaje es sp: C corre debajo,
+// con sp alineado a 16; s11 (que C preserva) guarda el sp del lenguaje.
+
+// __ccall(funcion, a1..an): en la pila, de arriba hacia abajo, an … a1 funcion.
+funcion rv_ccall(c, n) {
+    sea m = n - 1
+    sea reserva = 0
+    si (m > 8) { reserva = __y_bits((m - 8) * 8 + 15, 0 - 16) }
+    rv_mv(c, 31, 2)                                                 // t6 = sp
+    rv_sumar_inm(c, 27, 31, n * 8)                                  // s11 = sp sin los argumentos
+    rv_sumar_inm(c, 30, 31, 0 - reserva)
+    rv_tipo_i(c, 0 - 16, 30, 7, 2, 19)                              // sp = (t6 - reserva) & -16
+    sea j = 0
+    mientras (j < m) {
+        sea d = (m - 1 - j) * 8
+        si (j < 8) { rv_memoria(c, 0, 10 + j, 31, d) } sino {
+            rv_memoria(c, 0, 30, 31, d)
+            rv_sd(c, 30, 2, (j - 8) * 8)
+        }
+        j = j + 1
+    }
+    rv_memoria(c, 0, 6, 31, m * 8)                                  // t1 = funcion
+    rv_jalr(c, 1, 6, 0)
+    retornar rv_mv(c, 2, 27)
+}
+
+// extern: argumentos convertidos (locales del marco s0) a a0..a7 / fa0..fa7;
+// los que sobran, a la pila de C. Variádicas: todo en registros enteros.
+funcion rv_llamada_externa(c, casilla, tipos, convertidos) {
+    sea n = vec_largo(tipos)
+    sea variadica = __cargar64(c + 616)
+    sea en_pila = vec_nuevo()
+    sea enteros = 0
+    sea flotantes = 0
+    sea i = 0
+    mientras (i < n) {
+        si (vec_obtener(tipos, i) == 1 y variadica == 0) {
+            si (flotantes > 7) {
+                si (enteros > 7) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
+            } sino { flotantes = flotantes + 1 }
+        } sino {
+            si (enteros > 7) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
+        }
+        i = i + 1
+    }
+    sea k = vec_largo(en_pila)
+    sea reserva = __y_bits(k * 8 + 15, 0 - 16)
+    rv_mv(c, 27, 2)
+    rv_sumar_inm(c, 30, 2, 0 - reserva)
+    rv_tipo_i(c, 0 - 16, 30, 7, 2, 19)                              // sp alineado
+    i = 0
+    mientras (i < k) {
+        rv_memoria(c, 0, 30, 8, vec_obtener(convertidos, vec_obtener(en_pila, i)))
+        rv_sd(c, 30, 2, i * 8)
+        i = i + 1
+    }
+    enteros = 0
+    flotantes = 0
+    i = 0
+    mientras (i < n) {
+        sea d = vec_obtener(convertidos, i)
+        sea apilado = 0
+        sea q = 0
+        mientras (q < k) {
+            si (vec_obtener(en_pila, q) == i) { apilado = 1 }
+            q = q + 1
+        }
+        si (apilado == 0) {
+            si (vec_obtener(tipos, i) == 1 y variadica == 0 y flotantes < 8) {
+                rv_memoria(c, 0, 30, 8, d)
+                rv_fmv_d_x(c, 10 + flotantes, 30)                   // fa_k
+                flotantes = flotantes + 1
+            } sino {
+                rv_memoria(c, 0, 10 + enteros, 8, d)
+                enteros = enteros + 1
+            }
+        }
+        i = i + 1
+    }
+    rv_adr(c, 6, 1, casilla)
+    rv_ld(c, 6, 6, 0)
+    rv_jalr(c, 1, 6, 0)
+    retornar rv_mv(c, 2, 27)
+}
 
 // ── Arreglos ──────────────────────────────────────────────────────────────
 

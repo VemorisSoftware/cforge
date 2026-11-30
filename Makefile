@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.0.2
+VERSION  := 6.0.3
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := beta
@@ -191,6 +191,11 @@ linux-arm64-check: cforge-nativo
 	qemu-aarch64 $$dir/cforge -o $$dir/stage2 $$F >/dev/null; \
 	qemu-aarch64 $$dir/stage2 -o $$dir/stage3 $$F >/dev/null; \
 	cmp $$dir/cforge $$dir/stage2; cmp $$dir/stage2 $$dir/stage3; \
+	if [ -f /usr/aarch64-linux-gnu/lib/ld-linux-aarch64.so.1 ]; then \
+		CFORGE_STDLIB=./stdlib ./$(TARGET) build tests/cfv/24_extern_c.cfv --target linux-arm64 -o $$dir/e >/dev/null; \
+		(cd tests/cfv && qemu-aarch64 -L /usr/aarch64-linux-gnu $$dir/e) | grep -q '^\[OK\]' || { echo "  ✗ ARM64: extern C"; exit 1; }; \
+		echo "  ✓ Linux ARM64: extern C"; \
+	fi; \
 	rm -rf $$dir; echo "  ✓ Linux ARM64 (qemu): pruebas nativas y Stage 2 = Stage 3 = compilación cruzada"
 
 
@@ -213,6 +218,12 @@ linux-riscv64-check: cforge-nativo build
 		CFORGE_STDLIB=./stdlib ./$(TARGET) build tests/cfv/$$prueba.cfv --target linux-riscv64 -o $$dir/p >/dev/null; \
 		(cd tests/cfv && qemu-riscv64 $$dir/p) | grep -q '^\[OK\]' || { echo "  ✗ RISC-V: $$prueba"; exit 1; }; \
 	done; \
+	raiz=$${CFORGE_RISCV_SYSROOT:-/usr/riscv64-linux-gnu}; \
+	if [ -f "$$raiz/lib/ld-linux-riscv64-lp64d.so.1" ]; then \
+		CFORGE_STDLIB=./stdlib ./$(TARGET) build tests/cfv/24_extern_c.cfv --target linux-riscv64 -o $$dir/e >/dev/null; \
+		(cd tests/cfv && qemu-riscv64 -L $$raiz $$dir/e) | grep -q '^\[OK\]' || { echo "  ✗ RISC-V: extern C"; exit 1; }; \
+		echo "  ✓ RISC-V: extern C (libc y libm con el cargador del sistema)"; \
+	fi; \
 	F="$(RUNTIME_LINUX_ARM64) bootstrap/nativo/lexer.cfv $(filter-out $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv,$(FUENTES_CFORGE))"; \
 	./cforge-nativo -o $$dir/cforge --target linux-riscv64 $$F >/dev/null; \
 	qemu-riscv64 $$dir/cforge -o $$dir/stage2 $$F >/dev/null; \
@@ -294,13 +305,13 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés"
 
-## Verificador de tipos: 33 errores detectados al compilar y un programa
+## Verificador de tipos: 36 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 33 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 36 errores detectados antes de ejecutar y un programa válido"
 
 ## WebAssembly (--target wasm): la suite del lenguaje en Node.js (menos
 ## extern C), extern "js" y llamadas desde JavaScript, y el .wasm publicado de
