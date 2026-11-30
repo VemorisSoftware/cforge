@@ -692,6 +692,9 @@ funcion alias_funcion(nombre) {
     si (str_igual(nombre, "file_write")) { retornar "escribir_archivo" }
     si (str_igual(nombre, "file_read")) { retornar "leer_archivo" }
     si (str_igual(nombre, "file_exists")) { retornar "existe_archivo" }
+    si (str_igual(nombre, "protected")) { retornar "protegido" }
+    si (str_igual(nombre, "with_lock")) { retornar "con_bloqueo" }
+    si (str_igual(nombre, "protected_value")) { retornar "valor_protegido" }
     retornar 0
 }
 
@@ -5743,6 +5746,7 @@ funcion programa_necesita_celdas(c) {
 
 funcion compilar(c) {
     registrar_funciones(c)
+    si (__cargar64(c + 416) == 0 o mem_global(19) != 0) { revisar_carreras(c) }
     // (El flujo empieza con el runtime en modo tipado: no depende del modo.)
     __guardar64(__cargar64(c + 216) + 8, programa_necesita_celdas(c))
     sea principal = nueva_etiqueta(c)
@@ -13734,4 +13738,332 @@ funcion dbg_agregar_elf(c, elf, va_codigo, cabecera, inicio_datos, va_datos, tam
     __guardar8(dd + 62, n)
     __guardar8(dd + 63, 0)
     retornar elf
+}
+
+// ── Hilos seguros: carreras de datos al compilar ──────────────────────────
+// En tarea(funcion() {…}), hilo(…) y paralelo(…): la función no puede
+// modificar variables de fuera (ni sus listas/mapas), y quien la lanza no
+// puede modificar lo que la tarea usa mientras corre (hasta esperar/await).
+// tarea(f) / hilo(f) con una función con nombre: no puede modificar
+// globales. Lo compartido se protege con protegido(v) + con_bloqueo(p, f), o
+// se pasa por un canal.
+
+funcion cr_lex(tokens, i) {
+    si (i < 0 o i >= vec_largo(tokens)) { retornar "" }
+    retornar __cargar64(vec_obtener(tokens, i) + 8)
+}
+funcion cr_tipo(tokens, i) {
+    si (i < 0 o i >= vec_largo(tokens)) { retornar 5 }
+    retornar __cargar64(vec_obtener(tokens, i))
+}
+funcion cr_sim(tokens, i, s) { retornar cr_tipo(tokens, i) == 4 y str_igual(cr_lex(tokens, i), s) }
+funcion cr_id(tokens, i, s) { retornar cr_tipo(tokens, i) == 1 y str_igual(cr_lex(tokens, i), s) }
+
+// Índice del cierre que corresponde a la apertura en k (o el final).
+funcion cr_cierre(tokens, k, abre, cierra) {
+    sea nivel = 0
+    sea n = vec_largo(tokens)
+    mientras (k < n) {
+        si (cr_sim(tokens, k, abre)) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, cierra)) {
+            nivel = nivel - 1
+            si (nivel == 0) { retornar k }
+        }
+        k = k + 1
+    }
+    retornar n - 1
+}
+funcion cr_apertura(tokens, k, abre, cierra) {
+    sea nivel = 0
+    mientras (k >= 0) {
+        si (cr_sim(tokens, k, cierra)) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, abre)) {
+            nivel = nivel - 1
+            si (nivel == 0) { retornar k }
+        }
+        k = k - 1
+    }
+    retornar 0
+}
+
+funcion cr_contiene(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion cr_metodo_mutante(m) {
+    retornar str_igual(m, "agregar") o str_igual(m, "insertar") o str_igual(m, "eliminar") o str_igual(m, "eliminar_clave") o str_igual(m, "quitar") o str_igual(m, "limpiar") o str_igual(m, "extender") o str_igual(m, "sacar") o str_igual(m, "push") o str_igual(m, "pop") o str_igual(m, "append") o str_igual(m, "insert") o str_igual(m, "remove") o str_igual(m, "clear") o str_igual(m, "extend")
+}
+
+// Parámetros de "( … )" que empieza en p.
+funcion cr_parametros(tokens, p, nombres) {
+    sea fin = cr_cierre(tokens, p, "(", ")")
+    sea k = p + 1
+    mientras (k < fin) {
+        si (cr_tipo(tokens, k) == 1 y (cr_sim(tokens, k - 1, "(") o cr_sim(tokens, k - 1, ",") o cr_sim(tokens, k - 1, "."))) { vec_agregar(nombres, cr_lex(tokens, k)) }
+        k = k + 1
+    }
+    retornar fin
+}
+
+// Nombres declarados entre desde y hasta (sea, para, capturar, parámetros
+// de funciones anidadas, ligaduras de coincidir).
+funcion cr_declarados(tokens, desde, hasta, nombres) {
+    sea k = desde
+    mientras (k < hasta) {
+        si (cr_id(tokens, k, "sea") y cr_tipo(tokens, k + 1) == 1) { vec_agregar(nombres, cr_lex(tokens, k + 1)) }
+        si (cr_id(tokens, k, "para")) {
+            sea j = k + 1
+            mientras (j < hasta y cr_id(tokens, j, "en") == 0 y cr_sim(tokens, j, "{") == 0) {
+                si (cr_tipo(tokens, j) == 1) { vec_agregar(nombres, cr_lex(tokens, j)) }
+                j = j + 1
+            }
+        }
+        si (cr_id(tokens, k, "capturar") y cr_sim(tokens, k + 1, "(")) { vec_agregar(nombres, cr_lex(tokens, k + 2)) }
+        si (cr_id(tokens, k, "funcion") y cr_sim(tokens, k + 1, "(")) { cr_parametros(tokens, k + 1, nombres) }
+        si (cr_id(tokens, k, "funcion") y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "(")) { cr_parametros(tokens, k + 2, nombres) }
+        si (cr_sim(tokens, k, "=") y cr_sim(tokens, k + 1, ">") y cr_sim(tokens, k - 1, ")")) {
+            sea a = cr_apertura(tokens, k - 1, "(", ")")
+            sea j = a + 1
+            mientras (j < k - 1) {
+                si (cr_tipo(tokens, j) == 1) { vec_agregar(nombres, cr_lex(tokens, j)) }
+                j = j + 1
+            }
+        }
+        si (cr_sim(tokens, k, "|") y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "|")) { vec_agregar(nombres, cr_lex(tokens, k + 1)) }
+        k = k + 1
+    }
+    retornar nombres
+}
+
+// Si el token k empieza una modificación de una variable, devuelve su
+// nombre (o 0).
+funcion cr_modifica(tokens, k) {
+    si (cr_tipo(tokens, k) != 1) { retornar 0 }
+    si (tras_punto(tokens, k) o cr_id(tokens, k - 1, "sea") o cr_id(tokens, k - 1, "funcion")) { retornar 0 }
+    sea nombre = cr_lex(tokens, k)
+    // agregar(x, …) y compañía
+    si (cr_metodo_mutante(nombre) y cr_sim(tokens, k + 1, "(") y cr_tipo(tokens, k + 2) == 1 y (cr_sim(tokens, k + 3, ",") o cr_sim(tokens, k + 3, ")"))) {
+        retornar cr_lex(tokens, k + 2)
+    }
+    sea j = k + 1
+    sea seguir = 1
+    mientras (seguir) {
+        si (cr_sim(tokens, j, "[")) {
+            j = cr_cierre(tokens, j, "[", "]") + 1
+        } sino {
+            si (cr_sim(tokens, j, ".") y cr_tipo(tokens, j + 1) == 1) {
+                si (cr_sim(tokens, j + 2, "(")) {
+                    si (cr_metodo_mutante(cr_lex(tokens, j + 1))) { retornar nombre }
+                    seguir = 0
+                } sino { j = j + 2 }
+            } sino { seguir = 0 }
+        }
+    }
+    si (cr_sim(tokens, j, "=") y cr_sim(tokens, j + 1, ">") == 0) { retornar nombre }
+    si (es_operador_compuesto(vec_obtener(tokens, j)) y cr_sim(tokens, j + 1, "=")) { retornar nombre }
+    retornar 0
+}
+
+funcion cr_error(c, tokens, k, mensaje) {
+    sea m = ubicacion(c, __cargar64(vec_obtener(tokens, k) + 16))
+    str_agregar(m, ": ")
+    str_agregar(m, mensaje)
+    rt_panico(m)
+    retornar 0
+}
+
+funcion cr_aviso_compartir() { retornar "; usa protegido(…) con con_bloqueo(…), un canal, o pásale una copia" }
+
+// ¿Es "{" en k el cuerpo de una función? (… ) [: tipo] {
+funcion cr_cuerpo_funcion(tokens, k) {
+    sea p = k - 1
+    si (cr_sim(tokens, p, ")") == 0 y cr_sim(tokens, p - 1, ":")) { p = p - 2 }
+    si (cr_sim(tokens, p, ")") == 0) { retornar 0 }
+    sea a = cr_apertura(tokens, p, "(", ")")
+    si (cr_id(tokens, a - 1, "funcion")) { retornar 1 }
+    retornar cr_tipo(tokens, a - 1) == 1 y cr_id(tokens, a - 2, "funcion")
+}
+
+funcion cr_cabecera_ciclo(tokens, k) {
+    sea j = k - 1
+    si (cr_sim(tokens, j, ")")) {
+        sea a = cr_apertura(tokens, j, "(", ")")
+        si (cr_id(tokens, a - 1, "mientras") o cr_id(tokens, a - 1, "para")) { retornar a - 1 }
+    }
+    mientras (j >= 0 y cr_sim(tokens, j, "{") == 0 y cr_sim(tokens, j, "}") == 0 y cr_sim(tokens, j, ";") == 0) {
+        si (cr_id(tokens, j, "para")) { retornar j }
+        j = j - 1
+    }
+    retornar 0 - 1
+}
+
+// [inicio de la región (ciclo más externo o el sitio)][fin de la función]
+funcion cr_region(tokens, sitio) {
+    sea r = mem_reservar(16)
+    __guardar64(r, sitio)
+    __guardar64(r + 8, vec_largo(tokens) - 1)
+    sea k = sitio - 1
+    sea nivel = 0
+    mientras (k >= 0) {
+        si (cr_sim(tokens, k, "}")) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, "{")) {
+            si (nivel == 0) {
+                si (cr_cuerpo_funcion(tokens, k)) {
+                    __guardar64(r + 8, cr_cierre(tokens, k, "{", "}"))
+                    retornar r
+                }
+                sea ciclo = cr_cabecera_ciclo(tokens, k)
+                si (ciclo >= 0) { __guardar64(r, ciclo) }
+            } sino { nivel = nivel - 1 }
+        }
+        k = k - 1
+    }
+    retornar r
+}
+
+funcion cr_lanzador(n) { retornar str_igual(n, "tarea") o str_igual(n, "hilo") o str_igual(n, "paralelo") }
+
+funcion revisar_cierre_tarea(c, tokens, sitio, a) {
+    sea locales = vec_nuevo()
+    sea pc = cr_parametros(tokens, a + 1, locales)
+    sea b = pc + 1
+    mientras (cr_sim(tokens, b, "{") == 0 y b < vec_largo(tokens) - 1) { b = b + 1 }
+    sea e = cr_cierre(tokens, b, "{", "}")
+    cr_declarados(tokens, b, e, locales)
+    sea usados = vec_nuevo()
+    sea modificados = vec_nuevo()
+    sea donde = vec_nuevo()
+    sea bloqueo = 0
+    sea k = b + 1
+    mientras (k < e) {
+        si (cr_id(tokens, k, "mutex_bloquear")) { bloqueo = bloqueo + 1 }
+        si (cr_id(tokens, k, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
+        sea m = cr_modifica(tokens, k)
+        si (m != 0 y bloqueo == 0 y cr_contiene(locales, m) == 0 y cr_contiene(modificados, m) == 0) {
+            vec_agregar(modificados, m)
+            vec_agregar(donde, k)
+        }
+        si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_sim(tokens, k + 1, "(") == 0 y cr_contiene(locales, cr_lex(tokens, k)) == 0 y es_clave_espanol(cr_lex(tokens, k)) == 0) {
+            vec_agregar(usados, cr_lex(tokens, k))
+        }
+        k = k + 1
+    }
+    si (str_igual(cr_lex(tokens, sitio), "paralelo")) {
+        si (vec_largo(modificados) > 0) {
+            sea msg = str_concatenar(str_concatenar("carrera de datos: paralelo corre la función en varios hilos y modifica «", vec_obtener(modificados, 0)), "»")
+            str_agregar(msg, cr_aviso_compartir())
+            cr_error(c, tokens, vec_obtener(donde, 0), msg)
+        }
+        retornar e
+    }
+    sea region = cr_region(tokens, sitio)
+    sea fin = __cargar64(region + 8)
+    k = e + 1
+    mientras (k < fin) {
+        si (cr_id(tokens, k, "esperar") o cr_id(tokens, k, "await")) { fin = k }
+        k = k + 1
+    }
+    // Lo que la tarea modifica es solo suyo hasta esperar: si se lanza en un
+    // ciclo (varias tareas) o quien la lanza lo usa antes, es una carrera.
+    sea q = 0
+    mientras (q < vec_largo(modificados)) {
+        sea m = vec_obtener(modificados, q)
+        sea choca = __cargar64(region) < sitio
+        k = __cargar64(region)
+        mientras (k < fin y choca == 0) {
+            si (k >= a y k <= e) { k = e } sino {
+                si (cr_id(tokens, k, m) y tras_punto(tokens, k) == 0) { choca = 1 }
+            }
+            k = k + 1
+        }
+        si (choca) {
+            sea msg = str_concatenar(str_concatenar("carrera de datos: la tarea modifica «", m), "», que también usa quien la lanza")
+            si (__cargar64(region) < sitio) { msg = str_concatenar(str_concatenar("carrera de datos: la tarea se lanza en un ciclo y modifica «", m), "» (las tareas la comparten)") }
+            str_agregar(msg, cr_aviso_compartir())
+            cr_error(c, tokens, vec_obtener(donde, q), msg)
+        }
+        q = q + 1
+    }
+    // Quien la lanza no modifica lo que la tarea usa mientras corre.
+    bloqueo = 0
+    k = __cargar64(region)
+    mientras (k < fin) {
+        si (k >= a y k <= e) { k = e + 1 } sino {
+            si (cr_id(tokens, k, "mutex_bloquear")) { bloqueo = bloqueo + 1 }
+            si (cr_id(tokens, k, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
+            sea m = cr_modifica(tokens, k)
+            si (m != 0 y bloqueo == 0 y cr_contiene(usados, m)) {
+                sea msg = str_concatenar(str_concatenar("carrera de datos: «", m), "» cambia mientras la tarea de la línea ")
+                str_agregar(msg, str_desde_entero(dbg_linea_relativa(c, dbg_linea_o(tokens, sitio))))
+                str_agregar(msg, " la usa")
+                str_agregar(msg, cr_aviso_compartir())
+                cr_error(c, tokens, k, msg)
+            }
+            k = k + 1
+        }
+    }
+    retornar e
+}
+
+funcion dbg_linea_o(tokens, k) { retornar __cargar64(vec_obtener(tokens, k) + 16) }
+
+// Función con nombre lanzada en un hilo (o async): no modifica globales.
+funcion revisar_funcion_tarea(c, tokens, nombre, sitio) {
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k + 2 < n) {
+        si (cr_id(tokens, k, "funcion") y cr_id(tokens, k + 1, nombre) y cr_sim(tokens, k + 2, "(")) {
+            sea locales = vec_nuevo()
+            sea pc = cr_parametros(tokens, k + 2, locales)
+            sea b = pc + 1
+            mientras (cr_sim(tokens, b, "{") == 0 y b < n - 1) { b = b + 1 }
+            sea e = cr_cierre(tokens, b, "{", "}")
+            cr_declarados(tokens, b, e, locales)
+            sea j = b + 1
+            mientras (j < e) {
+                sea m = cr_modifica(tokens, j)
+                si (m != 0 y cr_contiene(locales, m) == 0 y indice_global(c, m) >= 0) {
+                    sea msg = str_concatenar(str_concatenar(str_concatenar("carrera de datos: ", nombre), " corre en otro hilo y modifica la global «"), m)
+                    str_agregar(msg, "»")
+                    str_agregar(msg, cr_aviso_compartir())
+                    cr_error(c, tokens, j, msg)
+                }
+                j = j + 1
+            }
+            retornar 0
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+funcion revisar_carreras(c) {
+    sea tokens = __cargar64(c)
+    sea n = vec_largo(tokens)
+    sea i = 1
+    mientras (i + 3 < n) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y linea_de_usuario(c, __cargar64(t + 16))) {
+            sea lex = __cargar64(t + 8)
+            si (cr_lanzador(lex) y cr_sim(tokens, i + 1, "(") y tras_punto(tokens, i) == 0 y cr_id(tokens, i - 1, "funcion") == 0) {
+                si (cr_id(tokens, i + 2, "funcion") y cr_sim(tokens, i + 3, "(")) {
+                    revisar_cierre_tarea(c, tokens, i, i + 2)
+                } sino {
+                    si (cr_tipo(tokens, i + 2) == 1 y (cr_sim(tokens, i + 3, ")") o cr_sim(tokens, i + 3, ","))) {
+                        revisar_funcion_tarea(c, tokens, cr_lex(tokens, i + 2), i)
+                    }
+                }
+            }
+            si ((str_igual(lex, "async") o str_igual(lex, "asincrona")) y cr_id(tokens, i + 1, "funcion") y cr_tipo(tokens, i + 2) == 1) {
+                revisar_funcion_tarea(c, tokens, cr_lex(tokens, i + 2), i)
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
 }

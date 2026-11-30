@@ -258,13 +258,13 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés"
 
-## Verificador de tipos: 28 errores detectados al compilar y un programa
+## Verificador de tipos: 33 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 28 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 33 errores detectados antes de ejecutar y un programa válido"
 
 ## WebAssembly (--target wasm): la suite del lenguaje en Node.js (menos
 ## extern C), extern "js" y llamadas desde JavaScript, y el .wasm publicado de

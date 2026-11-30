@@ -1,0 +1,64 @@
+// Hilos seguros: protegido + con_bloqueo, canales, y lo que la revisión de
+// carreras de datos acepta (cada tarea con lo suyo hasta esperar).
+
+sea contador = protegido(0)
+sea tareas = []
+para k en [1, 2, 3, 4] {
+    tareas.agregar(tarea(funcion() {
+        sea i = 0
+        mientras (i < 5000) {
+            con_bloqueo(contador, funcion(v) { retornar v + 1 })
+            i = i + 1
+        }
+        retornar k
+    }))
+}
+sea suma = 0
+para t en tareas { suma = suma + esperar(t) }
+afirmar(suma == 10, "resultados de las tareas")
+afirmar(valor_protegido(contador) == 20000, "contador protegido sin carreras")
+
+sea lista = protegido([])
+para k in [1, 2, 3] {
+    esperar(tarea(funcion() { con_bloqueo(lista, funcion(l) { l.agregar(k) }) }))
+}
+afirmar(longitud(valor_protegido(lista)) == 3, "lista protegida")
+
+// Una tarea con sus propios datos hasta esperar.
+sea vistos = []
+sea t = tarea(funcion() {
+    vistos.agregar("hola")
+    retornar 1
+})
+esperar(t)
+afirmar(vistos == ["hola"], "datos de la tarea después de esperar")
+
+// Copia por iteración en un ciclo.
+funcion cuadrados(n) {
+    sea i = 0
+    sea ts = []
+    mientras (i < n) {
+        sea k = i
+        ts.agregar(tarea(funcion() { retornar k * k }))
+        i = i + 1
+    }
+    sea s = 0
+    para x en ts { s = s + esperar(x) }
+    retornar s
+}
+afirmar(cuadrados(5) == 30, "copia por iteración")
+
+// Canales entre hilos.
+sea canal = canal_nuevo(4)
+sea productor = tarea(funcion() {
+    para v en [1, 2, 3] { canal_enviar(canal, v) }
+    retornar 0
+})
+sea recibido = 0
+para _ en [1, 2, 3] { recibido = recibido + canal_recibir(canal) }
+esperar(productor)
+afirmar(recibido == 6, "canal")
+afirmar(paralelo(funcion(x) { sea y = x * 2 retornar y }, [1, 2, 3]) == [2, 4, 6], "paralelo sin estado compartido")
+intentar { con_bloqueo(3, funcion(v) { retornar v }) ; afirmar(falso, "no llega") } capturar (e) { afirmar(e != "", "con_bloqueo valida") }
+
+mostrar("[OK] hilos seguros")

@@ -435,6 +435,36 @@ crearse (sin hilos todavía), con el mismo resultado.
 
 ---
 
+### 9.3 Hilos seguros ✅ (6.0)
+
+```cfv
+sea contador = protegido(0)
+sea tareas = []
+para k en [1, 2, 3, 4] {
+    tareas.agregar(tarea(funcion() {
+        con_bloqueo(contador, funcion(v) { retornar v + 1 })
+    }))
+}
+para t en tareas { esperar(t) }
+mostrar(valor_protegido(contador))   // 4
+```
+
+Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
+y las funciones `async`:
+
+- una tarea puede modificar algo de fuera solo si es suyo hasta `esperar`:
+  no se lanza en un ciclo y quien la lanza no lo usa mientras tanto;
+- quien lanza la tarea no puede modificar lo que la tarea usa hasta
+  `esperar`/`await`;
+- `paralelo` no puede modificar nada de fuera, y una función con nombre que
+  corre en otro hilo no puede modificar globales.
+
+Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
+el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
+canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión cubre lo que
+se ve en el código de la tarea; lo que hacen por dentro las funciones que
+llama no se sigue.
+
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 
 Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y

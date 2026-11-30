@@ -4,6 +4,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **Hilos seguros:** el compilador detecta carreras de datos en `tarea`,
+  `hilo`, `paralelo` y `async` (modificar desde varios hilos lo mismo sin
+  protección). Nuevo `protegido(v)` + `con_bloqueo(p, f)` para compartir
+  datos con un mutex.
+
 - **Depurador:** `cforge build -g` agrega información DWARF (líneas,
   funciones, parámetros, variables y marcos) a los ejecutables de Linux
   x86-64 y ARM64, y `cforge depurar archivo.cfv` abre gdb o lldb con los
