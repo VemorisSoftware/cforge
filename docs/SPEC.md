@@ -562,6 +562,20 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 | `cforge test archivo.cfv --coverage` (cobertura de líneas) | ✅ (5.0) |
 | `cforge doc archivo\|carpeta [-o x.md\|x.html]` (desde los comentarios `///`) | ✅ (5.0) |
 | LSP completo (diagnósticos, autocompletado, ir a definición) | ✅ |
+| `cforge build -g` (DWARF, símbolos y CFI) y `cforge depurar archivo.cfv` (gdb/lldb) en Linux x86-64 y ARM64 | ✅ (6.0) |
+
+### 12.1 Depuración ✅ (6.0)
+
+`cforge build -g archivo.cfv` agrega al ejecutable de Linux (x86-64 y ARM64)
+la tabla de líneas, las funciones con sus parámetros y variables, el marco de
+cada función (para la pila de llamadas) y un script de gdb que muestra los
+valores como C-Forge los imprime (`Forma.Circulo(2)`, `["a", "b"]`,
+`{"x": 1.5}`). Con `-g` no se usa el modo turbo, para que cada línea tenga su
+propio código. `cforge depurar archivo.cfv [args]` compila así y abre gdb (o
+lldb, con su script) listo para `break funcion`, `break archivo.cfv:12`,
+`next`, `step`, `bt`, `info locals` y `print`. En VS Code, la extensión
+agrega puntos de parada en los `.cfv` y la configuración **C-Forge: depurar
+archivo** (usa gdb a través de la extensión C/C++).
 
 ---
 
