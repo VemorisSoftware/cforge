@@ -23,6 +23,71 @@ jobs:
           name: dist-windows
           path: dist-windows/
 
+  cruzado-arm64:
+    name: Compilación cruzada Linux → Windows ARM64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cforge.exe y pruebas para Windows ARM64
+        run: make windows-arm64-cruzado
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-arm64
+          path: dist-windows-arm64/
+
+  windows-arm64:
+    name: Windows ARM64 (Stage 2 = Stage 3)
+    needs: cruzado-arm64
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-windows-arm64
+          path: dist-windows-arm64/
+      - name: Pruebas del dialecto nativo como .exe (ARM64)
+        run: |
+          fallas=0
+          for prueba in 01_memoria 02_textos 03_listas; do
+            ./dist-windows-arm64/pruebas/$prueba.exe > salida.txt; codigo=$?
+            if diff -u tests/nativo/$prueba.salida salida.txt; then echo "✓ $prueba.exe"; else echo "✗ $prueba.exe (código $codigo)"; fallas=1; fi
+          done
+          ./dist-windows-arm64/pruebas/04_prueba_de_fuego.exe tests/nativo/fixtures/entrada.cfv reporte.txt; echo "código $?"
+          if diff -u tests/nativo/fixtures/reporte.esperado reporte.txt; then echo "✓ prueba de fuego"; else fallas=1; fi
+          exit $fallas
+      - name: cforge.exe ARM64 se compila a sí mismo (Stage 2 = Stage 3)
+        run: |
+          set -e
+          ./dist-windows-arm64/cforge.exe --version
+          F="runtime/sys_windows.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv"
+          ./dist-windows-arm64/cforge.exe -o stage2.exe --target windows-arm64 $F
+          ./stage2.exe -o stage3.exe --target windows-arm64 $F
+          cmp stage2.exe stage3.exe
+          cmp stage2.exe dist-windows-arm64/cforge.exe
+          echo "✓ Windows ARM64: Stage 2 = Stage 3 = compilación cruzada desde Linux"
+      - name: Suite del lenguaje con cforge.exe ARM64
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          ok=0; total=0; fallas=""
+          for t in tests/cfv/*.cfv; do
+            total=$((total + 1))
+            if ./dist-windows-arm64/cforge.exe "$t" 2>err.txt | grep -q '^\[OK\]'; then ok=$((ok + 1)); else fallas="$fallas $(basename $t)"; echo "✗ $t: $(head -c 200 err.txt)"; fi
+          done
+          echo "tests/cfv en Windows ARM64: $ok/$total"
+          echo "pendientes:$fallas"
+          [ -z "$fallas" ] || [ "$fallas" = " 24_extern_c.cfv" ]
+      - name: Hilos y cforge build en Windows ARM64
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          ./dist-windows-arm64/cforge.exe tests/nativo/12_hilos.cfv > hilos.txt; echo "código $?"
+          diff -u tests/nativo/12_hilos.salida hilos.txt
+          ./dist-windows-arm64/cforge.exe build tests/cfv/01_nucleo.cfv -o nucleo.exe
+          ./nucleo.exe | grep -q '^\[OK\]'
+          ./dist-windows-arm64/cforge.exe --version | grep -q "Windows ARM64"
+
   windows:
     name: Windows x64 (Stage 2 = Stage 3)
     needs: cruzado

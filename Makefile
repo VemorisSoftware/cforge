@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.0.1
+VERSION  := 6.0.2
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := beta
@@ -138,6 +138,16 @@ windows-cruzado: cforge-nativo
 	sha256sum dist-windows/cforge.exe; \
 	echo "  ✓ cforge.exe (PE64) y pruebas compiladas para Windows desde Linux"
 
+## ── Windows ARM64 (PE32+ reubicable), compilado de forma cruzada ─────────
+windows-arm64-cruzado: cforge-nativo
+	@set -e; rm -rf dist-windows-arm64; mkdir -p dist-windows-arm64/pruebas; \
+	./cforge-nativo -o dist-windows-arm64/cforge.exe --target windows-arm64 $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
+	for prueba in 01_memoria 02_textos 03_listas 04_prueba_de_fuego; do \
+		./cforge-nativo -o dist-windows-arm64/pruebas/$$prueba.exe --target windows-arm64 $(RUNTIME_WINDOWS) tests/nativo/$$prueba.cfv >/dev/null; \
+	done; \
+	sha256sum dist-windows-arm64/cforge.exe; \
+	echo "  ✓ cforge.exe (PE ARM64) y pruebas compiladas para Windows ARM64 desde Linux"
+
 ## ── macOS x86-64 (Mach-O), compilado de forma cruzada ───────────────────
 RUNTIME_MACOS := runtime/sys_macos.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
 FUENTES_CFORGE_MACOS := $(RUNTIME_MACOS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
@@ -183,6 +193,13 @@ linux-arm64-check: cforge-nativo
 	cmp $$dir/cforge $$dir/stage2; cmp $$dir/stage2 $$dir/stage3; \
 	rm -rf $$dir; echo "  ✓ Linux ARM64 (qemu): pruebas nativas y Stage 2 = Stage 3 = compilación cruzada"
 
+
+## ── Linux RISC-V 64: cforge compilado de forma cruzada ───────────────────
+linux-riscv64-cruzado: cforge-nativo
+	@set -e; rm -rf dist-linux-riscv64; mkdir -p dist-linux-riscv64; \
+	./cforge-nativo -o dist-linux-riscv64/cforge --target linux-riscv64 $(RUNTIME_LINUX_ARM64) bootstrap/nativo/lexer.cfv $(filter-out $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv,$(FUENTES_CFORGE)) >/dev/null; \
+	sha256sum dist-linux-riscv64/cforge; \
+	echo "  ✓ cforge (ELF RISC-V 64) compilado para Linux RISC-V desde Linux x64"
 
 ## ── Linux RISC-V 64: compilación cruzada y pruebas con qemu-riscv64 ──────
 linux-riscv64-check: cforge-nativo build

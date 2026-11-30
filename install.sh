@@ -142,6 +142,7 @@ PAQUETE=""
 case "$OS-$ARCH" in
   Linux-x86_64|Linux-amd64)  PAQUETE="cforge-${VERSION}-linux-x64" ;;
   Linux-aarch64|Linux-arm64) PAQUETE="cforge-${VERSION}-linux-arm64" ;;
+  Linux-riscv64)             PAQUETE="cforge-${VERSION}-linux-riscv64" ;;
   Darwin-arm64)              PAQUETE="cforge-${VERSION}-macos-arm64" ;;
   Darwin-x86_64)             PAQUETE="cforge-${VERSION}-macos-x64" ;;
   *) fail "sistema no soportado: ${OS} ${ARCH}. En Windows: irm https://c-forge.org/install.ps1 | iex" ;;

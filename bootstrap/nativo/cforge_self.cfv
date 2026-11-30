@@ -115,12 +115,12 @@ funcion ctx_nuevo(tokens) {
 }
 
 funcion ctx_codigo(c) { retornar __cargar64(c + 16) }
-funcion es_windows(c) { retornar __cargar64(c + 296) == 1 }
+funcion es_windows(c) { retornar __cargar64(c + 296) == 1 o __cargar64(c + 296) == 9 }   // 9: Windows ARM64
 // Darwin (macOS e iOS): libSystem, dyld y Mach-O.
 funcion es_macos(c) { retornar es_darwin_numero(__cargar64(c + 296)) }
 funcion es_darwin_numero(t) { retornar t == 2 o t == 3 o t == 5 o t == 6 }
 funcion es_ios(c) { retornar __cargar64(c + 296) == 5 o __cargar64(c + 296) == 6 }
-funcion es_arm64(c) { retornar __cargar64(c + 296) >= 3 y __cargar64(c + 296) <= 6 }   // 3, 4, 5 y 6 (7: wasm)
+funcion es_arm64(c) { retornar (__cargar64(c + 296) >= 3 y __cargar64(c + 296) <= 6) o __cargar64(c + 296) == 9 }   // 3, 4, 5, 6 y 9 (7: wasm)
 funcion es_riscv(c) { retornar __cargar64(c + 296) == 8 }                                // Linux RISC-V 64
 funcion ctx_modo(c) { retornar __cargar64(c + 104) }
 // 2: programa del usuario · 3: biblioteca del lenguaje (también dinámica)
@@ -1291,7 +1291,7 @@ funcion nombre_biblioteca_macos(nombre) {
 }
 
 funcion nombre_biblioteca(nombre) {
-    si (mem_global(33) == 1) { retornar nombre_biblioteca_windows(nombre) }
+    si (mem_global(33) == 1 o mem_global(33) == 9) { retornar nombre_biblioteca_windows(nombre) }
     si (es_darwin_numero(mem_global(33))) { retornar nombre_biblioteca_macos(nombre) }
     si (str_igual(nombre, "libc") o str_igual(nombre, "c")) { retornar "libc.so.6" }
     si (str_igual(nombre, "libm") o str_igual(nombre, "m")) { retornar "libm.so.6" }
@@ -6078,6 +6078,8 @@ funcion alinear(n, a) {
 // sin relocaciones (las direcciones absolutas de 32 bits son válidas).
 funcion empaquetar_pe(c) {
     sea base = 4194304
+    // Windows ARM64 no carga imágenes por debajo de 4 GiB.
+    si (es_arm64(c)) { base = 5368709120 }
     sea rva_seccion = 4096
     sea codigo = ctx_codigo(c)
     sea datos = ctx_datos(c)
@@ -6166,6 +6168,15 @@ funcion empaquetar_pe(c) {
     aplicar_arreglos(c, base + rva_seccion, base + rva_datos, base + rva_seccion + inicio_globales, iat)
     sea tam_crudo = alinear(fin_datos, 512)
     sea tam_imagen = alinear(rva_seccion + tam_virtual, 4096)
+    // ARM64: imagen reubicable (Windows lo exige): bloques .reloc con las
+    // direcciones absolutas de 64 bits que hay en los datos.
+    sea arm = es_arm64(c)
+    sea reloc = 0
+    sea rva_reloc = tam_imagen
+    si (arm) {
+        reloc = pe_reubicaciones(c, rva_datos)
+        tam_imagen = alinear(rva_reloc + str_largo(reloc), 4096)
+    }
     sea pe = str_nuevo(512 + tam_crudo)
     // Encabezado DOS.
     bytes_le(pe, 23117, 2)                                     // "MZ"
@@ -6173,11 +6184,16 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, 64, 4)                                        // e_lfanew
     bytes_le(pe, 17744, 4)                                     // "PE\0\0"
     // Encabezado COFF.
-    bytes_le(pe, 34404, 2)                                     // AMD64
-    bytes_le(pe, 1, 2)                                         // 1 sección
+    si (arm) {
+        bytes_le(pe, 43620, 2)                                 // ARM64
+        bytes_le(pe, 2, 2)                                     // .text y .reloc
+    } sino {
+        bytes_le(pe, 34404, 2)                                 // AMD64
+        bytes_le(pe, 1, 2)                                     // 1 sección
+    }
     bytes_le(pe, 0, 12)
     bytes_le(pe, 240, 2)                                       // tamaño del opcional
-    bytes_le(pe, 35, 2)                                        // RELOCS_STRIPPED | EXECUTABLE | LARGE_ADDRESS_AWARE
+    si (arm) { bytes_le(pe, 34, 2) } sino { bytes_le(pe, 35, 2) }   // (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
     // Encabezado opcional PE32+.
     bytes_le(pe, 523, 2)
     bytes_le(pe, 0, 2)
@@ -6188,17 +6204,20 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, base, 8)                                      // ImageBase
     bytes_le(pe, 4096, 4)
     bytes_le(pe, 512, 4)
+    // Sistema y subsistema 6.0 (ARM64: 6.2, el mínimo que acepta Windows).
+    sea menor = 0
+    si (arm) { menor = 2 }
     bytes_le(pe, 6, 2)
-    bytes_le(pe, 0, 2)
+    bytes_le(pe, menor, 2)
     bytes_le(pe, 0, 4)
     bytes_le(pe, 6, 2)
-    bytes_le(pe, 0, 2)
+    bytes_le(pe, menor, 2)
     bytes_le(pe, 0, 4)
     bytes_le(pe, tam_imagen, 4)
     bytes_le(pe, 512, 4)                                       // SizeOfHeaders
     bytes_le(pe, 0, 4)
     bytes_le(pe, 3, 2)                                         // consola
-    bytes_le(pe, 0, 2)
+    si (arm) { bytes_le(pe, 33120, 2) } sino { bytes_le(pe, 0, 2) }   // ARM64: DYNAMIC_BASE | HIGH_ENTROPY_VA | NX_COMPAT | TS_AWARE
     bytes_le(pe, 67108864, 8)                                  // pila: 64 MiB reservados
     bytes_le(pe, 1048576, 8)
     bytes_le(pe, 1048576, 8)
@@ -6215,7 +6234,10 @@ funcion empaquetar_pe(c) {
                 bytes_le(pe, inicio_iat, 4)
                 bytes_le(pe, fin_iat - inicio_iat, 4)
             } sino {
-                bytes_le(pe, 0, 8)
+                si (i == 5 y arm) {
+                    bytes_le(pe, rva_reloc, 4)
+                    bytes_le(pe, str_largo(reloc), 4)
+                } sino { bytes_le(pe, 0, 8) }
             }
         }
         i = i + 1
@@ -6229,12 +6251,83 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, 512, 4)
     bytes_le(pe, 0, 12)
     bytes_le(pe, 3758096480, 4)                                // CODE | INITIALIZED | EXECUTE | READ | WRITE
+    si (arm) {
+        str_agregar(pe, ".reloc")
+        bytes_le(pe, 0, 2)
+        bytes_le(pe, str_largo(reloc), 4)
+        bytes_le(pe, rva_reloc, 4)
+        bytes_le(pe, alinear(str_largo(reloc), 512), 4)
+        bytes_le(pe, 512 + tam_crudo, 4)
+        bytes_le(pe, 0, 12)
+        bytes_le(pe, 1107296320, 4)                            // INITIALIZED | DISCARDABLE | READ
+    }
     mientras (str_largo(pe) < 512) { str_agregar_byte(pe, 0) }
     str_agregar(pe, codigo)
     mientras (str_largo(pe) < 512 + inicio_datos) { str_agregar_byte(pe, 0) }
     str_agregar(pe, datos)
     mientras (str_largo(pe) < 512 + tam_crudo) { str_agregar_byte(pe, 0) }
+    si (arm) {
+        str_agregar(pe, reloc)
+        mientras (str_largo(pe) % 512 != 0) { str_agregar_byte(pe, 0) }
+    }
     retornar pe
+}
+
+// .reloc (IMAGE_REL_BASED_DIR64) de los punteros absolutos de los datos.
+funcion pe_reubicaciones(c, rva_datos) {
+    sea rvas = vec_nuevo()
+    sea lista = __cargar64(c + 80)
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(rvas, rva_datos + vec_obtener(lista, i))
+        i = i + 1
+    }
+    lista = __cargar64(c + 176)
+    i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(rvas, rva_datos + __cargar64(vec_obtener(lista, i)))
+        i = i + 1
+    }
+    lista = __cargar64(c + 112)
+    i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(rvas, rva_datos + __cargar64(vec_obtener(lista, i)))
+        i = i + 1
+    }
+    // Orden creciente (inserción: las listas ya vienen casi ordenadas).
+    i = 1
+    mientras (i < vec_largo(rvas)) {
+        sea v = vec_obtener(rvas, i)
+        sea j = i - 1
+        mientras (j >= 0 y vec_obtener(rvas, j) > v) {
+            vec_fijar(rvas, j + 1, vec_obtener(rvas, j))
+            j = j - 1
+        }
+        vec_fijar(rvas, j + 1, v)
+        i = i + 1
+    }
+    sea r = str_nuevo(4096)
+    i = 0
+    mientras (i < vec_largo(rvas)) {
+        sea pagina = __y_bits(vec_obtener(rvas, i), 0 - 4096)
+        sea inicio = str_largo(r)
+        bytes_le(r, pagina, 4)
+        bytes_le(r, 0, 4)
+        sea n = 0
+        mientras (i < vec_largo(rvas) y __y_bits(vec_obtener(rvas, i), 0 - 4096) == pagina) {
+            bytes_le(r, 40960 + __y_bits(vec_obtener(rvas, i), 4095), 2)   // DIR64
+            n = n + 1
+            i = i + 1
+        }
+        si (n % 2 == 1) { bytes_le(r, 0, 2) }                  // relleno ABSOLUTE
+        parchear32(r, inicio + 4, str_largo(r) - inicio)
+    }
+    si (str_largo(r) == 0) {
+        bytes_le(r, 0, 4)
+        bytes_le(r, 12, 4)
+        bytes_le(r, 0, 4)
+    }
+    retornar r
 }
 
 // ── macOS: ejecutable Mach-O x86-64 ───────────────────────────────────────
@@ -7237,7 +7330,8 @@ funcion cli_bajo_nivel() {
 
 // linux → 0 · windows → 1 · macos → 2 · macos-arm64 → 3 · linux-arm64 → 4
 funcion numero_plataforma(nombre) {
-    si (str_igual(nombre, "windows") o str_igual(nombre, "win64")) { retornar 1 }
+    si (str_igual(nombre, "windows") o str_igual(nombre, "win64") o str_igual(nombre, "windows-x64")) { retornar 1 }
+    si (str_igual(nombre, "windows-arm64") o str_igual(nombre, "win-arm64")) { retornar 9 }
     si (str_igual(nombre, "macos") o str_igual(nombre, "macos-x64") o str_igual(nombre, "darwin")) { retornar 2 }
     si (str_igual(nombre, "macos-arm64") o str_igual(nombre, "macos-aarch64")) { retornar 3 }
     si (str_igual(nombre, "linux-arm64") o str_igual(nombre, "linux-aarch64") o str_igual(nombre, "android") o str_igual(nombre, "android-arm64")) { retornar 4 }
@@ -7247,7 +7341,7 @@ funcion numero_plataforma(nombre) {
     si (str_igual(nombre, "linux") o str_igual(nombre, "linux-x64")) { retornar 0 }
     si (str_igual(nombre, "linux-riscv64") o str_igual(nombre, "riscv64") o str_igual(nombre, "linux-rv64")) { retornar 8 }
     si (str_igual(nombre, "wasm") o str_igual(nombre, "wasm32") o str_igual(nombre, "web")) { retornar 7 }
-    rt_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, macos, macos-arm64, ios-arm64, ios-sim-arm64, wasm)")))
+    rt_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, windows-arm64, macos, macos-arm64, ios-arm64, ios-sim-arm64, wasm)")))
     retornar 0
 }
 

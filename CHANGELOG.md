@@ -2,7 +2,13 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.0.2 beta — 2026-11-30
+
+Segunda versión preliminar de la 6.0 (herramientas). La versión estable
+sigue siendo la 5.1.0.
+
+- **Windows ARM64:** `--target windows-arm64` (PE reubicable con .reloc,
+  pila del lenguaje propia y llamadas a Windows con la ABI de ARM64).
 
 - **RISC-V 64:** `--target linux-riscv64`, con un backend propio; las pruebas
   pasan en qemu y el compilador se compila a sí mismo en RISC-V.

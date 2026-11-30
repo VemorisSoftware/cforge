@@ -32,7 +32,8 @@ if (-not $Version) {
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^[0-9]+(\.[0-9]+)*$') { Fail "versión inválida: $Version (ejemplo: 5.1.0)" }
 
-$Name = "cforge-$Version-windows-x64"
+$Arquitectura = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
+$Name = "cforge-$Version-windows-$Arquitectura"
 $Base = "$GitHub/releases/download/v$Version"
 $Dest = Join-Path $env:LOCALAPPDATA 'Programs\cforge'
 $Tmp = Join-Path ([IO.Path]::GetTempPath()) ("cforge-" + [Guid]::NewGuid())

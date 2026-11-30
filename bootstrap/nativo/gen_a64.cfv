@@ -348,9 +348,17 @@ funcion a64_hilo(c) {
 // Funciones variádicas de Apple (open, fcntl, ioctl): los argumentos
 // variables van en la pila (sp).
 funcion a64_llamar_importada(c, indice, n) {
+    // Más de 8 argumentos (Windows: CreateProcessA…): del noveno en
+    // adelante en la pila de C (sp), en ranuras de 8 bytes.
+    sea reserva = 0
+    si (n > 8) { reserva = __y_bits((n - 8) * 8 + 15, 0 - 16) }
+    si (reserva > 0) { a64(c, 3506439167 + reserva * 1024) }            // sub sp, sp, #reserva
     sea i = n
     mientras (i >= 1) {
-        a64_sacar_fis(c, i - 1)
+        si (i - 1 >= 8) {
+            a64_sacar_fis(c, 17)
+            a64(c, 4177527793 + (i - 9) * 1024)                        // str x17, [sp, #8(i-9)]
+        } sino { a64_sacar_fis(c, i - 1) }
         i = i - 1
     }
     sea simbolo = __cargar64(vec_obtener(__cargar64(c + 304), indice) + 8)
@@ -363,6 +371,7 @@ funcion a64_llamar_importada(c, indice, n) {
     a64(c, 4181721616)                                                 // ldr x16, [x16]
     a64(c, 3594453504)                                                 // blr x16
     si (variadica) { a64(c, 2432713727) }                              // add sp, sp, #16
+    si (reserva > 0) { a64(c, 2432697343 + reserva * 1024) }            // add sp, sp, #reserva
     retornar 0
 }
 
@@ -441,6 +450,24 @@ funcion a64_llamada_externa(c, casilla, tipos, convertidos) {
 // pila del lenguaje empieza 8 MiB bajo sp (sp queda para C). Linux: sp
 // apunta a argc; la pila del lenguaje empieza ahí.
 funcion a64_inicio(c, principal) {
+    si (es_windows(c)) {
+        // Windows ARM64: pila del lenguaje de 64 MiB con VirtualAlloc (sp
+        // queda para Windows); al terminar, ExitProcess(código).
+        a64_constante(c, 0, 0)
+        a64_constante(c, 1, 67108864)
+        a64_constante(c, 2, 12288)                                     // MEM_COMMIT | MEM_RESERVE
+        a64_constante(c, 3, 4)                                         // PAGE_READWRITE
+        a64_adr(c, 16, 5, importacion_windows(c, "kernel32.dll", "VirtualAlloc"))
+        a64(c, 4181721616)                                             // ldr x16, [x16]
+        a64(c, 3594453504)                                             // blr x16
+        a64_sumar_inm(c, 28, 0, 67108864)
+        a64_mov(c, 29, 28)
+        a64_mov(c, 0, 28)
+        a64_guardar_absoluto(c, 2, 504)
+        a64_bl(c, principal)
+        a64_empujar_fis(c, 0)
+        retornar a64_llamar_importada(c, importacion_windows(c, "kernel32.dll", "ExitProcess"), 1)
+    }
     si (es_macos(c)) {
         a64(c, 3512730620)                                             // sub x28, sp, #8 MiB
         a64_guardar_absoluto(c, 2, 480)
