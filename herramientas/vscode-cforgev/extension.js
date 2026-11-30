@@ -5,6 +5,10 @@
 // información al pasar el cursor y formateo) y comandos para ejecutar,
 // comprobar y formatear archivos .cfv.
 const vscode = require("vscode");
+const childProcess = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { LanguageClient, TransportKind } = require("vscode-languageclient/node");
 
 let client;
@@ -44,7 +48,78 @@ function runInTerminal(args) {
   });
 }
 
+// Depurar: "cforge build -g" y gdb a través de la extensión C/C++ (cppdbg).
+// Los valores de C-Forge se ven legibles gracias al script de gdb que va
+// dentro del ejecutable.
+function compilarConDepuracion(programa) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cforge-depurar-"));
+  const salida = path.join(dir, path.basename(programa, ".cfv"));
+  return new Promise((resolve, reject) => {
+    childProcess.execFile(cforgePath(), ["build", "-g", programa, "-o", salida], { cwd: path.dirname(programa) }, (error, _out, stderr) => {
+      if (error) reject(new Error((stderr || error.message).trim()));
+      else resolve({ dir, salida });
+    });
+  });
+}
+
+class ProveedorDepuracion {
+  provideDebugConfigurations() {
+    return [{ type: "cforge", request: "launch", name: "C-Forge: depurar archivo", program: "${file}" }];
+  }
+
+  async resolveDebugConfiguration(_carpeta, config) {
+    if (!config.type && !config.request) {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || editor.document.languageId !== "cforge") return undefined;
+      config = { type: "cforge", request: "launch", name: "C-Forge: depurar archivo", program: editor.document.uri.fsPath };
+    }
+    if (process.platform !== "linux") {
+      vscode.window.showErrorMessage("C-Forge: por ahora la depuración funciona en Linux (x86-64 y ARM64).");
+      return undefined;
+    }
+    if (!vscode.extensions.getExtension("ms-vscode.cpptools")) {
+      const instalar = "Instalar C/C++";
+      const r = await vscode.window.showErrorMessage("C-Forge: para depurar hace falta la extensión C/C++ de Microsoft (usa gdb).", instalar);
+      if (r === instalar) vscode.commands.executeCommand("workbench.extensions.installExtension", "ms-vscode.cpptools");
+      return undefined;
+    }
+    const programa = config.program || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.fsPath);
+    if (!programa) return undefined;
+    const documento = vscode.workspace.textDocuments.find(d => d.uri.fsPath === programa);
+    if (documento && documento.isDirty) await documento.save();
+    let compilado;
+    try {
+      compilado = await compilarConDepuracion(programa);
+    } catch (error) {
+      vscode.window.showErrorMessage(`C-Forge: ${error.message}`);
+      return undefined;
+    }
+    return {
+      type: "cppdbg",
+      request: "launch",
+      name: config.name || "C-Forge",
+      program: compilado.salida,
+      args: config.args || [],
+      cwd: config.cwd || path.dirname(programa),
+      MIMode: "gdb",
+      miDebuggerPath: config.depurador || "gdb",
+      stopAtEntry: false,
+      setupCommands: [
+        { text: "-enable-pretty-printing", ignoreFailures: true },
+        { text: `add-auto-load-safe-path ${compilado.dir}`, ignoreFailures: true }
+      ]
+    };
+  }
+}
+
 function activate(context) {
+  context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider("cforge", new ProveedorDepuracion()));
+  context.subscriptions.push(vscode.commands.registerCommand("cforge.debugFile", () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== "cforge") return;
+    vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(editor.document.uri),
+      { type: "cforge", request: "launch", name: "C-Forge: depurar archivo", program: editor.document.uri.fsPath });
+  }));
   startClient(context);
   context.subscriptions.push(vscode.commands.registerCommand("cforge.runFile", () => runInTerminal(["run"])));
   context.subscriptions.push(vscode.commands.registerCommand("cforge.checkFile", () => runInTerminal(["check"])));

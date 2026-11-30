@@ -4,6 +4,12 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **Depurador:** `cforge build -g` agrega información DWARF (líneas,
+  funciones, parámetros, variables y marcos) a los ejecutables de Linux
+  x86-64 y ARM64, y `cforge depurar archivo.cfv` abre gdb o lldb con los
+  valores de C-Forge legibles. En VS Code: puntos de parada en los `.cfv`
+  y F5 para depurar.
+
 - **`enum`:** variantes con y sin datos (`enum Forma { Circulo(radio), Vacio }`),
   patrones en `coincidir` que ligan los datos y aviso al compilar si faltan
   casos, sobran datos o la variante no existe. Se pueden imprimir, comparar

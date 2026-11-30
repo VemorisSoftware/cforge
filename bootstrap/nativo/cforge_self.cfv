@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(600)
-    mem_llenar(c, 0, 600)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(608)
+    mem_llenar(c, 0, 608)                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -1591,6 +1591,7 @@ funcion declarar_variable(c, nombre, desplazamiento) {
     __guardar64(v + 8, desplazamiento)
     __guardar64(v + 16, 0)
     vec_agregar(__cargar64(c + 56), v)
+    si (dbg_activo(c)) { dbg_variable(c, v) }
     retornar desplazamiento
 }
 
@@ -4819,6 +4820,7 @@ funcion instrumentar_linea(c) {
 
 funcion sentencia(c) {
     si (mem_global(55) != 0) { instrumentar_linea(c) }
+    si (dbg_activo(c)) { dbg_linea(c) }
     si (tomar(c, ";")) { retornar 0 }
     si (tomar(c, "__dialecto")) {
         __guardar64(c + 104, numero_literal(__cargar64(avanzar(c) + 8)))
@@ -5138,6 +5140,7 @@ funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
     __guardar64(c + 240, 0)
     __guardar64(c + 248, 0)
     definir_etiqueta(c, etiqueta)
+    si (dbg_activo(c)) { dbg_abrir(c) }
     __guardar64(estado + 24, prologo(c))
     comprobar_pila(c)
     sea n = vec_largo(nombres)
@@ -5190,6 +5193,7 @@ funcion cerrar_funcion(c, estado) {
     cargar_inmediato(c, 0)
     epilogo(c)
     cerrar_marco(c, __cargar64(estado + 24))
+    si (dbg_activo(c)) { dbg_cerrar(c) }
     __guardar64(__cargar64(c + 56), __cargar64(estado))
     __guardar64(c + 64, __cargar64(estado + 8))
     __guardar64(c + 88, __cargar64(estado + 16))
@@ -5368,6 +5372,7 @@ funcion definicion_funcion_cuerpo(c, f) {
     }
     sea saltar = saltar_por_encima(c)
     sea nombres = parametros(c, vec_nuevo())
+    dbg_nombre(c, __cargar64(f))
     sea estado = abrir_funcion(c, __cargar64(f + 8), nombres)
     vec_liberar(nombres)
     aplicar_defectos(c)
@@ -6037,6 +6042,7 @@ funcion empaquetar(c) {
     str_agregar(elf, codigo)
     mientras (str_largo(elf) < inicio_datos) { str_agregar_byte(elf, 0) }
     str_agregar(elf, datos)
+    si (dbg_activo(c)) { dbg_agregar_elf(c, elf, base + cabecera, cabecera, inicio_datos, base + inicio_datos, str_largo(datos), base + inicio_globales, memoria - inicio_globales) }
     retornar elf
 }
 
@@ -6887,6 +6893,7 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     __guardar64(contexto + 208, archivos)
     si (puntaje > 0) { __guardar64(contexto + 200, 1) }
     __guardar64(contexto + 416, alcanzables)
+    dbg_preparar(contexto)
     compilar(contexto)
     retornar empaquetar(contexto)
 }
@@ -8003,7 +8010,7 @@ funcion tb_tabla(c) {
     __guardar64(c + 488, __cargar64(c + 40))
     __guardar64(c + 496, 0)                                          // rutina de orden (por pasada)
     si (es_wasm(c) o mem_global(40) != 0) { retornar tabla }
-    si (variable_entorno_es(c, "CFORGE_TURBO", "0")) { retornar tabla }
+    si (variable_entorno_es(c, "CFORGE_TURBO", "0") o mem_global(60) != 0) { retornar tabla }
     sea tokens = __cargar64(c)
     sea guardado = __cargar64(c + 8)
     sea profundidad = 0
@@ -12521,7 +12528,7 @@ funcion tb_emitir(c, e) {
 funcion tb_cierre(c, etiqueta) {
     si (dinamico(c) == 0) { retornar 0 }
     sea tabla = tb_tabla(c)
-    si (es_wasm(c) o mem_global(40) != 0 o variable_entorno_es(c, "CFORGE_TURBO", "0")) { retornar 0 }
+    si (es_wasm(c) o mem_global(40) != 0 o variable_entorno_es(c, "CFORGE_TURBO", "0") o mem_global(60) != 0) { retornar 0 }
     sea inicio = __cargar64(c + 8)
     sea p = tb_analizar_funcion(c)
     sea ok = tb_fallo(p) == 0 y tb_cabe_bloque(__cargar64(p + 48)) y tb_termina(__cargar64(p + 48)) y tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p))
@@ -13122,4 +13129,609 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     op_saltar(c, __cargar64(g + 16))
     definir_etiqueta(c, saltar)
     retornar 0
+}
+
+// ── Información de depuración (cforge build -g) ───────────────────────────
+// Global 60 del compilador: 1 con -g (sin modo turbo, para que cada línea
+// sea código propio). Global 61: texto del script de gdb (o 0).
+// c + 600: [posiciones][líneas][funciones][abiertas][nombre pendiente][n].
+// Función: [nombre][inicio][fin][variables][padre][usuario][línea].
+// Variable: [nombre][desplazamiento][posición][registro de la local].
+
+funcion dbg_activo(c) { retornar __cargar64(c + 600) != 0 }
+
+funcion dbg_preparar(c) {
+    si (mem_global(60) == 0 o es_wasm(c) o es_windows(c) o es_macos(c) o mem_global(40) != 0) { retornar 0 }
+    sea d = mem_reservar(48)
+    __guardar64(d, vec_nuevo())
+    __guardar64(d + 8, vec_nuevo())
+    __guardar64(d + 16, vec_nuevo())
+    __guardar64(d + 24, vec_nuevo())
+    __guardar64(d + 32, 0)
+    __guardar64(d + 40, 0)
+    __guardar64(c + 600, d)
+    retornar 0
+}
+
+funcion dbg_nombre(c, nombre) {
+    si (dbg_activo(c)) { __guardar64(__cargar64(c + 600) + 32, nombre) }
+    retornar 0
+}
+
+funcion dbg_linea(c) {
+    sea d = __cargar64(c + 600)
+    sea pos = posicion_codigo(c)
+    // Sin mirilla a través de la frontera: cada línea empieza aquí.
+    __guardar64(c + 544, pos)
+    __guardar64(c + 512, 0 - 1)
+    sea l = tok_linea(c)
+    si (linea_de_usuario(c, l) == 0) { retornar 0 }
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea n = vec_largo(ps)
+    si (n > 0) {
+        si (vec_obtener(ps, n - 1) == pos) {
+            vec_fijar(ls, n - 1, l)
+            retornar 0
+        }
+        si (vec_obtener(ls, n - 1) == l) { retornar 0 }
+    }
+    vec_agregar(ps, pos)
+    vec_agregar(ls, l)
+    retornar 0
+}
+
+funcion dbg_abrir(c) {
+    sea d = __cargar64(c + 600)
+    sea f = mem_reservar(56)
+    sea nombre = __cargar64(d + 32)
+    __guardar64(d + 32, 0)
+    si (nombre == 0) { nombre = "<anónima>" }
+    __guardar64(f, nombre)
+    __guardar64(f + 8, posicion_codigo(c))
+    __guardar64(f + 16, posicion_codigo(c))
+    __guardar64(f + 24, vec_nuevo())
+    sea pila = __cargar64(d + 24)
+    __guardar64(f + 32, 0)
+    si (vec_largo(pila) > 0) { __guardar64(f + 32, vec_obtener(pila, vec_largo(pila) - 1)) }
+    __guardar64(f + 40, linea_de_usuario(c, tok_linea(c)))
+    __guardar64(f + 48, tok_linea(c))
+    vec_agregar(pila, f)
+    vec_agregar(__cargar64(d + 16), f)
+    retornar 0
+}
+
+funcion dbg_cerrar(c) {
+    sea pila = __cargar64(__cargar64(c + 600) + 24)
+    si (vec_largo(pila) == 0) { retornar 0 }
+    sea f = vec_obtener(pila, vec_largo(pila) - 1)
+    __guardar64(f + 16, posicion_codigo(c))
+    __guardar64(pila, vec_largo(pila) - 1)
+    retornar 0
+}
+
+funcion dbg_variable(c, registro) {
+    sea pila = __cargar64(__cargar64(c + 600) + 24)
+    si (vec_largo(pila) == 0) { retornar 0 }
+    sea nombre = __cargar64(registro)
+    si (str_largo(nombre) == 0) { retornar 0 }
+    sea f = vec_obtener(pila, vec_largo(pila) - 1)
+    sea v = mem_reservar(32)
+    __guardar64(v, nombre)
+    __guardar64(v + 8, __cargar64(registro + 8))
+    __guardar64(v + 16, posicion_codigo(c))
+    __guardar64(v + 24, registro)
+    vec_agregar(__cargar64(f + 24), v)
+    retornar 0
+}
+
+funcion d_uleb(s, v) {
+    mientras (v >= 128) {
+        str_agregar_byte(s, __y_bits(v, 127) + 128)
+        v = __desplazar_der(v, 7)
+    }
+    str_agregar_byte(s, v)
+    retornar 0
+}
+
+funcion d_sleb(s, v) {
+    sea seguir = 1
+    mientras (seguir) {
+        sea b = __y_bits(v, 127)
+        si (v >= 0) { v = __desplazar_der(v, 7) } sino { v = 0 - __desplazar_der(0 - v - 1, 7) - 1 }
+        si ((v == 0 y b < 64) o (v == 0 - 1 y b >= 64)) {
+            str_agregar_byte(s, b)
+            seguir = 0
+        } sino {
+            str_agregar_byte(s, b + 128)
+        }
+    }
+    retornar 0
+}
+
+funcion d_cadena(s, t) {
+    str_agregar(s, t)
+    str_agregar_byte(s, 0)
+    retornar 0
+}
+
+// Archivo (índice DWARF desde 1) y línea relativa de una línea global.
+funcion dbg_archivo_de(c, linea) {
+    sea archivos = __cargar64(c + 208)
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        si (__cargar64(vec_obtener(archivos, i)) <= linea) { retornar i + 1 }
+        i = i - 1
+    }
+    retornar 1
+}
+
+funcion dbg_linea_relativa(c, linea) {
+    sea a = vec_obtener(__cargar64(c + 208), dbg_archivo_de(c, linea) - 1)
+    retornar linea - __cargar64(a) + 1
+}
+
+funcion dbg_abrev(s, codigo, tag, hijos) {
+    d_uleb(s, codigo)
+    d_uleb(s, tag)
+    str_agregar_byte(s, hijos)
+    retornar 0
+}
+funcion dbg_atributo(s, at, forma) {
+    d_uleb(s, at)
+    d_uleb(s, forma)
+    retornar 0
+}
+
+funcion dbg_seccion_abbrev() {
+    sea s = str_nuevo(128)
+    dbg_abrev(s, 1, 17, 1)                                         // compile_unit
+    dbg_atributo(s, 37, 8)                                         // producer: string
+    dbg_atributo(s, 19, 5)                                         // language: data2
+    dbg_atributo(s, 3, 8)                                          // name
+    dbg_atributo(s, 27, 8)                                         // comp_dir
+    dbg_atributo(s, 17, 1)                                         // low_pc: addr
+    dbg_atributo(s, 18, 7)                                         // high_pc: data8
+    dbg_atributo(s, 16, 23)                                        // stmt_list: sec_offset
+    dbg_atributo(s, 0, 0)
+    dbg_abrev(s, 2, 36, 0)                                         // base_type
+    dbg_atributo(s, 3, 8)
+    dbg_atributo(s, 11, 11)                                        // byte_size: data1
+    dbg_atributo(s, 62, 11)                                        // encoding: data1
+    dbg_atributo(s, 0, 0)
+    dbg_abrev(s, 3, 46, 1)                                         // subprogram
+    dbg_atributo(s, 3, 8)
+    dbg_atributo(s, 17, 1)
+    dbg_atributo(s, 18, 7)
+    dbg_atributo(s, 64, 24)                                        // frame_base: exprloc
+    dbg_atributo(s, 58, 5)                                         // decl_file: data2
+    dbg_atributo(s, 59, 6)                                         // decl_line: data4
+    dbg_atributo(s, 63, 25)                                        // external: flag_present
+    dbg_atributo(s, 0, 0)
+    dbg_abrev(s, 4, 5, 0)                                          // formal_parameter
+    dbg_atributo(s, 3, 8)
+    dbg_atributo(s, 73, 19)                                        // type: ref4
+    dbg_atributo(s, 2, 23)                                         // location: loclist
+    dbg_atributo(s, 0, 0)
+    dbg_abrev(s, 5, 52, 0)                                         // variable
+    dbg_atributo(s, 3, 8)
+    dbg_atributo(s, 73, 19)
+    dbg_atributo(s, 2, 23)
+    dbg_atributo(s, 0, 0)
+    dbg_abrev(s, 6, 22, 0)                                         // typedef
+    dbg_atributo(s, 3, 8)
+    dbg_atributo(s, 73, 19)
+    dbg_atributo(s, 0, 0)
+    str_agregar_byte(s, 0)
+    retornar s
+}
+
+// Programa de líneas (DWARF 4) para el código que empieza en va.
+funcion dbg_seccion_line(c, va, tam_codigo) {
+    sea d = __cargar64(c + 600)
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea s = str_nuevo(4096)
+    bytes_le(s, 0, 4)                                              // unit_length (después)
+    bytes_le(s, 4, 2)
+    bytes_le(s, 0, 4)                                              // header_length (después)
+    sea inicio_cabecera = str_largo(s)
+    bytes_le(s, 1, 1)                                              // min_inst_length
+    bytes_le(s, 1, 1)                                              // max_ops
+    bytes_le(s, 1, 1)                                              // default_is_stmt
+    bytes_le(s, 251, 1)                                            // line_base -5
+    bytes_le(s, 14, 1)                                             // line_range
+    bytes_le(s, 13, 1)                                             // opcode_base
+    bytes_le(s, 16843008, 4)                                       // 0 1 1 1
+    bytes_le(s, 1, 4)                                              // 1 0 0 0
+    bytes_le(s, 16777217, 4)                                       // 1 0 0 1
+    sea k = 0
+    str_agregar_byte(s, 0)                                         // sin include_directories
+    sea archivos = __cargar64(c + 208)
+    k = 0
+    mientras (k < vec_largo(archivos)) {
+        d_cadena(s, __cargar64(vec_obtener(archivos, k) + 8))
+        d_uleb(s, 0)
+        d_uleb(s, 0)
+        d_uleb(s, 0)
+        k = k + 1
+    }
+    si (vec_largo(archivos) == 0) { d_cadena(s, "programa.cfv") d_uleb(s, 0) d_uleb(s, 0) d_uleb(s, 0) }
+    str_agregar_byte(s, 0)
+    parchear32(s, 6, str_largo(s) - inicio_cabecera)
+    // DW_LNE_set_address
+    str_agregar_byte(s, 0)
+    d_uleb(s, 9)
+    str_agregar_byte(s, 2)
+    bytes_le(s, va, 8)
+    sea pos = 0
+    sea linea = 1
+    sea archivo = 1
+    sea i = 0
+    mientras (i < vec_largo(ps)) {
+        sea p = vec_obtener(ps, i)
+        // Filas en orden creciente; una que retrocede (mirilla) se descarta.
+        si (p >= pos y p < tam_codigo) {
+            sea g = vec_obtener(ls, i)
+            sea a = dbg_archivo_de(c, g)
+            sea l = dbg_linea_relativa(c, g)
+            si (a != archivo) {
+                str_agregar_byte(s, 4)
+                d_uleb(s, a)
+                archivo = a
+            }
+            si (l != linea) {
+                str_agregar_byte(s, 3)
+                d_sleb(s, l - linea)
+                linea = l
+            }
+            si (p > pos) {
+                str_agregar_byte(s, 2)
+                d_uleb(s, p - pos)
+                pos = p
+            }
+            str_agregar_byte(s, 1)                                 // copy
+        }
+        i = i + 1
+    }
+    si (tam_codigo > pos) {
+        str_agregar_byte(s, 2)
+        d_uleb(s, tam_codigo - pos)
+    }
+    str_agregar_byte(s, 0)
+    d_uleb(s, 1)
+    str_agregar_byte(s, 1)                                         // end_sequence
+    parchear32(s, 0, str_largo(s) - 4)
+    retornar s
+}
+
+// Lista de ubicaciones de la variable vi de f: desde su declaración hasta
+// la siguiente con el mismo nombre (o el fin de la función).
+funcion dbg_loclist(loc, f, vi) {
+    sea vars = __cargar64(f + 24)
+    sea v = vec_obtener(vars, vi)
+    sea desde = __cargar64(v + 16)
+    sea hasta = __cargar64(f + 16)
+    sea j = vi + 1
+    mientras (j < vec_largo(vars)) {
+        si (str_igual(__cargar64(vec_obtener(vars, j)), __cargar64(v)) y __cargar64(vec_obtener(vars, j) + 16) < hasta) {
+            hasta = __cargar64(vec_obtener(vars, j) + 16)
+            j = vec_largo(vars)
+        }
+        j = j + 1
+    }
+    sea desplazamiento = str_largo(loc)
+    si (hasta > desde) {
+        sea expr = str_nuevo(16)
+        str_agregar_byte(expr, 145)                                // DW_OP_fbreg
+        d_sleb(expr, __cargar64(v + 8))
+        si (__cargar64(__cargar64(v + 24) + 16) != 0) { str_agregar_byte(expr, 6) }   // celda: DW_OP_deref
+        bytes_le(loc, desde, 8)
+        bytes_le(loc, hasta, 8)
+        bytes_le(loc, str_largo(expr), 2)
+        str_agregar(loc, expr)
+    }
+    bytes_le(loc, 0, 8)
+    bytes_le(loc, 0, 8)
+    retornar desplazamiento
+}
+
+// ¿Ya hay en f una variable anterior con ese nombre? (una sola entrada por
+// nombre: la lista de ubicaciones cubre cada declaración)
+funcion dbg_repetida(vars, vi) {
+    sea j = 0
+    mientras (j < vi) {
+        si (str_igual(__cargar64(vec_obtener(vars, j)), __cargar64(vec_obtener(vars, vi)))) { retornar 1 }
+        j = j + 1
+    }
+    retornar 0
+}
+
+funcion dbg_loclist_nombre(loc, f, vi) {
+    // Una entrada por declaración con el mismo nombre, en orden.
+    sea vars = __cargar64(f + 24)
+    sea nombre = __cargar64(vec_obtener(vars, vi))
+    sea desplazamiento = str_largo(loc)
+    sea j = vi
+    mientras (j < vec_largo(vars)) {
+        sea v = vec_obtener(vars, j)
+        si (str_igual(__cargar64(v), nombre)) {
+            sea marca = str_largo(loc)
+            dbg_loclist(loc, f, j)
+            // quita el terminador de esta lista parcial
+            __guardar64(loc, str_largo(loc) - 16)
+            si (str_largo(loc) < marca) { __guardar64(loc, marca) }
+        }
+        j = j + 1
+    }
+    bytes_le(loc, 0, 8)
+    bytes_le(loc, 0, 8)
+    retornar desplazamiento
+}
+
+funcion dbg_emitir_funcion(c, info, loc, f, tipo) {
+    sea d = __cargar64(c + 600)
+    dbg_d_uleb_info(info, 3)
+    d_cadena(info, __cargar64(f))
+    bytes_le(info, dbg_va(c) + __cargar64(f + 8), 8)
+    bytes_le(info, __cargar64(f + 16) - __cargar64(f + 8), 8)
+    si (es_arm64(c)) {
+        d_uleb(info, 2)
+        str_agregar_byte(info, 141)                                // DW_OP_breg29
+        d_sleb(info, 0)
+    } sino {
+        d_uleb(info, 2)
+        str_agregar_byte(info, 118)                                // DW_OP_breg6 (rbp)
+        d_sleb(info, 0)
+    }
+    bytes_le(info, dbg_archivo_de(c, __cargar64(f + 48)), 2)
+    bytes_le(info, dbg_linea_relativa(c, __cargar64(f + 48)), 4)
+    sea vars = __cargar64(f + 24)
+    sea i = 0
+    mientras (i < vec_largo(vars)) {
+        si (dbg_repetida(vars, i) == 0) {
+            sea v = vec_obtener(vars, i)
+            si (__cargar64(v + 8) > 0) { d_uleb(info, 4) } sino { d_uleb(info, 5) }
+            d_cadena(info, __cargar64(v))
+            bytes_le(info, tipo, 4)
+            bytes_le(info, dbg_loclist_nombre(loc, f, i), 4)
+        }
+        i = i + 1
+    }
+    // Funciones anidadas (cierres) como hijas.
+    sea todas = __cargar64(d + 16)
+    sea k = 0
+    mientras (k < vec_largo(todas)) {
+        sea h = vec_obtener(todas, k)
+        si (__cargar64(h + 32) == f y __cargar64(h + 40)) { dbg_emitir_funcion(c, info, loc, h, tipo) }
+        k = k + 1
+    }
+    str_agregar_byte(info, 0)
+    retornar 0
+}
+
+funcion dbg_d_uleb_info(s, v) { retornar d_uleb(s, v) }
+
+funcion dbg_va(c) { retornar __cargar64(__cargar64(c + 600) + 40) }
+
+funcion dbg_seccion_info(c, va, tam_codigo, loc) {
+    sea d = __cargar64(c + 600)
+    __guardar64(d + 40, va)
+    sea s = str_nuevo(4096)
+    bytes_le(s, 0, 4)
+    bytes_le(s, 4, 2)                                              // versión 4
+    bytes_le(s, 0, 4)                                              // abbrev_offset
+    bytes_le(s, 8, 1)                                              // address_size
+    d_uleb(s, 1)
+    d_cadena(s, "C-Forge")
+    bytes_le(s, 12, 2)                                             // DW_LANG_C99
+    sea archivos = __cargar64(c + 208)
+    sea nombre = "programa.cfv"
+    sea k = 0
+    mientras (k < vec_largo(archivos)) {
+        si (linea_de_usuario(c, __cargar64(vec_obtener(archivos, k)))) {
+            nombre = __cargar64(vec_obtener(archivos, k) + 8)
+            k = vec_largo(archivos)
+        }
+        k = k + 1
+    }
+    d_cadena(s, nombre)
+    sea dir = sys_directorio_actual()
+    si (dir == 0) { dir = "." }
+    d_cadena(s, dir)
+    bytes_le(s, va, 8)
+    bytes_le(s, tam_codigo, 8)
+    bytes_le(s, 0, 4)                                              // stmt_list
+    sea base = str_largo(s)
+    d_uleb(s, 2)
+    d_cadena(s, "long")
+    bytes_le(s, 8, 1)
+    bytes_le(s, 5, 1)                                              // DW_ATE_signed
+    sea tipo = str_largo(s)
+    d_uleb(s, 6)
+    d_cadena(s, "valor")
+    bytes_le(s, base, 4)
+    sea todas = __cargar64(d + 16)
+    sea i = 0
+    mientras (i < vec_largo(todas)) {
+        sea f = vec_obtener(todas, i)
+        si (__cargar64(f + 40) y (__cargar64(f + 32) == 0 o __cargar64(__cargar64(f + 32) + 40) == 0)) {
+            dbg_emitir_funcion(c, s, loc, f, tipo)
+        }
+        i = i + 1
+    }
+    str_agregar_byte(s, 0)
+    parchear32(s, 0, str_largo(s) - 4)
+    retornar s
+}
+
+// .debug_frame: marco con rbp (x86-64) o x29 sobre la pila x28 (AArch64).
+funcion dbg_seccion_frame(c, va) {
+    sea d = __cargar64(c + 600)
+    sea s = str_nuevo(4096)
+    sea codigo = ctx_codigo(c)
+    // CIE
+    bytes_le(s, 0, 4)
+    bytes_le(s, 4294967295, 4)
+    bytes_le(s, 1, 1)
+    str_agregar_byte(s, 0)
+    si (es_arm64(c)) {
+        d_uleb(s, 4)
+        d_sleb(s, 0 - 8)
+        str_agregar_byte(s, 30)
+        str_agregar_byte(s, 12) d_uleb(s, 28) d_uleb(s, 0)        // def_cfa x28, 0
+        str_agregar_byte(s, 8) d_uleb(s, 30)                      // same_value x30
+        str_agregar_byte(s, 20) d_uleb(s, 28) d_uleb(s, 0)        // val_offset x28 = cfa
+    } sino {
+        d_uleb(s, 1)
+        d_sleb(s, 0 - 8)
+        str_agregar_byte(s, 16)
+        str_agregar_byte(s, 12) d_uleb(s, 7) d_uleb(s, 8)         // def_cfa rsp, 8
+        str_agregar_byte(s, 144) d_uleb(s, 1)                     // offset r16 (rip), cfa-8
+    }
+    mientras (str_largo(s) % 8 != 0) { str_agregar_byte(s, 0) }
+    parchear32(s, 0, str_largo(s) - 4)
+    sea todas = __cargar64(d + 16)
+    sea i = 0
+    mientras (i < vec_largo(todas)) {
+        sea f = vec_obtener(todas, i)
+        sea p = __cargar64(f + 8)
+        sea ok = 0
+        si (es_arm64(c)) {
+            ok = p + 12 <= str_largo(codigo) y a64_palabra(codigo, p) == 4162817920 + 30 y a64_palabra(codigo, p + 4) == 4162817920 + 29
+        } sino {
+            ok = p + 4 <= str_largo(codigo) y str_byte(codigo, p) == 85 y str_byte(codigo, p + 1) == 72 y str_byte(codigo, p + 2) == 137 y str_byte(codigo, p + 3) == 229
+        }
+        si (ok y __cargar64(f + 16) > p) {
+            sea inicio = str_largo(s)
+            bytes_le(s, 0, 4)
+            bytes_le(s, 0, 4)                                      // CIE en 0
+            bytes_le(s, va + p, 8)
+            bytes_le(s, __cargar64(f + 16) - p, 8)
+            si (es_arm64(c)) {
+                str_agregar_byte(s, 65)                            // advance 1 (4 bytes)
+                str_agregar_byte(s, 14) d_uleb(s, 8)
+                str_agregar_byte(s, 128 + 30) d_uleb(s, 1)
+                str_agregar_byte(s, 65)
+                str_agregar_byte(s, 14) d_uleb(s, 16)
+                str_agregar_byte(s, 128 + 29) d_uleb(s, 2)
+                str_agregar_byte(s, 65)
+                str_agregar_byte(s, 13) d_uleb(s, 29)             // def_cfa_register x29
+            } sino {
+                str_agregar_byte(s, 65)                            // advance 1
+                str_agregar_byte(s, 14) d_uleb(s, 16)
+                str_agregar_byte(s, 128 + 6) d_uleb(s, 2)         // rbp en cfa-16
+                str_agregar_byte(s, 67)                            // advance 3
+                str_agregar_byte(s, 13) d_uleb(s, 6)              // def_cfa_register rbp
+            }
+            mientras ((str_largo(s) - inicio) % 8 != 0) { str_agregar_byte(s, 0) }
+            parchear32(s, inicio, str_largo(s) - inicio - 4)
+        }
+        i = i + 1
+    }
+    retornar s
+}
+
+funcion dbg_seccion(sh, shstr, nombre, tipo, banderas, direccion, desplazamiento, tam, enlace, info, alineacion, entrada) {
+    bytes_le(sh, str_largo(shstr), 4)
+    d_cadena(shstr, nombre)
+    bytes_le(sh, tipo, 4)
+    bytes_le(sh, banderas, 8)
+    bytes_le(sh, direccion, 8)
+    bytes_le(sh, desplazamiento, 8)
+    bytes_le(sh, tam, 8)
+    bytes_le(sh, enlace, 4)
+    bytes_le(sh, info, 4)
+    bytes_le(sh, alineacion, 8)
+    bytes_le(sh, entrada, 8)
+    retornar 0
+}
+
+// Agrega al ELF las secciones de depuración, la tabla de símbolos y las
+// cabeceras de sección (no se cargan en memoria).
+funcion dbg_agregar_elf(c, elf, va_codigo, cabecera, inicio_datos, va_datos, tam_datos, va_globales, tam_globales) {
+    sea d = __cargar64(c + 600)
+    sea codigo = ctx_codigo(c)
+    sea tam_codigo = str_largo(codigo)
+    sea loc = str_nuevo(4096)
+    sea abrev = dbg_seccion_abbrev()
+    sea info = dbg_seccion_info(c, va_codigo, tam_codigo, loc)
+    sea lineas = dbg_seccion_line(c, va_codigo, tam_codigo)
+    sea marco = dbg_seccion_frame(c, va_codigo)
+    // Símbolos de función.
+    sea simbolos = str_nuevo(4096)
+    sea nombres = str_nuevo(4096)
+    str_agregar_byte(nombres, 0)
+    bytes_le(simbolos, 0, 24)
+    sea todas = __cargar64(d + 16)
+    sea i = 0
+    mientras (i < vec_largo(todas)) {
+        sea f = vec_obtener(todas, i)
+        sea nombre = __cargar64(f)
+        si (str_igual(nombre, "<anónima>")) { nombre = "funcion_anonima" }
+        bytes_le(simbolos, str_largo(nombres), 4)
+        d_cadena(nombres, nombre)
+        str_agregar_byte(simbolos, 18)                             // GLOBAL FUNC
+        str_agregar_byte(simbolos, 0)
+        bytes_le(simbolos, 1, 2)                                   // .text
+        bytes_le(simbolos, va_codigo + __cargar64(f + 8), 8)
+        bytes_le(simbolos, __cargar64(f + 16) - __cargar64(f + 8), 8)
+        i = i + 1
+    }
+    sea script = mem_global(61)
+    sea gdb = str_nuevo(16)
+    si (script != 0) {
+        str_agregar_byte(gdb, 4)
+        str_agregar(gdb, "gdb.inlined-script.cforge\n")
+        str_agregar(gdb, script)
+        str_agregar_byte(gdb, 0)
+    }
+    // Contenido después de los datos.
+    mientras (str_largo(elf) % 8 != 0) { str_agregar_byte(elf, 0) }
+    sea o_abrev = str_largo(elf)    str_agregar(elf, abrev)
+    sea o_info = str_largo(elf)     str_agregar(elf, info)
+    sea o_line = str_largo(elf)     str_agregar(elf, lineas)
+    sea o_loc = str_largo(elf)      str_agregar(elf, loc)
+    mientras (str_largo(elf) % 8 != 0) { str_agregar_byte(elf, 0) }
+    sea o_frame = str_largo(elf)    str_agregar(elf, marco)
+    mientras (str_largo(elf) % 8 != 0) { str_agregar_byte(elf, 0) }
+    sea o_sim = str_largo(elf)      str_agregar(elf, simbolos)
+    sea o_nom = str_largo(elf)      str_agregar(elf, nombres)
+    sea o_gdb = str_largo(elf)      str_agregar(elf, gdb)
+    sea sh = str_nuevo(1024)
+    sea shstr = str_nuevo(256)
+    str_agregar_byte(shstr, 0)
+    bytes_le(sh, 0, 64)
+    dbg_seccion(sh, shstr, ".text", 1, 6, va_codigo, cabecera, tam_codigo, 0, 0, 16, 0)
+    dbg_seccion(sh, shstr, ".data", 1, 3, va_datos, inicio_datos, tam_datos, 0, 0, 16, 0)
+    dbg_seccion(sh, shstr, ".bss", 8, 3, va_globales, 0, tam_globales, 0, 0, 16, 0)
+    dbg_seccion(sh, shstr, ".debug_abbrev", 1, 0, 0, o_abrev, str_largo(abrev), 0, 0, 1, 0)
+    dbg_seccion(sh, shstr, ".debug_info", 1, 0, 0, o_info, str_largo(info), 0, 0, 1, 0)
+    dbg_seccion(sh, shstr, ".debug_line", 1, 0, 0, o_line, str_largo(lineas), 0, 0, 1, 0)
+    dbg_seccion(sh, shstr, ".debug_loc", 1, 0, 0, o_loc, str_largo(loc), 0, 0, 1, 0)
+    dbg_seccion(sh, shstr, ".debug_frame", 1, 0, 0, o_frame, str_largo(marco), 0, 0, 8, 0)
+    dbg_seccion(sh, shstr, ".symtab", 2, 0, 0, o_sim, str_largo(simbolos), 10, 1, 8, 24)
+    dbg_seccion(sh, shstr, ".strtab", 3, 0, 0, o_nom, str_largo(nombres), 0, 0, 1, 0)
+    sea n = 11
+    si (str_largo(gdb) > 0) {
+        dbg_seccion(sh, shstr, ".debug_gdb_scripts", 1, 0, 0, o_gdb, str_largo(gdb), 0, 0, 1, 0)
+        n = 12
+    }
+    sea o_shstr = str_largo(elf)
+    dbg_seccion(sh, shstr, ".shstrtab", 3, 0, 0, 0, 0, 0, 0, 1, 0)
+    parchear64(sh, n * 64 + 24, o_shstr)
+    parchear64(sh, n * 64 + 32, str_largo(shstr))
+    str_agregar(elf, shstr)
+    mientras (str_largo(elf) % 8 != 0) { str_agregar_byte(elf, 0) }
+    sea o_sh = str_largo(elf)
+    str_agregar(elf, sh)
+    parchear64(elf, 40, o_sh)
+    sea dd = str_datos(elf)
+    __guardar8(dd + 58, 64)
+    __guardar8(dd + 59, 0)
+    __guardar8(dd + 60, n + 1)
+    __guardar8(dd + 61, 0)
+    __guardar8(dd + 62, n)
+    __guardar8(dd + 63, 0)
+    retornar elf
 }

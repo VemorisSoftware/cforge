@@ -26,7 +26,7 @@ RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv 
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
 FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
-EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js
+EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
@@ -359,9 +359,24 @@ smoke-test: build
 
 ## Gate único exigido antes de publicar una versión.
 release-check: build nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check smoke-test
+	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
+## gdb instalado se comprueban puntos de parada, la pila y las variables.
+depurar-check: build
+	@set -e; dir=$$(mktemp -d /tmp/cforge-depurar.XXXXXX); cd tests/depurar; \
+	../../$(TARGET) build -g programa.cfv -o $$dir/p >/dev/null; \
+	test "$$($$dir/p)" = "30" || { echo "  ✗ depurar: el ejecutable con -g da otro resultado"; exit 1; }; \
+	../../$(TARGET) build -g --target linux-arm64 programa.cfv -o $$dir/a >/dev/null; \
+	if command -v qemu-aarch64 >/dev/null 2>&1; then test "$$(qemu-aarch64 $$dir/a)" = "30" || { echo "  ✗ depurar: ARM64 con -g"; exit 1; }; fi; \
+	if command -v gdb >/dev/null 2>&1; then \
+		gdb -q -batch -iex "add-auto-load-safe-path $$dir" -ex "break area" -ex "break programa.cfv:19" -ex run -ex "bt 2" -ex next -ex next -ex "info locals" -ex continue -ex "p suma" -ex "delete" -ex continue $$dir/p > $$dir/salida 2>&1; \
+		while IFS= read -r linea; do grep -qF -- "$$linea" $$dir/salida || { echo "  ✗ depurar: falta en gdb: $$linea"; cat $$dir/salida; exit 1; }; done < esperado.txt; \
+		echo "  ✓ depurar: DWARF en x86-64 y ARM64, gdb con puntos de parada, pila y variables"; \
+	else echo "  ✓ depurar: DWARF en x86-64 y ARM64 (sin gdb: no se prueba la sesión)"; fi; \
+	rm -rf $$dir
 
 ## ── Instalación ────────────────────────────────────────────────────────────────
 

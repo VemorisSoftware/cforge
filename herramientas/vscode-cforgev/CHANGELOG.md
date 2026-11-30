@@ -1,5 +1,10 @@
 # Changelog — C-Forge Language Support (VS Code)
 
+## Sin publicar
+
+- Depuración en Linux: puntos de parada en archivos `.cfv`, configuración
+  *C-Forge: depurar archivo* (F5) y comando *C-Forge: Depurar archivo*.
+
 ## 3.7.0
 
 - Versión sincronizada con C-Forge 3.7.0.
