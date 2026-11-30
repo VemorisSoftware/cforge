@@ -260,6 +260,27 @@ un enum la tiene) liga los datos en orden; `_` ignora uno. Si no hay rama
 Forma: Vacio`. También son errores al compilar una variante o una cantidad
 de datos que no existen, un caso repetido y mezclar variantes de dos enum.
 
+### 3.6 `simd` ✅ (6.0)
+
+```cfv
+sea a = simd_de([1, 2, 3, 4])        // o simd(n) en cero, simd_lleno(n, v)
+sea b = simd_lleno(4, 0.5)
+sea c = a * b + a                    // de a varios números a la vez
+mostrar(simd_punto(c, b))            // producto punto
+mostrar(c[0], longitud(c))
+```
+
+Un `simd` guarda decimales seguidos en memoria (sin cajas). `+`, `-`, `*` y
+`/` entre dos del mismo largo, o con un número, operan elemento a elemento con
+instrucciones SIMD (SSE2 en x86-64, NEON en ARM64; en WebAssembly, un bucle
+normal). También: `simd_min`, `simd_max`, `simd_raiz`, `simd_suma`,
+`simd_punto`, `simd_mezclar(a, b, t)`, `simd_copiar` y `simd_lista`. Se
+indexa, se recorre con `para` y se compara como una lista. Para audio,
+gráficos y cálculo numérico: sumar dos bloques de 4.096 muestras es unas 140
+veces más rápido que con listas. Las sumas largas (`simd_suma`,
+`simd_punto`) se agrupan de a 4, así que el último decimal puede diferir de
+sumar uno por uno.
+
 ## 4. Control de flujo ✅
 
 ```cfv

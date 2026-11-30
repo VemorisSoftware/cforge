@@ -4,6 +4,13 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **SIMD:** nuevo tipo `simd` (decimales contiguos) con `+ - * /`, mín, máx,
+  raíz, suma y producto punto de a varios números a la vez (SSE2 en x86-64,
+  NEON en ARM64). Con bloques de 4.096 decimales, ~140 veces más rápido que
+  con listas.
+- **Memoria:** los bloques grandes liberados se reutilizan sin volver a pedir
+  páginas al sistema.
+
 - **Hilos seguros:** el compilador detecta carreras de datos en `tarea`,
   `hilo`, `paralelo` y `async` (modificar desde varios hilos lo mismo sin
   protección). Nuevo `protegido(v)` + `con_bloqueo(p, f)` para compartir

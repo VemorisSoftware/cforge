@@ -58,7 +58,11 @@ funcion mem_reservar_cuenta(bytes, desde) {
     sea clase = mem_clase(total)
     si (clase > 11) {
         sea paginas = (total + 4095) / 4096 * 4096
-        sea grande = sys_mapear(paginas)
+        sea grande = mem_grande_reciclado(paginas)
+        si (grande != 0) {
+            paginas = 0 - __cargar64(grande)
+            si (bandera == 0) { mem_poner_cero(grande + 8, paginas - 8) }
+        } sino { grande = sys_mapear(paginas) }
         si (grande < 0) { rt_panico("sin memoria") }
         __guardar64(grande, 0 - paginas)
         __guardar64(__globales() + 112, __cargar64(__globales() + 112) + paginas)
@@ -153,7 +157,7 @@ funcion mem_liberar_sin_cerrojo(puntero) {
     si (cabecera < 0) {
         si (__cargar64(__globales() + 144) != 0) { gc_quitar_grande(puntero - 8) }
         __guardar64(__globales() + 112, __cargar64(__globales() + 112) + cabecera)
-        sys_desmapear(puntero - 8, 0 - cabecera)
+        si (mem_grande_guardar(puntero - 8, 0 - cabecera) == 0) { sys_desmapear(puntero - 8, 0 - cabecera) }
         retornar 0
     }
     si (cabecera >= 128) { retornar 0 }                         // ya libre
@@ -673,4 +677,54 @@ funcion gc_recolectar(gc) {
     si (umbral < __cargar64(gc + 80)) { umbral = __cargar64(gc + 80) }
     __guardar64(gc + 48, umbral)
     retornar 0
+}
+
+// Bloques grandes liberados (con el recolector): hasta 256 (y 256 MiB) se
+// guardan para la próxima reserva de tamaño parecido, sin volver a pedir
+// páginas al sistema (cada página nueva cuesta un fallo de página).
+// gc + 104: tabla [bloque][bytes]×256 · gc + 112: bytes guardados.
+funcion mem_grande_guardar(bloque, bytes) {
+    sea gc = mem_global(18)
+    si (gc == 0) { retornar 0 }
+    si (__cargar64(gc + 112) + bytes > 268435456) { retornar 0 }
+    sea t = __cargar64(gc + 104)
+    si (t == 0) {
+        t = sys_mapear(4096)
+        si (t < 0) { retornar 0 }
+        __guardar64(gc + 104, t)
+    }
+    sea i = 0
+    mientras (i < 256) {
+        si (__cargar64(t + i * 16) == 0) {
+            __guardar64(t + i * 16, bloque)
+            __guardar64(t + i * 16 + 8, bytes)
+            __guardar64(bloque, 0 - bytes)
+            __guardar64(gc + 112, __cargar64(gc + 112) + bytes)
+            retornar 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion mem_grande_reciclado(bytes) {
+    sea gc = mem_global(18)
+    si (gc == 0) { retornar 0 }
+    sea t = __cargar64(gc + 104)
+    si (t == 0) { retornar 0 }
+    sea mejor = 0 - 1
+    sea i = 0
+    mientras (i < 256) {
+        sea b = __cargar64(t + i * 16 + 8)
+        si (__cargar64(t + i * 16) != 0 y b >= bytes y b <= bytes * 2) {
+            si (mejor < 0 o b < __cargar64(t + mejor * 16 + 8)) { mejor = i }
+        }
+        i = i + 1
+    }
+    si (mejor < 0) { retornar 0 }
+    sea bloque = __cargar64(t + mejor * 16)
+    __guardar64(gc + 112, __cargar64(gc + 112) - __cargar64(t + mejor * 16 + 8))
+    __guardar64(t + mejor * 16, 0)
+    __guardar64(t + mejor * 16 + 8, 0)
+    retornar bloque
 }

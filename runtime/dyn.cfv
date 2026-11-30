@@ -107,6 +107,7 @@ funcion dyn_nombre_tipo(v) {
     si (t == 8) { retornar "puntero" }
     si (t == 11) { retornar "puntero" }
     si (t == 9) { retornar "canal" }
+    si (t == 13) { retornar "simd" }
     si (t == 10) { retornar "mutex" }
     retornar "numero"
 }
@@ -485,6 +486,18 @@ funcion dyn_agregar_valor(r, v, comillas) {
     }
     si (t == 7) { str_agregar(r, "<funcion>") retornar 0 }
     si (t == 9) { str_agregar(r, "<canal>") retornar 0 }
+    si (t == 13) {
+        sea h = dyn_dato(v)
+        str_agregar(r, "simd[")
+        sea i = 0
+        mientras (i < __cargar64(h)) {
+            si (i > 0) { str_agregar(r, ", ") }
+            dyn_agregar_valor(r, dyn_desde_f64(__cargar64(__cargar64(h + 8) + i * 8)), 0)
+            i = i + 1
+        }
+        str_agregar_byte(r, 93)
+        retornar 0
+    }
     si (t == 10) { str_agregar(r, "<mutex>") retornar 0 }
     si (t == 8) { str_agregar(r, "<puntero>") retornar 0 }
     si (t == 11) { str_agregar(r, "<puntero>") retornar 0 }
@@ -563,6 +576,7 @@ funcion dyn_suma(a, b) {
         dyn_agregar_valor(r, b, 0)
         retornar dyn_texto(r)
     }
+    si (dyn_tipo(a) == 13 o dyn_tipo(b) == 13) { retornar simd_binaria(0, a, b) }
     retornar dyn_desde_f64(__f64_suma(dyn_a_f64(a), dyn_a_f64(b)))
 }
 
@@ -570,12 +584,14 @@ funcion dyn_resta(a, b) {
     si (dyn_ambos_enteros(a, b)) { retornar dyn_resta_entera(a, b) }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_resta(a, b) }
     si (dyn_tipo(a) == 8 y __y_bits(b, 1) == 1) { retornar dyn_puntero(__cargar64(dyn_dato(a)), __cargar64(dyn_dato(a) + 8) - dyn_valor_entero(b)) }
+    si (dyn_tipo(a) == 13 o dyn_tipo(b) == 13) { retornar simd_binaria(1, a, b) }
     retornar dyn_desde_f64(__f64_resta(dyn_a_f64(a), dyn_a_f64(b)))
 }
 
 funcion dyn_mul(a, b) {
     si (dyn_ambos_enteros(a, b)) { retornar dyn_mul_entera(a, b) }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_mul(a, b) }
+    si (dyn_tipo(a) == 13 o dyn_tipo(b) == 13) { retornar simd_binaria(2, a, b) }
     retornar dyn_desde_f64(__f64_mul(dyn_a_f64(a), dyn_a_f64(b)))
 }
 
@@ -590,6 +606,7 @@ funcion dyn_div(a, b) {
         // Exacta si el resto es cero; si no, como siempre, decimal.
         si (dyn_gr_op_dividir(a, b, 1) == 1) { retornar dyn_gr_op_dividir(a, b, 0) }
     }
+    si (dyn_tipo(a) == 13 o dyn_tipo(b) == 13) { retornar simd_binaria(3, a, b) }
     retornar dyn_desde_f64(__f64_div(dyn_a_f64(a), dyn_a_f64(b)))
 }
 
@@ -624,6 +641,16 @@ funcion dyn_igual_prof(a, b, prof) {
     sea ta = dyn_tipo(a)
     sea tb = dyn_tipo(b)
     si (ta == 1 y tb == 1) { retornar str_igual(dyn_dato(a), dyn_dato(b)) }
+    si (ta == 13 y tb == 13) {
+        sea n = __cargar64(dyn_dato(a))
+        si (n != __cargar64(dyn_dato(b))) { retornar 0 }
+        sea i = 0
+        mientras (i < n) {
+            si (__cargar64(__cargar64(dyn_dato(a) + 8) + i * 8) != __cargar64(__cargar64(dyn_dato(b) + 8) + i * 8)) { retornar 0 }
+            i = i + 1
+        }
+        retornar 1
+    }
     si (ta == 2 y tb == 2) {
         si (prof > 200) { retornar 0 }
         sea x = dyn_dato(a)
@@ -734,6 +761,7 @@ funcion dyn_indice(c, k) {
         si (e < 0) { dyn_error("clave inexistente") }
         retornar map_valor_en(m, e)
     }
+    si (t == 13) { retornar dyn_desde_f64(__cargar64(simd_direccion(c, k))) }
     si (t == 1) {
         sea s = dyn_dato(c)
         si (__y_bits(k, 1) != 1) { dyn_error("el índice de texto debe ser un número entero") }
@@ -869,6 +897,10 @@ funcion dyn_fijar_indice(c, k, v) {
         map_fijar(dyn_dato(c), dyn_clave(k), v)
         retornar 0
     }
+    si (t == 13) {
+        __guardar64(simd_direccion(c, k), dyn_a_f64(v))
+        retornar 0
+    }
     dyn_error_tipo("no se puede asignar por índice", c)
     retornar 0
 }
@@ -878,12 +910,14 @@ funcion dyn_iter_largo(c) {
     sea t = dyn_tipo(c)
     si (t == 2) { retornar vec_largo(dyn_dato(c)) }
     si (t == 1) { retornar str_largo(dyn_dato(c)) }
+    si (t == 13) { retornar __cargar64(dyn_dato(c)) }
     dyn_error_tipo("no se puede recorrer", c)
     retornar 0
 }
 
 funcion dyn_iter_obtener(c, i) {
     si (dyn_tipo(c) == 2) { retornar vec_obtener(dyn_dato(c), i) }
+    si (dyn_tipo(c) == 13) { retornar dyn_desde_f64(__cargar64(__cargar64(dyn_dato(c) + 8) + i * 8)) }
     retornar dyn_texto(str_rebanar(dyn_dato(c), i, i + 1))
 }
 
@@ -915,6 +949,7 @@ funcion longitud(v) {
     si (t == 2) { retornar dyn_entero(vec_largo(dyn_dato(v))) }
     si (t == 1) { retornar dyn_entero(str_largo(dyn_dato(v))) }
     si (t == 3) { retornar dyn_entero(map_tamano(dyn_dato(v))) }
+    si (t == 13) { retornar dyn_entero(__cargar64(dyn_dato(v))) }
     dyn_error_tipo("longitud", v)
     retornar 0
 }
@@ -2610,4 +2645,213 @@ funcion dyn_turbo_de_crudo(v, h, tipo) {
 funcion dyn_turbo_entero(x) {
     si (x >= 0 - 4611686018427387904 y x <= 4611686018427387903) { retornar x * 2 + 1 }
     retornar dyn_gr_valor(dyn_gr_desde_crudo(x))
+}
+
+
+// ── simd: números decimales contiguos, operados de a varios a la vez ───────
+// Caja [13][h], h = [n][datos]; datos: n decimales de 64 bits seguidos (sin
+// punteros para el recolector). +, -, *, / entre simd del mismo largo o con un
+// número operan elemento a elemento con instrucciones SIMD (SSE2 / NEON).
+
+funcion simd_nuevo_crudo(n) {
+    sea r = simd_reservar(n)
+    mem_poner_cero(simd_datos(r), n * 8)
+    retornar r
+}
+
+// Sin poner en cero: para resultados que se escriben completos.
+funcion simd_reservar(n) {
+    si (n < 0) { dyn_error("simd: largo negativo") }
+    sea h = mem_reservar(16)
+    __guardar64(h, n)
+    sea bytes = n * 8
+    si (bytes < 8) { bytes = 8 }
+    __guardar64(h + 8, mem_reservar_datos(bytes))
+    retornar dyn_caja(13, h)
+}
+funcion simd_largo(v) { retornar __cargar64(dyn_dato(v)) }
+funcion simd_datos(v) { retornar __cargar64(dyn_dato(v) + 8) }
+funcion simd_exigir(v, operacion) {
+    si (dyn_tipo(v) != 13) { dyn_error_tipo(operacion, v) }
+    retornar v
+}
+
+funcion simd_direccion(c, k) {
+    si (__y_bits(k, 1) != 1) { dyn_error("el índice de simd debe ser un número entero") }
+    sea n = dyn_valor_entero(k)
+    si (n < 0 o n >= simd_largo(c)) { dyn_error("índice de simd inválido") }
+    retornar simd_datos(c) + n * 8
+}
+
+funcion simd(n) {
+    si (__y_bits(n, 1) != 1) { dyn_error("simd(n): n debe ser un número entero") }
+    retornar simd_nuevo_crudo(dyn_valor_entero(n))
+}
+
+funcion simd_lleno(n, valor) {
+    sea r = simd(n)
+    sea bits = dyn_a_f64(valor)
+    sea d = simd_datos(r)
+    sea i = 0
+    mientras (i < simd_largo(r)) {
+        __guardar64(d + i * 8, bits)
+        i = i + 1
+    }
+    retornar r
+}
+
+funcion simd_de(lista) {
+    si (dyn_tipo(lista) == 13) { retornar simd_copiar(lista) }
+    si (dyn_tipo(lista) != 2) { dyn_error_tipo("simd_de espera una lista", lista) }
+    sea l = dyn_dato(lista)
+    sea r = simd_nuevo_crudo(vec_largo(l))
+    sea d = simd_datos(r)
+    sea i = 0
+    mientras (i < vec_largo(l)) {
+        __guardar64(d + i * 8, dyn_a_f64(vec_obtener(l, i)))
+        i = i + 1
+    }
+    retornar r
+}
+
+funcion simd_copiar(v) {
+    simd_exigir(v, "simd_copiar")
+    sea r = simd_nuevo_crudo(simd_largo(v))
+    __copiar8(simd_datos(r), simd_datos(v), simd_largo(v) * 8)
+    retornar r
+}
+
+funcion simd_lista(v) {
+    simd_exigir(v, "simd_lista")
+    sea r = vec_nuevo()
+    sea i = 0
+    mientras (i < simd_largo(v)) {
+        vec_agregar(r, dyn_desde_f64(__cargar64(simd_datos(v) + i * 8)))
+        i = i + 1
+    }
+    retornar dyn_caja(2, r)
+}
+
+funcion simd_binaria(op, a, b) {
+    si (dyn_tipo(a) == 13 y dyn_tipo(b) == 13) {
+        sea n = simd_largo(a)
+        si (n != simd_largo(b)) { dyn_error("simd: los dos deben tener el mismo largo") }
+        sea r = simd_reservar(n)
+        simd_entre(op, r, a, b)
+        retornar r
+    }
+    si (dyn_tipo(a) == 13) {
+        sea r = simd_reservar(simd_largo(a))
+        simd_con_numero(op, r, a, dyn_a_f64(b))
+        retornar r
+    }
+    // número op simd
+    sea k = simd_lleno(dyn_entero(simd_largo(b)), a)
+    sea r = simd_reservar(simd_largo(b))
+    simd_entre(op, r, k, b)
+    retornar r
+}
+
+// r = a op b (la operación de __f64x tiene que ser un literal).
+funcion simd_entre(op, r, a, b) {
+    sea n = simd_largo(a)
+    si (op == 0) { __f64x(0, simd_datos(r), simd_datos(a), simd_datos(b), n) retornar 0 }
+    si (op == 1) { __f64x(1, simd_datos(r), simd_datos(a), simd_datos(b), n) retornar 0 }
+    si (op == 2) { __f64x(2, simd_datos(r), simd_datos(a), simd_datos(b), n) retornar 0 }
+    si (op == 3) { __f64x(3, simd_datos(r), simd_datos(a), simd_datos(b), n) retornar 0 }
+    si (op == 4) { __f64x(4, simd_datos(r), simd_datos(a), simd_datos(b), n) retornar 0 }
+    __f64x(5, simd_datos(r), simd_datos(a), simd_datos(b), n)
+    retornar 0
+}
+
+funcion simd_con_numero(op, r, a, bits) {
+    si (op == 0) { __f64x_k(0, simd_datos(r), simd_datos(a), bits, simd_largo(a)) retornar 0 }
+    si (op == 1) { __f64x_k(1, simd_datos(r), simd_datos(a), bits, simd_largo(a)) retornar 0 }
+    si (op == 2) { __f64x_k(2, simd_datos(r), simd_datos(a), bits, simd_largo(a)) retornar 0 }
+    si (op == 3) { __f64x_k(3, simd_datos(r), simd_datos(a), bits, simd_largo(a)) retornar 0 }
+    si (op == 4) { __f64x_k(4, simd_datos(r), simd_datos(a), bits, simd_largo(a)) retornar 0 }
+    __f64x_k(5, simd_datos(r), simd_datos(a), bits, simd_largo(a))
+    retornar 0
+}
+
+funcion simd_dos(op, a, b, nombre) {
+    simd_exigir(a, nombre)
+    si (dyn_tipo(b) != 13) {
+        sea r = simd_reservar(simd_largo(a))
+        simd_con_numero(op, r, a, dyn_a_f64(b))
+        retornar r
+    }
+    si (simd_largo(a) != simd_largo(b)) { dyn_error("simd: los dos deben tener el mismo largo") }
+    sea r = simd_reservar(simd_largo(a))
+    si (op == 4) { __f64x(4, simd_datos(r), simd_datos(a), simd_datos(b), simd_largo(a)) } sino { __f64x(5, simd_datos(r), simd_datos(a), simd_datos(b), simd_largo(a)) }
+    retornar r
+}
+funcion simd_min(a, b) { retornar simd_dos(4, a, b, "simd_min") }
+funcion simd_max(a, b) { retornar simd_dos(5, a, b, "simd_max") }
+
+funcion simd_raiz(v) {
+    simd_exigir(v, "simd_raiz")
+    sea r = simd_reservar(simd_largo(v))
+    __f64x(6, simd_datos(r), simd_datos(v), simd_datos(v), simd_largo(v))
+    retornar r
+}
+
+funcion simd_suma(v) {
+    simd_exigir(v, "simd_suma")
+    retornar dyn_desde_f64(__f64x_suma(simd_datos(v), simd_largo(v)))
+}
+
+funcion simd_punto(a, b) {
+    simd_exigir(a, "simd_punto")
+    simd_exigir(b, "simd_punto")
+    si (simd_largo(a) != simd_largo(b)) { dyn_error("simd: los dos deben tener el mismo largo") }
+    retornar dyn_desde_f64(__f64x_punto(simd_datos(a), simd_datos(b), simd_largo(a)))
+}
+
+// a + (b - a) · t (mezcla lineal: audio, colores).
+funcion simd_mezclar(a, b, t) { retornar dyn_suma(a, dyn_mul(dyn_resta(b, a), t)) }
+
+// Versiones sin SIMD (WebAssembly).
+funcion simd_f64_op(op, x, y) {
+    si (op == 0) { retornar __f64_suma(x, y) }
+    si (op == 1) { retornar __f64_resta(x, y) }
+    si (op == 2) { retornar __f64_mul(x, y) }
+    si (op == 3) { retornar __f64_div(x, y) }
+    si (op == 4) { si (__f64_menor(y, x)) { retornar y } retornar x }
+    si (op == 5) { si (__f64_menor(x, y)) { retornar y } retornar x }
+    retornar __f64_raiz(x)
+}
+funcion simd_lento(op, d, a, b, n) {
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(d + i * 8, simd_f64_op(op, __cargar64(a + i * 8), __cargar64(b + i * 8)))
+        i = i + 1
+    }
+    retornar 0
+}
+funcion simd_lento_k(op, d, a, k, n) {
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(d + i * 8, simd_f64_op(op, __cargar64(a + i * 8), k))
+        i = i + 1
+    }
+    retornar 0
+}
+funcion simd_punto_lento(a, b, n) {
+    sea s = __f64_desde_entero(0)
+    sea i = 0
+    mientras (i < n) {
+        s = __f64_suma(s, __f64_mul(__cargar64(a + i * 8), __cargar64(b + i * 8)))
+        i = i + 1
+    }
+    retornar s
+}
+funcion simd_suma_lenta(a, n) {
+    sea s = __f64_desde_entero(0)
+    sea i = 0
+    mientras (i < n) {
+        s = __f64_suma(s, __cargar64(a + i * 8))
+        i = i + 1
+    }
+    retornar s
 }
