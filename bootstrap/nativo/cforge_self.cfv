@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(608)
-    mem_llenar(c, 0, 608)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(616)
+    mem_llenar(c, 0, 616)                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -14079,6 +14079,7 @@ funcion revisar_cierre_tarea(c, tokens, sitio, a) {
         }
         k = k + 1
     }
+    cr_modificados_por_llamadas(c, tokens, b + 1, e, locales, modificados, donde)
     si (str_igual(cr_lex(tokens, sitio), "paralelo")) {
         si (vec_largo(modificados) > 0) {
             sea msg = str_concatenar(str_concatenar("carrera de datos: paralelo corre la función en varios hilos y modifica «", vec_obtener(modificados, 0)), "»")
@@ -14150,16 +14151,34 @@ funcion revisar_funcion_tarea(c, tokens, nombre, sitio) {
             mientras (cr_sim(tokens, b, "{") == 0 y b < n - 1) { b = b + 1 }
             sea e = cr_cierre(tokens, b, "{", "}")
             cr_declarados(tokens, b, e, locales)
+            sea bloqueo = 0
             sea j = b + 1
             mientras (j < e) {
+                si (cr_id(tokens, j, "mutex_bloquear")) { bloqueo = bloqueo + 1 }
+                si (cr_id(tokens, j, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
                 sea m = cr_modifica(tokens, j)
-                si (m != 0 y cr_contiene(locales, m) == 0 y indice_global(c, m) >= 0) {
+                si (m != 0 y bloqueo == 0 y cr_contiene(locales, m) == 0 y indice_global(c, m) >= 0) {
                     sea msg = str_concatenar(str_concatenar(str_concatenar("carrera de datos: ", nombre), " corre en otro hilo y modifica la global «"), m)
                     str_agregar(msg, "»")
                     str_agregar(msg, cr_aviso_compartir())
                     cr_error(c, tokens, j, msg)
                 }
                 j = j + 1
+            }
+            sea mods = vec_nuevo()
+            sea donde = vec_nuevo()
+            cr_modificados_por_llamadas(c, tokens, b + 1, e, locales, mods, donde)
+            sea q = 0
+            mientras (q < vec_largo(mods)) {
+                si (indice_global(c, vec_obtener(mods, q)) >= 0) {
+                    sea msg = str_concatenar(str_concatenar(str_concatenar("carrera de datos: ", nombre), " corre en otro hilo y, a través de ") , cr_lex(tokens, vec_obtener(donde, q)))
+                    str_agregar(msg, ", modifica la global «")
+                    str_agregar(msg, vec_obtener(mods, q))
+                    str_agregar(msg, "»")
+                    str_agregar(msg, cr_aviso_compartir())
+                    cr_error(c, tokens, vec_obtener(donde, q), msg)
+                }
+                q = q + 1
             }
             retornar 0
         }
@@ -14512,4 +14531,205 @@ funcion simd_intrinseco(c, nombre) {
     __guardar64(c + 512, 0 - 1)
     mem_fijar_global(51, 0 - 1)
     retornar 1
+}
+
+// ── Carreras de datos entre funciones ─────────────────────────────────────
+// Resumen de cada función del usuario: qué globales modifica y qué
+// parámetros modifica (sus listas o mapas), directamente o a través de las
+// funciones que llama (punto fijo). c + 608: vec de resúmenes
+// [nombre][inicio][fin][parámetros][locales][globales][índices].
+
+funcion cr_resumen(c, nombre) {
+    sea lista = cr_resumenes(c)
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        si (str_igual(__cargar64(vec_obtener(lista, i)), nombre)) { retornar vec_obtener(lista, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion cr_agregar_unico(v, x) {
+    si (cr_contiene(v, x)) { retornar 0 }
+    vec_agregar(v, x)
+    retornar 1
+}
+funcion cr_agregar_indice(v, x) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (vec_obtener(v, i) == x) { retornar 0 }
+        i = i + 1
+    }
+    vec_agregar(v, x)
+    retornar 1
+}
+funcion cr_tiene_indice(v, x) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (vec_obtener(v, i) == x) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Argumentos de la llamada que abre en p ("("): por cada uno, el nombre si
+// es una variable sola, o "".
+funcion cr_argumentos(tokens, p) {
+    sea r = vec_nuevo()
+    sea fin = cr_cierre(tokens, p, "(", ")")
+    sea k = p + 1
+    sea inicio = k
+    sea nivel = 0
+    mientras (k <= fin) {
+        si (cr_sim(tokens, k, "(") o cr_sim(tokens, k, "[") o cr_sim(tokens, k, "{")) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, ")") o cr_sim(tokens, k, "]") o cr_sim(tokens, k, "}")) { nivel = nivel - 1 }
+        si ((nivel == 0 y cr_sim(tokens, k, ",")) o k == fin) {
+            si (k > inicio) {
+                si (k == inicio + 1 y cr_tipo(tokens, inicio) == 1) { vec_agregar(r, cr_lex(tokens, inicio)) } sino { vec_agregar(r, "") }
+            }
+            inicio = k + 1
+        }
+        k = k + 1
+    }
+    retornar r
+}
+
+funcion cr_indice_de(v, x) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), x)) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+funcion cr_resumenes(c) {
+    si (__cargar64(c + 608) != 0) { retornar __cargar64(c + 608) }
+    sea lista = vec_nuevo()
+    __guardar64(c + 608, lista)
+    sea tokens = __cargar64(c)
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k + 2 < n) {
+        si (cr_id(tokens, k, "funcion") y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "(") y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16))) {
+            sea f = mem_reservar(56)
+            __guardar64(f, cr_lex(tokens, k + 1))
+            sea params = vec_nuevo()
+            sea pc = cr_parametros(tokens, k + 2, params)
+            sea b = pc + 1
+            mientras (cr_sim(tokens, b, "{") == 0 y b < n - 1) { b = b + 1 }
+            sea e = cr_cierre(tokens, b, "{", "}")
+            sea locales = vec_nuevo()
+            sea q = 0
+            mientras (q < vec_largo(params)) {
+                vec_agregar(locales, vec_obtener(params, q))
+                q = q + 1
+            }
+            cr_declarados(tokens, b, e, locales)
+            __guardar64(f + 8, b)
+            __guardar64(f + 16, e)
+            __guardar64(f + 24, params)
+            __guardar64(f + 32, locales)
+            __guardar64(f + 40, vec_nuevo())
+            __guardar64(f + 48, vec_nuevo())
+            vec_agregar(lista, f)
+        }
+        k = k + 1
+    }
+    // Punto fijo: modificaciones directas y a través de llamadas.
+    sea cambio = 1
+    mientras (cambio) {
+        cambio = 0
+        sea i = 0
+        mientras (i < vec_largo(lista)) {
+            sea f = vec_obtener(lista, i)
+            sea params = __cargar64(f + 24)
+            sea locales = __cargar64(f + 32)
+            sea bloqueo = 0
+            sea j = __cargar64(f + 8) + 1
+            mientras (j < __cargar64(f + 16)) {
+                si (cr_id(tokens, j, "mutex_bloquear")) { bloqueo = bloqueo + 1 }
+                si (cr_id(tokens, j, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
+                si (bloqueo == 0) {
+                    sea m = cr_modifica(tokens, j)
+                    si (m != 0) { cambio = cr_marcar(c, f, m) o cambio }
+                    // Llamada a otra función del usuario.
+                    si (cr_tipo(tokens, j) == 1 y cr_sim(tokens, j + 1, "(") y tras_punto(tokens, j) == 0 y cr_id(tokens, j - 1, "funcion") == 0) {
+                        sea g = cr_resumen_lista(lista, cr_lex(tokens, j))
+                        si (g != 0 y g != f) {
+                            sea mg = __cargar64(g + 40)
+                            sea q = 0
+                            mientras (q < vec_largo(mg)) {
+                                si (cr_contiene(locales, vec_obtener(mg, q)) == 0) { cambio = cr_agregar_unico(__cargar64(f + 40), vec_obtener(mg, q)) o cambio }
+                                q = q + 1
+                            }
+                            sea args = cr_argumentos(tokens, j + 1)
+                            q = 0
+                            mientras (q < vec_largo(args)) {
+                                si (cr_tiene_indice(__cargar64(g + 48), q) y str_largo(vec_obtener(args, q)) > 0) { cambio = cr_marcar(c, f, vec_obtener(args, q)) o cambio }
+                                q = q + 1
+                            }
+                        }
+                    }
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+    }
+    retornar lista
+}
+
+funcion cr_resumen_lista(lista, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        si (str_igual(__cargar64(vec_obtener(lista, i)), nombre)) { retornar vec_obtener(lista, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// f modifica el nombre m: ¿es un parámetro o una global? (1 si cambió algo)
+funcion cr_marcar(c, f, m) {
+    sea p = cr_indice_de(__cargar64(f + 24), m)
+    si (p >= 0) { retornar cr_agregar_indice(__cargar64(f + 48), p) }
+    si (cr_contiene(__cargar64(f + 32), m) == 0 y indice_global(c, m) >= 0) { retornar cr_agregar_unico(__cargar64(f + 40), m) }
+    retornar 0
+}
+
+// En el código [desde, hasta): lo que se modifica a través de llamadas a
+// funciones del usuario (globales y argumentos), con el lugar de la llamada.
+funcion cr_modificados_por_llamadas(c, tokens, desde, hasta, locales, modificados, donde) {
+    sea bloqueo = 0
+    sea j = desde
+    mientras (j < hasta) {
+        si (cr_id(tokens, j, "mutex_bloquear")) { bloqueo = bloqueo + 1 }
+        si (cr_id(tokens, j, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
+        si (bloqueo == 0 y cr_tipo(tokens, j) == 1 y cr_sim(tokens, j + 1, "(") y tras_punto(tokens, j) == 0 y cr_lanzador(cr_lex(tokens, j)) == 0 y cr_id(tokens, j, "con_bloqueo") == 0) {
+            sea g = cr_resumen(c, cr_lex(tokens, j))
+            si (g != 0) {
+                sea mg = __cargar64(g + 40)
+                sea q = 0
+                mientras (q < vec_largo(mg)) {
+                    si (cr_contiene(locales, vec_obtener(mg, q)) == 0 y cr_contiene(modificados, vec_obtener(mg, q)) == 0) {
+                        vec_agregar(modificados, vec_obtener(mg, q))
+                        vec_agregar(donde, j)
+                    }
+                    q = q + 1
+                }
+                sea args = cr_argumentos(tokens, j + 1)
+                q = 0
+                mientras (q < vec_largo(args)) {
+                    sea a = vec_obtener(args, q)
+                    si (cr_tiene_indice(__cargar64(g + 48), q) y str_largo(a) > 0 y cr_contiene(locales, a) == 0 y cr_contiene(modificados, a) == 0) {
+                        vec_agregar(modificados, a)
+                        vec_agregar(donde, j)
+                    }
+                    q = q + 1
+                }
+            }
+        }
+        j = j + 1
+    }
+    retornar 0
 }
