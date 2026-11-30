@@ -222,6 +222,11 @@ un comentario en el módulo. Límites actuales: structs de C por valor y
 métodos de Java o C# que devuelven `double`. Todo está probado en el CI (`tests/herramientas`,
 `tests/npm`, `tests/interop`).
 
+Y al revés: `cforge build lib.cfv --lib -o libnombre.so` (Linux x86-64)
+publica las funciones marcadas con `#[Exportar]` como una biblioteca
+compartida con su cabecera `nombre.h`, lista para C, C++, Python, Go, Rust o
+cualquier lenguaje con FFI; `nombre_error()` devuelve el último error.
+
 Sin generar nada, `c_biblioteca("libfoo.so")`, `c_simbolo(h, "f")` y
 `c_llamar(f, …)` cargan y llaman cualquier biblioteca dinámica en tiempo de
 ejecución (como `ctypes` o `dlopen`).

@@ -563,3 +563,177 @@ funcion x64_trampolin_hilo(c) {
     e1(c, 195)                                                 // ret
     retornar 0
 }
+
+// Envoltura C (System V) de una función #[Exportar] en una biblioteca
+// compartida (.so): guarda los registros que C conserva, toma el cerrojo
+// (global 40), cambia a la pila propia de la biblioteca (con un argv vacío
+// para el runtime y la base de la pila para el recolector), guarda allí los
+// argumentos, ejecuta el programa principal en la primera llamada, convierte
+// los argumentos a valores del lenguaje y llama a la función dentro de un
+// intentar: un error deja su texto en la global "error" (nombre_error()) y
+// devuelve 0. El resultado vuelve en rax o xmm0.
+funcion x64_envoltura_c(c, destino, tipos, resultado, principal, pila, error, es_error) {
+    x64_empujar_reg(c, 5)
+    x64_empujar_reg(c, 3)
+    x64_empujar_reg(c, 12)
+    x64_empujar_reg(c, 13)
+    x64_empujar_reg(c, 14)
+    x64_empujar_reg(c, 15)
+    // ¿Cargada en su dirección? (el código usa direcciones absolutas).
+    e3(c, 72, 141, 13)                                         // lea rcx, [rip]
+    e32(c, 0)
+    sea aqui = nueva_etiqueta(c)
+    definir_etiqueta(c, aqui)
+    x64_direccion(c, 4, aqui)
+    e3(c, 72, 57, 200)                                         // cmp rax, rcx
+    sea bien = nueva_etiqueta(c)
+    e2(c, 15, 132)                                             // je bien
+    nuevo_arreglo(c, 0, bien)
+    sea msj = "C-Forge: la biblioteca no pudo cargarse en su dirección (compílala con otra CFORGE_BASE_SO)\n"
+    e3(c, 72, 141, 53)                                         // lea rsi, [rip + 29]
+    e32(c, 29)
+    e1(c, 191)  e32(c, 2)                                      // mov edi, 2
+    e1(c, 186)  e32(c, str_largo(msj))                         // mov edx, n
+    e1(c, 184)  e32(c, 1)                                      // write
+    e2(c, 15, 5)
+    e1(c, 191)  e32(c, 70)
+    e1(c, 184)  e32(c, 231)                                    // exit_group(70)
+    e2(c, 15, 5)
+    sea k0 = 0
+    mientras (k0 < str_largo(msj)) {
+        e1(c, str_byte(msj, k0))
+        k0 = k0 + 1
+    }
+    definir_etiqueta(c, bien)
+    // Cerrojo: xchg hasta leer 0 (rcx conserva rdi..r9 y xmm).
+    sea esperar = nueva_etiqueta(c)
+    sea tomado = nueva_etiqueta(c)
+    definir_etiqueta(c, esperar)
+    e1(c, 184)
+    e32(c, 1)
+    e4(c, 72, 135, 4, 37)                                      // xchg [abs32], rax
+    nuevo_arreglo(c, 2, 320)
+    x64_saltar_si(c, 1, tomado)
+    e2(c, 243, 144)                                            // pause
+    e1(c, 233)
+    nuevo_arreglo(c, 0, esperar)
+    definir_etiqueta(c, tomado)
+    // Pila de la biblioteca (rbx guarda la de C); argv vacío en su tope.
+    x64_mov(c, 3, 4)
+    x64_direccion(c, 2, pila + 8388608 - 64)
+    x64_mov(c, 4, 0)
+    e4(c, 72, 199, 4, 36)  e32(c, 0)                           // [rsp] = 0 (argc)
+    e5(c, 72, 199, 68, 36, 8)  e32(c, 0)                       // argv
+    e5(c, 72, 199, 68, 36, 16)  e32(c, 0)                      // envp
+    x64_guardar_absoluto(c, 2, 504)                            // base de la pila
+    // Argumentos: [rbp + 0..40] enteros, [rbp + 48..104] double.
+    e3(c, 72, 131, 236)  e1(c, 112)                            // sub rsp, 112
+    e5(c, 72, 137, 124, 36, 0)                                 // mov [rsp], rdi
+    e5(c, 72, 137, 116, 36, 8)                                 // rsi
+    e5(c, 72, 137, 84, 36, 16)                                 // rdx
+    e5(c, 72, 137, 76, 36, 24)                                 // rcx
+    e5(c, 76, 137, 68, 36, 32)                                 // r8
+    e5(c, 76, 137, 76, 36, 40)                                 // r9
+    sea k = 0
+    mientras (k < 8) {
+        e5(c, 102, 15, 214, 68 + k * 8, 36)                    // movq [rsp + d], xmmk
+        e1(c, 48 + k * 8)
+        k = k + 1
+    }
+    x64_mov(c, 5, 4)                                           // mov rbp, rsp
+    si (es_error == 0) {
+        e2(c, 49, 192)
+        x64_guardar_absoluto(c, 2, error)                      // error = nulo
+    }
+    // intentar { … }
+    sea captura = nueva_etiqueta(c)
+    sea salida = nueva_etiqueta(c)
+    x64_mov(c, 0, 4)
+    x64_empujar_reg(c, 0)
+    x64_mov(c, 0, 5)
+    x64_empujar_reg(c, 0)
+    x64_direccion(c, 4, captura)
+    x64_empujar_reg(c, 0)
+    llamar_runtime(c, "dyn_intentar_entrar", 3)
+    // Primera llamada: el programa principal (global 41).
+    sea listo = nueva_etiqueta(c)
+    x64_cargar_absoluto(c, 2, 328)
+    x64_saltar_si(c, 0, listo)
+    e1(c, 184)
+    e32(c, 1)
+    x64_guardar_absoluto(c, 2, 328)
+    e1(c, 232)
+    nuevo_arreglo(c, 0, principal)
+    definir_etiqueta(c, listo)
+    sea n = vec_largo(tipos)
+    sea enteros = 0
+    sea flotantes = 0
+    sea i = 0
+    mientras (i < n) {
+        sea clase = vec_obtener(tipos, i)
+        si (clase == 1) {
+            si (flotantes > 7) { error_en(c, "--lib: más de 8 argumentos double") }
+            e4(c, 72, 139, 69, 48 + flotantes * 8)             // mov rax, [rbp + d]
+            flotantes = flotantes + 1
+            x64_empujar_reg(c, 0)
+            llamar_runtime(c, "dyn_desde_f64", 1)
+        } sino {
+            si (enteros > 5) { error_en(c, "--lib: más de 6 argumentos enteros") }
+            e4(c, 72, 139, 69, enteros * 8)
+            enteros = enteros + 1
+            si (clase == 2) {
+                x64_empujar_reg(c, 0)
+                llamar_runtime(c, "dyn_texto_desde_c", 1)
+            }
+            si (clase == 3) {
+                op_byte_bajo(c)
+                op_no_cero(c)
+                op_etiquetar(c, 2)
+            }
+            si (clase == 5) {
+                op_extender32(c)
+                op_etiquetar(c, 1)
+            }
+            si (clase == 0) {
+                x64_empujar_reg(c, 0)
+                llamar_runtime(c, "dyn_entero_desde_c", 1)
+            }
+        }
+        x64_empujar_reg(c, 0)
+        i = i + 1
+    }
+    e1(c, 232)
+    nuevo_arreglo(c, 0, destino)
+    si (n > 0) { op_liberar_pila(c, n * 8) }
+    si (resultado != 4) { x64_empujar_reg(c, 0) }
+    si (resultado == 1) { llamar_runtime(c, "dyn_a_f64", 1) }
+    si (resultado == 0 o resultado == 5) { llamar_runtime(c, "dyn_entero_c", 1) }
+    si (resultado == 2) { llamar_runtime(c, "dyn_texto_c", 1) }
+    si (resultado == 3) { llamar_runtime(c, "dyn_verdad", 1) }
+    si (resultado == 4) { e2(c, 49, 192) }
+    x64_empujar_reg(c, 0)
+    llamar_runtime(c, "dyn_intentar_salir", 0)
+    x64_sacar(c, 0)
+    e1(c, 233)
+    nuevo_arreglo(c, 0, salida)
+    // capturar (e): rax = el error.
+    definir_etiqueta(c, captura)
+    x64_guardar_absoluto(c, 2, error)
+    e2(c, 49, 192)
+    definir_etiqueta(c, salida)
+    si (resultado == 1) { e5(c, 102, 72, 15, 110, 192) }       // movq xmm0, rax
+    // Pila de C, soltar el cerrojo y volver.
+    x64_mov(c, 4, 3)
+    x64_mov(c, 12, 0)
+    e2(c, 49, 192)
+    x64_guardar_absoluto(c, 2, 320)
+    x64_mov(c, 0, 12)
+    x64_sacar(c, 15)
+    x64_sacar(c, 14)
+    x64_sacar(c, 13)
+    x64_sacar(c, 12)
+    x64_sacar(c, 3)
+    x64_sacar(c, 5)
+    e1(c, 195)
+    retornar 0
+}

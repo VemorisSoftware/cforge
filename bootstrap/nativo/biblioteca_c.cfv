@@ -84,18 +84,29 @@ funcion pila_biblioteca(c) { retornar alinear(512 + vec_largo(__cargar64(c + 224
 
 // Emite las envolturas C; devuelve [nombre][posición en el código].
 funcion emitir_envolturas(c, principal) {
-    si (es_arm64(c) == 0 o es_macos(c) == 0) { rt_panico("--lib: destinos macos-arm64, ios-arm64 o ios-sim-arm64") }
+    sea so = es_biblioteca_compartida(c)
+    si (so) {
+        // cforge build --lib -o lib.so deja [base, soname] en la global 41.
+        __guardar64(c + 624, __cargar64(mem_global(41)))
+        __guardar64(c + 632, __cargar64(mem_global(41) + 8))
+    }
+    si (so == 0 y (es_arm64(c) == 0 o es_macos(c) == 0)) { rt_panico("--lib: destinos linux-x64 (.so), macos-arm64, ios-arm64 o ios-sim-arm64") }
     sea exportadas = exportaciones(c)
     sea simbolos = vec_nuevo()
     sea i = 0
     mientras (i < vec_largo(exportadas)) {
         sea e = vec_obtener(exportadas, i)
-        mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e32(c, 3573751839) }   // nop
+        si (so) { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e1(c, 144) } } sino { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e32(c, 3573751839) } }   // nop
         sea s = mem_reservar(16)
-        __guardar64(s, str_concatenar("_", __cargar64(e)))
+        si (so) { __guardar64(s, __cargar64(e)) } sino { __guardar64(s, str_concatenar("_", __cargar64(e))) }
         __guardar64(s + 8, posicion_codigo(c))
         vec_agregar(simbolos, s)
-        a64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c))
+        si (so) {
+            sea g = indice_global(c, "__cforge_error")
+            si (g < 0) { rt_panico("--lib .so: falta __cforge_error") }
+            sea es_error = termina_en(__cargar64(e), "_error") y vec_largo(__cargar64(e + 8)) == 0
+            x64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error)
+        } sino { a64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c)) }
         i = i + 1
     }
     mem_fijar_global(41, cabecera_c(exportadas))
@@ -138,6 +149,192 @@ funcion cabecera_c(exportadas) {
     }
     str_agregar(h, "\n#ifdef __cplusplus\n}\n#endif\n")
     retornar h
+}
+
+// Biblioteca compartida ELF de Linux x86-64 (global 40 del compilador = 3).
+funcion es_biblioteca_compartida(c) { retornar mem_global(40) == 3 y es_windows(c) == 0 y es_macos(c) == 0 y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0 }
+
+// Dirección de carga de la .so (el código usa direcciones absolutas de 32
+// bits): 0x20000000 + 16 MiB · (hash del nombre % 64), salvo CFORGE_BASE_SO.
+funcion base_biblioteca(nombre) {
+    sea h = 5381
+    sea i = 0
+    mientras (i < str_largo(nombre)) {
+        h = __y_bits(h * 33 + str_byte(nombre, i), 4294967295)
+        i = i + 1
+    }
+    retornar 536870912 + (h % 64) * 16777216
+}
+
+// ── .so: ET_DYN cargada en su dirección preferida ────────────────────────
+// glibc mapea un ET_DYN en la dirección de sus segmentos si está libre; la
+// primera llamada comprueba que así fue (si no, la biblioteca avisa y
+// termina). Exporta los símbolos de #[Exportar] con una tabla hash SysV y
+// enlaza dlopen/dlsym de libc como los ejecutables con extern.
+funcion empaquetar_so(c) {
+    casillas_dl(c)
+    sea simbolos = __cargar64(c + 320)
+    sea base = __cargar64(c + 624)
+    sea codigo = ctx_codigo(c)
+    sea datos = ctx_datos(c)
+    sea cabecera = 288
+    sea inicio_datos = alinear(cabecera + str_largo(codigo), 4096)
+    // Tablas dinámicas al final de los datos.
+    sea dir = base + inicio_datos
+    sea cadenas = str_nuevo(256)
+    str_agregar_byte(cadenas, 0)
+    sea libc = str_largo(cadenas)
+    str_agregar(cadenas, "libc.so.6")
+    str_agregar_byte(cadenas, 0)
+    sea soname = str_largo(cadenas)
+    str_agregar(cadenas, __cargar64(c + 632))
+    str_agregar_byte(cadenas, 0)
+    sea nombres = vec_nuevo()
+    vec_agregar(nombres, str_largo(cadenas))
+    str_agregar(cadenas, "dlopen")
+    str_agregar_byte(cadenas, 0)
+    vec_agregar(nombres, str_largo(cadenas))
+    str_agregar(cadenas, "dlsym")
+    str_agregar_byte(cadenas, 0)
+    sea i = 0
+    mientras (i < vec_largo(simbolos)) {
+        vec_agregar(nombres, str_largo(cadenas))
+        str_agregar(cadenas, __cargar64(vec_obtener(simbolos, i)))
+        str_agregar_byte(cadenas, 0)
+        i = i + 1
+    }
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea strtab = str_largo(datos)
+    str_agregar(datos, cadenas)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea symtab = str_largo(datos)
+    bytes_le(datos, 0, 24)
+    i = 0
+    mientras (i < vec_largo(nombres)) {
+        bytes_le(datos, vec_obtener(nombres, i), 4)
+        si (i < 2) {
+            bytes_le(datos, 34, 1)                             // STB_WEAK | STT_FUNC
+            bytes_le(datos, 0, 1)
+            bytes_le(datos, 0, 2)
+            bytes_le(datos, 0, 8)
+            bytes_le(datos, 0, 8)
+        } sino {
+            bytes_le(datos, 18, 1)                             // STB_GLOBAL | STT_FUNC
+            bytes_le(datos, 0, 1)
+            bytes_le(datos, 1, 2)                              // definido
+            bytes_le(datos, base + cabecera + __cargar64(vec_obtener(simbolos, i - 2) + 8), 8)
+            bytes_le(datos, 16, 8)
+        }
+        i = i + 1
+    }
+    // Hash SysV con un balde: la cadena recorre todos los símbolos.
+    sea nsim = vec_largo(nombres) + 1
+    sea hash = str_largo(datos)
+    bytes_le(datos, 1, 4)
+    bytes_le(datos, nsim, 4)
+    bytes_le(datos, 1, 4)                                      // balde → símbolo 1
+    bytes_le(datos, 0, 4)                                      // cadena[0]
+    i = 1
+    mientras (i < nsim) {
+        si (i + 1 < nsim) { bytes_le(datos, i + 1, 4) } sino { bytes_le(datos, 0, 4) }
+        i = i + 1
+    }
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea rela = str_largo(datos)
+    i = 0
+    mientras (i < 2) {
+        bytes_le(datos, dir + __cargar64(c + 272) + i * 8, 8)
+        bytes_le(datos, __o_bits(__desplazar_izq(i + 1, 32), 6), 8)   // R_X86_64_GLOB_DAT
+        bytes_le(datos, 0, 8)
+        i = i + 1
+    }
+    sea relasz = str_largo(datos) - rela
+    sea dinamica = str_largo(datos)
+    bytes_le(datos, 1, 8)   bytes_le(datos, libc, 8)           // DT_NEEDED
+    bytes_le(datos, 14, 8)  bytes_le(datos, soname, 8)         // DT_SONAME
+    bytes_le(datos, 4, 8)   bytes_le(datos, dir + hash, 8)
+    bytes_le(datos, 5, 8)   bytes_le(datos, dir + strtab, 8)
+    bytes_le(datos, 6, 8)   bytes_le(datos, dir + symtab, 8)
+    bytes_le(datos, 7, 8)   bytes_le(datos, dir + rela, 8)
+    bytes_le(datos, 8, 8)   bytes_le(datos, relasz, 8)
+    bytes_le(datos, 9, 8)   bytes_le(datos, 24, 8)
+    bytes_le(datos, 10, 8)  bytes_le(datos, str_largo(cadenas), 8)
+    bytes_le(datos, 11, 8)  bytes_le(datos, 24, 8)
+    bytes_le(datos, 24, 8)  bytes_le(datos, 0, 8)              // DT_BIND_NOW
+    bytes_le(datos, 0, 8)   bytes_le(datos, 0, 8)
+    sea n_dinamica = (str_largo(datos) - dinamica) / 16
+    sea fin_datos = inicio_datos + str_largo(datos)
+    sea inicio_globales = alinear(fin_datos, 16)
+    aplicar_arreglos(c, base + cabecera, base + inicio_datos, base + inicio_globales, vec_nuevo())
+    sea memoria = inicio_globales + pila_biblioteca(c) + 8388608
+    sea elf = str_nuevo(fin_datos + 16)
+    bytes_le(elf, 1179403647, 4)
+    bytes_le(elf, 2, 1)
+    bytes_le(elf, 1, 1)
+    bytes_le(elf, 1, 1)
+    bytes_le(elf, 0, 9)
+    bytes_le(elf, 3, 2)                                        // ET_DYN
+    bytes_le(elf, 62, 2)
+    bytes_le(elf, 1, 4)
+    bytes_le(elf, 0, 8)                                        // sin entrada
+    bytes_le(elf, 64, 8)
+    bytes_le(elf, 0, 8)
+    bytes_le(elf, 0, 4)
+    bytes_le(elf, 64, 2)
+    bytes_le(elf, 56, 2)
+    bytes_le(elf, 4, 2)
+    bytes_le(elf, 0, 6)
+    encabezado_programa(elf, 1, 5, 0, base, inicio_datos, inicio_datos, 4096)
+    encabezado_programa(elf, 1, 6, inicio_datos, base + inicio_datos, fin_datos - inicio_datos, memoria - inicio_datos, 4096)
+    encabezado_programa(elf, 2, 6, inicio_datos + dinamica, base + inicio_datos + dinamica, n_dinamica * 16, n_dinamica * 16, 8)
+    encabezado_programa(elf, 1685382481, 6, 0, 0, 0, 0, 16)    // PT_GNU_STACK (sin ejecución)
+    str_agregar(elf, codigo)
+    mientras (str_largo(elf) < inicio_datos) { str_agregar_byte(elf, 0) }
+    str_agregar(elf, datos)
+    // Encabezados de sección (ld los necesita para enlazar con -lnombre).
+    sea shstr = str_nuevo(64)
+    str_agregar_byte(shstr, 0)
+    sea n_text = str_largo(shstr)
+    str_agregar(shstr, ".text") str_agregar_byte(shstr, 0)
+    sea n_dynsym = str_largo(shstr)
+    str_agregar(shstr, ".dynsym") str_agregar_byte(shstr, 0)
+    sea n_dynstr = str_largo(shstr)
+    str_agregar(shstr, ".dynstr") str_agregar_byte(shstr, 0)
+    sea n_hash = str_largo(shstr)
+    str_agregar(shstr, ".hash") str_agregar_byte(shstr, 0)
+    sea n_dynamic = str_largo(shstr)
+    str_agregar(shstr, ".dynamic") str_agregar_byte(shstr, 0)
+    sea n_shstrtab = str_largo(shstr)
+    str_agregar(shstr, ".shstrtab") str_agregar_byte(shstr, 0)
+    sea off_shstr = str_largo(elf)
+    str_agregar(elf, shstr)
+    mientras (str_largo(elf) % 8 != 0) { str_agregar_byte(elf, 0) }
+    sea shoff = str_largo(elf)
+    bytes_le(elf, 0, 64)
+    seccion_elf(elf, n_text, 1, 6, base + cabecera, cabecera, str_largo(codigo), 0, 0, 16, 0)
+    seccion_elf(elf, n_dynsym, 11, 2, dir + symtab, inicio_datos + symtab, vec_largo(nombres) * 24 + 24, 3, 3, 8, 24)
+    seccion_elf(elf, n_dynstr, 3, 2, dir + strtab, inicio_datos + strtab, str_largo(cadenas), 0, 0, 1, 0)
+    seccion_elf(elf, n_hash, 5, 2, dir + hash, inicio_datos + hash, 8 + 4 * (nsim + 1), 2, 0, 8, 4)
+    seccion_elf(elf, n_dynamic, 6, 3, dir + dinamica, inicio_datos + dinamica, n_dinamica * 16, 3, 0, 8, 16)
+    seccion_elf(elf, n_shstrtab, 3, 0, 0, off_shstr, str_largo(shstr), 0, 0, 1, 0)
+    parchear64(elf, 40, shoff)
+    parchear32(elf, 58, 64 + 7 * 65536)                        // e_shentsize, e_shnum
+    __guardar8(str_datos(elf) + 62, 6)                         // e_shstrndx
+    retornar elf
+}
+
+funcion seccion_elf(elf, nombre, tipo, banderas, direccion, desplazamiento, tam, enlace, info, alineacion, entrada) {
+    bytes_le(elf, nombre, 4)
+    bytes_le(elf, tipo, 4)
+    bytes_le(elf, banderas, 8)
+    bytes_le(elf, direccion, 8)
+    bytes_le(elf, desplazamiento, 8)
+    bytes_le(elf, tam, 8)
+    bytes_le(elf, enlace, 4)
+    bytes_le(elf, info, 4)
+    bytes_le(elf, alineacion, 8)
+    bytes_le(elf, entrada, 8)
+    retornar 0
 }
 
 // ── Mach-O objeto (MH_OBJECT, ARM64) ──────────────────────────────────────
@@ -479,4 +676,26 @@ funcion empaquetar_archivo(objeto, simbolos) {
     str_agregar(a, objeto)
     si (str_largo(a) % 2 != 0) { str_agregar_byte(a, 10) }
     retornar a
+}
+
+// Entero decimal o hexadecimal (0x…) de un texto.
+funcion entero_de_texto(t) {
+    sea v = 0
+    sea i = 0
+    sea base = 10
+    si (str_largo(t) > 2 y str_byte(t, 0) == 48 y (str_byte(t, 1) == 120 o str_byte(t, 1) == 88)) {
+        base = 16
+        i = 2
+    }
+    mientras (i < str_largo(t)) {
+        sea b = str_byte(t, i)
+        sea d = 0 - 1
+        si (b >= 48 y b <= 57) { d = b - 48 }
+        si (base == 16 y b >= 97 y b <= 102) { d = b - 87 }
+        si (base == 16 y b >= 65 y b <= 70) { d = b - 55 }
+        si (d < 0) { rt_panico(str_concatenar("número inválido: ", t)) }
+        v = v * base + d
+        i = i + 1
+    }
+    retornar v
 }

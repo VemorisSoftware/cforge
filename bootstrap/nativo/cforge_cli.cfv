@@ -293,6 +293,15 @@ funcion compilar_archivo(ruta) {
     sea inicio_programa = str_largo(fuente)
     sea texto = 0
     si (contenido != 0) { texto = archivo_leer(contenido) } sino { texto = archivo_leer(ruta) }
+    // .so: el último error de la biblioteca (nombre_error()).
+    si (mem_global(40) == 3) {
+        sea so = __cargar64(mem_global(41) + 8)
+        si (empieza_con(so, "lib")) { so = str_rebanar(so, 3, str_largo(so)) }
+        si (termina_en(so, ".so")) { so = str_rebanar(so, 0, str_largo(so) - 3) }
+        sea extra = str_concatenar("\nsea __cforge_error = nulo\n#[Exportar]\nfuncion ", so)
+        str_agregar(extra, "_error(): texto {\n    si (__cforge_error == nulo) { retornar \"\" }\n    retornar \"\" + __cforge_error\n}\n")
+        texto = str_concatenar(texto, extra)
+    }
     sea puntaje = puntaje_ingles(tokenizar(texto))
     agregar_con_importaciones(fuente, ruta_stdlib(), texto, ruta, vec_nuevo(), archivos)
     // Módulos opcionales: runtime/sdl.cfv si el programa usa "sdl_".
@@ -1038,20 +1047,35 @@ funcion construir_wasm(ruta, salida) {
     retornar 0
 }
 
-// cforge build archivo.cfv --lib [-o libnombre.a | nombre.o]: biblioteca
-// estática (o objeto) y su cabecera C nombre.h junto a la salida.
+// cforge build archivo.cfv --lib [-o libnombre.so | libnombre.a | nombre.o]:
+// biblioteca compartida (Linux x86-64), estática o un objeto, y su cabecera C
+// nombre.h junto a la salida.
 funcion construir_biblioteca(ruta, salida) {
     sea base = nombre_de(ruta)
     si (termina_en(base, ".cfv")) { base = str_rebanar(base, 0, str_largo(base) - 4) }
+    // Linux x86-64: biblioteca compartida .so (Python, Node, C, Rust, Go…).
+    sea compartida = (salida != 0 y termina_en(salida, ".so")) o (salida == 0 y mem_global(33) == 0 y str_igual(sys_nombre_plataforma(), "Linux x86-64"))
+    si (salida != 0 y (termina_en(salida, ".dll") o termina_en(salida, ".dylib"))) { rt_panico("--lib: las bibliotecas .dll y .dylib todavía no; en Linux x86-64 usa -o libnombre.so") }
+    si (compartida) {
+        si (mem_global(33) != 0) { rt_panico("--lib -o lib.so: solo con --target linux-x64") }
+        si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".so") }
+        mem_fijar_global(40, 3)
+        sea info = mem_reservar(16)
+        __guardar64(info + 8, nombre_de(salida))
+        sea fija = sys_variable_entorno("CFORGE_BASE_SO")
+        si (fija != 0) { __guardar64(info, entero_de_texto(fija)) } sino { __guardar64(info, base_biblioteca(nombre_de(salida))) }
+        mem_fijar_global(41, info)
+    }
     si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".a") }
     si (termina_en(salida, ".o")) { mem_fijar_global(40, 2) }
-    si (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 2 o mem_global(33) == 4) {
+    si (compartida == 0 y (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 2 o mem_global(33) == 4)) {
         si (str_igual(sys_nombre_plataforma(), "macOS ARM64")) { mem_fijar_global(33, 3) } sino { rt_panico("--lib necesita --target macos-arm64, ios-arm64 o ios-sim-arm64") }
     }
     sea binario = compilar_archivo(ruta)
     archivo_escribir(salida, binario)
     sea nombre_h = nombre_de(salida)
     si (termina_en(nombre_h, ".a") o termina_en(nombre_h, ".o")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 2) }
+    si (termina_en(nombre_h, ".so")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 3) }
     si (empieza_con(nombre_h, "lib")) { nombre_h = str_rebanar(nombre_h, 3, str_largo(nombre_h)) }
     sea cabecera = unir_ruta(directorio_de(salida), str_concatenar(nombre_h, ".h"))
     archivo_escribir(cabecera, mem_global(41))

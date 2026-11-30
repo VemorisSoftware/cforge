@@ -17,6 +17,12 @@ versión estable sigue siendo la 5.1.0.
 - **WebAssembly:** `cforge bindgen wasm:lib.wasm` e `importar "wasi"` para
   bibliotecas y programas WASI (C, Rust, Zig, Go…); el intérprete es hasta
   75 veces más rápido con programas grandes.
+- **C-Forge como biblioteca de otros lenguajes:** `cforge build lib.cfv
+  --lib -o libnombre.so` (Linux x86-64) genera una `.so` con las funciones
+  `#[Exportar]` y su cabecera `.h`; se usa desde C, C++, Python (ctypes),
+  Go (cgo), Rust y cualquier lenguaje con FFI. Los errores se leen con
+  `nombre_error()` y el recolector de basura funciona dentro de la
+  biblioteca.
 - **FFI dinámico:** `c_biblioteca`, `c_simbolo` y `c_llamar` con textos.
 - Nuevas funciones de búfer: `bytes_ceros`, `bytes_fijar`,
   `bytes_escribir_entero`, `bytes_copiar_en`, `bytes_llenar`, `bytes_crecer`.

@@ -194,4 +194,33 @@ F
 "$C" build wasm.cfv --release -o wasm_rel >/dev/null
 ./wasm_rel | diff -u wasm.esperado -
 echo "  ✓ WebAssembly: bindgen wasm: (Zig) y programas WASI (C), sin runtime externo"
+if command -v cc >/dev/null 2>&1 && [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ]; then
+    cd biblioteca
+    "$C" build mate.cfv --lib -o libmate.so | grep -q 'libmate.so'
+    grep -q 'const char \* mate_error(void);' mate.h
+    mv prueba.c.txt prueba.c
+    cc prueba.c -L. -lmate -Wl,-rpath,. -o prueba
+    cat > c.esperado <<'F'
+42
+5
+Hola Javier desde C-Forge (1)
+Hola C desde C-Forge (2)
+1 0
+75025
+4
+0 [división por cero]
+3 []
+5688905
+F
+    ./prueba | diff -u c.esperado -
+    CFORGE_GC_ESTRES=1 ./prueba | diff -u c.esperado -
+    if command -v python3 >/dev/null 2>&1; then
+        printf '42 5.0 Hola Python desde C-Forge (1) True 6765\n0 división por cero\n' > py.esperado
+        python3 prueba.py | diff -u py.esperado -
+    fi
+    cd ..
+    echo "  ✓ C-Forge como biblioteca .so: C, Python (ctypes), errores y recolector"
+else
+    echo "  - biblioteca .so: solo Linux x86-64 con cc, se salta"
+fi
 cd /; rm -rf "$T"

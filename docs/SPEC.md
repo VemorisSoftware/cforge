@@ -434,7 +434,23 @@ mostrar(c_texto(c_llamar(version)))           // 1.3
 `c_llamar(f, …)` acepta hasta 10 enteros, punteros o textos (`const char*`)
 y devuelve el entero o puntero de 64 bits del resultado.
 
-### 8.2 Otros lenguajes ✅ (6.0.4)
+### 8.2 C-Forge como biblioteca (.so) ✅ (6.0.4)
+
+```cfv
+#[Exportar]
+funcion saludar(nombre: texto): texto { retornar "Hola " + nombre }
+```
+
+`cforge build lib.cfv --lib -o libmate.so` (Linux x86-64) escribe la
+biblioteca y `mate.h`. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
+`numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
+resultado → `void`. La primera llamada ejecuta el código de nivel superior;
+las llamadas se serializan con un cerrojo; un error devuelve 0 y su texto
+queda en `mate_error()`. Los textos devueltos valen hasta la siguiente
+llamada. La `.so` se carga en una dirección fija (por nombre, o
+`CFORGE_BASE_SO=0x…` al compilar). `.dll` y `.dylib`: próximamente.
+
+### 8.3 Otros lenguajes ✅ (6.0.4)
 
 | Origen | Generar | Usar |
 |---|---|---|
