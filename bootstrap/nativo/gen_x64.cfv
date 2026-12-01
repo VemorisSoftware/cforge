@@ -737,3 +737,141 @@ funcion x64_envoltura_c(c, destino, tipos, resultado, principal, pila, error, es
     e1(c, 195)
     retornar 0
 }
+
+// __reservar_rapido(bytes): reserva un bloque chico (hasta 120 bytes) en
+// línea, sin llamar a nada: de la lista libre de su clase (en cero) o de la
+// arena; marca su inicio para el recolector. rax = bytes → dirección, o 0
+// si hace falta el camino completo (hilos, recolección pendiente, bloque
+// grande o fuera de la región principal).
+funcion x64_reservar_rapido(c, datos, sin_cero) {
+    sea fallo = nueva_etiqueta(c)
+    sea fin = nueva_etiqueta(c)
+    sea listo = nueva_etiqueta(c)
+    sea arena = nueva_etiqueta(c)
+    sea chequeo = nueva_etiqueta(c)
+    sea arena2 = nueva_etiqueta(c)
+    sea cero = nueva_etiqueta(c)
+    sea cero_fin = nueva_etiqueta(c)
+    sea comun = nueva_etiqueta(c)
+    e2(c, 86, 87)                                              // push rsi; push rdi
+    e1(c, 80)                                                  // push rax (bytes)
+    e1(c, 191)  nuevo_arreglo(c, 2, 0)                         // mov edi, globales
+    e3(c, 72, 131, 191)  e32(c, 272)  e1(c, 0)                 // cmp qword [rdi+272], 0
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, fallo)                 // jne
+    e3(c, 72, 139, 183)  e32(c, 144)                           // mov rsi, [rdi+144]
+    e3(c, 72, 133, 246)                                        // test rsi, rsi
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 139, 151)  e32(c, 112)                           // mov rdx, [rdi+112]
+    e3(c, 72, 59, 150)  e32(c, 48)                             // cmp rdx, [rsi+48]
+    e2(c, 15, 143)  nuevo_arreglo(c, 0, fallo)                 // jg
+    // clase = max(0, bsr(bytes + 7) - 3), hasta 3 (128 bytes)
+    e4(c, 72, 141, 72, 7)                                      // lea rcx, [rax+7]
+    e4(c, 72, 15, 189, 201)                                    // bsr rcx, rcx
+    e3(c, 131, 233, 3)                                         // sub ecx, 3
+    e2(c, 121, 2)                                              // jns +2
+    e2(c, 49, 201)                                             // xor ecx, ecx
+    e3(c, 131, 249, 3)                                         // cmp ecx, 3
+    e2(c, 15, 135)  nuevo_arreglo(c, 0, fallo)                 // ja
+    e3(c, 65, 137, 200)                                        // mov r8d, ecx
+    e2(c, 65, 185)  e32(c, 16)                                 // mov r9d, 16
+    e3(c, 73, 211, 225)                                        // shl r9, cl
+    definir_etiqueta(c, listo)
+    e5(c, 78, 139, 84, 199, 16)                                // mov r10, [rdi+r8*8+16]
+    e3(c, 77, 133, 210)                                        // test r10, r10
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, arena)
+    e4(c, 73, 141, 66, 248)                                    // lea rax, [r10-8]
+    e2(c, 65, 187)  e32(c, 1)                                  // mov r11d, 1
+    e1(c, 233)  nuevo_arreglo(c, 0, chequeo)
+    definir_etiqueta(c, arena)
+    e3(c, 68, 137, 193)                                        // mov ecx, r8d
+    e2(c, 255, 193)                                            // inc ecx
+    e3(c, 72, 139, 135)  e32(c, 448)                           // mov rax, [rdi+448]
+    e3(c, 72, 211, 232)                                        // shr rax, cl
+    e3(c, 72, 133, 192)                                        // test rax, rax
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 139, 7)                                          // mov rax, [rdi]
+    e3(c, 72, 133, 192)
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e4(c, 74, 141, 20, 8)                                      // lea rdx, [rax+r9]
+    e4(c, 72, 59, 87, 8)                                       // cmp rdx, [rdi+8]
+    e2(c, 15, 135)  nuevo_arreglo(c, 0, fallo)                 // ja
+    e3(c, 69, 49, 219)                                         // xor r11d, r11d
+    definir_etiqueta(c, chequeo)
+    e4(c, 72, 139, 86, 96)                                     // mov rdx, [rsi+96]
+    e3(c, 72, 133, 210)                                        // test rdx, rdx
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 137, 193)                                        // mov rcx, rax
+    e3(c, 72, 43, 10)                                          // sub rcx, [rdx]
+    e2(c, 15, 130)  nuevo_arreglo(c, 0, fallo)                 // jb
+    e3(c, 72, 129, 249)  e32(c, 67108864)                      // cmp rcx, 64 MiB
+    e2(c, 15, 131)  nuevo_arreglo(c, 0, fallo)                 // jae
+    e4(c, 72, 193, 233, 4)                                     // shr rcx, 4
+    e3(c, 77, 133, 219)                                        // test r11, r11
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, arena2)
+    // De la lista libre: sacar y poner en cero.
+    e3(c, 73, 139, 18)                                         // mov rdx, [r10]
+    e5(c, 74, 137, 84, 199, 16)                                // mov [rdi+r8*8+16], rdx
+    si (sin_cero y datos) {
+        e1(c, 233)  nuevo_arreglo(c, 0, comun)
+    }
+    e4(c, 74, 141, 20, 8)                                      // lea rdx, [rax+r9]
+    si (sin_cero) {
+        // quien pide llena "bytes": en cero solo el resto del bloque
+        e4(c, 76, 139, 28, 36)                                 // mov r11, [rsp]
+        e4(c, 73, 131, 195, 7)                                 // add r11, 7
+        e4(c, 73, 131, 227, 248)                               // and r11, -8
+        e3(c, 77, 1, 211)                                      // add r11, r10
+    } sino {
+        e3(c, 77, 137, 211)                                    // mov r11, r10
+    }
+    definir_etiqueta(c, cero)
+    e3(c, 73, 57, 211)                                         // cmp r11, rdx
+    e2(c, 15, 131)  nuevo_arreglo(c, 0, cero_fin)
+    e3(c, 73, 199, 3)  e32(c, 0)                               // mov qword [r11], 0
+    e4(c, 73, 131, 195, 8)                                     // add r11, 8
+    e1(c, 233)  nuevo_arreglo(c, 0, cero)
+    definir_etiqueta(c, cero_fin)
+    e1(c, 233)  nuevo_arreglo(c, 0, comun)
+    definir_etiqueta(c, arena2)
+    e4(c, 74, 141, 20, 8)                                      // lea rdx, [rax+r9]
+    e3(c, 72, 137, 23)                                         // mov [rdi], rdx
+    definir_etiqueta(c, comun)
+    e3(c, 76, 137, 0)                                          // mov [rax], r8 (cabecera)
+    si (datos) { e4(c, 72, 131, 8, 32) }                       // or qword [rax], 32 (sin punteros)
+    e3(c, 76, 1, 143)  e32(c, 112)                             // add [rdi+112], r9
+    e4(c, 72, 139, 86, 96)                                     // mov rdx, [rsi+96]
+    e4(c, 72, 139, 82, 16)                                     // mov rdx, [rdx+16]
+    e4(c, 72, 15, 171, 10)                                     // bts [rdx], rcx
+    e4(c, 72, 131, 192, 8)                                     // add rax, 8
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, fallo)
+    e2(c, 49, 192)                                             // xor eax, eax
+    definir_etiqueta(c, fin)
+    e4(c, 72, 131, 196, 8)                                     // add rsp, 8
+    e2(c, 95, 94)                                              // pop rdi; pop rsi
+    retornar 0
+}
+
+// dyn_tipo(rax) en línea: 0 nulo, 6 entero, 5 booleano, o la etiqueta de la caja.
+funcion x64_dyn_tipo(c) {
+    sea fin = nueva_etiqueta(c)
+    sea seis = nueva_etiqueta(c)
+    sea cinco = nueva_etiqueta(c)
+    e3(c, 72, 133, 192)                                        // test rax, rax
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fin)
+    e2(c, 168, 1)                                              // test al, 1
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, seis)
+    e4(c, 72, 131, 248, 2)                                     // cmp rax, 2
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, cinco)
+    e4(c, 72, 131, 248, 4)                                     // cmp rax, 4
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, cinco)
+    e3(c, 72, 139, 0)                                          // mov rax, [rax]
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, seis)
+    e1(c, 184)  e32(c, 6)
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, cinco)
+    e1(c, 184)  e32(c, 5)
+    definir_etiqueta(c, fin)
+    retornar 0
+}
