@@ -2,6 +2,17 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.5 beta — 2026-12-01
+
+Quinta versión preliminar de la 6.0 (velocidad). La versión estable sigue
+siendo la 5.1.0.
+
+- Listas chicas y textos nuevos en un solo bloque de memoria (antes tres):
+  programas con muchos objetos (árboles, mapas) hasta 2,3 veces más rápidos.
+- Reservas de memoria por caminos rápidos y mapas que leen sus tablas sin
+  intermediarios.
+- Comparación de textos de a 8 bytes.
+
 ## 6.0.4 beta — 2026-11-30
 
 Cuarta versión preliminar de la 6.0 (bibliotecas de otros lenguajes). La

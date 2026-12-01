@@ -50,12 +50,75 @@ funcion mem_reservar_cuenta(bytes, desde) {
     // Tamaños negativos (cálculos desbordados) o absurdos (> 1 TiB) nunca
     // llegan a sumarse con la cabecera ni a redondearse a páginas.
     si (bytes < 0 o bytes > 1099511627776) { rt_panico("reserva de memoria inválida (tamaño negativo o mayor que 1 TiB)") }
-    sea gc = __cargar64(__globales() + 144)
+    sea g = __globales()
+    sea gc = __cargar64(g + 144)
     si (gc != 0) {
-        si (__cargar64(__globales() + 112) > __cargar64(gc + 48)) { gc_recolectar(gc) }
+        si (__cargar64(g + 112) > __cargar64(gc + 48)) { gc_recolectar(gc) }
     }
     sea total = bytes + 8
-    sea clase = mem_clase(total)
+    sea clase = 0
+    si (total > 16) {
+        si (total <= 32) { clase = 1 } sino si (total <= 64) { clase = 2 } sino si (total <= 128) { clase = 3 } sino { clase = mem_clase(total) }
+    }
+    // Camino rápido: bloque libre de su clase.
+    sea casilla = g + 16 + clase * 8
+    sea libre = __cargar64(casilla)
+    si (libre != 0 y clase <= 11) {
+        sea tam = __desplazar_izq(16, clase)
+        __guardar64(casilla, __cargar64(libre))
+        si (gc == 0) {
+            __guardar64(libre - 8, clase)
+            __guardar64(g + 112, __cargar64(g + 112) + tam)
+            retornar libre
+        }
+        si (bandera != 0) {
+            __guardar64(libre - 8, clase + bandera)
+            desde = tam
+        } sino { __guardar64(libre - 8, clase) }
+        __guardar64(g + 112, __cargar64(g + 112) + tam)
+        sea q = libre + __y_bits(desde, 0 - 8)
+        sea fin_q = libre + tam - 8
+        si (fin_q - q <= 64) {
+            mientras (q < fin_q) {
+                __guardar64(q, 0)
+                q = q + 8
+            }
+        } sino { mem_poner_cero(q, fin_q - q) }
+        sea ra = __cargar64(gc + 96)
+        sea bl = libre - 8
+        sea r0 = 0
+        si (ra != 0) { r0 = __cargar64(ra) }
+        si (ra != 0 y bl >= r0 y bl < r0 + 67108864) {
+            sea k = __desplazar_der(bl - r0, 4)
+            sea b = __cargar64(ra + 16) + __desplazar_der(k, 3)
+            __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, __y_bits(k, 7))))
+        } sino { gc_marcar_inicio(bl) }
+        retornar libre
+    }
+    // Camino rápido 2: sin libres de esta clase ni mayores, de la arena.
+    si (clase <= 11 y __desplazar_der(__cargar64(g + 448), clase + 1) == 0) {
+        sea tam2 = __desplazar_izq(16, clase)
+        sea cur = __cargar64(g)
+        si (cur != 0 y cur + tam2 <= __cargar64(g + 8)) {
+            __guardar64(g, cur + tam2)
+            si (gc == 0) {
+                __guardar64(cur, clase)
+                __guardar64(g + 112, __cargar64(g + 112) + tam2)
+                retornar cur + 8
+            }
+            __guardar64(cur, clase + bandera)
+            __guardar64(g + 112, __cargar64(g + 112) + tam2)
+            sea ra2 = __cargar64(gc + 96)
+            sea r2 = 0
+            si (ra2 != 0) { r2 = __cargar64(ra2) }
+            si (ra2 != 0 y cur >= r2 y cur < r2 + 67108864) {
+                sea k2 = __desplazar_der(cur - r2, 4)
+                sea b2 = __cargar64(ra2 + 16) + __desplazar_der(k2, 3)
+                __guardar8(b2, __o_bits(__cargar8(b2), __desplazar_izq(1, __y_bits(k2, 7))))
+            } sino { gc_marcar_inicio(cur) }
+            retornar cur + 8
+        }
+    }
     si (clase > 11) {
         sea paginas = (total + 4095) / 4096 * 4096
         sea grande = mem_grande_reciclado(paginas)
@@ -72,36 +135,7 @@ funcion mem_reservar_cuenta(bytes, desde) {
         }
         retornar grande + 8
     }
-    sea libre = __cargar64(__globales() + (2 + clase) * 8)
     si (gc == 0) { bandera = 0 }
-    si (bandera != 0) { desde = __desplazar_izq(16, clase) }
-    si (libre != 0) {
-        __guardar64(__globales() + (2 + clase) * 8, __cargar64(libre))
-        __guardar64(libre - 8, clase + bandera)
-        __guardar64(__globales() + 112, __cargar64(__globales() + 112) + __desplazar_izq(16, clase))
-        // Con el recolector, un bloque reciclado empieza en cero: punteros
-        // viejos en su parte sin usar retendrían basura.
-        si (gc != 0) {
-            // en cero lo que no escribe quien pide (desde una palabra)
-            sea q = libre + __y_bits(desde, 0 - 8)
-            sea fin_q = libre + __desplazar_izq(16, clase) - 8
-            si (fin_q - q <= 64) {
-                mientras (q < fin_q) {
-                    __guardar64(q, 0)
-                    q = q + 8
-                }
-            } sino { mem_poner_cero(q, fin_q - q) }
-            // bit de inicio (en línea con la arena de la última vez)
-            sea ra = __cargar64(gc + 96)
-            sea bl = libre - 8
-            si (ra != 0 y bl >= __cargar64(ra) y bl < __cargar64(ra) + 67108864) {
-                sea k = __desplazar_der(bl - __cargar64(ra), 4)
-                sea b = __cargar64(ra + 16) + __desplazar_der(k, 3)
-                __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, __y_bits(k, 7))))
-            } sino { gc_marcar_inicio(bl) }
-        }
-        retornar libre
-    }
     // Sin libres de esta clase: partir uno libre de una clase mayor (cada
     // mitad sobrante va a la lista de su clase) antes de crecer la arena.
     // Casilla 56: bit k encendido si la lista k puede tener bloques (se
@@ -147,7 +181,16 @@ funcion mem_reservar_cuenta(bytes, desde) {
     __guardar64(__globales() + 0, cursor + tamano)
     __guardar64(cursor, clase + bandera)
     __guardar64(__globales() + 112, __cargar64(__globales() + 112) + tamano)
-    si (__cargar64(__globales() + 144) != 0) { gc_marcar_inicio(cursor) }
+    si (gc != 0) {
+        sea ra = __cargar64(gc + 96)
+        sea r0 = 0
+        si (ra != 0) { r0 = __cargar64(ra) }
+        si (ra != 0 y cursor >= r0 y cursor < r0 + 67108864) {
+            sea k = __desplazar_der(cursor - r0, 4)
+            sea b = __cargar64(ra + 16) + __desplazar_der(k, 3)
+            __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, __y_bits(k, 7))))
+        } sino { gc_marcar_inicio(cursor) }
+    }
     retornar cursor + 8
 }
 
@@ -204,7 +247,7 @@ funcion mem_en_uso() {
 }
 
 funcion mem_copiar(destino, origen, bytes) {
-    si (bytes >= 256) {
+    si (bytes >= 48) {
         __copiar8(destino, origen, bytes)
         retornar destino
     }
@@ -391,9 +434,9 @@ funcion gc_marcar_inicio(bloque) {
         si (r == 0) { retornar 0 }
         __guardar64(gc + 96, r)
     }
-    sea k = (bloque - __cargar64(r)) / 16
-    sea b = __cargar64(r + 16) + k / 8
-    __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, k % 8)))
+    sea k = __desplazar_der(bloque - __cargar64(r), 4)
+    sea b = __cargar64(r + 16) + __desplazar_der(k, 3)
+    __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, __y_bits(k, 7))))
     retornar 0
 }
 
@@ -554,6 +597,21 @@ funcion gc_escanear(gc, desde, hasta) {
                 sea k = __desplazar_der(bloque - inicio, 4)
                 sea byte = __desplazar_der(k, 3)
                 sea bit = __desplazar_izq(1, __y_bits(k, 7))
+                si (__y_bits(__cargar8(iniciales + byte), bit) == 0 y bloque - 16 >= inicio) {
+                    // El vec o el str de una lista o texto de un solo bloque
+                    // (caja + 16): marca el bloque entero.
+                    sea b2 = bloque - 16
+                    sea k2 = __desplazar_der(b2 - inicio, 4)
+                    sea byte2 = __desplazar_der(k2, 3)
+                    sea bit2 = __desplazar_izq(1, __y_bits(k2, 7))
+                    si (__y_bits(__cargar8(iniciales + byte2), bit2) != 0 y __cargar64(b2 + 16) == w) {
+                        bloque = b2
+                        k = k2
+                        byte = byte2
+                        bit = bit2
+                        w = b2 + 8
+                    }
+                }
                 si (__y_bits(__cargar8(iniciales + byte), bit) != 0 y __y_bits(__cargar8(marcas + byte), bit) == 0) {
                     sea cabecera = __cargar64(bloque)
                     si (cabecera >= 0 y cabecera < 128) {

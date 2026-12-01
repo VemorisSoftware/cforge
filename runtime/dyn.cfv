@@ -40,7 +40,26 @@ funcion dyn_entero(n) { retornar n * 2 + 1 }
 funcion dyn_valor_entero(v) { retornar (v - 1) / 2 }
 funcion dyn_bool(b) { si (b) { retornar 4 } retornar 2 }
 funcion dyn_texto(s) { retornar dyn_caja(1, s) }
-funcion dyn_lista_nueva() { retornar dyn_caja(2, vec_nuevo()) }
+funcion dyn_lista_nueva() { retornar dyn_lista_junta(0, 8) }
+
+// Lista en un solo bloque: caja (16 bytes) + vec (24) + datos (cap · 8).
+// Una reserva en vez de tres. La palabra antes del vec y antes de los datos
+// es un puntero (no una cabecera válida), así que liberar o redimensionar
+// esas partes no hace nada: al crecer, los datos se van a otro bloque y el
+// recolector libera el bloque entero cuando la lista muere.
+funcion dyn_lista_junta(n, cap) {
+    si (cap > 2000) {
+        sea v = dyn_lista_cap(n, cap)
+        retornar dyn_caja(2, v)
+    }
+    sea c = mem_reservar_lleno_parte(40 + cap * 8, 40 + n * 8)
+    __guardar64(c, 2)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, n)
+    __guardar64(c + 24, cap)
+    __guardar64(c + 32, c + 40)
+    retornar c
+}
 
 // [a], [a, b], … (literales cortos): del tamaño justo, de una vez.
 funcion dyn_lista_cap(n, cap) {
@@ -62,33 +81,30 @@ funcion mem_reservar_lleno_parte(bytes, desde) {
     retornar p
 }
 funcion dyn_lista_1(a) {
-    sea v = dyn_lista_cap(1, 2)
-    __guardar64(__cargar64(v + 16), a)
-    retornar dyn_caja(2, v)
+    sea c = dyn_lista_junta(1, 2)
+    __guardar64(c + 40, a)
+    retornar c
 }
 funcion dyn_lista_2(a, b) {
-    sea v = dyn_lista_cap(2, 2)
-    sea d = __cargar64(v + 16)
-    __guardar64(d, a)
-    __guardar64(d + 8, b)
-    retornar dyn_caja(2, v)
+    sea c = dyn_lista_junta(2, 2)
+    __guardar64(c + 40, a)
+    __guardar64(c + 48, b)
+    retornar c
 }
-funcion dyn_lista_3(a, b, c) {
-    sea v = dyn_lista_cap(3, 4)
-    sea d = __cargar64(v + 16)
-    __guardar64(d, a)
-    __guardar64(d + 8, b)
-    __guardar64(d + 16, c)
-    retornar dyn_caja(2, v)
+funcion dyn_lista_3(a, b, e) {
+    sea c = dyn_lista_junta(3, 4)
+    __guardar64(c + 40, a)
+    __guardar64(c + 48, b)
+    __guardar64(c + 56, e)
+    retornar c
 }
-funcion dyn_lista_4(a, b, c, e) {
-    sea v = dyn_lista_cap(4, 4)
-    sea d = __cargar64(v + 16)
-    __guardar64(d, a)
-    __guardar64(d + 8, b)
-    __guardar64(d + 16, c)
-    __guardar64(d + 24, e)
-    retornar dyn_caja(2, v)
+funcion dyn_lista_4(a, b, e, f) {
+    sea c = dyn_lista_junta(4, 4)
+    __guardar64(c + 40, a)
+    __guardar64(c + 48, b)
+    __guardar64(c + 56, e)
+    __guardar64(c + 64, f)
+    retornar c
 }
 funcion dyn_mapa_nuevo() { retornar dyn_caja(3, map_nuevo()) }
 
@@ -745,8 +761,9 @@ funcion dyn_indice_lista(l, i) {
 }
 
 funcion dyn_clave(k) {
-    si (dyn_tipo(k) != 1) { dyn_error("la clave debe ser texto") }
-    retornar dyn_dato(k)
+    si (k == 0 o __y_bits(k, 1) == 1 o k == 2 o k == 4) { dyn_error("la clave debe ser texto") }
+    si (__cargar64(k) != 1) { dyn_error("la clave debe ser texto") }
+    retornar __cargar64(k + 8)
 }
 
 funcion dyn_indice(c, k) {
@@ -2218,6 +2235,21 @@ funcion dyn_cat_nuevo(cap) {
     retornar s
 }
 
+// Texto nuevo de `largo` bytes en un solo bloque sin punteros: caja (16) +
+// str (32, bandera 3: búfer propio del bloque, no se libera aparte y se copia
+// al cambiar) + datos. Una reserva en vez de tres; quien llama llena los datos.
+funcion dyn_texto_junto(largo) {
+    sea c = mem_reservar_datos(49 + largo)
+    __guardar64(c, 1)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, largo)
+    __guardar64(c + 24, largo)
+    __guardar64(c + 32, c + 48)
+    __guardar64(c + 40, 3)
+    __guardar8(c + 48 + largo, 0)
+    retornar c
+}
+
 funcion dyn_texto_sumar(a, b) {
     // texto + entero chico (sin búfer compartido): de una vez, sin el texto
     // intermedio del número
@@ -2227,13 +2259,10 @@ funcion dyn_texto_sumar(a, b) {
         sea k = dyn_valor_entero(b)
         sea lb0 = str_largo_entero(k)
         si (la0 + lb0 < 32 o mem_global(34) != 0) {
-            sea r0 = str_nuevo(la0 + lb0)
-            sea d0 = __cargar64(r0 + 16)
-            mem_copiar(d0, __cargar64(sa0 + 16), la0)
-            str_escribir_entero(d0 + la0, k, lb0)
-            __guardar8(d0 + la0 + lb0, 0)
-            __guardar64(r0, la0 + lb0)
-            retornar dyn_texto(r0)
+            sea c0 = dyn_texto_junto(la0 + lb0)
+            mem_copiar(c0 + 48, __cargar64(sa0 + 16), la0)
+            str_escribir_entero(c0 + 48 + la0, k, lb0)
+            retornar c0
         }
     }
     // b como bytes (los números, nulo, etc. se escriben como en a_texto)
@@ -2276,6 +2305,12 @@ funcion dyn_texto_sumar(a, b) {
             __guardar64(dyn_cat_usado_dir(datos, total * 2), total)
             retornar dyn_texto(r)
         }
+    }
+    si (total <= 4000) {
+        sea cj = dyn_texto_junto(total)
+        mem_copiar(cj + 48, __cargar64(sa + 16), la)
+        mem_copiar(cj + 48 + la, __cargar64(sb + 16), lb)
+        retornar cj
     }
     sea r = str_nuevo(total)
     str_agregar(r, sa)
