@@ -2,6 +2,18 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.6 beta — 2026-12-01
+
+Sexta versión preliminar de la 6.0 (velocidad del runtime). La versión
+estable sigue siendo la 5.1.0.
+
+- Reservas de memoria chicas en línea, sin llamadas (x86-64): listas,
+  textos y bloques del runtime.
+- Funciones mínimas del runtime en línea (`dyn_tipo`, `dyn_dato`, largos).
+- Números a texto sin divisiones.
+- Árboles 899 → ~600 ms, mapas 1350 → ~1000 ms (a la par de C++ y Rust),
+  textos 181 → ~120 ms.
+
 ## 6.0.5 beta — 2026-12-01
 
 Quinta versión preliminar de la 6.0 (velocidad). La versión estable sigue
