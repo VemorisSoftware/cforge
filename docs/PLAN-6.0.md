@@ -1,0 +1,52 @@
+# Plan hacia C-Forge 6.0
+
+Estado tras la 6.0.5 beta (1 de diciembre de 2026) y lo que falta para la
+6.0 estable. Cada punto sale como su propia beta, con `make release-check` y
+el CI completos.
+
+## Decisión: los decimales siguen siendo decimales
+
+Hoy un resultado decimal sin parte fraccionaria (`1.5 * 2`) se convierte en
+el entero `3`. Por eso el modo turbo revisa cada cuenta con decimales
+(`tbf_vigilar`): si un valor pasa de 2^52, la forma dinámica habría hecho la
+cuenta exacta con enteros. En nbody esas revisiones son ~40 % de las
+instrucciones.
+
+Desde la 6.0 (decisión del 1 de diciembre): un valor decimal queda decimal
+(IEEE 754, como Python, Rust, C++ y Java); los enteros siguen exactos.
+
+- `mostrar(3.0)` sigue mostrando `3`; `3.0 == 3` es verdadero.
+- `lista[2.0]`, `rango(4.0)` y similares aceptan decimales enteros.
+- El turbo no vigila cuentas donde al menos un operando es decimal; las listas
+  que entran al turbo se marcan "todo decimal" al convertirlas.
+
+## Pasos
+
+1. **Turbo para el runtime.** El runtime (memoria, mapas, textos) se compila
+   con el generador de pila (~200 instrucciones por reserva). Extender el
+   turbo a funciones en modo crudo: `__cargar*`/`__guardar*`, operaciones de
+   bits, llamadas entre funciones del runtime y aritmética sin vigilancia.
+   Meta: árboles, mapas y textos a la par de C++.
+2. **Decimales IEEE** (decisión de arriba). Meta: nbody, spectral, mandel y
+   fannkuch a la par de C++.
+3. **`.dll` y `.dylib`** con `#[Exportar]` (la `.so` de Linux x86-64 ya está),
+   probadas en los runners de Windows y macOS.
+4. **APK de Android**: `.so` ARM64 + actividad nativa mínima + firma.
+5. **Turbo en RISC-V.**
+6. **Fase 3**: registro de paquetes, documentación en inglés y c-forge.org.
+7. **6.0 estable**: `CANAL := estable`.
+
+## Benchmarks (6.0.5 beta, ms, Linux x86-64)
+
+| | C-Forge | C++ | Rust |
+|---|---|---|---|
+| criba | 252 | 358 | 621 |
+| ordenar | 177 | 540 | 271 |
+| collatz | 433 | 591 | 658 |
+| enteros | 889 | 1511 | 931 |
+| mandel | — | gana C++ | gana C-Forge |
+| spectral | — | gana C++ | gana C-Forge |
+| árboles | 899 | 302 | 593 |
+| mapas | 1350 | 1212 | 986 |
+| textos | 181 | 64 | 53 |
+| nbody | 189 | 78 | 134 |
