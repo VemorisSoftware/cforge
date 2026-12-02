@@ -542,6 +542,8 @@ funcion x64_inicio(c, principal) {
 // la pila del sistema. El registro se guarda en r13 y la pila del sistema
 // en rbx: el código generado no usa esos registros.
 funcion x64_trampolin_hilo(c) {
+    x64_empujar_reg(c, 6)                                      // rsi y rdi: Windows los conserva
+    x64_empujar_reg(c, 7)
     x64_empujar_reg(c, 3)
     x64_empujar_reg(c, 13)
     x64_empujar_reg(c, 12)
@@ -559,6 +561,8 @@ funcion x64_trampolin_hilo(c) {
     x64_sacar(c, 12)
     x64_sacar(c, 13)
     x64_sacar(c, 3)
+    x64_sacar(c, 7)
+    x64_sacar(c, 6)
     e2(c, 49, 192)                                             // xor eax, eax
     e1(c, 195)                                                 // ret
     retornar 0
@@ -849,6 +853,103 @@ funcion x64_reservar_rapido(c, datos, sin_cero) {
     definir_etiqueta(c, fin)
     e4(c, 72, 131, 196, 8)                                     // add rsp, 8
     e2(c, 95, 94)                                              // pop rdi; pop rsi
+    retornar 0
+}
+
+// Como x64_reservar_rapido, con el tamaño conocido al compilar (1..120
+// bytes): la clase y el tamaño del bloque son constantes y la parte que hay
+// que poner en cero se escribe sin ciclo. rax ← bloque (o 0); pisa rcx,
+// rdx y r8-r11.
+funcion x64_reservar_fijo(c, datos, sin_cero, bytes) {
+    sea clase = 0
+    sea log = 0
+    mientras (__desplazar_izq(1, log + 1) <= bytes + 7) { log = log + 1 }
+    si (log > 3) { clase = log - 3 }
+    sea tam = __desplazar_izq(16, clase)
+    sea fallo = nueva_etiqueta(c)
+    sea fin = nueva_etiqueta(c)
+    sea arena = nueva_etiqueta(c)
+    sea chequeo = nueva_etiqueta(c)
+    sea arena2 = nueva_etiqueta(c)
+    sea comun = nueva_etiqueta(c)
+    e2(c, 86, 87)                                              // push rsi; push rdi
+    e1(c, 191)  nuevo_arreglo(c, 2, 0)                         // mov edi, globales
+    e3(c, 72, 131, 191)  e32(c, 272)  e1(c, 0)                 // cmp qword [rdi+272], 0
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 139, 183)  e32(c, 144)                           // mov rsi, [rdi+144]
+    e3(c, 72, 133, 246)                                        // test rsi, rsi
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 139, 151)  e32(c, 112)                           // mov rdx, [rdi+112]
+    e3(c, 72, 59, 150)  e32(c, 48)                             // cmp rdx, [rsi+48]
+    e2(c, 15, 143)  nuevo_arreglo(c, 0, fallo)                 // jg
+    e2(c, 65, 184)  e32(c, clase)                              // mov r8d, clase
+    e2(c, 65, 185)  e32(c, tam)                                // mov r9d, tam
+    e3(c, 76, 139, 151)  e32(c, 16 + clase * 8)                // mov r10, [rdi + 16 + 8·clase]
+    e3(c, 77, 133, 210)                                        // test r10, r10
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, arena)
+    e4(c, 73, 141, 66, 248)                                    // lea rax, [r10-8]
+    e2(c, 65, 187)  e32(c, 1)                                  // mov r11d, 1
+    e1(c, 233)  nuevo_arreglo(c, 0, chequeo)
+    definir_etiqueta(c, arena)
+    e3(c, 72, 139, 135)  e32(c, 448)                           // mov rax, [rdi+448]
+    e4(c, 72, 193, 232, clase + 1)                             // shr rax, clase + 1
+    e3(c, 72, 133, 192)
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 139, 7)                                          // mov rax, [rdi]
+    e3(c, 72, 133, 192)
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e4(c, 74, 141, 20, 8)                                      // lea rdx, [rax+r9]
+    e4(c, 72, 59, 87, 8)                                       // cmp rdx, [rdi+8]
+    e2(c, 15, 135)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 69, 49, 219)                                         // xor r11d, r11d
+    definir_etiqueta(c, chequeo)
+    e4(c, 72, 139, 86, 96)                                     // mov rdx, [rsi+96]
+    e3(c, 72, 133, 210)
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 137, 193)                                        // mov rcx, rax
+    e3(c, 72, 43, 10)                                          // sub rcx, [rdx]
+    e2(c, 15, 130)  nuevo_arreglo(c, 0, fallo)
+    e3(c, 72, 129, 249)  e32(c, 67108864)
+    e2(c, 15, 131)  nuevo_arreglo(c, 0, fallo)
+    e4(c, 72, 193, 233, 4)                                     // shr rcx, 4
+    e3(c, 77, 133, 219)                                        // test r11, r11
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, arena2)
+    e3(c, 73, 139, 18)                                         // mov rdx, [r10]
+    e3(c, 72, 137, 151)  e32(c, 16 + clase * 8)                // mov [rdi + 16 + 8·clase], rdx
+    si ((sin_cero y datos) == 0) {
+        // en cero: desde los bytes pedidos (o desde 0) hasta el fin del bloque
+        sea desde = 0
+        si (sin_cero) { desde = __y_bits(bytes + 7, 0 - 8) }
+        mientras (desde < tam - 8) {
+            e3(c, 73, 199, 130)  e32(c, desde)  e32(c, 0)          // mov qword [r10 + desde], 0
+            desde = desde + 8
+        }
+    }
+    e1(c, 233)  nuevo_arreglo(c, 0, comun)
+    definir_etiqueta(c, arena2)
+    e4(c, 74, 141, 20, 8)                                      // lea rdx, [rax+r9]
+    e3(c, 72, 137, 23)                                         // mov [rdi], rdx
+    definir_etiqueta(c, comun)
+    e3(c, 76, 137, 0)                                          // mov [rax], r8 (cabecera)
+    si (datos) { e4(c, 72, 131, 8, 32) }                       // or qword [rax], 32
+    e3(c, 76, 1, 143)  e32(c, 112)                             // add [rdi+112], r9
+    e4(c, 72, 139, 86, 96)                                     // mov rdx, [rsi+96]
+    e4(c, 72, 139, 82, 16)                                     // mov rdx, [rdx+16]
+    e4(c, 72, 15, 171, 10)                                     // bts [rdx], rcx
+    e4(c, 72, 131, 192, 8)                                     // add rax, 8
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, fallo)
+    e2(c, 49, 192)                                             // xor eax, eax
+    definir_etiqueta(c, fin)
+    e2(c, 95, 94)                                              // pop rdi; pop rsi
+    retornar 0
+}
+
+// rax ← ceros al final de rax (64 si es 0).
+funcion x64_ctz(c) {
+    e5(c, 185, 64, 0, 0, 0)                                    // mov ecx, 64
+    e4(c, 72, 15, 188, 192)                                    // bsf rax, rax
+    e4(c, 72, 15, 68, 193)                                     // cmovz rax, rcx
     retornar 0
 }
 

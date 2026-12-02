@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(640)
-    mem_llenar(c, 0, 640)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(672)
+    mem_llenar(c, 0, 672)                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -2017,6 +2017,18 @@ funcion intrinseco(c, nombre) {
         retornar 1
     }
     si (str_igual(nombre, "__cargar64")) { un_argumento(c) op_cargar(c, 0, 0, 0) retornar 1 }
+    // __ctz(x): ceros al final de x (64 si x es 0).
+    si (str_igual(nombre, "__ctz")) {
+        un_argumento(c)
+        si (es_arm64(c)) {
+            a64(c, 3670016000)                                      // rbit x0, x0
+            a64(c, 3670020096)                                      // clz x0, x0
+        } sino si (es_riscv(c) o es_wasm(c)) {
+            empujar(c)
+            llamar_runtime(c, "mem_ctz_lento", 1)
+        } sino { x64_ctz(c) }
+        retornar 1
+    }
     si (str_igual(nombre, "__cargar8")) { un_argumento(c) op_cargar8(c) retornar 1 }
     si (str_igual(nombre, "__guardar64")) { dos_argumentos(c) op_guardar(c, 0, 0, 1) retornar 1 }
     si (str_igual(nombre, "__guardar8")) { dos_argumentos(c) op_guardar8(c) retornar 1 }
@@ -2290,6 +2302,42 @@ funcion comprobar_lista_en_linea(c, desp_contenedor, desp_indice, lento) {
     op_inmediato(c, 0 - 1)
     op_saltar_si_mayor_igual(c, lento)                         // n < 0
     op_cargar(c, 2, 2, 16)                                     // d ← datos
+    retornar 0
+}
+
+// ¿"[k]" con k entero literal chico, sin "??" después?
+funcion indice_literal_posible(c) {
+    si (dinamico(c) == 0 o es_arm64(c) o es_riscv(c) o es_wasm(c) o ver(c, "[") == 0) { retornar 0 }
+    sea toks = __cargar64(c)
+    sea j = __cargar64(c + 8)
+    si (j + 3 >= vec_largo(toks)) { retornar 0 }
+    si (__cargar64(vec_obtener(toks, j + 1)) != 2 o tb_literal(lexema_en(toks, j + 1)) == 0 o str_largo(lexema_en(toks, j + 1)) > 6) { retornar 0 }
+    si (str_igual(lexema_en(toks, j + 2), "]") == 0 o str_igual(lexema_en(toks, j + 3), "?")) { retornar 0 }
+    retornar 1
+}
+
+// rax ← rax[k]: lista con más de k elementos en línea; si no, dyn_indice.
+funcion x64_indice_literal(c, k) {
+    sea lento = nueva_etiqueta(c)
+    sea fin = nueva_etiqueta(c)
+    e2(c, 168, 1)                                              // test al, 1
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // entero
+    e4(c, 72, 131, 248, 8)                                     // cmp rax, 8
+    e2(c, 15, 130)  nuevo_arreglo(c, 0, lento)                 // nulo o booleano
+    e4(c, 72, 131, 56, 2)                                      // cmp qword [rax], 2
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // no es lista
+    e4(c, 72, 139, 80, 8)                                      // mov rdx, [rax + 8] (vec)
+    e3(c, 72, 129, 58)  e32(c, k)                              // cmp qword [rdx], k
+    e2(c, 15, 142)  nuevo_arreglo(c, 0, lento)                 // largo <= k
+    e4(c, 72, 139, 82, 16)                                     // mov rdx, [rdx + 16]
+    e3(c, 72, 139, 130)  e32(c, k * 8)                         // mov rax, [rdx + 8k]
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, lento)
+    e1(c, 80)                                                  // push rax
+    e3(c, 72, 199, 192)  e32(c, k * 2 + 1)                     // mov rax, k (etiquetado)
+    e1(c, 80)
+    llamar_runtime(c, "dyn_indice", 2)
+    definir_etiqueta(c, fin)
     retornar 0
 }
 
@@ -2884,6 +2932,57 @@ funcion contar_elementos_lista(c) {
 }
 
 // [a, b, ...] → lista del lenguaje.
+// [a, b, …] (1 a 4 elementos ya apilados) en línea en x86-64: el bloque sale
+// de la reserva rápida; si no hay, dyn_lista_k.
+funcion x64_lista_literal(c, k) {
+    sea cap = 2
+    si (k > 2) { cap = 4 }
+    sea lento = nueva_etiqueta(c)
+    sea fin = nueva_etiqueta(c)
+    x64_reservar_fijo(c, 0, 1, 40 + cap * 8)
+    e3(c, 72, 133, 192)                                        // test rax, rax
+    e2(c, 15, 132)  nuevo_arreglo(c, 0, lento)
+    e3(c, 72, 199, 0)  e32(c, 2)                               // mov qword [rax], 2
+    e4(c, 72, 141, 72, 16)                                     // lea rcx, [rax + 16]
+    e4(c, 72, 137, 72, 8)                                      // mov [rax + 8], rcx
+    e4(c, 72, 199, 64, 16)  e32(c, k)                          // largo
+    e4(c, 72, 199, 64, 24)  e32(c, cap)                        // capacidad
+    e4(c, 72, 141, 72, 40)                                     // lea rcx, [rax + 40]
+    e4(c, 72, 137, 72, 32)                                     // mov [rax + 32], rcx
+    sea i = 0
+    mientras (i < cap) {
+        si (i < k) {
+            e5(c, 72, 139, 76, 36, 8 * (k - 1 - i))            // mov rcx, [rsp + d]
+            e4(c, 72, 137, 72, 40 + 8 * i)                     // mov [rax + 40 + 8i], rcx
+        } sino {
+            e4(c, 72, 199, 64, 40 + 8 * i)  e32(c, 0)
+        }
+        i = i + 1
+    }
+    e4(c, 72, 131, 196, 8 * k)                                 // add rsp, 8k
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, lento)
+    llamar_runtime(c, str_concatenar("dyn_lista_", str_desde_entero(k)), k)
+    definir_etiqueta(c, fin)
+    retornar 0
+}
+
+// x == nulo: "push rax; mov rax, 0" recién emitidos se borran (x sigue en
+// rax). Devuelve 1 si lo hizo.
+funcion x64_quitar_nulo_apilado(c) {
+    si (es_arm64(c) o es_riscv(c) o es_wasm(c)) { retornar 0 }
+    sea p = __cargar64(c + 512)
+    sea codigo = ctx_codigo(c)
+    si (x64_tras_push(c, p) == 0 o posicion_codigo(c) != p + 8) { retornar 0 }
+    si (str_byte(codigo, p + 1) != 72 o str_byte(codigo, p + 2) != 199 o str_byte(codigo, p + 3) != 192) { retornar 0 }
+    si (str_byte(codigo, p + 4) != 0 o str_byte(codigo, p + 5) != 0 o str_byte(codigo, p + 6) != 0 o str_byte(codigo, p + 7) != 0) { retornar 0 }
+    __guardar64(codigo, p)
+    mem_fijar_global(51, 0 - 1)
+    __guardar64(c + 512, 0 - 1)
+    __guardar64(c + 520, 0 - 1)
+    retornar 1
+}
+
 funcion lista_literal(c) {
     // hasta 4 elementos: se evalúan y la lista sale del tamaño justo
     sea k = contar_elementos_lista(c)
@@ -2896,7 +2995,9 @@ funcion lista_literal(c) {
             si (i < k) { requerir(c, ",") } sino { tomar(c, ",") }
         }
         requerir(c, "]")
-        llamar_runtime(c, str_concatenar("dyn_lista_", str_desde_entero(k)), k)
+        si (es_arm64(c) o es_riscv(c) o es_wasm(c) o mem_global(40) != 0) {
+            llamar_runtime(c, str_concatenar("dyn_lista_", str_desde_entero(k)), k)
+        } sino { x64_lista_literal(c, k) }
         retornar 0
     }
     llamar_runtime(c, "dyn_lista_nueva", 0)
@@ -3191,6 +3292,14 @@ funcion sufijos(c) {
         }
         si (hecho == 0 y ver(c, "(") y tok_linea(c) == linea_previa(c)) {
             llamada_cierre(c)
+            hecho = 1
+        }
+        si (hecho == 0 y indice_literal_posible(c)) {
+            // lista[k] con k literal (x86-64): sin apilar ni comprobar el índice
+            avanzar(c)
+            sea k = numero_literal(__cargar64(avanzar(c) + 8))
+            requerir(c, "]")
+            x64_indice_literal(c, k)
             hecho = 1
         }
         si (hecho == 0 y tomar(c, "[")) {
@@ -4419,7 +4528,7 @@ funcion igualdad(c) {
             si (dinamico(c) y __cargar64(c + 8) == pos_der + 1 y str_igual(lexema_en(__cargar64(c), pos_der), "nulo")) {
                 // x == nulo / x != nulo: nulo es el 0, sin llamar al runtime
                 __guardar64(c + 376, 0)
-                op_sacar(c, 0)                                      // rax = x
+                si (x64_quitar_nulo_apilado(c) == 0) { op_sacar(c, 0) }   // rax = x
                 si (str_igual(lex, "==")) { op_es_cero(c) } sino { op_no_cero(c) }
                 si (crudo == 0) { booleano_dinamico(c) }
             } sino {
@@ -5412,6 +5521,7 @@ funcion saltar_definicion(c) {
 }
 
 funcion definicion_funcion_cuerpo(c, f) {
+    si (tc_intentar(c, f)) { retornar 0 }
     sea turbo = tb_de(c, f)
     si (turbo != 0) {
         sea inicio = __cargar64(c + 8)
@@ -7657,7 +7767,11 @@ funcion tb_nodo(tipo, a, b, d) {
 }
 
 // Analizador: estado p = [c][fallo][llamadas][profundidad máxima][locales]
-funcion tb_fallar(p) { __guardar64(p + 8, 1) retornar 0 }
+funcion tb_fallar(p) {
+    si (__cargar64(p + 8) == 0) { __guardar64(p + 24, __cargar64(__cargar64(p) + 8)) }   // dónde (para el informe)
+    __guardar64(p + 8, 1)
+    retornar 0
+}
 funcion tb_fallo(p) { retornar __cargar64(p + 8) }
 
 funcion tb_es_palabra(lex) {
@@ -7716,8 +7830,15 @@ funcion tb_primario(p) {
     sea c = __cargar64(p)
     si (tb_fallo(p)) { retornar 0 }
     si (tomar(c, "-")) { retornar tb_nodo(4, tb_primario(p), 0, 0) }
+    si (__cargar64(p + 56) != 0) {
+        // dialecto nativo: "no x" (0/1), textos, verdadero / falso
+        si (tomar(c, "no")) { retornar tb_nodo(51, tb_primario(p), 0, 0) }
+        si (tok_tipo(c) == 3) { retornar tb_nodo(7, __cargar64(avanzar(c) + 8), 0, 0) }
+        si (tomar(c, "verdadero")) { retornar tb_nodo(1, 1, 0, 0) }
+        si (tomar(c, "falso")) { retornar tb_nodo(1, 0, 0, 0) }
+    }
     si (tomar(c, "(")) {
-        sea e = tb_suma(p)
+        sea e = tb_valor(p)
         si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
         retornar e
     }
@@ -7771,8 +7892,8 @@ funcion tb_primario(p) {
         si (tomar(c, "(")) {
             sea args = vec_nuevo()
             si (ver(c, ")") == 0) {
-                vec_agregar(args, tb_suma(p))
-                mientras (tomar(c, ",")) { vec_agregar(args, tb_suma(p)) }
+                vec_agregar(args, tb_valor(p))
+                mientras (tomar(c, ",")) { vec_agregar(args, tb_valor(p)) }
             }
             si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
             si (vec_largo(args) > 6) { retornar tb_fallar(p) }
@@ -7865,9 +7986,63 @@ funcion tb_o(p) {
     retornar e
 }
 
+// Valor de una expresión: en el lenguaje, aritmética; en el dialecto nativo
+// también comparaciones y y/o/no (0 o 1), con la precedencia de siempre.
+funcion tb_valor(p) {
+    si (__cargar64(p + 56) == 0) { retornar tb_suma(p) }
+    retornar tb_c_disyuncion(p)
+}
+
+funcion tb_c_disyuncion(p) {
+    sea c = __cargar64(p)
+    sea e = tb_c_conjuncion(p)
+    mientras (tb_fallo(p) == 0 y ver(c, "o")) {
+        avanzar(c)
+        e = tb_nodo(12, 0, e, tb_c_conjuncion(p))
+    }
+    retornar e
+}
+
+funcion tb_c_conjuncion(p) {
+    sea c = __cargar64(p)
+    sea e = tb_c_igualdad(p)
+    mientras (tb_fallo(p) == 0 y ver(c, "y")) {
+        avanzar(c)
+        e = tb_nodo(11, 0, e, tb_c_igualdad(p))
+    }
+    retornar e
+}
+
+funcion tb_c_igualdad(p) {
+    sea c = __cargar64(p)
+    sea e = tb_c_comparacion(p)
+    mientras (tb_fallo(p) == 0 y (ver(c, "==") o ver(c, "!="))) {
+        sea cc = tb_cc(c)
+        avanzar(c)
+        e = tb_nodo(10, cc, e, tb_c_comparacion(p))
+    }
+    retornar e
+}
+
+funcion tb_c_comparacion(p) {
+    sea c = __cargar64(p)
+    sea e = tb_suma(p)
+    mientras (tb_fallo(p) == 0 y (ver(c, "<") o ver(c, "<=") o ver(c, ">") o ver(c, ">="))) {
+        sea cc = tb_cc(c)
+        avanzar(c)
+        e = tb_nodo(10, cc, e, tb_suma(p))
+    }
+    retornar e
+}
+
 funcion tb_condicion(p) {
     sea c = __cargar64(p)
     si (tomar(c, "(") == 0) { retornar tb_fallar(p) }
+    si (__cargar64(p + 56) != 0) {
+        sea v = tb_c_disyuncion(p)
+        si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
+        retornar v
+    }
     sea e = tb_o(p)
     si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
     retornar e
@@ -7896,7 +8071,7 @@ funcion tb_sentencia(p) {
         }
         si (tomar(c, "=") == 0) { retornar tb_fallar(p) }
         __guardar64(p + 32, __cargar64(p + 32) + 1)
-        retornar tb_nodo(20, nombre, tb_suma(p), 0)
+        retornar tb_nodo(20, nombre, tb_valor(p), 0)
     }
     si (tomar(c, "si")) {
         sea cond = tb_condicion(p)
@@ -7917,7 +8092,7 @@ funcion tb_sentencia(p) {
         sea cond = tb_condicion(p)
         retornar tb_nodo(23, cond, tb_bloque(p), 0)
     }
-    si (tomar(c, "retornar")) { retornar tb_nodo(24, tb_suma(p), 0, 0) }
+    si (tomar(c, "retornar")) { retornar tb_nodo(24, tb_valor(p), 0, 0) }
     si (tomar(c, "romper")) { retornar tb_nodo(25, 0, 0, 0) }
     si (tomar(c, "continuar")) { retornar tb_nodo(26, 0, 0, 0) }
     si (tok_tipo(c) == 1 y tb_es_palabra(tok_lexema(c)) == 0) {
@@ -7954,7 +8129,7 @@ funcion tb_sentencia(p) {
         si (str_igual(siguiente, "=")) {
             avanzar(c)
             avanzar(c)
-            retornar tb_nodo(21, nombre, tb_suma(p), 0)
+            retornar tb_nodo(21, nombre, tb_valor(p), 0)
         }
         // x += e llega como "x" "+" "=" e
         sea op = 0
@@ -7971,7 +8146,7 @@ funcion tb_sentencia(p) {
             avanzar(c)
             avanzar(c)
             avanzar(c)
-            retornar tb_nodo(21, nombre, tb_nodo(3, op, tb_nodo(2, nombre, 0, 0), tb_suma(p)), 0)
+            retornar tb_nodo(21, nombre, tb_nodo(3, op, tb_nodo(2, nombre, 0, 0), tb_valor(p)), 0)
         }
         si (str_igual(siguiente, "(")) { retornar tb_nodo(27, tb_primario(p), 0, 0) }
     }
@@ -7980,10 +8155,15 @@ funcion tb_sentencia(p) {
 
 // "(" a: i64, b: i64 ")" ":" "i64" "{" … "}" desde el cursor. Devuelve el
 // estado del analizador ([4]: nombres de parámetros, [5]: cuerpo).
-funcion tb_analizar_funcion(c) {
+funcion tb_analizar_funcion(c) { retornar tb_analizar_con(c, 0) }
+
+// crudo = 1: dialecto nativo (turbo del runtime): una condición sin
+// comparador vale "distinto de 0".
+funcion tb_analizar_con(c, crudo) {
     sea p = mem_reservar(64)
     mem_llenar(p, 0, 64)
     __guardar64(p, c)
+    __guardar64(p + 56, crudo)
     __guardar64(p + 16, vec_nuevo())
     sea nombres = vec_nuevo()
     __guardar64(p + 40, nombres)
@@ -14985,3 +15165,1074 @@ funcion cr_modificados_por_llamadas(c, tokens, desde, hasta, locales, modificado
     retornar 0
 }
 
+// ══ Turbo del runtime (dialecto nativo, x86-64) ═══════════════════════════
+// Las funciones del dialecto nativo (runtime, compilador y bibliotecas) cuyo
+// cuerpo cabe en el analizador del turbo se compilan con registros en vez
+// de la máquina de pila: hasta 7 variables viven en rsi, rdi, r12 y r8-r11
+// (las más usadas, con más peso dentro de los ciclos), las expresiones se
+// calculan en rax con operandos inmediatos, de registro o del marco, los
+// accesos __cargar64(p + k) son un solo mov [reg + k] y las condiciones
+// comparan y saltan de una vez.
+//
+// Convención: la misma de siempre (argumentos en la pila, resultado en rax,
+// marco con rbp; las variables tienen su casilla en el marco). Los hogares
+// son registros que cualquiera puede pisar: antes de cada llamada se
+// guardan en sus casillas (así el recolector los ve en la pila) y después
+// se vuelven a cargar. rbx y r13-r15 no se tocan (el turbo del lenguaje y
+// los trampolines los usan). Lo que no cabe (textos, decimales, otras
+// funciones internas…) se compila como siempre.
+
+// Estado g: [0 c][8 nombres][16 hogar][24 casilla][32 asignada][40 salida]
+// [48 bucles][56 parámetros][64 pesos][72 desplazamiento de la dirección]
+// [80 locales]
+
+// c + 640: 1 sí / 2 no (CFORGE_TURBO=0 o -g) · 648: CFORGE_TC_LIMITE + 1 ·
+// 656: CFORGE_TC_INFORME (las variables de entorno se leen una sola vez).
+funcion tc_posible(c) {
+    si (dinamico(c) o es_arm64(c) o es_riscv(c) o es_wasm(c) o mem_global(40) != 0) { retornar 0 }
+    si (__cargar64(c + 640) == 0) {
+        __guardar64(c + 640, 1)
+        si (variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido()) { __guardar64(c + 640, 2) }
+        sea lim = sys_variable_entorno("CFORGE_TC_LIMITE")
+        si (lim != 0) { __guardar64(c + 648, numero_literal(lim) + 1) }
+        __guardar64(c + 656, sys_variable_entorno("CFORGE_TC_INFORME") != 0)
+    }
+    retornar __cargar64(c + 640) == 1
+}
+
+// Si f se puede compilar con registros, la emite (cursor tras el cuerpo) y
+// devuelve 1; si no, deja el cursor donde estaba y devuelve 0.
+funcion tc_intentar(c, f) {
+    si (tc_posible(c) == 0) { retornar 0 }
+    sea lim = __cargar64(c + 648)
+    si (lim != 0) {
+        si (__cargar64(f + 56) > lim - 1) { retornar 0 }
+        si (__cargar64(f + 56) == lim - 1) { escribir_error_tc(__cargar64(f)) }
+    }
+    sea inicio = __cargar64(c + 8)
+    sea p = tb_analizar_con(c, 1)
+    sea informe = __cargar64(c + 656)
+    si (tb_fallo(p)) {
+        si (informe) { escribir_error_tc(str_concatenar(str_concatenar(str_concatenar("analizador: ", __cargar64(f)), " en "), lexema_en(__cargar64(c), __cargar64(p + 24)))) }
+        __guardar64(c + 8, inicio)
+        retornar 0
+    }
+    sea g = mem_reservar(96)
+    mem_llenar(g, 0, 96)
+    __guardar64(g, c)
+    __guardar64(g + 8, vec_nuevo())
+    __guardar64(g + 16, vec_nuevo())
+    __guardar64(g + 24, vec_nuevo())
+    __guardar64(g + 32, vec_nuevo())
+    __guardar64(g + 48, vec_nuevo())
+    __guardar64(g + 64, vec_nuevo())
+    sea params = __cargar64(p + 40)
+    sea n = vec_largo(params)
+    __guardar64(g + 56, n)
+    si (n != __cargar64(f + 16) o __cargar64(f + 32) != 0) {
+        __guardar64(c + 8, inicio)
+        retornar 0
+    }
+    sea visibles = vec_nuevo()
+    sea i = 0
+    mientras (i < n) {
+        sea nombre = vec_obtener(params, i)
+        si (tc_var(g, nombre) >= 0) {
+            __guardar64(c + 8, inicio)
+            retornar 0
+        }
+        tc_nueva_var(g, nombre, 16 + (n - 1 - i) * 8)
+        vec_agregar(visibles, nombre)
+        i = i + 1
+    }
+    sea cuerpo = __cargar64(p + 48)
+    si (tc_revisar_bloque(g, cuerpo, visibles, 1, 0) == 0) {
+        si (informe) { escribir_error_tc(str_concatenar("revisión: ", __cargar64(f))) }
+        __guardar64(c + 8, inicio)
+        retornar 0
+    }
+    tc_elegir_hogares(g)
+    tc_emitir(g, f, cuerpo)
+    retornar 1
+}
+
+funcion tc_var(g, nombre) {
+    sea v = __cargar64(g + 8)
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+funcion tc_nueva_var(g, nombre, casilla) {
+    vec_agregar(__cargar64(g + 8), nombre)
+    vec_agregar(__cargar64(g + 16), 0 - 1)
+    vec_agregar(__cargar64(g + 24), casilla)
+    si (casilla < 0) { vec_agregar(__cargar64(g + 32), 1) } sino { vec_agregar(__cargar64(g + 32), 0) }
+    vec_agregar(__cargar64(g + 64), 0)
+    retornar vec_largo(__cargar64(g + 8)) - 1
+}
+
+funcion tc_pesar(g, k, peso) {
+    sea pesos = __cargar64(g + 64)
+    vec_fijar(pesos, k, vec_obtener(pesos, k) + peso)
+    retornar 0
+}
+
+funcion tc_visible(visibles, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(visibles)) {
+        si (str_igual(vec_obtener(visibles, i), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ── Revisión: todo lo del cuerpo tiene que caber ──────────────────────────
+
+funcion tc_literal(e) { retornar __cargar64(e) == 1 }
+funcion tc_literal32(e) { retornar __cargar64(e) == 1 y tb_cabe32(__cargar64(e + 8)) }
+
+// Funciones internas en línea: aridad, o -1 si no lo es. Las de sentencia
+// (guardar, copiar) devuelven aridad + 100.
+funcion tc_intrinseca(nombre) {
+    si (str_igual(nombre, "__cargar64") o str_igual(nombre, "__cargar8") o str_igual(nombre, "__ctz")) { retornar 1 }
+    si (str_igual(nombre, "__y_bits") o str_igual(nombre, "__o_bits") o str_igual(nombre, "__xo_bits")) { retornar 2 }
+    si (str_igual(nombre, "__desplazar_izq") o str_igual(nombre, "__desplazar_der") o str_igual(nombre, "__desplazar_aritmetico")) { retornar 2 }
+    si (str_igual(nombre, "__globales") o str_igual(nombre, "__pila")) { retornar 0 }
+    si (str_igual(nombre, "dyn_dato") o str_igual(nombre, "str_datos") o str_igual(nombre, "vec_largo") o str_igual(nombre, "str_largo")) { retornar 1 }
+    si (str_igual(nombre, "dyn_valor_entero") o str_igual(nombre, "dyn_entero") o str_igual(nombre, "dyn_tipo")) { retornar 1 }
+    si (str_igual(nombre, "__reservar_rapido") o str_igual(nombre, "__reservar_datos_rapido") o str_igual(nombre, "__reservar_lleno_rapido")) { retornar 1 }
+    si (str_igual(nombre, "__guardar64") o str_igual(nombre, "__guardar8")) { retornar 102 }
+    si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) { retornar 103 }
+    retornar 0 - 1
+}
+
+// mem_global(k) / mem_fijar_global(k, v) con k literal: casilla directa.
+funcion tc_global_directa(nombre, args) {
+    si (vec_largo(args) == 1 y str_igual(nombre, "mem_global") y tc_literal(vec_obtener(args, 0))) { retornar 1 }
+    si (vec_largo(args) == 2 y str_igual(nombre, "mem_fijar_global") y tc_literal(vec_obtener(args, 0))) { retornar 2 }
+    retornar 0
+}
+
+funcion tc_revisar_llamada(g, e, visibles, peso, sentencia) {
+    sea c = __cargar64(g)
+    sea nombre = __cargar64(e + 8)
+    sea args = __cargar64(e + 16)
+    sea k = tc_intrinseca(nombre)
+    si (k >= 100) {
+        si (sentencia == 0 o vec_largo(args) != k - 100) { retornar 0 }
+    } sino si (k >= 0) {
+        si (vec_largo(args) != k) { retornar 0 }
+    } sino si (tc_global_directa(nombre, args) == 0) {
+        si (str_largo(nombre) >= 2 y str_byte(nombre, 0) == 95 y str_byte(nombre, 1) == 95) { retornar 0 }
+        sea f = buscar_funcion(c, nombre)
+        si (f == 0) { retornar 0 }
+        si (__cargar64(f + 32) != 0 o __cargar64(f + 16) != vec_largo(args)) { retornar 0 }
+    }
+    sea i = 0
+    mientras (i < vec_largo(args)) {
+        si (tc_revisar_expr(g, vec_obtener(args, i), visibles, peso) == 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
+funcion tc_revisar_expr(g, e, visibles, peso) {
+    sea t = __cargar64(e)
+    si (t == 1) { retornar 1 }
+    si (t == 2) {
+        si (tc_visible(visibles, __cargar64(e + 8)) == 0) { retornar 0 }
+        tc_pesar(g, tc_var(g, __cargar64(e + 8)), peso)
+        retornar 1
+    }
+    si (t == 3) {
+        sea op = __cargar64(e + 8)
+        si (op < 1 o op > 5) { retornar 0 }
+        retornar tc_revisar_expr(g, __cargar64(e + 16), visibles, peso) y tc_revisar_expr(g, __cargar64(e + 24), visibles, peso)
+    }
+    si (t == 4 o t == 51) { retornar tc_revisar_expr(g, __cargar64(e + 8), visibles, peso) }
+    si (t == 6) { retornar tc_revisar_llamada(g, e, visibles, peso, 0) }
+    si (t == 7) { retornar 1 }
+    si (t == 10 o t == 11 o t == 12) { retornar tc_revisar_expr(g, __cargar64(e + 16), visibles, peso) y tc_revisar_expr(g, __cargar64(e + 24), visibles, peso) }
+    retornar 0
+}
+
+funcion tc_revisar_cond(g, e, visibles, peso) { retornar tc_revisar_expr(g, e, visibles, peso) }
+
+funcion tc_revisar_bloque(g, v, visibles, peso, bucles) {
+    sea marca = vec_largo(visibles)
+    sea ok = 1
+    sea i = 0
+    mientras (ok y i < vec_largo(v)) {
+        ok = tc_revisar_sentencia(g, vec_obtener(v, i), visibles, peso, bucles)
+        i = i + 1
+    }
+    __guardar64(visibles, marca)
+    retornar ok
+}
+
+funcion tc_revisar_sentencia(g, s, visibles, peso, bucles) {
+    sea t = __cargar64(s)
+    si (t == 20) {
+        sea nombre = __cargar64(s + 8)
+        si (tc_revisar_expr(g, __cargar64(s + 16), visibles, peso) == 0) { retornar 0 }
+        si (tc_visible(visibles, nombre)) { retornar 0 }
+        sea k = tc_var(g, nombre)
+        si (k < 0) {
+            __guardar64(g + 80, __cargar64(g + 80) + 1)
+            k = tc_nueva_var(g, nombre, 0 - 8 * __cargar64(g + 80))
+        }
+        si (vec_obtener(__cargar64(g + 24), k) > 0) { retornar 0 }     // un parámetro con el mismo nombre
+        vec_agregar(visibles, nombre)
+        tc_pesar(g, k, peso)
+        retornar 1
+    }
+    si (t == 21) {
+        sea nombre = __cargar64(s + 8)
+        si (tc_visible(visibles, nombre) == 0) { retornar 0 }
+        sea k = tc_var(g, nombre)
+        vec_fijar(__cargar64(g + 32), k, 1)
+        tc_pesar(g, k, peso)
+        retornar tc_revisar_expr(g, __cargar64(s + 16), visibles, peso)
+    }
+    si (t == 22) {
+        si (tc_revisar_cond(g, __cargar64(s + 8), visibles, peso) == 0) { retornar 0 }
+        si (tc_revisar_bloque(g, __cargar64(s + 16), visibles, peso, bucles) == 0) { retornar 0 }
+        si (__cargar64(s + 24) != 0) { retornar tc_revisar_bloque(g, __cargar64(s + 24), visibles, peso, bucles) }
+        retornar 1
+    }
+    si (t == 23) {
+        sea p2 = peso * 8
+        si (p2 > 4096) { p2 = 4096 }
+        si (tc_revisar_cond(g, __cargar64(s + 8), visibles, p2) == 0) { retornar 0 }
+        retornar tc_revisar_bloque(g, __cargar64(s + 16), visibles, p2, bucles + 1)
+    }
+    si (t == 24) { retornar tc_revisar_expr(g, __cargar64(s + 8), visibles, peso) }
+    si (t == 25 o t == 26) { retornar bucles > 0 }
+    si (t == 27) {
+        sea e = __cargar64(s + 8)
+        si (__cargar64(e) != 6) { retornar 0 }
+        retornar tc_revisar_llamada(g, e, visibles, peso, 1)
+    }
+    retornar 0
+}
+
+// Hogares: las 7 variables de más peso (al menos 2).
+funcion tc_registro_hogar(i) {
+    si (i == 0) { retornar 6 }
+    si (i == 1) { retornar 7 }
+    si (i == 2) { retornar 12 }
+    retornar i + 5                                                   // r8..r11
+}
+
+funcion tc_elegir_hogares(g) {
+    sea pesos = __cargar64(g + 64)
+    sea hogar = __cargar64(g + 16)
+    sea n = vec_largo(pesos)
+    sea usados = 0
+    mientras (usados < 7) {
+        sea mejor = 0 - 1
+        sea mp = 1
+        sea i = 0
+        mientras (i < n) {
+            si (vec_obtener(hogar, i) < 0 y vec_obtener(pesos, i) > mp) {
+                mejor = i
+                mp = vec_obtener(pesos, i)
+            }
+            i = i + 1
+        }
+        si (mejor < 0) { retornar 0 }
+        vec_fijar(hogar, mejor, tc_registro_hogar(usados))
+        usados = usados + 1
+    }
+    retornar 0
+}
+
+// ── Codificación ─────────────────────────────────────────────────────────
+
+// op reg, [base + d] (w: REX.W; op2 < 0: un solo byte de código)
+funcion tc_mem(c, w, op1, op2, reg, base, d) {
+    sea rex = 64
+    si (w) { rex = rex + 8 }
+    si (reg >= 8) { rex = rex + 4 }
+    si (base >= 8) { rex = rex + 1 }
+    si (rex != 64) { e1(c, rex) }
+    e1(c, op1)
+    si (op2 >= 0) { e1(c, op2) }
+    sea r = __y_bits(reg, 7)
+    sea b = __y_bits(base, 7)
+    si (d == 0 y b != 5) {
+        e1(c, r * 8 + b)
+        si (b == 4) { e1(c, 36) }
+    } sino si (d >= 0 - 128 y d <= 127) {
+        e1(c, 64 + r * 8 + b)
+        si (b == 4) { e1(c, 36) }
+        e1(c, __y_bits(d, 255))
+    } sino {
+        e1(c, 128 + r * 8 + b)
+        si (b == 4) { e1(c, 36) }
+        e32(c, d)
+    }
+    retornar 0
+}
+
+funcion tc_saltar(c, etiqueta) {
+    e1(c, 233)
+    nuevo_arreglo(c, 0, etiqueta)
+    retornar 0
+}
+
+funcion tc_hogar(g, k) { retornar vec_obtener(__cargar64(g + 16), k) }
+funcion tc_casilla(g, k) { retornar vec_obtener(__cargar64(g + 24), k) }
+
+// r ← variable k
+funcion tc_cargar_var(g, r, k) {
+    sea c = __cargar64(g)
+    sea h = tc_hogar(g, k)
+    si (h >= 0) { retornar tb_mov(c, r, h) }
+    retornar tc_mem(c, 1, 139, 0 - 1, r, 5, tc_casilla(g, k))
+}
+
+// variable k ← r
+funcion tc_guardar_var(g, k, r) {
+    sea c = __cargar64(g)
+    sea h = tc_hogar(g, k)
+    si (h >= 0) { retornar tb_mov(c, h, r) }
+    retornar tc_mem(c, 1, 137, 0 - 1, r, 5, tc_casilla(g, k))
+}
+
+// Antes de una llamada (o de algo que pisa registros): los hogares de las
+// variables asignadas vuelven a sus casillas. "solo_r8" limita a r8-r11.
+funcion tc_guardar_hogares(g, solo_r8) {
+    sea c = __cargar64(g)
+    sea n = vec_largo(__cargar64(g + 8))
+    sea k = 0
+    mientras (k < n) {
+        sea h = tc_hogar(g, k)
+        si (h >= 0 y vec_obtener(__cargar64(g + 32), k) != 0 y (solo_r8 == 0 o (h >= 8 y h <= 11))) {
+            tc_mem(c, 1, 137, 0 - 1, h, 5, tc_casilla(g, k))
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+funcion tc_recargar_hogares(g, solo_r8) {
+    sea c = __cargar64(g)
+    sea n = vec_largo(__cargar64(g + 8))
+    sea k = 0
+    mientras (k < n) {
+        sea h = tc_hogar(g, k)
+        si (h >= 0 y (solo_r8 == 0 o (h >= 8 y h <= 11))) {
+            tc_mem(c, 1, 139, 0 - 1, h, 5, tc_casilla(g, k))
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// 0: compleja · 1: inmediato de 32 bits · 2: variable en registro · 3: en el marco
+funcion tc_simple(g, e) {
+    sea t = __cargar64(e)
+    si (t == 1) {
+        si (tb_cabe32(__cargar64(e + 8))) { retornar 1 }
+        retornar 0
+    }
+    si (t == 2) {
+        si (tc_hogar(g, tc_var(g, __cargar64(e + 8))) >= 0) { retornar 2 }
+        retornar 3
+    }
+    retornar 0
+}
+
+// r ← e (simple)
+funcion tc_cargar_simple(g, r, e) {
+    sea c = __cargar64(g)
+    si (__cargar64(e) == 1) { retornar tb_inmediato(c, r, __cargar64(e + 8)) }
+    retornar tc_cargar_var(g, r, tc_var(g, __cargar64(e + 8)))
+}
+
+// ¿e no llama a nada? (entonces se puede calcular en cualquier orden)
+funcion tc_sin_llamadas(e) {
+    sea t = __cargar64(e)
+    si (t == 1 o t == 2 o t == 7) { retornar 1 }
+    si (t == 3 o t == 10 o t == 11 o t == 12) { retornar tc_sin_llamadas(__cargar64(e + 16)) y tc_sin_llamadas(__cargar64(e + 24)) }
+    si (t == 4 o t == 51) { retornar tc_sin_llamadas(__cargar64(e + 8)) }
+    si (t == 6) {
+        sea nombre = __cargar64(e + 8)
+        sea args = __cargar64(e + 16)
+        sea k = tc_intrinseca(nombre)
+        si (tc_global_directa(nombre, args) != 1) {
+            si (k < 0 o k >= 100) { retornar 0 }
+            si (str_igual(nombre, "__reservar_rapido") o str_igual(nombre, "__reservar_datos_rapido") o str_igual(nombre, "__reservar_lleno_rapido")) { retornar 0 }
+        }
+        sea i = 0
+        mientras (i < vec_largo(args)) {
+            si (tc_sin_llamadas(vec_obtener(args, i)) == 0) { retornar 0 }
+            i = i + 1
+        }
+        retornar 1
+    }
+    retornar 0
+}
+
+// Operación op rax, e (e simple). op: 1 add · 2 sub · 6 and · 7 or · 8 xor ·
+// 20 cmp · 3 imul.
+funcion tc_alu(g, op, e) {
+    sea c = __cargar64(g)
+    sea s = tc_simple(g, e)
+    si (op == 3) {
+        si (s == 1) {
+            e3(c, 72, 105, 192)                                      // imul rax, rax, imm32
+            e32(c, __cargar64(e + 8))
+            retornar 0
+        }
+        sea k = tc_var(g, __cargar64(e + 8))
+        si (s == 2) { retornar tc_rr_op2(c, 15, 175, 0, tc_hogar(g, k)) }
+        retornar tc_mem(c, 1, 15, 175, 0, 5, tc_casilla(g, k))
+    }
+    sea rm = 1
+    sea ext = 0
+    si (op == 2) { rm = 41  ext = 5 }
+    si (op == 6) { rm = 33  ext = 4 }
+    si (op == 7) { rm = 9  ext = 1 }
+    si (op == 8) { rm = 49  ext = 6 }
+    si (op == 20) { rm = 57  ext = 7 }
+    si (s == 1) { retornar tb_op_inm(c, ext, 0, __cargar64(e + 8)) }
+    sea k = tc_var(g, __cargar64(e + 8))
+    si (s == 2) { retornar tb_rr(c, rm, 0, tc_hogar(g, k)) }
+    retornar tc_mem(c, 1, rm + 2, 0 - 1, 0, 5, tc_casilla(g, k))
+}
+
+// op de dos bytes (0F xx) reg, reg
+funcion tc_rr_op2(c, op1, op2, dst, src) {
+    tb_rex(c, dst, src)
+    e3(c, op1, op2, 192 + __y_bits(dst, 7) * 8 + __y_bits(src, 7))
+    retornar 0
+}
+
+// rax ← rax op rcx
+funcion tc_alu_rcx(c, op) {
+    si (op == 1) { e3(c, 72, 1, 200) }
+    si (op == 2) { e3(c, 72, 41, 200) }
+    si (op == 3) { e4(c, 72, 15, 175, 193) }
+    si (op == 6) { e3(c, 72, 33, 200) }
+    si (op == 7) { e3(c, 72, 9, 200) }
+    si (op == 8) { e3(c, 72, 49, 200) }
+    si (op == 20) { e3(c, 72, 57, 200) }
+    retornar 0
+}
+
+// rax ← izq op der (op: 1 2 3 6 7 8 o 20 = solo comparar)
+funcion tc_binaria(g, op, izq, der) {
+    sea c = __cargar64(g)
+    si (tc_simple(g, der) != 0) {
+        tc_expr(g, izq)
+        retornar tc_alu(g, op, der)
+    }
+    si (tc_simple(g, izq) != 0) {
+        tc_expr(g, der)
+        si (op == 1 o op == 3 o op == 6 o op == 7 o op == 8) { retornar tc_alu(g, op, izq) }
+        tb_mov(c, 1, 0)                                              // mov rcx, rax
+        tc_cargar_simple(g, 0, izq)
+        retornar tc_alu_rcx(c, op)
+    }
+    tc_expr(g, izq)
+    tb_empujar(c, 0)
+    tc_expr(g, der)
+    tb_mov(c, 1, 0)
+    tb_sacar(c, 0)
+    retornar tc_alu_rcx(c, op)
+}
+
+funcion tc_potencia2(v) {
+    si (v <= 1) { retornar 0 }
+    sea k = 0
+    mientras (__desplazar_izq(1, k) < v y k < 62) { k = k + 1 }
+    si (__desplazar_izq(1, k) == v) { retornar k }
+    retornar 0
+}
+
+funcion tc_desplazar_inm(c, ext, k) {
+    e4(c, 72, 193, 192 + ext * 8, __y_bits(k, 63))
+    retornar 0
+}
+
+funcion tc_division(g, op, izq, der) {
+    sea c = __cargar64(g)
+    si (__cargar64(der) == 1) {
+        sea k = tc_potencia2(__cargar64(der + 8))
+        si (k > 0 y k <= 30) {
+            tc_expr(g, izq)
+            tb_mov(c, 1, 0)                                          // rcx = x
+            tc_desplazar_inm(c, 7, 63)                               // sar rax, 63
+            tc_desplazar_inm(c, 5, 64 - k)                           // shr rax, 64 - k (sesgo)
+            si (op == 4) {
+                e3(c, 72, 1, 200)                                    // add rax, rcx
+                retornar tc_desplazar_inm(c, 7, k)                   // sar rax, k
+            }
+            tb_mov(c, 2, 0)                                          // rdx = sesgo
+            e3(c, 72, 1, 200)                                        // add rax, rcx
+            tb_op_inm(c, 4, 0, __desplazar_izq(1, k) - 1)            // and rax, 2^k - 1
+            e3(c, 72, 41, 208)                                       // sub rax, rdx
+            retornar 0
+        }
+    }
+    si (tc_simple(g, der) != 0) {
+        tc_expr(g, izq)
+        tc_cargar_simple(g, 1, der)
+    } sino si (tc_simple(g, izq) != 0) {
+        tc_expr(g, der)
+        tb_mov(c, 1, 0)
+        tc_cargar_simple(g, 0, izq)
+    } sino {
+        tc_expr(g, izq)
+        tb_empujar(c, 0)
+        tc_expr(g, der)
+        tb_mov(c, 1, 0)
+        tb_sacar(c, 0)
+    }
+    e5(c, 72, 153, 72, 247, 249)                                     // cqo; idiv rcx
+    si (op == 5) { tb_mov(c, 0, 2) }
+    retornar 0
+}
+
+funcion tc_expr(g, e) {
+    sea c = __cargar64(g)
+    sea t = __cargar64(e)
+    si (t == 1) { retornar tb_inmediato(c, 0, __cargar64(e + 8)) }
+    si (t == 2) { retornar tc_cargar_var(g, 0, tc_var(g, __cargar64(e + 8))) }
+    si (t == 4) {
+        tc_expr(g, __cargar64(e + 8))
+        e3(c, 72, 247, 216)                                          // neg rax
+        retornar 0
+    }
+    si (t == 7) { retornar op_direccion(c, 1, literal(c, __cargar64(e + 8))) }
+    si (t == 10) {
+        tc_comparar(g, e)
+        e3(c, 15, 144 + __cargar64(e + 8), 192)                      // setcc al
+        retornar e4(c, 72, 15, 182, 192)                             // movzx rax, al
+    }
+    si (t == 51) {
+        tc_expr(g, __cargar64(e + 8))
+        e3(c, 72, 133, 192)                                          // test rax, rax
+        e3(c, 15, 148, 192)                                          // sete al
+        retornar e4(c, 72, 15, 182, 192)
+    }
+    si (t == 11 o t == 12) {
+        sea no_ = nueva_etiqueta(c)
+        sea fin = nueva_etiqueta(c)
+        tc_cond(g, e, no_, 0)
+        e1(c, 184)  e32(c, 1)                                        // mov eax, 1
+        tc_saltar(c, fin)
+        definir_etiqueta(c, no_)
+        e2(c, 49, 192)
+        retornar definir_etiqueta(c, fin)
+    }
+    si (t == 3) {
+        sea op = __cargar64(e + 8)
+        sea izq = __cargar64(e + 16)
+        sea der = __cargar64(e + 24)
+        si (op == 4 o op == 5) { retornar tc_division(g, op, izq, der) }
+        si (op == 3 y __cargar64(der) == 1 y tc_potencia2(__cargar64(der + 8)) > 0) {
+            tc_expr(g, izq)
+            retornar tc_desplazar_inm(c, 4, tc_potencia2(__cargar64(der + 8)))
+        }
+        retornar tc_binaria(g, op, izq, der)
+    }
+    retornar tc_llamada(g, e)
+}
+
+// Dirección de un acceso a memoria: emite lo necesario y devuelve el
+// registro base (el desplazamiento queda en g + 72).
+funcion tc_direccion(g, a) {
+    __guardar64(g + 72, 0)
+    __guardar64(g + 88, 0 - 1)
+    si (__cargar64(a) == 2 y tc_simple(g, a) == 2) { retornar tc_hogar(g, tc_var(g, __cargar64(a + 8))) }
+    si (__cargar64(a) == 3 y __cargar64(a + 8) == 1 y tc_simple(g, __cargar64(a + 16)) == 2 y tc_simple(g, __cargar64(a + 24)) == 2) {
+        // base + índice, los dos en registros: [b + i]
+        __guardar64(g + 88, tc_hogar(g, tc_var(g, __cargar64(__cargar64(a + 24) + 8))))
+        retornar tc_hogar(g, tc_var(g, __cargar64(__cargar64(a + 16) + 8)))
+    }
+    si (__cargar64(a) == 3 y (__cargar64(a + 8) == 1 o __cargar64(a + 8) == 2) y tc_literal32(__cargar64(a + 24))) {
+        sea d = __cargar64(__cargar64(a + 24) + 8)
+        si (__cargar64(a + 8) == 2) { d = 0 - d }
+        sea base = __cargar64(a + 16)
+        si (tc_simple(g, base) == 2) {
+            __guardar64(g + 72, d)
+            retornar tc_hogar(g, tc_var(g, __cargar64(base + 8)))
+        }
+        tc_expr(g, base)                                             // (puede usar g + 72 y 88)
+        __guardar64(g + 72, d)
+        __guardar64(g + 88, 0 - 1)
+        retornar 0
+    }
+    tc_expr(g, a)
+    __guardar64(g + 72, 0)
+    __guardar64(g + 88, 0 - 1)
+    retornar 0
+}
+
+// ¿tc_direccion no emite código para a? (registros y literales)
+funcion tc_direccion_libre(g, a) {
+    si (__cargar64(a) == 2) { retornar tc_simple(g, a) == 2 }
+    si (__cargar64(a) != 3 o tc_simple(g, __cargar64(a + 16)) != 2) { retornar 0 }
+    si (__cargar64(a + 8) == 1 y tc_simple(g, __cargar64(a + 24)) == 2) { retornar 1 }
+    retornar (__cargar64(a + 8) == 1 o __cargar64(a + 8) == 2) y tc_literal32(__cargar64(a + 24))
+}
+
+// op reg, [base + índice (g + 88) + d (g + 72)]
+funcion tc_mem_dir(g, w, op1, op2, reg, base) {
+    sea c = __cargar64(g)
+    sea idx = __cargar64(g + 88)
+    sea d = __cargar64(g + 72)
+    si (idx < 0) { retornar tc_mem(c, w, op1, op2, reg, base, d) }
+    sea rex = 64
+    si (w) { rex = rex + 8 }
+    si (reg >= 8) { rex = rex + 4 }
+    si (idx >= 8) { rex = rex + 2 }
+    si (base >= 8) { rex = rex + 1 }
+    si (rex != 64) { e1(c, rex) }
+    e1(c, op1)
+    si (op2 >= 0) { e1(c, op2) }
+    sea r = __y_bits(reg, 7)
+    sea sib = __y_bits(idx, 7) * 8 + __y_bits(base, 7)
+    si (d == 0 y __y_bits(base, 7) != 5) {
+        e2(c, r * 8 + 4, sib)
+    } sino si (d >= 0 - 128 y d <= 127) {
+        e3(c, 64 + r * 8 + 4, sib, __y_bits(d, 255))
+    } sino {
+        e2(c, 128 + r * 8 + 4, sib)
+        e32(c, d)
+    }
+    retornar 0
+}
+
+// ¿La dirección es variable (+/- literal)? (no cambia al calcular otra cosa)
+funcion tc_direccion_fija(g, a) {
+    si (__cargar64(a) == 2) { retornar 1 }
+    retornar __cargar64(a) == 3 y (__cargar64(a + 8) == 1 o __cargar64(a + 8) == 2) y tc_literal32(__cargar64(a + 24)) y __cargar64(__cargar64(a + 16)) == 2
+}
+
+// __guardar64 / __guardar8 (ancho 8 o 1)
+funcion tc_guardar(g, ancho, a, v) {
+    sea c = __cargar64(g)
+    sea s = tc_simple(g, v)
+    sea base = 0
+    sea fuente = 0
+    si (s != 0 y tc_sin_llamadas(a)) {
+        base = tc_direccion(g, a)
+        si (s == 1) {
+            si (ancho == 8) {
+                tc_mem_dir(g, 1, 199, 0 - 1, 0, base)
+                e32(c, __cargar64(v + 8))
+            } sino {
+                tc_mem_dir(g, 0, 198, 0 - 1, 0, base)
+                e1(c, __y_bits(__cargar64(v + 8), 255))
+            }
+            retornar 0
+        }
+        fuente = 1
+        si (s == 2 y ancho == 8) { fuente = tc_hogar(g, tc_var(g, __cargar64(v + 8))) } sino { tc_cargar_simple(g, 1, v) }
+    } sino si (tc_direccion_libre(g, a)) {
+        tc_expr(g, v)
+        base = tc_direccion(g, a)                                    // (sin código)
+        fuente = 0
+    } sino si (tc_direccion_fija(g, a)) {
+        tc_expr(g, v)
+        __guardar64(g + 88, 0 - 1)
+        sea b = a
+        si (__cargar64(a) == 3) { b = __cargar64(a + 16) }
+        si (tc_simple(g, b) == 2) {
+            base = tc_direccion(g, a)
+        } sino {
+            tc_cargar_var(g, 2, tc_var(g, __cargar64(b + 8)))       // rdx = base
+            base = 2
+            __guardar64(g + 72, 0)
+            si (__cargar64(a) == 3) {
+                __guardar64(g + 72, __cargar64(__cargar64(a + 24) + 8))
+                si (__cargar64(a + 8) == 2) { __guardar64(g + 72, 0 - __cargar64(g + 72)) }
+            }
+        }
+        fuente = 0
+    } sino {
+        tc_expr(g, a)
+        tb_empujar(c, 0)
+        tc_expr(g, v)
+        tb_sacar(c, 2)
+        base = 2
+        __guardar64(g + 72, 0)
+        __guardar64(g + 88, 0 - 1)
+        fuente = 0
+    }
+    si (ancho == 8) { retornar tc_mem_dir(g, 1, 137, 0 - 1, fuente, base) }
+    retornar tc_mem_dir(g, 0, 136, 0 - 1, fuente, base)             // mov [m], al / cl
+}
+
+// Empuja el valor de e (argumento de una llamada).
+funcion tc_empujar_valor(g, e) {
+    sea c = __cargar64(g)
+    sea s = tc_simple(g, e)
+    si (s == 1) {
+        e1(c, 104)                                                   // push imm32
+        retornar e32(c, __cargar64(e + 8))
+    }
+    si (s == 2) { retornar tb_empujar(c, tc_hogar(g, tc_var(g, __cargar64(e + 8)))) }
+    si (s == 3) { retornar tc_mem(c, 0, 255, 0 - 1, 6, 5, tc_casilla(g, tc_var(g, __cargar64(e + 8)))) }   // push [rbp + d]
+    tc_expr(g, e)
+    retornar tb_empujar(c, 0)
+}
+
+funcion tc_llamada(g, e) {
+    sea c = __cargar64(g)
+    sea nombre = __cargar64(e + 8)
+    sea args = __cargar64(e + 16)
+    sea a0 = 0
+    sea a1 = 0
+    si (vec_largo(args) > 0) { a0 = vec_obtener(args, 0) }
+    si (vec_largo(args) > 1) { a1 = vec_obtener(args, 1) }
+    sea directa = tc_global_directa(nombre, args)
+    si (directa == 1) { retornar op_cargar_global(c, __cargar64(a0 + 8) * 8) }
+    si (directa == 2) {
+        tc_expr(g, a1)
+        op_guardar_global(c, __cargar64(a0 + 8) * 8)
+        retornar e2(c, 49, 192)                                      // xor eax, eax
+    }
+    sea k = tc_intrinseca(nombre)
+    si (k >= 0) {
+        si (str_igual(nombre, "__cargar64") o str_igual(nombre, "__cargar8") o str_igual(nombre, "dyn_dato") o str_igual(nombre, "str_datos") o str_igual(nombre, "vec_largo") o str_igual(nombre, "str_largo")) {
+            sea extra = 0
+            si (str_igual(nombre, "dyn_dato")) { extra = 8 }
+            si (str_igual(nombre, "str_datos")) { extra = 16 }
+            sea base = tc_direccion(g, a0)
+            __guardar64(g + 72, __cargar64(g + 72) + extra)
+            si (str_igual(nombre, "__cargar8")) { retornar tc_mem_dir(g, 1, 15, 182, 0, base) }   // movzx rax, byte
+            retornar tc_mem_dir(g, 1, 139, 0 - 1, 0, base)
+        }
+        si (str_igual(nombre, "__y_bits")) { retornar tc_binaria(g, 6, a0, a1) }
+        si (str_igual(nombre, "__o_bits")) { retornar tc_binaria(g, 7, a0, a1) }
+        si (str_igual(nombre, "__xo_bits")) { retornar tc_binaria(g, 8, a0, a1) }
+        si (str_igual(nombre, "__desplazar_izq") o str_igual(nombre, "__desplazar_der") o str_igual(nombre, "__desplazar_aritmetico")) {
+            sea ext = 4
+            si (str_igual(nombre, "__desplazar_der")) { ext = 5 }
+            si (str_igual(nombre, "__desplazar_aritmetico")) { ext = 7 }
+            si (tc_literal(a1)) {
+                tc_expr(g, a0)
+                retornar tc_desplazar_inm(c, ext, __cargar64(a1 + 8))
+            }
+            si (tc_simple(g, a1) != 0) {
+                tc_expr(g, a0)
+                tc_cargar_simple(g, 1, a1)
+            } sino si (tc_simple(g, a0) != 0) {
+                tc_expr(g, a1)
+                tb_mov(c, 1, 0)
+                tc_cargar_simple(g, 0, a0)
+            } sino {
+                tc_expr(g, a0)
+                tb_empujar(c, 0)
+                tc_expr(g, a1)
+                tb_mov(c, 1, 0)
+                tb_sacar(c, 0)
+            }
+            retornar e3(c, 72, 211, 192 + ext * 8)                   // shl/shr/sar rax, cl
+        }
+        si (str_igual(nombre, "__globales")) { retornar op_direccion(c, 2, 0) }
+        si (str_igual(nombre, "__pila")) { retornar tb_mov(c, 0, 4) }
+        si (str_igual(nombre, "dyn_valor_entero")) {
+            tc_expr(g, a0)
+            retornar e3(c, 72, 209, 248)                             // sar rax, 1
+        }
+        si (str_igual(nombre, "dyn_entero")) {
+            tc_expr(g, a0)
+            retornar e5(c, 72, 141, 68, 0, 1)                        // lea rax, [rax+rax+1]
+        }
+        si (str_igual(nombre, "dyn_tipo")) {
+            tc_expr(g, a0)
+            retornar x64_dyn_tipo(c)
+        }
+        si (str_igual(nombre, "__ctz")) {
+            tc_expr(g, a0)
+            retornar x64_ctz(c)
+        }
+        si (str_igual(nombre, "__guardar64")) { retornar tc_guardar(g, 8, a0, a1) }
+        si (str_igual(nombre, "__guardar8")) { retornar tc_guardar(g, 1, a0, a1) }
+        si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) {
+            tc_expr(g, a0)
+            tb_empujar(c, 0)
+            tc_expr(g, a1)
+            tb_empujar(c, 0)
+            tc_expr(g, vec_obtener(args, 2))
+            tb_mov(c, 1, 0)                                          // rcx = cuántos
+            tb_sacar(c, 0)                                           // rax = origen / valor
+            tb_sacar(c, 2)                                           // rdx = destino
+            e2(c, 86, 87)                                            // push rsi; push rdi
+            e3(c, 72, 137, 215)                                      // mov rdi, rdx
+            si (str_igual(nombre, "__llenar64")) {
+                e3(c, 243, 72, 171)                                  // rep stosq
+            } sino {
+                e3(c, 72, 137, 198)                                  // mov rsi, rax
+                e2(c, 243, 164)                                      // rep movsb
+            }
+            e2(c, 95, 94)                                            // pop rdi; pop rsi
+            retornar e2(c, 49, 192)                                  // xor eax, eax
+        }
+        // __reservar_rapido y similares: pisan rcx, rdx y r8-r11.
+        sea fijo = tc_literal(a0) y __cargar64(a0 + 8) >= 1 y __cargar64(a0 + 8) <= 120
+        si (fijo == 0) { tc_expr(g, a0) }
+        tc_guardar_hogares(g, 1)
+        si (fijo) {
+            x64_reservar_fijo(c, str_igual(nombre, "__reservar_datos_rapido"), str_igual(nombre, "__reservar_rapido") == 0, __cargar64(a0 + 8))
+        } sino {
+            x64_reservar_rapido(c, str_igual(nombre, "__reservar_datos_rapido"), str_igual(nombre, "__reservar_rapido") == 0)
+        }
+        retornar tc_recargar_hogares(g, 1)
+    }
+    // Llamada común: argumentos en la pila, hogares a sus casillas.
+    sea f = buscar_funcion(c, nombre)
+    sea i = 0
+    mientras (i < vec_largo(args)) {
+        tc_empujar_valor(g, vec_obtener(args, i))
+        i = i + 1
+    }
+    tc_guardar_hogares(g, 0)
+    referenciar(c, f)
+    op_llamar(c, __cargar64(f + 8))
+    si (vec_largo(args) > 0) {
+        e3(c, 72, 129, 196)                                          // add rsp, 8n
+        e32(c, vec_largo(args) * 8)
+    }
+    retornar tc_recargar_hogares(g, 0)
+}
+
+// Salta a "etiqueta" si e vale "salta" (1 verdadero, 0 falso).
+// Compara (banderas) los lados de e (nodo 10).
+funcion tc_comparar(g, e) {
+    sea c = __cargar64(g)
+    sea cc = __cargar64(e + 8)
+        sea izq = __cargar64(e + 16)
+        sea der = __cargar64(e + 24)
+        sea ti = tc_simple(g, izq)
+        sea sd = tc_simple(g, der)
+        sea cero = sd == 1 y __cargar64(der + 8) == 0
+        si (cero y (cc == 4 o cc == 5) y __cargar64(izq) == 6 y str_igual(__cargar64(izq + 8), "__y_bits") y tc_literal32(vec_obtener(__cargar64(izq + 16), 1))) {
+            // __y_bits(x, k) ==/!= 0: test x, k
+            sea a = vec_obtener(__cargar64(izq + 16), 0)
+            sea r = 0
+            si (tc_simple(g, a) == 2) { r = tc_hogar(g, tc_var(g, __cargar64(a + 8))) } sino { tc_expr(g, a) }
+            tb_rex(c, 0, r)
+            e2(c, 247, 192 + __y_bits(r, 7))                         // test r, imm32
+            retornar e32(c, __cargar64(vec_obtener(__cargar64(izq + 16), 1) + 8))
+        }
+        si (ti == 2 y sd == 1) {
+            sea h = tc_hogar(g, tc_var(g, __cargar64(izq + 8)))
+            si (cero) { tb_rr(c, 133, h, h) } sino { tb_op_inm(c, 7, h, __cargar64(der + 8)) }
+        } sino si (ti == 2 y sd == 2) {
+            tb_rr(c, 57, tc_hogar(g, tc_var(g, __cargar64(izq + 8))), tc_hogar(g, tc_var(g, __cargar64(der + 8))))
+        } sino si (ti == 2 y sd == 3) {
+            tc_mem(c, 1, 59, 0 - 1, tc_hogar(g, tc_var(g, __cargar64(izq + 8))), 5, tc_casilla(g, tc_var(g, __cargar64(der + 8))))
+        } sino si (cero) {
+            tc_expr(g, izq)
+            e3(c, 72, 133, 192)                                      // test rax, rax
+        } sino {
+            tc_binaria(g, 20, izq, der)
+        }
+    retornar 0
+}
+
+funcion tc_cond(g, e, etiqueta, salta) {
+    sea c = __cargar64(g)
+    sea t = __cargar64(e)
+    si (t == 51) { retornar tc_cond(g, __cargar64(e + 8), etiqueta, 1 - salta) }
+    si (t != 10 y t != 11 y t != 12 y t != 13) {
+        tc_expr(g, e)
+        e3(c, 72, 133, 192)                                          // test rax, rax
+        si (salta) { retornar tb_jcc(c, 5, etiqueta) }
+        retornar tb_jcc(c, 4, etiqueta)
+    }
+    si (t == 10) {
+        sea cc = __cargar64(e + 8)
+        tc_comparar(g, e)
+        si (salta) { retornar tb_jcc(c, cc, etiqueta) }
+        retornar tb_jcc(c, __xo_bits(cc, 1), etiqueta)
+    }
+    si (t == 13) { retornar tc_cond(g, __cargar64(e + 16), etiqueta, 1 - salta) }
+    sea y_ = t == 11
+    // "a y b" salta si falso: si a es falso o b es falso. "a o b" salta si
+    // verdadero: si a o b. Los otros casos necesitan una etiqueta de paso.
+    si ((y_ y salta == 0) o (y_ == 0 y salta == 1)) {
+        tc_cond(g, __cargar64(e + 16), etiqueta, salta)
+        retornar tc_cond(g, __cargar64(e + 24), etiqueta, salta)
+    }
+    sea paso = nueva_etiqueta(c)
+    tc_cond(g, __cargar64(e + 16), paso, 1 - salta)
+    tc_cond(g, __cargar64(e + 24), etiqueta, salta)
+    definir_etiqueta(c, paso)
+    retornar 0
+}
+
+// x = __y_bits(x, s) / __o_bits / __xo_bits / desplazamientos con literal,
+// x = __cargar64(dirección), x = simple: directo en el registro h.
+funcion tc_asignar_directo(g, h, s, e) {
+    sea c = __cargar64(g)
+    sea t = __cargar64(e)
+    sea nombre = __cargar64(s + 8)
+    si (t == 1 o t == 2) {
+        tc_cargar_simple(g, h, e)
+        retornar 1
+    }
+    si (t != 6) { retornar 0 }
+    sea f = __cargar64(e + 8)
+    sea args = __cargar64(e + 16)
+    si (str_igual(f, "__cargar64") y vec_largo(args) == 1) {
+        sea base = tc_direccion(g, vec_obtener(args, 0))
+        tc_mem_dir(g, 1, 139, 0 - 1, h, base)
+        retornar 1
+    }
+    si (vec_largo(args) != 2) { retornar 0 }
+    sea a0 = vec_obtener(args, 0)
+    sea a1 = vec_obtener(args, 1)
+    si (__cargar64(a0) != 2 o str_igual(__cargar64(a0 + 8), nombre) == 0) { retornar 0 }
+    sea ext = 0 - 1
+    si (str_igual(f, "__desplazar_izq")) { ext = 4 }
+    si (str_igual(f, "__desplazar_der")) { ext = 5 }
+    si (str_igual(f, "__desplazar_aritmetico")) { ext = 7 }
+    si (ext >= 0) {
+        si (tc_literal(a1) == 0) { retornar 0 }
+        tb_rex(c, 0, h)
+        e3(c, 193, 192 + ext * 8 + __y_bits(h, 7), __y_bits(__cargar64(a1 + 8), 63))
+        retornar 1
+    }
+    sea rm = 0
+    sea op = 0
+    si (str_igual(f, "__y_bits")) { rm = 33  op = 4 }
+    si (str_igual(f, "__o_bits")) { rm = 9  op = 1 }
+    si (str_igual(f, "__xo_bits")) { rm = 49  op = 6 }
+    si (rm == 0) { retornar 0 }
+    sea sa = tc_simple(g, a1)
+    si (sa == 1) {
+        tb_op_inm(c, op, h, __cargar64(a1 + 8))
+        retornar 1
+    }
+    si (sa == 2) {
+        tb_rr(c, rm, h, tc_hogar(g, tc_var(g, __cargar64(a1 + 8))))
+        retornar 1
+    }
+    si (sa == 3) {
+        tc_mem(c, 1, rm + 2, 0 - 1, h, 5, tc_casilla(g, tc_var(g, __cargar64(a1 + 8))))
+        retornar 1
+    }
+    retornar 0
+}
+
+funcion tc_bloque(g, v) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        tc_sentencia(g, vec_obtener(v, i))
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tc_sentencia(g, s) {
+    sea c = __cargar64(g)
+    sea t = __cargar64(s)
+    si (t == 20 o t == 21) {
+        sea k = tc_var(g, __cargar64(s + 8))
+        sea e = __cargar64(s + 16)
+        sea h = tc_hogar(g, k)
+        // x = x ± simple: en el mismo registro
+        si (h >= 0 y __cargar64(e) == 3 y (__cargar64(e + 8) == 1 o __cargar64(e + 8) == 2) y __cargar64(__cargar64(e + 16)) == 2 y str_igual(__cargar64(__cargar64(e + 16) + 8), __cargar64(s + 8))) {
+            sea der = __cargar64(e + 24)
+            sea sd = tc_simple(g, der)
+            sea suma = __cargar64(e + 8) == 1
+            si (sd == 1) {
+                si (suma) { retornar tb_op_inm(c, 0, h, __cargar64(der + 8)) }
+                retornar tb_op_inm(c, 5, h, __cargar64(der + 8))
+            }
+            si (sd == 2) {
+                si (suma) { retornar tb_rr(c, 1, h, tc_hogar(g, tc_var(g, __cargar64(der + 8)))) }
+                retornar tb_rr(c, 41, h, tc_hogar(g, tc_var(g, __cargar64(der + 8))))
+            }
+        }
+        si (h >= 0 y tc_asignar_directo(g, h, s, e)) { retornar 0 }
+        tc_expr(g, e)
+        retornar tc_guardar_var(g, k, 0)
+    }
+    si (t == 22) {
+        sea sino_ = nueva_etiqueta(c)
+        tc_cond(g, __cargar64(s + 8), sino_, 0)
+        tc_bloque(g, __cargar64(s + 16))
+        si (__cargar64(s + 24) != 0) {
+            sea fin = nueva_etiqueta(c)
+            tc_saltar(c, fin)
+            definir_etiqueta(c, sino_)
+            tc_bloque(g, __cargar64(s + 24))
+            retornar definir_etiqueta(c, fin)
+        }
+        retornar definir_etiqueta(c, sino_)
+    }
+    si (t == 23) {
+        sea arriba = nueva_etiqueta(c)
+        sea prueba = nueva_etiqueta(c)
+        sea fin = nueva_etiqueta(c)
+        tc_saltar(c, prueba)
+        tb_alinear(c)
+        definir_etiqueta(c, arriba)
+        sea b = mem_reservar(16)
+        __guardar64(b, prueba)
+        __guardar64(b + 8, fin)
+        vec_agregar(__cargar64(g + 48), b)
+        tc_bloque(g, __cargar64(s + 16))
+        __guardar64(__cargar64(g + 48), vec_largo(__cargar64(g + 48)) - 1)
+        definir_etiqueta(c, prueba)
+        tc_cond(g, __cargar64(s + 8), arriba, 1)
+        retornar definir_etiqueta(c, fin)
+    }
+    si (t == 24) {
+        tc_expr(g, __cargar64(s + 8))
+        retornar tc_saltar(c, __cargar64(g + 40))
+    }
+    si (t == 25 o t == 26) {
+        sea bucles = __cargar64(g + 48)
+        sea b = vec_obtener(bucles, vec_largo(bucles) - 1)
+        si (t == 25) { retornar tc_saltar(c, __cargar64(b + 8)) }
+        retornar tc_saltar(c, __cargar64(b))
+    }
+    retornar tc_expr(g, __cargar64(s + 8))
+}
+
+funcion tc_emitir(g, f, cuerpo) {
+    sea c = __cargar64(g)
+    sea saltar = saltar_por_encima(c)
+    tb_alinear(c)
+    definir_etiqueta(c, __cargar64(f + 8))
+    __guardar64(g + 40, nueva_etiqueta(c))
+    e4(c, 85, 72, 137, 229)                                          // push rbp; mov rbp, rsp
+    sea marco = __cargar64(g + 80) * 8
+    si (__y_bits(marco, 15) != 0) { marco = marco + 8 }
+    si (marco > 0) {
+        e3(c, 72, 129, 236)                                          // sub rsp, marco
+        e32(c, marco)
+    }
+    sea k = 0
+    mientras (k < __cargar64(g + 56)) {                              // parámetros a sus hogares
+        si (tc_hogar(g, k) >= 0) { tc_mem(c, 1, 139, 0 - 1, tc_hogar(g, k), 5, tc_casilla(g, k)) }
+        k = k + 1
+    }
+    tc_bloque(g, cuerpo)
+    e2(c, 49, 192)                                                   // xor eax, eax
+    definir_etiqueta(c, __cargar64(g + 40))
+    e3(c, 72, 137, 236)                                              // mov rsp, rbp
+    e2(c, 93, 195)                                                   // pop rbp; ret
+    definir_etiqueta(c, saltar)
+    retornar 0
+}
+
+funcion escribir_error_tc(nombre) {
+    sys_escribir(2, str_datos(nombre), str_largo(nombre))
+    sys_escribir(2, str_datos("\n"), 1)
+    retornar 0
+}

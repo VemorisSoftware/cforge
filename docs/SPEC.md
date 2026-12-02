@@ -132,6 +132,17 @@ puede ser grande, la aritmética sigue comprobando la etiqueta y el
 desborde en línea (sin llamar al runtime). `decimal` / `numero` solo
 los verifica `cforge check`.
 
+**Runtime con registros (6.0.7, x86-64):** las funciones del dialecto
+nativo (runtime, compilador y bibliotecas del lenguaje) cuyo cuerpo solo usa
+enteros, textos literales, `__cargar*`/`__guardar*`, operaciones de bits,
+`__reservar_*_rapido` y llamadas a otras funciones se compilan con hasta 7
+variables en registros (`rsi`, `rdi`, `r12`, `r8`-`r11`), accesos
+`[registro + k]` y comparar-y-saltar. La convención no cambia: antes de cada
+llamada las variables vuelven a su casilla del marco (el recolector las ve
+en la pila). Lo demás (llamadas al sistema, decimales, funciones internas
+sin soporte) se compila como siempre. `CFORGE_TURBO=0` lo desactiva y
+`CFORGE_TC_INFORME=1` lista al compilar las funciones que quedan fuera.
+
 **Funciones `i64` con registros (6.0, x86-64):** una función cuyos
 parámetros y resultado son todos `i64`, y cuyo cuerpo solo usa enteros
 (`+ - * %`, comparaciones, `y/o/no`, `si/sino/mientras/romper/continuar`,

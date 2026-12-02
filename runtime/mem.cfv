@@ -256,9 +256,15 @@ funcion mem_copiar(destino, origen, bytes) {
 
 funcion mem_copiar_lento(destino, origen, bytes) {
     sea i = 0
-    mientras (i + 8 <= bytes) {
-        __guardar64(destino + i, __cargar64(origen + i))
-        i = i + 8
+    si (bytes >= 8) {
+        // de a 8 bytes; los últimos 8 (leídos antes de escribir) cubren el resto
+        sea cola = __cargar64(origen + bytes - 8)
+        mientras (i + 8 <= bytes) {
+            __guardar64(destino + i, __cargar64(origen + i))
+            i = i + 8
+        }
+        __guardar64(destino + bytes - 8, cola)
+        retornar destino
     }
     mientras (i < bytes) {
         __guardar8(destino + i, __cargar8(origen + i))
@@ -324,6 +330,8 @@ funcion mem_abrir() {
 // Sin hilos de tarea() (casilla 34 vacía: se anota antes de crear el
 // primero) no hace falta el cerrojo.
 funcion mem_reservar(bytes) {
+    sea r = __reservar_rapido(bytes)
+    si (r != 0) { retornar r }
     si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, 0) }
     mem_cerrar()
     sea p = mem_reservar_sin_cerrojo(bytes)
@@ -442,6 +450,34 @@ funcion gc_marcar_inicio(bloque) {
     sea b = __cargar64(r + 16) + __desplazar_der(k, 3)
     __guardar8(b, __o_bits(__cargar8(b), __desplazar_izq(1, __y_bits(k, 7))))
     retornar 0
+}
+
+// __ctz sin instrucción propia (RISC-V, WebAssembly): búsqueda binaria.
+funcion mem_ctz_lento(x) {
+    si (x == 0) { retornar 64 }
+    sea n = 0
+    si (__y_bits(x, 4294967295) == 0) {
+        n = n + 32
+        x = __desplazar_der(x, 32)
+    }
+    si (__y_bits(x, 65535) == 0) {
+        n = n + 16
+        x = __desplazar_der(x, 16)
+    }
+    si (__y_bits(x, 255) == 0) {
+        n = n + 8
+        x = __desplazar_der(x, 8)
+    }
+    si (__y_bits(x, 15) == 0) {
+        n = n + 4
+        x = __desplazar_der(x, 4)
+    }
+    si (__y_bits(x, 3) == 0) {
+        n = n + 2
+        x = __desplazar_der(x, 2)
+    }
+    si (__y_bits(x, 1) == 0) { n = n + 1 }
+    retornar n
 }
 
 funcion gc_bit(mapa, k) { retornar __y_bits(__cargar8(mapa + k / 8), __desplazar_izq(1, k % 8)) != 0 }
@@ -692,21 +728,20 @@ funcion gc_recolectar(gc) {
             sea muertos = __y_bits(ini, 0 - 1 - __cargar64(marcas + w * 8))
             si (muertos != 0) {
                 __guardar64(iniciales + w * 8, __y_bits(ini, __cargar64(marcas + w * 8)))
-                sea p = inicio + w * 1024
+                sea base = inicio + w * 1024
                 mientras (muertos != 0) {
-                    si (__y_bits(muertos, 1) != 0) {
-                        sea cabecera = __cargar64(p)
-                        si (cabecera >= 0 y cabecera < 128) {
-                            cabecera = __y_bits(cabecera, 31)
-                            sea lista = libres + cabecera * 8
-                            __guardar64(p + 8, __cargar64(lista))
-                            __guardar64(lista, p + 8)
-                            __guardar64(p, cabecera + 128)
-                            liberados = liberados + __desplazar_izq(16, cabecera)
-                        }
+                    // directo al próximo bloque muerto
+                    sea p = base + __ctz(muertos) * 16
+                    muertos = __y_bits(muertos, muertos - 1)
+                    sea cabecera = __cargar64(p)
+                    si (cabecera >= 0 y cabecera < 128) {
+                        cabecera = __y_bits(cabecera, 31)
+                        sea lista = libres + cabecera * 8
+                        __guardar64(p + 8, __cargar64(lista))
+                        __guardar64(lista, p + 8)
+                        __guardar64(p, cabecera + 128)
+                        liberados = liberados + __desplazar_izq(16, cabecera)
                     }
-                    muertos = __desplazar_der(muertos, 1)
-                    p = p + 16
                 }
             }
             w = w + 1
