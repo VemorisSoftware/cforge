@@ -2,6 +2,23 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.7 beta — 2026-12-02
+
+Séptima versión preliminar de la 6.0 (paso 1 del plan: runtime y llamadas
+más rápidos). La versión estable sigue siendo la 5.1.0.
+
+- El runtime y el compilador se compilan con registros (x86-64): las
+  funciones del dialecto nativo guardan sus variables en registros, leen y
+  escriben memoria con una sola instrucción y comparan y saltan de una vez.
+  Lo que no cabe se compila como antes.
+- Listas literales cortas (`[a, b]`) y lecturas `lista[k]` con `k` literal
+  en línea, sin llamadas.
+- El recolector salta directo a cada bloque libre (`__ctz`; `rbit`/`clz` en
+  ARM64).
+- Reservas de tamaño fijo sin calcular la clase; copias cortas de a 8 bytes.
+- Árboles ~725 → ~600 ms y textos ~200 → ~125 ms en la máquina de pruebas
+  (la mitad de instrucciones en árboles); C++ y Rust siguen adelante.
+
 ## 6.0.6 beta — 2026-12-01
 
 Sexta versión preliminar de la 6.0 (velocidad del runtime). La versión

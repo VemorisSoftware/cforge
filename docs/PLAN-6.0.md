@@ -27,6 +27,10 @@ Desde la 6.0 (decisión del 1 de diciembre): un valor decimal queda decimal
    turbo a funciones en modo crudo: `__cargar*`/`__guardar*`, operaciones de
    bits, llamadas entre funciones del runtime y aritmética sin vigilancia.
    Meta: árboles, mapas y textos a la par de C++.
+   *6.0.7:* hecho en x86-64 (registros, listas literales e índices literales
+   en línea, barrido con `__ctz`). Árboles y textos bajan ~20-40 %, pero
+   siguen a 2,5 veces de C++: el resto es el tamaño de los nodos (64 bytes
+   por lista de 2) y el recolector.
 2. **Decimales IEEE** (decisión de arriba). Meta: nbody, spectral, mandel y
    fannkuch a la par de C++.
 3. **`.dll` y `.dylib`** con `#[Exportar]` (la `.so` de Linux x86-64 ya está),
