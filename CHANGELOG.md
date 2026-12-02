@@ -2,6 +2,23 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.8 beta — 2026-12-02
+
+Octava versión preliminar de la 6.0 (paso 2 del plan: decimales IEEE). La
+versión estable sigue siendo la 5.1.0.
+
+- **Los decimales quedan decimales** (IEEE 754, como Python, Rust, C++ y
+  Java): `1.5 * 2` es `3.0` y `0.0 + x` es decimal. Los enteros siguen
+  exactos (`6 / 2` es `3`).
+- `mostrar(3.0)` sigue mostrando `3` (los decimales sin parte fraccionaria
+  menores que 1e18 se muestran con todas sus cifras) y `3.0 == 3` es
+  verdadero.
+- `lista[2.0]`, `rango(4.0)`, `lista_repetir(v, 2.0)` y los argumentos
+  enteros de la biblioteca aceptan decimales sin parte fraccionaria.
+- `a_numero("12")` da el entero 12; `a_numero("12.0")`, el decimal.
+- Turbo: las cuentas con un decimal ya no se vigilan (nbody ~30 % menos
+  instrucciones).
+
 ## 6.0.7 beta — 2026-12-02
 
 Séptima versión preliminar de la 6.0 (paso 1 del plan: runtime y llamadas

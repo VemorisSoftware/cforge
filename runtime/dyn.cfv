@@ -15,8 +15,8 @@
 //                 7 función (dato: [código][aridad][n][celdas capturadas]*)
 //                 8 puntero (dato: [bloque (lista)][desplazamiento])
 //
-// Los números siguen la semántica del intérprete: un resultado con valor
-// entero se representa como entero; si no, como flotante.
+// Números: los enteros son exactos (etiquetados o grandes) y un decimal
+// queda decimal (caja 4, IEEE 754) aunque no tenga parte fraccionaria.
 
 // ── Construcción y consulta ───────────────────────────────────────────────
 
@@ -300,15 +300,26 @@ funcion dyn_a_f64(v) {
     retornar 0
 }
 
-// Normaliza: un flotante con valor entero exacto vuelve a ser entero.
-funcion dyn_desde_f64(bits) {
+// Un decimal queda decimal (IEEE 754, desde la 6.0): 1.5 * 2 es 3.0, que se
+// muestra "3" y es igual a 3. Los enteros siguen exactos.
+funcion dyn_desde_f64(bits) { retornar dyn_caja(4, bits) }
+
+// Un decimal sin parte fraccionaria donde se espera un entero (índices,
+// rango, cantidades): el entero; cualquier otro valor queda igual.
+// Argumento entero de una función de la biblioteca: un decimal sin parte
+// fraccionaria vale como entero.
+funcion dyn_entero_arg(v) {
+    si (__y_bits(v, 1) == 1) { retornar dyn_valor_entero(v) }
+    retornar dyn_valor_entero(dyn_entero_exacto(v))
+}
+
+funcion dyn_entero_exacto(v) {
+    si (__y_bits(v, 1) == 1 o v < 8 o __cargar64(v) != 4) { retornar v }
+    sea bits = dyn_dato(v)
     sea e = __f64_a_entero(bits)
-    si (e > 0 - 4503599627370496 y e < 4503599627370496) {
-        si (__f64_desde_entero(e) == bits) { retornar dyn_entero(e) }
-        // -0.0 también es el entero 0.
-        si (__desplazar_izq(bits, 1) == 0) { retornar dyn_entero(0) }
-    }
-    retornar dyn_caja(4, bits)
+    si (e > 0 - 4503599627370496 y e < 4503599627370496 y __f64_desde_entero(e) == bits) { retornar dyn_entero(e) }
+    si (__desplazar_izq(bits, 1) == 0) { retornar dyn_entero(0) }
+    retornar v
 }
 
 funcion dyn_flotante(bits) { retornar dyn_desde_f64(bits) }
@@ -735,6 +746,7 @@ funcion dyn_igual_prof(a, b, prof) {
     si (dyn_es_numero(a) y dyn_es_numero(b)) {
         si (ta == 6 y tb == 6) { retornar 0 }
         si ((ta == 6 o ta == 12) y (tb == 6 o tb == 12)) { retornar dyn_gr_op_comparar(a, b) == 0 }
+        si ((ta == 6 y tb == 4) o (ta == 4 y tb == 6)) { retornar dyn_comparar(a, b) == 0 }
         sea x = dyn_a_f64(a)
         sea y = dyn_a_f64(b)
         retornar __f64_menor(x, y) == 0 y __f64_menor(y, x) == 0
@@ -770,11 +782,34 @@ funcion dyn_comparar(a, b) {
         si (str_largo(x) > str_largo(y)) { retornar 1 }
         retornar 0
     }
+    // entero chico contra decimal sin parte fraccionaria: exacto, como enteros
+    si (dyn_es_exacto_64(a) y dyn_es_exacto_64(b)) {
+        sea x = dyn_exacto_64(a)
+        sea y = dyn_exacto_64(b)
+        si (x < y) { retornar 0 - 1 }
+        si (x > y) { retornar 1 }
+        retornar 0
+    }
     sea fx = dyn_a_f64(a)
     sea fy = dyn_a_f64(b)
     si (__f64_menor(fx, fy)) { retornar 0 - 1 }
     si (__f64_menor(fy, fx)) { retornar 1 }
     retornar 0
+}
+
+// ¿v es un entero chico o un decimal sin parte fraccionaria con |v| < 2^62?
+funcion dyn_es_exacto_64(v) {
+    si (__y_bits(v, 1) == 1) { retornar 1 }
+    si (v < 8 o __cargar64(v) != 4) { retornar 0 }
+    sea bits = dyn_dato(v)
+    sea absoluto = __desplazar_der(__desplazar_izq(bits, 1), 1)
+    si (absoluto >= 4886718345673441280) { retornar 0 }              // >= 2^62 (o nan)
+    retornar __f64_desde_entero(__f64_a_entero(bits)) == bits o absoluto == 0
+}
+
+funcion dyn_exacto_64(v) {
+    si (__y_bits(v, 1) == 1) { retornar dyn_valor_entero(v) }
+    retornar __f64_a_entero(dyn_dato(v))
 }
 
 funcion dyn_menor(a, b) { retornar dyn_bool(dyn_comparar(a, b) < 0) }
@@ -785,6 +820,7 @@ funcion dyn_mayor_igual(a, b) { retornar dyn_bool(dyn_comparar(a, b) >= 0) }
 // ── Indexación e iteración ────────────────────────────────────────────────
 
 funcion dyn_indice_lista(l, i) {
+    i = dyn_entero_exacto(i)
     si (dyn_tipo(i) == 12) { dyn_error("índice de lista inválido") }
     si (__y_bits(i, 1) != 1) { dyn_error("el índice de lista debe ser un número entero") }
     sea n = dyn_valor_entero(i)
@@ -813,6 +849,7 @@ funcion dyn_indice(c, k) {
     si (t == 13) { retornar dyn_desde_f64(__cargar64(simd_direccion(c, k))) }
     si (t == 1) {
         sea s = dyn_dato(c)
+        k = dyn_entero_exacto(k)
         si (__y_bits(k, 1) != 1) { dyn_error("el índice de texto debe ser un número entero") }
         sea n = dyn_valor_entero(k)
         si (n < 0 o n >= str_largo(s)) { dyn_error("índice de texto inválido") }
@@ -1090,6 +1127,18 @@ funcion techo(v) {
     retornar dyn_entero(e)
 }
 
+// ¿Solo signo y cifras (hasta 18)?
+funcion texto_es_entero_simple(s) {
+    sea i = 0
+    si (str_largo(s) > 0 y (str_byte(s, 0) == 45 o str_byte(s, 0) == 43)) { i = 1 }
+    si (str_largo(s) - i > 18 o str_largo(s) - i < 1) { retornar 0 }
+    mientras (i < str_largo(s)) {
+        si (str_byte(s, i) < 48 o str_byte(s, i) > 57) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion a_numero(v) {
     si (dyn_es_numero(v)) { retornar v }
     sea s = dyn_texto_de(v, "a_numero")
@@ -1155,6 +1204,11 @@ funcion a_numero(v) {
         }
     }
     si (digitos == 0 o i != n) { dyn_error(str_concatenar("no es un número: ", s)) }
+    // Sin punto ni exponente: entero (los decimales quedan decimales).
+    si (texto_es_entero_simple(s)) {
+        si (negativo) { retornar dyn_entero(0 - m) }
+        retornar dyn_entero(m)
+    }
     sea valor = rt_decimal_a_f64(m, e)
     si (negativo) { valor = __f64_resta(__f64_desde_entero(0), valor) }
     retornar dyn_desde_f64(valor)
@@ -2745,6 +2799,7 @@ funcion simd_exigir(v, operacion) {
 }
 
 funcion simd_direccion(c, k) {
+    k = dyn_entero_exacto(k)
     si (__y_bits(k, 1) != 1) { dyn_error("el índice de simd debe ser un número entero") }
     sea n = dyn_valor_entero(k)
     si (n < 0 o n >= simd_largo(c)) { dyn_error("índice de simd inválido") }
@@ -2752,6 +2807,7 @@ funcion simd_direccion(c, k) {
 }
 
 funcion simd(n) {
+    n = dyn_entero_exacto(n)
     si (__y_bits(n, 1) != 1) { dyn_error("simd(n): n debe ser un número entero") }
     retornar simd_nuevo_crudo(dyn_valor_entero(n))
 }
