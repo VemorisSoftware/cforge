@@ -42,7 +42,8 @@ Desde la 6.0 (decisión del 1 de diciembre): un valor decimal queda decimal
 4. **APK de Android**: `.so` ARM64 + actividad nativa mínima + firma.
 5. **Turbo en RISC-V.**
 6. **Fase 3**: registro de paquetes, documentación en inglés y c-forge.org.
-7. **6.0 estable**: `CANAL := estable`.
+7. **6.0 estable**: `CANAL := estable`. *Publicada como 6.0.0 tras el paso
+   2 (2 de diciembre); los pasos 3 a 6 pasan a la 6.1.*
 
 ## Benchmarks (6.0.5 beta, ms, Linux x86-64)
 

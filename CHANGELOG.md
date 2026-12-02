@@ -2,6 +2,32 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.0.0 — 2026-12-02
+
+Versión estable. Junta las betas 6.0.1 a 6.0.8 (el detalle de cada una
+está más abajo).
+
+- **Rendimiento:** modo turbo con registros para funciones con enteros,
+  listas y decimales, y ahora también para el runtime y el compilador.
+  fib(35) ~50 ms; criba, ordenar, collatz, enteros y mapas a la par o por
+  delante de C++ y Rust; árboles y textos hasta 4 veces más rápidos que en
+  la 5.1 (todavía detrás de C++ y Rust).
+- **Decimales IEEE 754:** un decimal queda decimal (`1.5 * 2` es `3.0`) y
+  los enteros siguen exactos; `mostrar(3.0)` muestra `3` y `3.0 == 3` es
+  verdadero.
+- **Bibliotecas de otros lenguajes:** C, C++, Rust, Java, C#, JS/TS, Go,
+  Zig, Lua/LuaJIT, WebAssembly+WASI y FFI dinámico; C-Forge como `.so` con
+  `#[Exportar]`.
+- **Plataformas:** Windows ARM64, Linux RISC-V 64 y Android (ARM64 y
+  x86-64), además de macOS, Linux y Windows.
+- **Lenguaje y herramientas:** `enum` con datos, detección de carreras de
+  datos con `protegido`/`con_bloqueo`, tipo `simd`, depurador (`cforge
+  build -g`, `cforge depurar`, VS Code) y ejecutables de Linux con código no
+  escribible.
+
+Quedan para la 6.1: `.dll` y `.dylib` con `#[Exportar]`, APK de Android,
+turbo en RISC-V, registro de paquetes y documentación en inglés.
+
 ## 6.0.8 beta — 2026-12-02
 
 Octava versión preliminar de la 6.0 (paso 2 del plan: decimales IEEE). La
