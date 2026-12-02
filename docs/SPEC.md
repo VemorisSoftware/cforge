@@ -48,6 +48,12 @@ Nada marcado como 📐 debe aparecer en c-forge.org como si ya existiera.
   `"<b>{nombre}</b>"` sin variable `nombre`) quedan literales. `\{` y
   `\}` siguen siendo llaves literales. Escapes: `\n`, `\t`, `\"`, `\\`.
 - Números decimales (`42`, `3.14`) y con exponente (`1e5`, `2.5e-3`, `6.02E+23`).
+- **Decimales IEEE 754 (6.0):** un decimal queda decimal (`1.5 * 2` es `3.0`;
+  `0.0 + x` es decimal) y los enteros siguen exactos (`6 / 2` es `3`, `7 / 2`
+  es `3.5`). `mostrar(3.0)` muestra `3`, `3.0 == 3` es verdadero y donde se
+  espera un entero (`lista[2.0]`, `rango(4.0)`, `subtexto(t, 1.0, 3.0)`) un
+  decimal sin parte fraccionaria vale como entero. `a_numero("12")` es el
+  entero 12 y `a_numero("12.0")`, el decimal.
 
 ### Palabras clave (español ⇄ inglés) ✅
 
@@ -167,9 +173,11 @@ parámetro (se copian a una lista cruda de enteros o decimales al entrar y,
 si se escriben, de vuelta al salir; si un elemento no sirve, se repite con
 la forma normal y la lista no se toca), más de 6 parámetros y las funciones
 chicas de un solo `retornar`, que se copian en línea donde se llaman. Cada
-cuenta decimal da lo mismo que la dinámica: si con valores enteros el
-resultado podría llegar a 2^52 (donde la dinámica pasa a enteros exactos o
-grandes), se vigila y, si llega, se repite con la forma normal. Funciona en
+cuenta decimal da lo mismo que la dinámica: una cuenta con un decimal
+(literal, `raiz` u otra cuenta decimal) es decimal en las dos y no se vigila;
+si solo hay enteros y el resultado podría llegar a 2^52 (donde la dinámica
+pasa a enteros exactos o grandes), se vigila y, si llega, se repite con la
+forma normal. Funciona en
 x86-64 y ARM64 (Linux, macOS, iOS); en WebAssembly, por ahora, se compila
 de la forma normal. `CFORGE_TURBO=0` lo desactiva.
 

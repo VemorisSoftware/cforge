@@ -33,6 +33,10 @@ Desde la 6.0 (decisión del 1 de diciembre): un valor decimal queda decimal
    por lista de 2) y el recolector.
 2. **Decimales IEEE** (decisión de arriba). Meta: nbody, spectral, mandel y
    fannkuch a la par de C++.
+   *6.0.8:* hecho (semántica y turbo sin vigilar cuentas decimales). nbody
+   baja ~30 % en instrucciones, pero las listas de decimales siguen con una
+   caja por elemento: copiarlas al entrar y salir del turbo es ahora lo más
+   caro.
 3. **`.dll` y `.dylib`** con `#[Exportar]` (la `.so` de Linux x86-64 ya está),
    probadas en los runners de Windows y macOS.
 4. **APK de Android**: `.so` ARM64 + actividad nativa mínima + firma.

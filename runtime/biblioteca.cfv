@@ -171,7 +171,21 @@ funcion f_logaritmo(x) {
 
 // ── Formato de números (como %g con 6 cifras, igual que el intérprete) ───
 
-funcion dyn_formato_g(r, bits) { retornar dyn_formato_cifras(r, bits, 6) }
+// Un decimal sin parte fraccionaria y menor que 1e18 se muestra con todas
+// sus cifras, como un entero (mostrar(3.0) es "3"; desde la 6.0 los
+// decimales quedan decimales).
+funcion dyn_formato_g(r, bits) {
+    sea absoluto = __desplazar_der(__desplazar_izq(bits, 1), 1)
+    sea tope = __f64_mul(__f64_desde_entero(1000000000), __f64_desde_entero(1000000000))
+    si (__f64_menor(absoluto, tope)) {
+        sea n = __f64_a_entero(bits)
+        si (__f64_desde_entero(n) == bits) {
+            str_agregar_entero(r, n)
+            retornar 0
+        }
+    }
+    retornar dyn_formato_cifras(r, bits, 6)
+}
 
 // Número con cifras significativas: 6 para mostrar (como %g), 15 para JSON
 // (ida y vuelta sin perder datos; los enteros exactos van sin decimales).
@@ -375,13 +389,13 @@ funcion potencia(base, exponente) {
     // Base entera y exponente entero >= 0: resultado exacto (sin límite),
     // por cuadrados sucesivos.
     si (dyn_gr_es_entero(base) y __y_bits(exponente, 1) == 1 y exponente >= 1) {
-        sea e = dyn_valor_entero(exponente)
+        sea e = dyn_entero_arg(exponente)
         // Tope: 4 millones de cifras (unos pocos segundos).
         sea cifras = dyn_longitud_decimal(base)
         si (cifras > 15) {
             si (e > 4000000 / (cifras - 1)) { dyn_error("potencia: el resultado tendría más de 4 millones de cifras") }
         } sino {
-            sea mag = absoluto_crudo(dyn_valor_entero(base))
+            sea mag = absoluto_crudo(dyn_entero_arg(base))
             si (mag > 1) {
                 sea estimadas = __f64_mul(f_(e), __f64_div(f_logaritmo(f_(mag)), f_logaritmo(f_(10))))
                 si (__f64_menor(f_(4000000), estimadas)) { dyn_error("potencia: el resultado tendría más de 4 millones de cifras") }
@@ -423,8 +437,8 @@ funcion redondear(v, decimales) {
     sea x = dyn_a_f64(v)
     si (decimales == 0) { retornar dyn_entero(f_redondear(x)) }
     // Más de 17 decimales ya no cambian un double: el mismo número.
-    si (__y_bits(decimales, 1) == 1 y dyn_valor_entero(decimales) > 17) { retornar v }
-    sea escala = f_potencia10(dyn_valor_entero(decimales))
+    si (__y_bits(decimales, 1) == 1 y dyn_entero_arg(decimales) > 17) { retornar v }
+    sea escala = f_potencia10(dyn_entero_arg(decimales))
     retornar dyn_desde_f64(__f64_div(f_(f_redondear(__f64_mul(x, escala))), escala))
 }
 
@@ -462,8 +476,8 @@ funcion aleatorio() {
 }
 
 funcion aleatorio_entero(minimo_v, maximo_v) {
-    sea a = dyn_valor_entero(minimo_v)
-    sea b = dyn_valor_entero(maximo_v)
+    sea a = dyn_entero_arg(minimo_v)
+    sea b = dyn_entero_arg(maximo_v)
     si (b < a) { dyn_error("aleatorio_entero: el máximo es menor que el mínimo") }
     retornar dyn_entero(a + aleatorio_crudo() % (b - a + 1))
 }
@@ -532,7 +546,7 @@ funcion texto_contiene(t, sub) { retornar contiene(t, sub) }
 
 funcion subtexto(t, inicio, fin) {
     sea s = dyn_texto_de(t, "subtexto")
-    retornar dyn_texto(str_rebanar(s, dyn_valor_entero(inicio), dyn_valor_entero(fin)))
+    retornar dyn_texto(str_rebanar(s, dyn_entero_arg(inicio), dyn_entero_arg(fin)))
 }
 
 funcion texto_dividir(t, separador) {
@@ -633,7 +647,7 @@ funcion str_agregar_utf8(r, n) {
 
 funcion caracter(codigo) {
     sea r = str_nuevo(4)
-    str_agregar_utf8(r, dyn_valor_entero(codigo))
+    str_agregar_utf8(r, dyn_entero_arg(codigo))
     retornar dyn_texto(r)
 }
 
@@ -641,7 +655,7 @@ funcion caracter(codigo) {
 funcion byte_en(t, i) {
     sea s = dyn_texto_de(t, "byte_en")
     si (__y_bits(i, 1) != 1) { dyn_error("byte_en: el índice debe ser un entero") }
-    sea k = dyn_valor_entero(i)
+    sea k = dyn_entero_arg(i)
     si (k < 0 o k >= str_largo(s)) { dyn_error("byte_en: índice fuera del texto") }
     retornar dyn_entero(str_byte(s, k))
 }
@@ -1144,7 +1158,7 @@ funcion ruta_extension(ruta) {
 funcion insertar(lista, posicion, v) {
     si (dyn_tipo(lista) != 2) { dyn_error_tipo("insertar", lista) }
     sea l = dyn_dato(lista)
-    sea p = dyn_valor_entero(posicion)
+    sea p = dyn_entero_arg(posicion)
     si (p < 0 o p > vec_largo(l)) { dyn_error("insertar: posición inválida") }
     vec_agregar(l, 0)
     sea i = vec_largo(l) - 1
@@ -1159,7 +1173,7 @@ funcion insertar(lista, posicion, v) {
 funcion eliminar(lista, posicion) {
     si (dyn_tipo(lista) != 2) { dyn_error_tipo("eliminar", lista) }
     sea l = dyn_dato(lista)
-    sea p = dyn_valor_entero(posicion)
+    sea p = dyn_entero_arg(posicion)
     si (p < 0 o p >= vec_largo(l)) { dyn_error("eliminar: posición inválida") }
     sea v = vec_obtener(l, p)
     sea i = p
@@ -1185,7 +1199,7 @@ funcion dyn_entero_desde_c(x) {
 
 funcion dyn_entero_c(v) {
     sea t = dyn_tipo(v)
-    si (t == 6) { retornar dyn_valor_entero(v) }
+    si (t == 6) { retornar dyn_entero_arg(v) }
     si (t == 11) { retornar dyn_dato(v) }
     si (t == 5) { retornar v == 4 }
     si (t == 0) { retornar 0 }
@@ -1346,7 +1360,7 @@ funcion cobertura_iniciar(ruta) { retornar cobertura_iniciar_ruta(dyn_a_str(ruta
 
 funcion salir(codigo) {
     sea c = 0
-    si (__y_bits(codigo, 1) == 1) { c = dyn_valor_entero(codigo) }
+    si (__y_bits(codigo, 1) == 1) { c = dyn_entero_arg(codigo) }
     cobertura_volcar()
     sys_salir(c)
     retornar 0
@@ -1375,7 +1389,7 @@ funcion texto_indice(t, buscado) {
 funcion texto_indice_desde(t, buscado, desde) {
     sea s = dyn_texto_de(t, "texto_indice_desde")
     sea d = 0
-    si (__y_bits(desde, 1) == 1) { d = dyn_valor_entero(desde) } sino { dyn_error("texto_indice_desde: la posición debe ser un entero") }
+    si (__y_bits(desde, 1) == 1) { d = dyn_entero_arg(desde) } sino { dyn_error("texto_indice_desde: la posición debe ser un entero") }
     si (d < 0) { d = 0 }
     si (d > str_largo(s)) { retornar dyn_entero(0 - 1) }
     retornar dyn_entero(str_buscar(s, dyn_texto_de(buscado, "texto_indice_desde"), d))
@@ -1395,10 +1409,10 @@ funcion texto_invertir(t) {
 funcion texto_repetir(t, veces) {
     sea s = dyn_a_str(t)
     si (__y_bits(veces, 1) != 1) { dyn_error("texto_repetir: la cantidad debe ser un entero") }
-    si (dyn_valor_entero(veces) > 0 y str_largo(s) > 0 y dyn_valor_entero(veces) > 2147483648 / str_largo(s)) { dyn_error("texto_repetir: el texto sería demasiado grande") }
+    si (dyn_entero_arg(veces) > 0 y str_largo(s) > 0 y dyn_entero_arg(veces) > 2147483648 / str_largo(s)) { dyn_error("texto_repetir: el texto sería demasiado grande") }
     sea r = str_nuevo(16)
     sea i = 0
-    mientras (i < dyn_valor_entero(veces)) {
+    mientras (i < dyn_entero_arg(veces)) {
         str_agregar(r, s)
         i = i + 1
     }
@@ -1445,7 +1459,7 @@ funcion hmac_sha256(clave, mensaje) {
 
 // n bytes aleatorios criptográficos del sistema, en hexadecimal.
 funcion crypto_rand_bytes(n) {
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     si (k < 1 o k > 65536) { dyn_error("crypto_rand_bytes: n debe ser 1..65536") }
     sea buf = mem_reservar(k)
     si (sys_aleatorio(buf, k) != 0) { dyn_error("crypto_rand_bytes: el sistema no entregó bytes aleatorios") }
@@ -1973,19 +1987,19 @@ funcion net_conectar(host, puerto) {
     sea nombre = dyn_texto_de(host, "net_conectar")
     sea ip = red_resolver_crudo(nombre)
     si (ip < 0) { dyn_error(str_concatenar("net_conectar: no se pudo resolver ", nombre)) }
-    sea fd = sys_red_conectar(ip, dyn_valor_entero(puerto))
+    sea fd = sys_red_conectar(ip, dyn_entero_arg(puerto))
     si (fd < 0) { dyn_error(str_concatenar("net_conectar: no se pudo conectar a ", nombre)) }
     sys_red_espera(fd, 15000)
     retornar dyn_entero(fd)
 }
 
 funcion net_espera(sock, ms) {
-    sys_red_espera(dyn_valor_entero(sock), dyn_valor_entero(ms))
+    sys_red_espera(dyn_entero_arg(sock), dyn_entero_arg(ms))
     retornar 0
 }
 
 funcion net_enviar(sock, datos) {
-    sea fd = dyn_valor_entero(sock)
+    sea fd = dyn_entero_arg(sock)
     sea s = dyn_a_str(datos)
     sea hecho = 0
     mientras (hecho < str_largo(s)) {
@@ -2000,16 +2014,16 @@ funcion net_enviar(sock, datos) {
 // agotó la espera.
 funcion net_recibir(sock, max) {
     sea limite = 65536
-    si (max != 0) { limite = dyn_valor_entero(max) }
+    si (max != 0) { limite = dyn_entero_arg(max) }
     sea r = str_nuevo(limite)
-    sea n = sys_red_leer(dyn_valor_entero(sock), str_datos(r), limite)
+    sea n = sys_red_leer(dyn_entero_arg(sock), str_datos(r), limite)
     si (n > 0) { __guardar64(r, n) }
     retornar dyn_texto(r)
 }
 
 // Todo lo que llegue hasta que la otra parte cierre.
 funcion net_recibir_todo(sock) {
-    sea fd = dyn_valor_entero(sock)
+    sea fd = dyn_entero_arg(sock)
     sea r = str_nuevo(4096)
     sea seguir = 1
     mientras (seguir) {
@@ -2023,7 +2037,7 @@ funcion net_recibir_todo(sock) {
 // Envía y devuelve la respuesta: espera el primer bloque y sigue leyendo
 // mientras lleguen datos (pausa de 100 ms).
 funcion net_enviar_recibir(sock, datos) {
-    sea fd = dyn_valor_entero(sock)
+    sea fd = dyn_entero_arg(sock)
     net_enviar(sock, datos)
     sea r = str_nuevo(4096)
     sea seguir = 1
@@ -2046,7 +2060,7 @@ funcion net_enviar_recibir(sock, datos) {
 }
 
 funcion net_cerrar(sock) {
-    sys_red_cerrar(dyn_valor_entero(sock))
+    sys_red_cerrar(dyn_entero_arg(sock))
     retornar 0
 }
 
@@ -2054,7 +2068,7 @@ funcion net_cerrar(sock) {
 
 funcion udp_crear(puerto) {
     sea p = 0
-    si (puerto != 0) { p = dyn_valor_entero(puerto) }
+    si (puerto != 0) { p = dyn_entero_arg(puerto) }
     sea fd = sys_udp_crear(p)
     si (fd < 0) { dyn_error(str_concatenar("udp_crear: no se pudo abrir el puerto ", str_desde_entero(p))) }
     retornar dyn_entero(fd)
@@ -2065,7 +2079,7 @@ funcion udp_enviar(sock, host, puerto, datos) {
     sea ip = red_resolver_crudo(nombre)
     si (ip < 0) { dyn_error(str_concatenar("udp_enviar: dirección inválida ", nombre)) }
     sea s = dyn_a_str(datos)
-    sys_udp_enviar(dyn_valor_entero(sock), ip, dyn_valor_entero(puerto), str_datos(s), str_largo(s))
+    sys_udp_enviar(dyn_entero_arg(sock), ip, dyn_entero_arg(puerto), str_datos(s), str_largo(s))
     retornar 0
 }
 
@@ -2073,7 +2087,7 @@ funcion udp_enviar(sock, host, puerto, datos) {
 funcion udp_recibir(sock) {
     sea buf = mem_reservar(65536)
     sea dir = mem_reservar(16)
-    sea n = sys_udp_recibir(dyn_valor_entero(sock), buf, 65536, dir, 0)
+    sea n = sys_udp_recibir(dyn_entero_arg(sock), buf, 65536, dir, 0)
     si (n <= 0) {
         mem_liberar(buf)
         mem_liberar(dir)
@@ -2096,7 +2110,7 @@ funcion udp_recibir(sock) {
 }
 
 funcion udp_cerrar(sock) {
-    sys_red_cerrar(dyn_valor_entero(sock))
+    sys_red_cerrar(dyn_entero_arg(sock))
     retornar 0
 }
 
@@ -2152,7 +2166,7 @@ funcion tls_error(estado, mensaje) {
 }
 
 funcion tls_abrir(sock, anfitrion) {
-    sea fd = dyn_valor_entero(sock)
+    sea fd = dyn_entero_arg(sock)
     sea host = dyn_texto_de(anfitrion, "tls_abrir")
     sea estado = mem_reservar(64)
     mem_llenar(estado, 0, 64)
@@ -2286,7 +2300,7 @@ funcion tls_cerrar_schannel(estado) {
 // se mostraron en el archivo de conteo.
 funcion repl_preparar(omitir, archivo_conteo) {
     sea r = mem_reservar(24)
-    __guardar64(r, dyn_valor_entero(omitir))
+    __guardar64(r, dyn_entero_arg(omitir))
     __guardar64(r + 8, 0)
     __guardar64(r + 16, dyn_texto_de(archivo_conteo, "repl_preparar"))
     si (archivo_intentar_escribir(__cargar64(r + 16), "0") < 0) { dyn_error("repl: no se pudo escribir el archivo de estado") }
@@ -2326,14 +2340,14 @@ funcion memoria_estadisticas() {
 // Un byte como texto de un carácter (sin codificar UTF-8).
 funcion char_de(n) {
     sea r = str_nuevo(1)
-    str_agregar_byte(r, __y_bits(dyn_valor_entero(n), 255))
+    str_agregar_byte(r, __y_bits(dyn_entero_arg(n), 255))
     retornar dyn_texto(r)
 }
 // Segundos desde la época (Unix) con decimales.
 funcion tiempo_actual() { retornar dyn_desde_f64(__f64_div(__f64_desde_entero(sys_reloj_ns()), __f64_desde_entero(1000000000))) }
 
 funcion hilo_dormir(ms) {
-    sys_dormir_ms(dyn_valor_entero(ms))
+    sys_dormir_ms(dyn_entero_arg(ms))
     retornar 0
 }
 
@@ -2390,9 +2404,9 @@ funcion dyn_hilo_inicio(t) {
 // Espera a que el hilo termine (CLONE_CHILD_CLEARTID pone el tid en 0).
 // Devuelve verdadero si terminó, falso si venció el plazo (ms, o nulo).
 funcion dyn_hilo_esperar(base_v, limite) {
-    sea base = dyn_valor_entero(base_v)
+    sea base = dyn_entero_arg(base_v)
     sea ms = 0 - 1
-    si (__y_bits(limite, 1) == 1) { ms = dyn_valor_entero(limite) }
+    si (__y_bits(limite, 1) == 1) { ms = dyn_entero_arg(limite) }
     sea inicio = sys_reloj_ns() / 1000000
     // El futex se espera con el mismo valor que se comprobó: si se volviera
     // a leer, el hilo podría terminar entre las dos lecturas y la espera
@@ -2419,7 +2433,7 @@ funcion canal_nuevo(capacidad) {
     __guardar64(r + 16, vec_nuevo())
     __guardar64(r + 24, 0)
     sea cap = 0
-    si (__y_bits(capacidad, 1) == 1) { cap = dyn_valor_entero(capacidad) }
+    si (__y_bits(capacidad, 1) == 1) { cap = dyn_entero_arg(capacidad) }
     __guardar64(r + 32, cap)
     __guardar64(r + 40, 0)
     retornar dyn_caja(9, r)
@@ -2534,7 +2548,7 @@ funcion http_servidores() {
 
 funcion http_servidor(id) {
     sea v = http_servidores()
-    sea i = dyn_valor_entero(id)
+    sea i = dyn_entero_arg(id)
     si (__y_bits(id, 1) != 1 o i < 0 o i >= vec_largo(v)) { dyn_error("servidor http: id inválido") }
     retornar vec_obtener(v, i)
 }
@@ -2580,7 +2594,7 @@ funcion servidor_http_escuchar(puerto) {
 funcion servidor_http_escuchar_en(host, puerto) {
     sea ip = http_ip_entero(dyn_texto_de(host, "servidor_http_escuchar_en"))
     si (ip < 0) { dyn_error(str_concatenar("servidor_http_escuchar_en: dirección IPv4 inválida: ", dyn_dato(host))) }
-    sea p = dyn_valor_entero(puerto)
+    sea p = dyn_entero_arg(puerto)
     si (__y_bits(puerto, 1) != 1 o p < 1 o p > 65535) { dyn_error("servidor_http_escuchar: puerto invalido") }
     sea fd = sys_red_escuchar(p, ip)
     si (fd == 0 - 1) { dyn_error("servidor_http_escuchar: no se pudo crear socket") }
@@ -2621,10 +2635,10 @@ funcion http_minusculas(s) {
 // por lectura y ms para recibir todas las cabeceras (anti Slowloris).
 funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras) {
     sea srv = http_servidor(id)
-    si (cabeceras != 0) { __guardar64(srv + 16, dyn_valor_entero(cabeceras)) }
-    si (cuerpo != 0) { __guardar64(srv + 24, dyn_valor_entero(cuerpo)) }
-    si (ms_lectura != 0) { __guardar64(srv + 32, dyn_valor_entero(ms_lectura)) }
-    si (ms_cabeceras != 0) { __guardar64(srv + 40, dyn_valor_entero(ms_cabeceras)) }
+    si (cabeceras != 0) { __guardar64(srv + 16, dyn_entero_arg(cabeceras)) }
+    si (cuerpo != 0) { __guardar64(srv + 24, dyn_entero_arg(cuerpo)) }
+    si (ms_lectura != 0) { __guardar64(srv + 32, dyn_entero_arg(ms_lectura)) }
+    si (ms_cabeceras != 0) { __guardar64(srv + 40, dyn_entero_arg(ms_cabeceras)) }
     retornar 0
 }
 
@@ -2853,7 +2867,7 @@ funcion servidor_http_responder_con(id, estado, cuerpo, tipo, cabeceras) {
     sea srv = http_servidor(id)
     sea cliente = __cargar64(srv + 8)
     si (cliente < 0) { dyn_error("servidor_http_responder: sin cliente activo") }
-    sea e = dyn_valor_entero(estado)
+    sea e = dyn_entero_arg(estado)
     si (__y_bits(estado, 1) != 1 o e < 100 o e > 999) { dyn_error("servidor_http_responder: estado HTTP inválido") }
     sea c = dyn_a_str(cuerpo)
     sea t = "text/plain; charset=utf-8"
@@ -2927,14 +2941,14 @@ funcion servidor_http_cerrar(id) {
 
 // ── Memoria C para bibliotecas externas (estructuras, búferes) ────────────
 funcion c_reservar(bytes) {
-    sea n = dyn_valor_entero(bytes)
+    sea n = dyn_entero_arg(bytes)
     sea p = mem_reservar(n)
     mem_llenar(p, 0, n)
     retornar dyn_caja(11, p)
 }
 funcion c_liberar(p) { mem_liberar(dyn_entero_c(p)) retornar 0 }
 funcion c_escribir32(p, desplazamiento, v) {
-    sea d = dyn_entero_c(p) + dyn_valor_entero(desplazamiento)
+    sea d = dyn_entero_c(p) + dyn_entero_arg(desplazamiento)
     sea x = dyn_entero_c(v)
     __guardar8(d, __y_bits(x, 255))
     __guardar8(d + 1, __y_bits(__desplazar_der(x, 8), 255))
@@ -2943,7 +2957,7 @@ funcion c_escribir32(p, desplazamiento, v) {
     retornar 0
 }
 funcion c_leer32(p, desplazamiento) {
-    sea d = dyn_entero_c(p) + dyn_valor_entero(desplazamiento)
+    sea d = dyn_entero_c(p) + dyn_entero_arg(desplazamiento)
     sea x = __cargar8(d) + __cargar8(d + 1) * 256 + __cargar8(d + 2) * 65536 + __cargar8(d + 3) * 16777216
     si (x >= 2147483648) { x = x - 4294967296 }
     retornar dyn_entero(x)
@@ -3024,7 +3038,7 @@ funcion f32_bits(d) {
 funcion c_f32(v) { retornar dyn_entero(f32_bits(dyn_a_f64(v))) }
 
 funcion c_escribir_f32(p, desplazamiento, v) {
-    sea d = dyn_entero_c(p) + dyn_valor_entero(desplazamiento)
+    sea d = dyn_entero_c(p) + dyn_entero_arg(desplazamiento)
     sea x = f32_bits(dyn_a_f64(v))
     __guardar8(d, __y_bits(x, 255))
     __guardar8(d + 1, __y_bits(__desplazar_der(x, 8), 255))
@@ -3048,14 +3062,14 @@ funcion c_cadena(t) {
 
 // Entero de 64 bits (o puntero) en p + desplazamiento.
 funcion c_leer64(p, desplazamiento) {
-    retornar dyn_entero_desde_c(__cargar64(dyn_entero_c(p) + dyn_valor_entero(desplazamiento)))
+    retornar dyn_entero_desde_c(__cargar64(dyn_entero_c(p) + dyn_entero_arg(desplazamiento)))
 }
 funcion c_escribir64(p, desplazamiento, v) {
-    __guardar64(dyn_entero_c(p) + dyn_valor_entero(desplazamiento), dyn_entero_c(v))
+    __guardar64(dyn_entero_c(p) + dyn_entero_arg(desplazamiento), dyn_entero_c(v))
     retornar 0
 }
 funcion c_leer8(p, desplazamiento) {
-    retornar dyn_entero(__cargar8(dyn_entero_c(p) + dyn_valor_entero(desplazamiento)))
+    retornar dyn_entero(__cargar8(dyn_entero_c(p) + dyn_entero_arg(desplazamiento)))
 }
 
 // ── Bytes, SHA-1, PBKDF2 (WebSocket, PostgreSQL, MySQL) ───────────────────
@@ -3065,7 +3079,7 @@ funcion c_leer8(p, desplazamiento) {
 // Entero de un número dinámico: los decimales se truncan (antes un decimal
 // como 2^53 se leía como si fuera entero y salía basura).
 funcion dyn_entero_truncado(n, operacion) {
-    si (__y_bits(n, 1) == 1) { retornar dyn_valor_entero(n) }
+    si (__y_bits(n, 1) == 1) { retornar dyn_entero_arg(n) }
     si (dyn_tipo(n) == 12) { retornar dyn_gr_bajos64(dyn_dato(n)) }
     si (dyn_tipo(n) == 4) { retornar __f64_a_entero(dyn_a_f64(n)) }
     dyn_error_tipo(operacion, n)
@@ -3075,13 +3089,13 @@ funcion dyn_entero_truncado(n, operacion) {
 funcion bytes_entero(n, ancho, orden) {
     sea v = dyn_entero_truncado(n, "bytes_entero")
     si (__y_bits(ancho, 1) != 1) { dyn_error("bytes_entero: el ancho debe ser un entero de 0 a 1048576") }
-    sea w = dyn_valor_entero(ancho)
+    sea w = dyn_entero_arg(ancho)
     si (w < 0 o w > 1048576) { dyn_error("bytes_entero: el ancho debe ser un entero de 0 a 1048576") }
     sea r = str_nuevo(w)
     sea i = 0
     mientras (i < w) {
         sea d = (w - 1 - i) * 8
-        si (dyn_valor_entero(orden) == 1) { d = i * 8 }
+        si (dyn_entero_arg(orden) == 1) { d = i * 8 }
         // Más allá de 64 bits: extensión del signo (0 o 255).
         si (d >= 64) {
             si (v < 0) { str_agregar_byte(r, 255) } sino { str_agregar_byte(r, 0) }
@@ -3094,13 +3108,13 @@ funcion bytes_entero(n, ancho, orden) {
 // Entero sin signo de "ancho" bytes desde pos.
 funcion bytes_leer_entero(t, pos, ancho, orden) {
     sea s = dyn_texto_de(t, "bytes_leer_entero")
-    sea p = dyn_valor_entero(pos)
-    sea w = dyn_valor_entero(ancho)
+    sea p = dyn_entero_arg(pos)
+    sea w = dyn_entero_arg(ancho)
     si (p < 0 o p + w > str_largo(s)) { dyn_error("bytes_leer_entero: fuera del texto") }
     sea v = 0
     sea i = 0
     mientras (i < w) {
-        si (dyn_valor_entero(orden) == 1) {
+        si (dyn_entero_arg(orden) == 1) {
             v = __o_bits(v, __desplazar_izq(str_byte(s, p + i), i * 8))
         } sino {
             v = __o_bits(__desplazar_izq(v, 8), str_byte(s, p + i))
@@ -3113,7 +3127,7 @@ funcion bytes_leer_entero(t, pos, ancho, orden) {
 // ── Búferes de bytes mutables (memoria de WebAssembly, imágenes, red) ────
 // Un texto de n bytes en cero. Los bytes_* de abajo lo cambian en su lugar.
 funcion bytes_ceros(n) {
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     si (__y_bits(n, 1) != 1 o k < 0 o k > 4294967296) { dyn_error("bytes_ceros: tamaño de 0 a 4 GiB") }
     sea r = str_nuevo(k)
     mem_llenar(str_datos(r), 0, k + 1)
@@ -3124,7 +3138,7 @@ funcion bytes_ceros(n) {
 // Búfer propio (sin compartir datos con otro texto) listo para escribir.
 funcion dyn_bytes_mutable(t, quien, pos, ancho) {
     sea s = dyn_texto_de(t, quien)
-    sea p = dyn_valor_entero(pos)
+    sea p = dyn_entero_arg(pos)
     si (__y_bits(pos, 1) != 1 o p < 0 o p + ancho > str_largo(s)) { dyn_error(str_concatenar(quien, ": fuera del búfer")) }
     str_asegurar(s, str_largo(s))
     retornar s
@@ -3132,16 +3146,16 @@ funcion dyn_bytes_mutable(t, quien, pos, ancho) {
 
 funcion bytes_fijar(t, pos, v) {
     sea s = dyn_bytes_mutable(t, "bytes_fijar", pos, 1)
-    __guardar8(str_datos(s) + dyn_valor_entero(pos), __y_bits(dyn_entero_truncado(v, "bytes_fijar"), 255))
+    __guardar8(str_datos(s) + dyn_entero_arg(pos), __y_bits(dyn_entero_truncado(v, "bytes_fijar"), 255))
     retornar 0
 }
 
 // Escribe v en ancho bytes (1 a 8) desde pos, little endian.
 funcion bytes_escribir_entero(t, pos, ancho, v) {
-    sea w = dyn_valor_entero(ancho)
+    sea w = dyn_entero_arg(ancho)
     si (__y_bits(ancho, 1) != 1 o w < 1 o w > 8) { dyn_error("bytes_escribir_entero: ancho de 1 a 8") }
     sea s = dyn_bytes_mutable(t, "bytes_escribir_entero", pos, w)
-    sea d = str_datos(s) + dyn_valor_entero(pos)
+    sea d = str_datos(s) + dyn_entero_arg(pos)
     sea x = dyn_entero_truncado(v, "bytes_escribir_entero")
     sea i = 0
     mientras (i < w) {
@@ -3153,14 +3167,14 @@ funcion bytes_escribir_entero(t, pos, ancho, v) {
 
 // Copia n bytes de origen[desde] a destino[pos] (pueden solaparse).
 funcion bytes_copiar_en(destino, pos, origen, desde, n) {
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_copiar_en: largo inválido") }
     si (k == 0) { retornar 0 }
     sea o = dyn_texto_de(origen, "bytes_copiar_en")
-    sea f = dyn_valor_entero(desde)
+    sea f = dyn_entero_arg(desde)
     si (__y_bits(desde, 1) != 1 o f < 0 o f + k > str_largo(o)) { dyn_error("bytes_copiar_en: origen fuera del texto") }
     sea s = dyn_bytes_mutable(destino, "bytes_copiar_en", pos, k)
-    sea d = str_datos(s) + dyn_valor_entero(pos)
+    sea d = str_datos(s) + dyn_entero_arg(pos)
     sea src = str_datos(o) + f
     si (d > src y d < src + k) {
         sea i = k - 1
@@ -3174,16 +3188,16 @@ funcion bytes_copiar_en(destino, pos, origen, desde, n) {
 
 // Llena n bytes desde pos con v.
 funcion bytes_llenar(t, pos, v, n) {
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_llenar: largo inválido") }
     sea s = dyn_bytes_mutable(t, "bytes_llenar", pos, k)
-    mem_llenar(str_datos(s) + dyn_valor_entero(pos), __y_bits(dyn_entero_truncado(v, "bytes_llenar"), 255), k)
+    mem_llenar(str_datos(s) + dyn_entero_arg(pos), __y_bits(dyn_entero_truncado(v, "bytes_llenar"), 255), k)
     retornar 0
 }
 
 // Agrega n bytes en cero al final (en su lugar).
 funcion bytes_crecer(t, n) {
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_crecer: largo inválido") }
     sea s = dyn_texto_de(t, "bytes_crecer")
     sea viejo = str_largo(s)
@@ -3309,8 +3323,8 @@ funcion hmac_sha256_bytes(clave, mensaje) { retornar dyn_texto(hex_a_bytes(dyn_t
 // PBKDF2-HMAC-SHA256 (RFC 8018): "largo" bytes (SCRAM-SHA-256 usa 32).
 funcion pbkdf2_sha256(clave, sal, iteraciones, largo) {
     si (__y_bits(iteraciones, 1) != 1 o __y_bits(largo, 1) != 1) { dyn_error("pbkdf2_sha256: iteraciones y largo deben ser enteros") }
-    sea n = dyn_valor_entero(iteraciones)
-    sea total = dyn_valor_entero(largo)
+    sea n = dyn_entero_arg(iteraciones)
+    sea total = dyn_entero_arg(largo)
     si (n < 1 o n > 100000000) { dyn_error("pbkdf2_sha256: las iteraciones van de 1 a 100000000") }
     si (total < 1 o total > 1048576) { dyn_error("pbkdf2_sha256: el largo va de 1 a 1048576 bytes") }
     sea r = str_nuevo(total)
@@ -3333,8 +3347,8 @@ funcion pbkdf2_sha256(clave, sal, iteraciones, largo) {
 
 // Lee exactamente n bytes (o menos si la conexión se cierra o vence la espera).
 funcion net_recibir_exacto(sock, n) {
-    sea fd = dyn_valor_entero(sock)
-    sea total = dyn_valor_entero(n)
+    sea fd = dyn_entero_arg(sock)
+    sea total = dyn_entero_arg(n)
     si (total < 0) { dyn_error("net_recibir_exacto: largo negativo") }
     sea r = str_nuevo(total + 1)
     mientras (str_largo(r) < total) {
@@ -3347,7 +3361,7 @@ funcion net_recibir_exacto(sock, n) {
 
 // Búfer de bytes propio y reutilizable (p. ej. uno por conexión).
 funcion bytes_bufer(capacidad) {
-    sea c = dyn_valor_entero(capacidad)
+    sea c = dyn_entero_arg(capacidad)
     si (c < 16) { c = 16 }
     si (c > 16777216) { dyn_error("bytes_bufer: capacidad mayor que 16 MiB") }
     retornar dyn_texto(str_nuevo(c))
@@ -3356,8 +3370,8 @@ funcion bytes_bufer(capacidad) {
 // Lee exactamente n bytes del socket dentro de buf (lo reemplaza) sin
 // reservar un texto nuevo; devuelve cuántos llegaron.
 funcion net_recibir_en(sock, buf, n) {
-    sea fd = dyn_valor_entero(sock)
-    sea total = dyn_valor_entero(n)
+    sea fd = dyn_entero_arg(sock)
+    sea total = dyn_entero_arg(n)
     si (total < 0) { dyn_error("net_recibir_en: largo negativo") }
     sea r = dyn_a_str(buf)
     __guardar64(r, 0)
@@ -3409,7 +3423,7 @@ funcion servidor_http_tomar_conexion(id) {
 
 // Posición de "aguja" desde "desde" (-1 si no está).
 funcion bytes_buscar(t, aguja, desde) {
-    retornar dyn_entero(str_buscar(dyn_texto_de(t, "bytes_buscar"), dyn_texto_de(aguja, "bytes_buscar"), dyn_valor_entero(desde)))
+    retornar dyn_entero(str_buscar(dyn_texto_de(t, "bytes_buscar"), dyn_texto_de(aguja, "bytes_buscar"), dyn_entero_arg(desde)))
 }
 
 // Dirección de los elementos de una lista (enteros de 64 bits seguidos):
@@ -3446,7 +3460,7 @@ funcion numero_preciso(v) {
 // n bytes desde una dirección de C (BLOB, textos con bytes 0).
 funcion c_bytes(p, n) {
     sea d = dyn_entero_c(p)
-    sea k = dyn_valor_entero(n)
+    sea k = dyn_entero_arg(n)
     sea r = str_nuevo(k)
     si (d != 0 y k > 0) {
         mem_copiar(str_datos(r), d, k)
@@ -3642,7 +3656,7 @@ funcion java_argumentos(tipos, args, que) {
         sea t = vec_obtener(tipos, i)
         sea a = vec_obtener(lista, i)
         sea x = 0
-        si (t == 73 o t == 83 o t == 66 o t == 67 o t == 74) { x = dyn_valor_entero(a) }
+        si (t == 73 o t == 83 o t == 66 o t == 67 o t == 74) { x = dyn_entero_arg(a) }
         si (t == 90) { x = dyn_verdad(a) }
         si (t == 68) { x = dyn_a_f64(a) }
         si (t == 70) { dyn_error("java: los float (F) no están soportados; usa double (D)") }
@@ -3651,7 +3665,7 @@ funcion java_argumentos(tipos, args, que) {
         }
         si (t == 76 o t == 65) {
             si (a != 0) {
-                si (dyn_tipo(a) == 1) { x = __ccall(java_fn(167), java_env(), str_c(dyn_texto_de(a, "java"))) } sino { x = dyn_valor_entero(a) }
+                si (dyn_tipo(a) == 1) { x = __ccall(java_fn(167), java_env(), str_c(dyn_texto_de(a, "java"))) } sino { x = dyn_entero_arg(a) }
             }
         }
         __guardar64(v + i * 8, x)
@@ -3735,7 +3749,7 @@ funcion java_metodo(obj, metodo, firma, args) {
     sea env = java_env()
     sea f = dyn_texto_de(firma, "java_metodo")
     sea que = dyn_texto_de(metodo, "java_metodo")
-    sea o = dyn_valor_entero(obj)
+    sea o = dyn_entero_arg(obj)
     sea k = __ccall(java_fn(31), env, o)
     sea m = __ccall(java_fn(33), env, k, str_c(que), str_c(f))
     java_comprobar(que)
@@ -3748,7 +3762,7 @@ funcion java_metodo(obj, metodo, firma, args) {
 }
 
 funcion java_soltar(obj) {
-    si (obj != 0) { __ccall(java_fn(22), java_env(), dyn_valor_entero(obj)) }
+    si (obj != 0) { __ccall(java_fn(22), java_env(), dyn_entero_arg(obj)) }
     retornar 0
 }
 
@@ -3923,7 +3937,7 @@ funcion dotnet_argumentos(args) {
         sea x = 0
         si (a != 0) {
             si (dyn_tipo(a) == 1) { x = str_c(dyn_texto_de(a, "dotnet")) } sino {
-                si (a == 2 o a == 4) { x = dyn_verdad(a) } sino { x = dyn_valor_entero(a) }
+                si (a == 2 o a == 4) { x = dyn_verdad(a) } sino { x = dyn_entero_arg(a) }
             }
         }
         __guardar64(v + i * 8, x)
