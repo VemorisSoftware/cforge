@@ -11238,6 +11238,13 @@ funcion tb_simple(e, nombre) {
 
 funcion tb_guarda_simple(e, nombre) {
     sea t = __cargar64(e)
+    // p[k] == nulo / != nulo (p valor, k literal): se mira sin llamar
+    si (t == 10 y (__cargar64(e + 8) == 4 o __cargar64(e + 8) == 5) y tbv_seudo(__cargar64(e + 24), "  nulo") y tbv_seudo(__cargar64(e + 16), "  indice")) {
+        sea args = __cargar64(__cargar64(e + 16) + 16)
+        sea a0 = vec_obtener(args, 0)
+        sea a1 = vec_obtener(args, 1)
+        retornar __cargar64(a0) == 2 y str_igual(__cargar64(a0 + 8), nombre) y __cargar64(a1) == 1 y __cargar64(a1 + 8) >= 0 y __cargar64(a1 + 8) < 1000
+    }
     si (t == 10) {
         // operandos: parámetro o literal (se comparan sin registros extra)
         sea a = __cargar64(e + 16)
@@ -11330,14 +11337,17 @@ funcion tb_llamada(g, e, d) {
         sea llamar = nueva_etiqueta(c)
         sea fin = nueva_etiqueta(c)
         sea base = __cargar64(vec_obtener(__cargar64(guarda + 16), 0) + 8)
+        __guardar64(g + 440, d + 1)                                  // la guarda no pisa r
         si (__cargar64(base) == 2 y str_igual(__cargar64(base + 8), param)) {
             // caso base = el argumento (ya en r): saltar la llamada
             tb_cond(g, tb_sustituir(__cargar64(guarda + 8), param, r), fin, 1)
         } sino {
             tb_cond(g, tb_sustituir(__cargar64(guarda + 8), param, r), llamar, 0)
+            __guardar64(g + 440, 0)
             tb_expr(g, tb_sustituir(base, param, r), d)
             op_saltar(c, fin)
         }
+        __guardar64(g + 440, 0)
         definir_etiqueta(c, llamar)
         sea j = 0
         mientras (j < d) {
@@ -11420,7 +11430,7 @@ funcion tb_cond(g, e, etiqueta, sentido) {
     si (es_arm64(c) == 0 y (cc == 4 o cc == 5) y (tbv_seudo(der, "  nulo") o tbv_seudo(izq, "  nulo"))) {
         sea otro = izq
         si (tbv_seudo(izq, "  nulo")) { otro = der }
-        sea rn = tb_fuente(g, otro, 0)
+        sea rn = tb_fuente(g, otro, __cargar64(g + 440))              // (g + 440: registros ocupados)
         tb_rr(c, 133, rn, rn)
         si (sentido == 0) { cc = __xo_bits(cc, 1) }
         retornar tb_jcc(c, cc, etiqueta)
@@ -14682,8 +14692,8 @@ funcion tb_puros(c, e) {
         }
         k = k + 1
     }
-    sea g = mem_reservar(440)
-    mem_llenar(g, 0, 440)
+    sea g = mem_reservar(448)
+    mem_llenar(g, 0, 448)
     __guardar64(g, c)
     __guardar64(g + 336, fl)
     __guardar64(g + 408, 1)
@@ -14829,6 +14839,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     sea fl = tb_fl_funcion_con(p, tb_tabla(c), __cargar64(e + 128))
     si (fl == 0) { error_en(c, "turbo: tipos inconsistentes") }
     sea especial = tb_solo_normal(p, fl)
+    sea especial_cruda = especial
     // valores (parámetros o retorno): la entrada los pasa tal cual
     si (__cargar64(e + 192) != 0 o __cargar64(e + 200) != 0) { especial = 1 }
     // llamadas chicas en línea (nombres de lista: los parámetros lista y las "sea")
@@ -14889,7 +14900,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
 
     // 3) Entrada cruda (y, si hay, la pura: misma función sin vigilar lo
     // que es decimal de verdad).
-    tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, __cargar64(e + 16), 0)
+    tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial_cruda, __cargar64(e + 16), 0)
     si (tb_puros(c, e) != 0) {
         // cuerpo nuevo: la generación anterior lo pudo marcar
         sea fin2 = __cargar64(c + 8)
@@ -14899,7 +14910,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
         sea cuerpo2 = __cargar64(p2 + 48)
         tb_inl(cuerpo2, tb_tabla(c), fl, nombres_lista)
         tb_ordenar_sin_copia(p2, cuerpo2)
-        tb_emitir_cruda(c, e, p2, fl, __cargar64(p2 + 40), n, cuerpo2, especial, __cargar64(e + 152), 1)
+        tb_emitir_cruda(c, e, p2, fl, __cargar64(p2 + 40), n, cuerpo2, especial_cruda, __cargar64(e + 152), 1)
     }
     definir_etiqueta(c, saltar)
     retornar 0
@@ -14907,8 +14918,8 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
 
 // Cuerpo crudo de una función turbo en "etiqueta" (puro: ver tb_puros).
 funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro) {
-    sea g = mem_reservar(440)
-    mem_llenar(g, 0, 440)
+    sea g = mem_reservar(448)
+    mem_llenar(g, 0, 448)
     __guardar64(g, c)
     // modo puro: entradas decimales de verdad (sin enteros): lo de "puros"
     // nunca es entero en la dinámica y sus cuentas no se vigilan
