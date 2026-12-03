@@ -422,58 +422,75 @@ funcion dyn_metodo_desconocido(objeto, nombre) {
 
 // ── Claves ordenadas (como el intérprete: orden por bytes) ───────────────
 
-funcion dyn_str_comparar(x, y) {
+funcion dyn_str_comparar(x, yv) {
+    sea nx = __cargar64(x)
+    sea ny = __cargar64(yv)
+    sea n = nx
+    si (ny < n) { n = ny }
+    sea px = __cargar64(x + 16)
+    sea py = __cargar64(yv + 16)
     sea i = 0
-    mientras (i < str_largo(x) y i < str_largo(y)) {
-        sea cx = str_byte(x, i)
-        sea cy = str_byte(y, i)
-        si (cx < cy) { retornar 0 - 1 }
-        si (cx > cy) { retornar 1 }
+    mientras (i < n) {
+        sea cx = __cargar8(px + i)
+        sea cy = __cargar8(py + i)
+        si (cx != cy) {
+            si (cx < cy) { retornar 0 - 1 }
+            retornar 1
+        }
         i = i + 1
     }
-    si (str_largo(x) < str_largo(y)) { retornar 0 - 1 }
-    si (str_largo(x) > str_largo(y)) { retornar 1 }
+    si (nx < ny) { retornar 0 - 1 }
+    si (nx > ny) { retornar 1 }
     retornar 0
 }
 
-// Ordena por mezcla el tramo [desde, hasta) de v usando aux.
-funcion dyn_ordenar_tramo(v, aux, desde, hasta) {
-    si (hasta - desde < 2) { retornar 0 }
+// Ordena por mezcla el tramo [desde, hasta) de los datos d (textos del
+// runtime) usando a: tramos cortos por inserción y sin mezclar si ya
+// quedaron en orden (claves que llegan casi ordenadas).
+funcion dyn_ordenar_tramo(d, a, desde, hasta) {
+    si (hasta - desde <= 16) {
+        sea i = desde + 1
+        mientras (i < hasta) {
+            sea x = __cargar64(d + i * 8)
+            sea j = i - 1
+            mientras (j >= desde y dyn_str_comparar(__cargar64(d + j * 8), x) > 0) {
+                __guardar64(d + (j + 1) * 8, __cargar64(d + j * 8))
+                j = j - 1
+            }
+            __guardar64(d + (j + 1) * 8, x)
+            i = i + 1
+        }
+        retornar 0
+    }
     sea medio = (desde + hasta) / 2
-    dyn_ordenar_tramo(v, aux, desde, medio)
-    dyn_ordenar_tramo(v, aux, medio, hasta)
+    dyn_ordenar_tramo(d, a, desde, medio)
+    dyn_ordenar_tramo(d, a, medio, hasta)
+    si (dyn_str_comparar(__cargar64(d + (medio - 1) * 8), __cargar64(d + medio * 8)) <= 0) { retornar 0 }
     sea i = desde
     sea j = medio
     sea k = desde
     mientras (k < hasta) {
-        si (j >= hasta o (i < medio y dyn_str_comparar(vec_obtener(v, i), vec_obtener(v, j)) <= 0)) {
-            vec_fijar(aux, k, vec_obtener(v, i))
+        si (j >= hasta o (i < medio y dyn_str_comparar(__cargar64(d + i * 8), __cargar64(d + j * 8)) <= 0)) {
+            __guardar64(a + k * 8, __cargar64(d + i * 8))
             i = i + 1
         } sino {
-            vec_fijar(aux, k, vec_obtener(v, j))
+            __guardar64(a + k * 8, __cargar64(d + j * 8))
             j = j + 1
         }
         k = k + 1
     }
-    k = desde
-    mientras (k < hasta) {
-        vec_fijar(v, k, vec_obtener(aux, k))
-        k = k + 1
-    }
+    mem_copiar(d + desde * 8, a + desde * 8, (hasta - desde) * 8)
     retornar 0
 }
 
 // Claves del mapa (textos del runtime) en orden.
 funcion dyn_claves_ordenadas(m) {
     sea v = map_claves(m)
-    sea aux = vec_nuevo()
-    sea i = 0
-    mientras (i < vec_largo(v)) {
-        vec_agregar(aux, 0)
-        i = i + 1
-    }
-    dyn_ordenar_tramo(v, aux, 0, vec_largo(v))
-    vec_liberar(aux)
+    sea n = vec_largo(v)
+    si (n < 2) { retornar v }
+    sea aux = mem_reservar_datos(n * 8)
+    dyn_ordenar_tramo(__cargar64(v + 16), aux, 0, n)
+    mem_liberar(aux)
     retornar v
 }
 
@@ -607,6 +624,8 @@ funcion dyn_ambos_enteros_gr(a, b) { retornar dyn_gr_es_entero(a) y dyn_gr_es_en
 
 funcion dyn_suma(a, b) {
     si (dyn_ambos_enteros(a, b)) { retornar dyn_suma_entera(a, b) }
+    // texto + algo (lo más común después de los enteros): directo
+    si (__y_bits(a, 1) == 0 y a >= 8 y __cargar64(a) == 1) { retornar dyn_texto_sumar(a, b) }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_suma(a, b) }
     si (dyn_tipo(a) == 8 y __y_bits(b, 1) == 1) { retornar dyn_puntero(__cargar64(dyn_dato(a)), __cargar64(dyn_dato(a) + 8) + dyn_valor_entero(b)) }
     // Puntero de C + desplazamiento (memoria de c_reservar).
@@ -615,15 +634,15 @@ funcion dyn_suma(a, b) {
         // lista + lista: una lista nueva con los elementos de ambas.
         sea r = vec_nuevo()
         sea x = dyn_dato(a)
-        sea y = dyn_dato(b)
+        sea yv = dyn_dato(b)
         sea i = 0
         mientras (i < vec_largo(x)) {
             vec_agregar(r, vec_obtener(x, i))
             i = i + 1
         }
         i = 0
-        mientras (i < vec_largo(y)) {
-            vec_agregar(r, vec_obtener(y, i))
+        mientras (i < vec_largo(yv)) {
+            vec_agregar(r, vec_obtener(yv, i))
             i = i + 1
         }
         retornar dyn_caja(2, r)
@@ -657,9 +676,9 @@ funcion dyn_mul(a, b) {
 funcion dyn_div(a, b) {
     si (dyn_ambos_enteros(a, b)) {
         sea x = dyn_valor_entero(a)
-        sea y = dyn_valor_entero(b)
-        si (y == 0) { dyn_error("división por cero") }
-        si (x % y == 0) { retornar cociente(a, b) }
+        sea yv = dyn_valor_entero(b)
+        si (yv == 0) { dyn_error("división por cero") }
+        si (x % yv == 0) { retornar cociente(a, b) }
     }
     si (dyn_ambos_enteros(a, b) == 0 y dyn_ambos_enteros_gr(a, b)) {
         // Exacta si el resto es cero; si no, como siempre, decimal.
@@ -671,16 +690,16 @@ funcion dyn_div(a, b) {
 
 funcion dyn_mod(a, b) {
     si (dyn_ambos_enteros(a, b)) {
-        sea y = dyn_valor_entero(b)
-        si (y == 0) { dyn_error("división por cero") }
-        retornar dyn_entero(dyn_valor_entero(a) % y)
+        sea yv = dyn_valor_entero(b)
+        si (yv == 0) { dyn_error("división por cero") }
+        retornar dyn_entero(dyn_valor_entero(a) % yv)
     }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_dividir(a, b, 1) }
     // fmod: a - trunc(a / b) * b
     sea x = dyn_a_f64(a)
-    sea y = dyn_a_f64(b)
-    sea cociente = __f64_desde_entero(__f64_a_entero(__f64_div(x, y)))
-    retornar dyn_desde_f64(__f64_resta(x, __f64_mul(cociente, y)))
+    sea yv = dyn_a_f64(b)
+    sea cociente = __f64_desde_entero(__f64_a_entero(__f64_div(x, yv)))
+    retornar dyn_desde_f64(__f64_resta(x, __f64_mul(cociente, yv)))
 }
 
 funcion dyn_neg(a) {
@@ -713,12 +732,12 @@ funcion dyn_igual_prof(a, b, prof) {
     si (ta == 2 y tb == 2) {
         si (prof > 200) { retornar 0 }
         sea x = dyn_dato(a)
-        sea y = dyn_dato(b)
+        sea yv = dyn_dato(b)
         sea n = vec_largo(x)
-        si (n != vec_largo(y)) { retornar 0 }
+        si (n != vec_largo(yv)) { retornar 0 }
         sea i = 0
         mientras (i < n) {
-            si (dyn_igual_prof(vec_obtener(x, i), vec_obtener(y, i), prof + 1) == 0) { retornar 0 }
+            si (dyn_igual_prof(vec_obtener(x, i), vec_obtener(yv, i), prof + 1) == 0) { retornar 0 }
             i = i + 1
         }
         retornar 1
@@ -726,17 +745,17 @@ funcion dyn_igual_prof(a, b, prof) {
     si (ta == 3 y tb == 3) {
         si (prof > 200) { retornar 0 }
         sea x = dyn_dato(a)
-        sea y = dyn_dato(b)
-        si (map_buscar(x, "__clase") >= 0 o map_buscar(y, "__clase") >= 0) { retornar 0 }
-        si (map_tamano(x) != map_tamano(y)) { retornar 0 }
+        sea yv = dyn_dato(b)
+        si (map_buscar(x, "__clase") >= 0 o map_buscar(yv, "__clase") >= 0) { retornar 0 }
+        si (map_tamano(x) != map_tamano(yv)) { retornar 0 }
         sea i = 0
         sea n = map_entradas(x)
         mientras (i < n) {
             sea k = map_clave_en(x, i)
             si (k != 0) {
-                sea e = map_buscar(y, k)
+                sea e = map_buscar(yv, k)
                 si (e < 0) { retornar 0 }
-                si (dyn_igual_prof(map_valor_en(x, i), map_valor_en(y, e), prof + 1) == 0) { retornar 0 }
+                si (dyn_igual_prof(map_valor_en(x, i), map_valor_en(yv, e), prof + 1) == 0) { retornar 0 }
             }
             i = i + 1
         }
@@ -748,8 +767,8 @@ funcion dyn_igual_prof(a, b, prof) {
         si ((ta == 6 o ta == 12) y (tb == 6 o tb == 12)) { retornar dyn_gr_op_comparar(a, b) == 0 }
         si ((ta == 6 y tb == 4) o (ta == 4 y tb == 6)) { retornar dyn_comparar(a, b) == 0 }
         sea x = dyn_a_f64(a)
-        sea y = dyn_a_f64(b)
-        retornar __f64_menor(x, y) == 0 y __f64_menor(y, x) == 0
+        sea yv = dyn_a_f64(b)
+        retornar __f64_menor(x, yv) == 0 y __f64_menor(yv, x) == 0
     }
     retornar 0
 }
@@ -767,27 +786,13 @@ funcion dyn_comparar(a, b) {
         retornar 0
     }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_comparar(a, b) }
-    si (dyn_tipo(a) == 1 y dyn_tipo(b) == 1) {
-        sea x = dyn_dato(a)
-        sea y = dyn_dato(b)
-        sea i = 0
-        mientras (i < str_largo(x) y i < str_largo(y)) {
-            sea cx = str_byte(x, i)
-            sea cy = str_byte(y, i)
-            si (cx < cy) { retornar 0 - 1 }
-            si (cx > cy) { retornar 1 }
-            i = i + 1
-        }
-        si (str_largo(x) < str_largo(y)) { retornar 0 - 1 }
-        si (str_largo(x) > str_largo(y)) { retornar 1 }
-        retornar 0
-    }
+    si (dyn_tipo(a) == 1 y dyn_tipo(b) == 1) { retornar dyn_str_comparar(dyn_dato(a), dyn_dato(b)) }
     // entero chico contra decimal sin parte fraccionaria: exacto, como enteros
     si (dyn_es_exacto_64(a) y dyn_es_exacto_64(b)) {
         sea x = dyn_exacto_64(a)
-        sea y = dyn_exacto_64(b)
-        si (x < y) { retornar 0 - 1 }
-        si (x > y) { retornar 1 }
+        sea yv = dyn_exacto_64(b)
+        si (x < yv) { retornar 0 - 1 }
+        si (x > yv) { retornar 1 }
         retornar 0
     }
     sea fx = dyn_a_f64(a)
@@ -925,9 +930,9 @@ funcion dyn_es_variante(v, e, nv) {
     sea x = map_obtener_o(m, "__variante", 0)
     si (dyn_tipo(x) != 1) { retornar 0 }
     si (str_igual(dyn_dato(x), dyn_dato(nv)) == 0) { retornar 0 }
-    sea y = map_obtener_o(m, "__enum", 0)
-    si (dyn_tipo(y) != 1) { retornar 0 }
-    retornar str_igual(dyn_dato(y), dyn_dato(e))
+    sea yv = map_obtener_o(m, "__enum", 0)
+    si (dyn_tipo(yv) != 1) { retornar 0 }
+    retornar str_igual(dyn_dato(yv), dyn_dato(e))
 }
 
 // Forma.Rect(2, 3): el enum, la variante y sus datos en orden.
@@ -1488,9 +1493,9 @@ funcion dyn_gr_comparar_mag(a, b) {
     sea i = na - 1
     mientras (i >= 0) {
         sea x = dyn_gr_cifra(a, i)
-        sea y = dyn_gr_cifra(b, i)
-        si (x < y) { retornar 0 - 1 }
-        si (x > y) { retornar 1 }
+        sea yv = dyn_gr_cifra(b, i)
+        si (x < yv) { retornar 0 - 1 }
+        si (x > yv) { retornar 1 }
         i = i - 1
     }
     retornar 0
@@ -1645,12 +1650,12 @@ funcion dyn_gr_restar_en(r, n, x, nx) {
 }
 
 // s[0..m+1) = x[0..m) + y[0..ny) (ny <= m).
-funcion dyn_gr_sumar_mitades(s, x, m, y, ny) {
+funcion dyn_gr_sumar_mitades(s, x, m, yv, ny) {
     sea acarreo = 0
     sea i = 0
     mientras (i < m) {
         sea t = __cargar64(x + i * 8) + acarreo
-        si (i < ny) { t = t + __cargar64(y + i * 8) }
+        si (i < ny) { t = t + __cargar64(yv + i * 8) }
         acarreo = 0
         si (t >= 1000000000) {
             t = t - 1000000000
@@ -2005,12 +2010,12 @@ funcion dyn_gr_op_mul(a, b) { retornar dyn_gr_valor(dyn_gr_multiplicar(dyn_gr_de
 // que: 0 cociente truncado · 1 resto (signo del dividendo).
 funcion dyn_gr_op_dividir(a, b, que) {
     sea x = dyn_gr_de(a)
-    sea y = dyn_gr_de(b)
-    si (dyn_gr_es_cero(y)) { dyn_error("división por cero") }
-    sea par = dyn_gr_dividir_mag(x, y)
+    sea yv = dyn_gr_de(b)
+    si (dyn_gr_es_cero(yv)) { dyn_error("división por cero") }
+    sea par = dyn_gr_dividir_mag(x, yv)
     sea q = __cargar64(par)
     sea r = __cargar64(par + 8)
-    __guardar64(q, dyn_gr_signo(x) * dyn_gr_signo(y))
+    __guardar64(q, dyn_gr_signo(x) * dyn_gr_signo(yv))
     __guardar64(r, dyn_gr_signo(x))
     si (que == 0) { retornar dyn_gr_valor(q) }
     retornar dyn_gr_valor(r)
@@ -2189,7 +2194,7 @@ funcion dyn_ord_insercion(x, desde, hasta, enteros) {
 }
 
 // Mezcla estable de x[a..m) y x[m..b) en y[a..b).
-funcion dyn_ord_mezclar(x, y, a, m, b, enteros) {
+funcion dyn_ord_mezclar(x, yv, a, m, b, enteros) {
     sea i = a
     sea j = m
     sea k = a
@@ -2203,21 +2208,21 @@ funcion dyn_ord_mezclar(x, y, a, m, b, enteros) {
             si (dyn_ord_comparar(u, v) > 0) { tomar_derecha = 1 }
         }
         si (tomar_derecha == 1) {
-            __guardar64(y + k * 8, v)
+            __guardar64(yv + k * 8, v)
             j = j + 1
         } sino {
-            __guardar64(y + k * 8, u)
+            __guardar64(yv + k * 8, u)
             i = i + 1
         }
         k = k + 1
     }
     mientras (i < m) {
-        __guardar64(y + k * 8, __cargar64(x + i * 8))
+        __guardar64(yv + k * 8, __cargar64(x + i * 8))
         i = i + 1
         k = k + 1
     }
     mientras (j < b) {
-        __guardar64(y + k * 8, __cargar64(x + j * 8))
+        __guardar64(yv + k * 8, __cargar64(x + j * 8))
         j = j + 1
         k = k + 1
     }
@@ -2273,9 +2278,9 @@ funcion dyn_ordenar_natural(l) {
         dyn_ord_insercion(x, i, fin, enteros)
         i = fin
     }
-    sea y = mem_reservar(n * 8)
+    sea yv = mem_reservar(n * 8)
     sea a = x
-    sea b = y
+    sea b = yv
     sea ancho = tramo
     mientras (ancho < n) {
         sea inicio = 0
@@ -2293,7 +2298,7 @@ funcion dyn_ordenar_natural(l) {
         ancho = ancho * 2
     }
     si (a != x) { mem_copiar(x, a, n * 8) }
-    mem_liberar(y)
+    mem_liberar(yv)
     retornar dyn_caja(2, r)
 }
 

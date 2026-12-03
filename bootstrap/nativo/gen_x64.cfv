@@ -539,25 +539,38 @@ funcion x64_inicio(c, principal) {
 // registro está en la base de una pila de 8 MiB alineada): cambia a esa
 // pila, llama a [registro + 32](t = [registro + 24]) con la convención del
 // lenguaje, marca el hilo como terminado ([registro + 16] = 0) y vuelve a
-// la pila del sistema. El registro se guarda en r13 y la pila del sistema
-// en rbx: el código generado no usa esos registros.
+// la pila del sistema. El registro y la pila del sistema se guardan
+// también en la pila del hilo: un error capturado adentro puede saltar por
+// encima de quien repone rbx o r13 (el runtime los usa como variables).
 funcion x64_trampolin_hilo(c) {
     x64_empujar_reg(c, 6)                                      // rsi y rdi: Windows los conserva
     x64_empujar_reg(c, 7)
     x64_empujar_reg(c, 3)
     x64_empujar_reg(c, 13)
     x64_empujar_reg(c, 12)
+    // r14 y r15 también: el código del hilo los usa (y un error capturado
+    // puede saltar por encima de quien los repone); la biblioteca de C los
+    // espera intactos al volver.
+    x64_empujar_reg(c, 14)
+    x64_empujar_reg(c, 15)
     si (es_macos(c)) { x64_mov(c, 13, 7) } sino { x64_mov(c, 13, 1) }
     x64_mov(c, 3, 4)                                           // mov rbx, rsp
     x64_mov(c, 0, 13)                                          // mov rax, r13
     e2(c, 72, 5)                                               // add rax, 8 MiB
     e32(c, 8388608)
     x64_mov(c, 4, 0)                                           // mov rsp, rax
+    x64_empujar_reg(c, 3)                                      // push rbx (pila del sistema)
+    x64_empujar_reg(c, 13)                                     // push r13 (registro)
     e4(c, 65, 255, 117, 24)                                    // push qword [r13 + 24]
     e4(c, 65, 255, 85, 32)                                     // call qword [r13 + 32]
+    e4(c, 72, 131, 196, 8)                                     // add rsp, 8 (el argumento)
+    x64_sacar(c, 13)
+    x64_sacar(c, 3)
     x64_mov(c, 4, 3)                                           // mov rsp, rbx
     e4(c, 73, 199, 69, 16)                                     // mov qword [r13 + 16], 0
     e32(c, 0)
+    x64_sacar(c, 15)
+    x64_sacar(c, 14)
     x64_sacar(c, 12)
     x64_sacar(c, 13)
     x64_sacar(c, 3)
@@ -622,10 +635,13 @@ funcion x64_envoltura_c(c, destino, tipos, resultado, principal, pila, error, es
     e1(c, 233)
     nuevo_arreglo(c, 0, esperar)
     definir_etiqueta(c, tomado)
-    // Pila de la biblioteca (rbx guarda la de C); argv vacío en su tope.
+    // Pila de la biblioteca (la de C queda en [base + 24]: un error
+    // capturado puede saltar por encima de quien repone rbx); argv vacío
+    // en su tope.
     x64_mov(c, 3, 4)
     x64_direccion(c, 2, pila + 8388608 - 64)
     x64_mov(c, 4, 0)
+    e5(c, 72, 137, 92, 36, 24)                                 // mov [rsp + 24], rbx
     e4(c, 72, 199, 4, 36)  e32(c, 0)                           // [rsp] = 0 (argc)
     e5(c, 72, 199, 68, 36, 8)  e32(c, 0)                       // argv
     e5(c, 72, 199, 68, 36, 16)  e32(c, 0)                      // envp
@@ -727,8 +743,10 @@ funcion x64_envoltura_c(c, destino, tipos, resultado, principal, pila, error, es
     definir_etiqueta(c, salida)
     si (resultado == 1) { e5(c, 102, 72, 15, 110, 192) }       // movq xmm0, rax
     // Pila de C, soltar el cerrojo y volver.
-    x64_mov(c, 4, 3)
     x64_mov(c, 12, 0)
+    x64_direccion(c, 2, pila + 8388608 - 64)
+    e4(c, 72, 139, 88, 24)                                     // mov rbx, [rax + 24]
+    x64_mov(c, 4, 3)
     e2(c, 49, 192)
     x64_guardar_absoluto(c, 2, 320)
     x64_mov(c, 0, 12)

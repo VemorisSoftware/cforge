@@ -24,7 +24,8 @@ funcion map_hash(clave) {
 }
 
 funcion map_ranuras_nuevas(capacidad) {
-    sea r = mem_reservar(capacidad * 8)
+    // solo índices: el recolector no las recorre
+    sea r = mem_reservar_datos(capacidad * 8)
     mem_llenar(r, 0, capacidad * 8)
     retornar r
 }
@@ -43,8 +44,10 @@ funcion map_nuevo() {
 funcion map_tamano(m) { retornar __cargar64(m) }
 
 // Índice de la entrada con esa clave, o -1.
-funcion map_buscar(m, clave) {
-    sea h = map_hash(clave)
+funcion map_buscar(m, clave) { retornar map_buscar_h(m, clave, map_hash(clave)) }
+
+// Igual, con el hash ya calculado.
+funcion map_buscar_h(m, clave, h) {
     sea mascara = __cargar64(m + 8) - 1
     sea ranuras = __cargar64(m + 16)
     // las entradas de las ranuras siempre están dentro de los vec
@@ -97,6 +100,24 @@ funcion map_crecer(m) {
     sea capacidad = __cargar64(m + 8)
     si ((__cargar64(m) + 1) * 3 > capacidad) { capacidad = capacidad * 2 }
     sea ranuras = map_ranuras_nuevas(capacidad)
+    // Sin lápidas (lo común): las entradas quedan donde están; solo se
+    // rearman las ranuras con los hashes guardados.
+    si (vec_largo(claves) == __cargar64(m)) {
+        sea hs = __cargar64(hashes + 16)
+        sea n = vec_largo(hashes)
+        sea mascara = capacidad - 1
+        sea j = 0
+        mientras (j < n) {
+            sea q = __y_bits(__cargar64(hs + j * 8), mascara)
+            mientras (__cargar64(ranuras + q * 8) != 0) { q = __y_bits(q + 1, mascara) }
+            __guardar64(ranuras + q * 8, j + 1)
+            j = j + 1
+        }
+        mem_liberar(__cargar64(m + 16))
+        __guardar64(m + 8, capacidad)
+        __guardar64(m + 16, ranuras)
+        retornar 0
+    }
     sea nuevas_claves = vec_nuevo()
     sea nuevos_valores = vec_nuevo()
     sea nuevos_hashes = vec_nuevo()
@@ -125,14 +146,14 @@ funcion map_crecer(m) {
 }
 
 funcion map_fijar(m, clave, valor) {
-    sea e = map_buscar(m, clave)
+    sea h = map_hash(clave)
+    sea e = map_buscar_h(m, clave, h)
     si (e >= 0) {
         vec_fijar(__cargar64(m + 32), e, valor)
         retornar 0
     }
     // Las entradas (con lápidas) no superan 2/3 de las ranuras.
     si ((vec_largo(__cargar64(m + 24)) + 1) * 3 > __cargar64(m + 8) * 2) { map_crecer(m) }
-    sea h = map_hash(clave)
     sea claves = __cargar64(m + 24)
     map_insertar_ranura(__cargar64(m + 16), __cargar64(m + 8) - 1, h, vec_largo(claves))
     vec_agregar(claves, clave)
