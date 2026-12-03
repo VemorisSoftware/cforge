@@ -1,23 +1,188 @@
 # ============================================================================
-# Instalador oficial de C-Forge para Windows — https://c-forge.org
+# Instalador oficial de C-Forge para Windows - https://c-forge.org
 #
 #   irm https://c-forge.org/install.ps1 | iex
 #
 # Variables opcionales:
-#   $env:CFORGE_VERSION = "6.0.0"   instala una versión concreta
+#   $env:CFORGE_VERSION = "6.0.0"   instala una version concreta
+#   $env:CFORGE_SIMPLE = "1"        sin animaciones ni colores (tambien NO_COLOR)
+#   $env:CFORGE_GITHUB_URL          solo para probar con un servidor local
 # ============================================================================
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'VemorisSoftware/cforge'
-$GitHub = "https://github.com/$Repo"
+# CFORGE_GITHUB_URL solo sirve para probar el instalador con un servidor local.
+$GitHub = if ($env:CFORGE_GITHUB_URL) { $env:CFORGE_GITHUB_URL } else { "https://github.com/$Repo" }
+$Reloj = [Diagnostics.Stopwatch]::StartNew()
 
-function Info($m) { Write-Host "[C-Forge] $m" }
-function Fail($m) { Write-Host "[error] $m" -ForegroundColor Red; exit 1 }
+# -- Interfaz ---------------------------------------------------------------
+# Con una terminal que entiende colores (Windows Terminal, PowerShell 7 y la
+# consola de Windows 10+): el logo se calienta, la descarga tiene barra de
+# metal fundido y al final corre el primer programa. Si no: texto simple.
+$Animar = $false
+try {
+  $Animar = (-not [Console]::IsOutputRedirected) -and (-not $env:NO_COLOR) -and ($env:CFORGE_SIMPLE -ne '1') -and $Host.UI.SupportsVirtualTerminal
+} catch { $Animar = $false }
+if ($env:CFORGE_FORZAR_ANIMACION -eq '1') { $Animar = $true }     # pruebas del instalador
+function Ancho { try { [Console]::WindowWidth } catch { 80 } }
+$Esc = [char]27
+function C($n) { "$Esc[38;5;${n}m" }
+$Rst = "$Esc[0m"; $Neg = "$Esc[1m"; $Ten = "$Esc[2m"; $Ver = "$Esc[32m"; $Roj = "$Esc[31m"; $Ama = "$Esc[33m"
+$Nar = C 202
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
+function Info($m) { if ($Animar) { Write-Host "  $Ten$m$Rst" } else { Write-Host "[C-Forge] $m" } }
+function Ok($m) { if ($Animar) { Write-Host "  $Ver$([char]0x2713)$Rst $m" } else { Write-Host "[C-Forge] $m" } }
+function Fail($m) {
+  if ($Animar) { Write-Host "`r$Esc[2K  $Roj$([char]0x2717) $m$Rst"; Write-Host -NoNewline "$Esc[?25h" } else { Write-Host "[error] $m" -ForegroundColor Red }
+  exit 1
+}
+
+# "C-FORGE" en bloques: una ola de calor del rojo oscuro al blanco y luego
+# se templa en el naranja de C-Forge.
+function Logo-Forja {
+  $l = @(
+    ' ######        #######  ######  ######   ######  #######',
+    '##             ##      ##    ## ##   ## ##       ##     ',
+    '##      #####  #####   ##    ## ######  ##   ### #####  ',
+    '##             ##      ##    ## ##   ## ##    ## ##     ',
+    ' ######        ##       ######  ##   ##  ######  #######')
+  $calor = 52, 88, 124, 160, 166, 202
+  $ancho = 57
+  for ($t = 0; $t -le 16; $t++) {
+    $sb = New-Object Text.StringBuilder
+    if ($t -gt 0) { [void]$sb.Append("$Esc[5A") }
+    for ($y = 0; $y -lt 5; $y++) {
+      [void]$sb.Append('  ')
+      for ($x = 1; $x -le $ancho; $x++) {
+        $ch = if ($x -le $l[$y].Length) { $l[$y][$x - 1] } else { ' ' }
+        if ($ch -ne '#') { [void]$sb.Append(' '); continue }
+        if ($t -eq 16) { [void]$sb.Append("$Esc[38;2;255;106;50m$([char]0x2588)"); continue }
+        $niv = [int][Math]::Floor($t * 0.9 - $x / 9 + ((($y + 1) % 2) * 0.3))
+        if ($niv -lt 1) { $niv = 1 }; if ($niv -gt 6) { $niv = 6 }
+        [void]$sb.Append("$Esc[38;5;$($calor[$niv - 1])m$([char]0x2588)")
+      }
+      [void]$sb.Append("$Rst`n")
+    }
+    [Console]::Write($sb.ToString())
+    if ($t -lt 16) { Start-Sleep -Milliseconds 30 }
+  }
+}
+
+function MB($b) { ('{0:N1}' -f ($b / 1MB)).Replace('.', ',') }
+
+# Barra de metal fundido. $p: 0-100 o -1 si no se conoce el tamano.
+function Barra($p, $k, $txt) {
+  $w = [Math]::Min(30, [Math]::Max(10, (Ancho) - 48))
+  $g = 124, 160, 196, 202, 202, 208, 208, 214, 214, 220
+  $chispas = "$([char]0x2726)", "$([char]0x2727)", "$([char]0x00B7)", "$([char]0x2727)"
+  $sb = New-Object Text.StringBuilder
+  [void]$sb.Append("`r$Esc[2K  $(C 208)$([char]0x2692)$Rst  ")
+  if ($p -lt 0) {
+    $pos = ($k % ($w + 6)) - 3
+    for ($x = 0; $x -lt $w; $x++) {
+      $d = [Math]::Abs($x - $pos)
+      if ($d -le 2) { $c = if ($d -eq 0) { 231 } else { 208 }; [void]$sb.Append("$(C $c)$([char]0x2501)") } else { [void]$sb.Append("$(C 238)$([char]0x2500)") }
+    }
+  } else {
+    $lleno = [int][Math]::Floor($p * $w / 100)
+    for ($x = 0; $x -lt $w; $x++) {
+      if ($x -lt $lleno) { [void]$sb.Append("$(C $g[[int][Math]::Floor($x * 10 / $w)])$([char]0x2501)") }
+      elseif ($x -eq $lleno -and $p -lt 100) { [void]$sb.Append("$(C 231)$([char]0x2578)") }
+      else { [void]$sb.Append("$(C 238)$([char]0x2500)") }
+    }
+  }
+  [void]$sb.Append($Rst)
+  if ($p -ge 0 -and $p -lt 100) { [void]$sb.Append(" $(C 220)$($chispas[$k % 4])$Rst") } else { [void]$sb.Append('  ') }
+  [void]$sb.Append(" $txt")
+  [Console]::Write($sb.ToString())
+}
+
+# Descarga con la barra: avance, tamano y velocidad reales.
+function Descargar($url, $destino, $etiqueta) {
+  if (-not $Animar) { Invoke-WebRequest $url -OutFile $destino -UseBasicParsing; return }
+  $req = [Net.HttpWebRequest]::Create($url)
+  $req.UserAgent = 'cforge-install'
+  $resp = $req.GetResponse()
+  $total = $resp.ContentLength
+  $entrada = $resp.GetResponseStream()
+  $salida = [IO.File]::Create($destino)
+  $buf = New-Object byte[] 65536
+  $leido = 0; $k = 0
+  $t0 = [Diagnostics.Stopwatch]::StartNew(); $ultimo = -1000
+  try {
+    while (($n = $entrada.Read($buf, 0, $buf.Length)) -gt 0) {
+      $salida.Write($buf, 0, $n); $leido += $n
+      if ($t0.ElapsedMilliseconds - $ultimo -ge 80) {
+        $ultimo = $t0.ElapsedMilliseconds; $k++
+        $vel = ('{0:N1}' -f ($leido / 1MB / [Math]::Max(0.001, $t0.Elapsed.TotalSeconds))).Replace('.', ',')
+        if ($total -gt 0) {
+          $pct = [Math]::Min(99, [int][Math]::Floor($leido * 100 / $total))
+          Barra $pct $k ("{0,3}%  $Ten$(MB $leido)/$(MB $total) MB $([char]0x00B7) $vel MB/s$Rst" -f $pct)
+        } else {
+          Barra -1 $k "$Ten$(MB $leido) MB $([char]0x00B7) $vel MB/s$Rst"
+        }
+      }
+    }
+  } finally { $salida.Close(); $entrada.Close(); $resp.Close() }
+  Barra 100 0 "100%  $Ten$(MB $leido) MB$Rst"
+  [Console]::Write("`r$Esc[2K  $Ver$([char]0x2713)$Rst Descargado $etiqueta $Ten($(MB $leido) MB)$Rst`n")
+}
+
+# Un paso con Forge martillando mientras corre en segundo plano.
+function Paso($msg, $hecho, [scriptblock]$accion) {
+  if (-not $Animar) { & $accion; return }
+  $trabajo = [PowerShell]::Create().AddScript($accion.ToString())
+  foreach ($v in 'Zip', 'Tmp', 'Dest', 'Src', 'Name', 'Base') { [void]$trabajo.Runspace.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly -ErrorAction SilentlyContinue)) }
+  $estado = $trabajo.BeginInvoke()
+  $cuadros = "$Nar$([char]0x2692)$Rst   ", "$Nar$([char]0x2692)$Rst$(C 220)$([char]0x00B7)$Rst  ", "$Nar$([char]0x2692)$Rst$(C 231)$([char]0x2726)$(C 220)$([char]0x00B7)$Rst ", "$Nar$([char]0x2692)$Rst $(C 220)$([char]0x2727)$([char]0x2726)$Rst", "$Nar$([char]0x2692)$Rst  $(C 214)$([char]0x2727)$Rst", "$Nar$([char]0x2692)$Rst   "
+  $i = 0
+  while (-not $estado.IsCompleted) {
+    [Console]::Write("`r$Esc[2K  $($cuadros[$i % 6]) $msg"); $i++; Start-Sleep -Milliseconds 80
+  }
+  $fallo = $null
+  try { $res = $trabajo.EndInvoke($estado) } catch { $fallo = $_.Exception; $res = $null }
+  if (-not $fallo -and $trabajo.Streams.Error.Count -gt 0) { $fallo = $trabajo.Streams.Error[0].Exception }
+  $trabajo.Dispose()
+  if ($fallo) {
+    [Console]::Write("`r$Esc[2K  $Roj$([char]0x2717)$Rst $msg`n")
+    while ($fallo.InnerException) { $fallo = $fallo.InnerException }
+    throw $fallo
+  }
+  [Console]::Write("`r$Esc[2K  $Ver$([char]0x2713)$Rst $hecho`n")
+  return $res
+}
+
+# Forge, la mascota (igual que en c-forge.org), en medios bloques.
+$Forge = @{
+  normal = @('..OOOOOOOOOOO..', '.OOOOOOOOOOOOO.', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOWWWWWOWWWWWOO', 'OOWDDWWOWDDWWOO', 'OOWDDWWOWDDWWOO', 'OOWWWWWOWWWWWOO', 'OOWWWWWOWWWWWOO', 'OOOOOOOOOOOOOOO', 'OOOOODOOODOOOOO', 'OOOOOODDDOOOOOO', 'OOOOOOOOOOOOOOO', '.OOOOOOOOOOOOO.', '..OOOOOOOOOOO..', '...............')
+  der = @('..OOOOOOOOOOO..', '.OOOOOOOOOOOOO.', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOWWWWWOWWWWWOO', 'OOWWDDWOWWDDWOO', 'OOWWDDWOWWDDWOO', 'OOWWWWWOWWWWWOO', 'OOWWWWWOWWWWWOO', 'OOOOOOOOOOOOOOO', 'OOOOODOOODOOOOO', 'OOOOOODDDOOOOOO', 'OOOOOOOOOOOOOOO', '.OOOOOOOOOOOOO.', '..OOOOOOOOOOO..', '...............')
+  parpadeo = @('..OOOOOOOOOOO..', '.OOOOOOOOOOOOO.', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOWWWWWOWWWWWOO', 'OOOOOOOOOOOOOOO', 'OOOOOOOOOOOOOOO', 'OOOOODOOODOOOOO', 'OOOOOODDDOOOOOO', 'OOOOOOOOOOOOOOO', '.OOOOOOOOOOOOO.', '..OOOOOOOOOOO..', '...............')
+}
+function Dibujar-Forge($cuadro, $txt) {
+  $f = $Forge[$cuadro]
+  $col = @{ 'O' = '255;106;50'; 'W' = '255;255;255'; 'D' = '24;24;24' }
+  $sb = New-Object Text.StringBuilder
+  for ($y = 0; $y -lt $f.Count; $y += 2) {
+    [void]$sb.Append('  ')
+    for ($x = 0; $x -lt $f[$y].Length; $x++) {
+      $a = [string]$f[$y][$x]; $b = [string]$f[$y + 1][$x]
+      if ($a -eq '.' -and $b -eq '.') { [void]$sb.Append(' ') }
+      elseif ($a -eq '.') { [void]$sb.Append("$Esc[38;2;$($col[$b])m$([char]0x2584)$Rst") }
+      elseif ($b -eq '.') { [void]$sb.Append("$Esc[38;2;$($col[$a])m$([char]0x2580)$Rst") }
+      else { [void]$sb.Append("$Esc[38;2;$($col[$a]);48;2;$($col[$b])m$([char]0x2580)$Rst") }
+    }
+    [void]$sb.Append("   $($txt[$y / 2])$Esc[K`n")
+  }
+  [Console]::Write($sb.ToString())
+}
+
+function Teclear($t) { foreach ($c in $t.ToCharArray()) { [Console]::Write($c); Start-Sleep -Milliseconds 12 } }
 
 if (-not [Environment]::Is64BitOperatingSystem) { Fail 'C-Forge requiere Windows de 64 bits.' }
 
-# ── Versión ────────────────────────────────────────────────────────────────
+# -- Version ----------------------------------------------------------------
 $Version = $env:CFORGE_VERSION
 if (-not $Version) {
   try {
@@ -27,10 +192,10 @@ if (-not $Version) {
     $Version = ($resp.Headers['Location'] -split '/tag/v?')[-1]
     $resp.Close()
   } catch { }
-  if (-not $Version) { Fail 'no se pudo detectar la última versión; define $env:CFORGE_VERSION' }
+  if (-not $Version) { Fail "no se pudo detectar la $([char]0x00FA)ltima versi$([char]0x00F3)n; define `$env:CFORGE_VERSION" }
 }
 $Version = $Version.TrimStart('v')
-if ($Version -notmatch '^[0-9]+(\.[0-9]+)*$') { Fail "versión inválida: $Version (ejemplo: 6.0.0)" }
+if ($Version -notmatch '^[0-9]+(\.[0-9]+)*$') { Fail "versi$([char]0x00F3)n inv$([char]0x00E1)lida: $Version (ejemplo: 6.0.0)" }
 
 $Arquitectura = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
 $Name = "cforge-$Version-windows-$Arquitectura"
@@ -39,12 +204,26 @@ $Dest = Join-Path $env:LOCALAPPDATA 'Programs\cforge'
 $Tmp = Join-Path ([IO.Path]::GetTempPath()) ("cforge-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $Tmp | Out-Null
 
-try {
+# -- Bienvenida -------------------------------------------------------------
+if ($Animar) {
+  Write-Host -NoNewline "$Esc[?25l"
+  Write-Host ''
+  if ((Ancho) -ge 62) {
+    Logo-Forja
+    Write-Host "`n  ${Neg}v$Version$Rst $Ten$([char]0x00B7) Instalador oficial $([char]0x00B7) Windows $Arquitectura $([char]0x00B7) c-forge.org$Rst`n"
+  } else {
+    Write-Host "  $Neg${Nar}C-Forge$Rst ${Neg}v$Version$Rst`n  $Ten Windows $Arquitectura $([char]0x00B7) c-forge.org$Rst`n"
+  }
+} else {
   Info "instalando C-Forge v$Version"
-  $Zip = Join-Path $Tmp "$Name.zip"
-  Invoke-WebRequest "$Base/$Name.zip" -OutFile $Zip -UseBasicParsing
+}
 
-  # Verificación SHA-256 obligatoria: sin SHA256SUMS no se instala nada.
+try {
+  $Zip = Join-Path $Tmp "$Name.zip"
+  try { Descargar "$Base/$Name.zip" $Zip $Name } catch { Fail "no se pudo descargar $Base/$Name.zip" }
+  $Bytes = (Get-Item $Zip).Length
+
+  # Verificacion SHA-256 obligatoria: sin SHA256SUMS no se instala nada.
   try {
     $sums = (Invoke-WebRequest "$Base/SHA256SUMS" -UseBasicParsing).Content
   } catch { Fail 'no se pudo descargar SHA256SUMS para verificar la descarga' }
@@ -52,35 +231,78 @@ try {
   $line = ($sums -split "`n") | Where-Object { $_ -match " $([regex]::Escape("$Name.zip"))\s*$" } | Select-Object -First 1
   if (-not $line) { Fail "SHA256SUMS no incluye $Name.zip" }
   $expected = ($line -split '\s+')[0].ToLower()
-  $actual = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLower()
-  if ($expected -ne $actual) { Fail 'la suma SHA-256 no coincide; descarga corrupta' }
-  Info 'SHA-256 verificado'
+  $actual = (Paso 'Verificando la suma SHA-256' 'SHA-256 verificado' { (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLower() })
+  if ($actual -is [array]) { $actual = $actual[-1] }
+  if ($expected -ne "$actual") { Fail 'la suma SHA-256 no coincide; descarga corrupta' }
+  if (-not $Animar) { Info 'SHA-256 verificado' }
 
-  Expand-Archive $Zip -DestinationPath $Tmp -Force
-  $Src = Join-Path $Tmp $Name
-  if (-not (Test-Path (Join-Path $Src 'cforge.exe'))) { Fail 'el paquete no contiene cforge.exe' }
-
-  if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
-  New-Item -ItemType Directory -Path $Dest | Out-Null
-  Copy-Item (Join-Path $Src '*') $Dest -Recurse -Force
-  Copy-Item (Join-Path $Dest 'cforge.exe') (Join-Path $Dest 'c-forge.exe') -Force
+  Paso "Forjando en $Dest" "Instalado en $Dest" {
+    Expand-Archive $Zip -DestinationPath $Tmp -Force
+    $Src = Join-Path $Tmp $Name
+    if (-not (Test-Path (Join-Path $Src 'cforge.exe'))) { throw 'el paquete no contiene cforge.exe' }
+    if (Test-Path $Dest) { Remove-Item $Dest -Recurse -Force }
+    New-Item -ItemType Directory -Path $Dest | Out-Null
+    Copy-Item (Join-Path $Src '*') $Dest -Recurse -Force
+    Copy-Item (Join-Path $Dest 'cforge.exe') (Join-Path $Dest 'c-forge.exe') -Force
+  } | Out-Null
+} catch {
+  Fail "$($_.Exception.Message)"
 } finally {
   Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# ── PATH del usuario ───────────────────────────────────────────────────────
+# -- PATH del usuario -------------------------------------------------------
+$NuevoPath = $false
 $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not (($UserPath -split ';') -contains $Dest)) {
   [Environment]::SetEnvironmentVariable('Path', (($UserPath, $Dest) -join ';').Trim(';'), 'User')
-  Info "agregado $Dest al PATH (abre una terminal nueva)"
+  $NuevoPath = $true
 }
 $env:Path = "$Dest;$env:Path"
 
-$installed = & (Join-Path $Dest 'cforge.exe') --version
+$Cforge = Join-Path $Dest 'cforge.exe'
+$installed = & $Cforge --version | Select-Object -First 1
+if (-not $installed) { Fail 'el binario instalado no arranca' }
+
+if (-not $Animar) {
+  Write-Host ""
+  Write-Host "[C-Forge] $installed instalado en $Dest" -ForegroundColor Green
+  if ($NuevoPath) { Info "agregado $Dest al PATH (abre una terminal nueva)" }
+  Write-Host ""
+  Write-Host "  Prueba:"
+  Write-Host "    [IO.File]::WriteAllText(""`$PWD\hola.cfv"", 'mostrar(""Hola, mundo"")')"
+  Write-Host "    cforge hola.cfv"
+  Write-Host ""
+  return
+}
+
+# -- Final: el primer programa, en vivo ------------------------------------
+Ok 'El compilador arranca'
+$Seg = ('{0:N1}' -f $Reloj.Elapsed.TotalSeconds).Replace('.', ',')
 Write-Host ""
-Write-Host "[C-Forge] $installed instalado en $Dest" -ForegroundColor Green
+$T2 = '', '', "$Neg$Nar$([char]0x00A1)C-Forge est$([char]0x00E1) listo!$Rst", "$Ten$installed$Rst", "$Ten$Cforge$Rst", '', '', ''
+Dibujar-Forge 'normal' $T2; Start-Sleep -Milliseconds 250
+foreach ($cuadro in 'der', 'normal', 'parpadeo', 'normal') { [Console]::Write("$Esc[8A"); Dibujar-Forge $cuadro $T2; Start-Sleep -Milliseconds 150 }
 Write-Host ""
-Write-Host "  Prueba:"
-Write-Host "    [IO.File]::WriteAllText(""`$PWD\hola.cfv"", 'mostrar(""Hola, mundo"")')"
-Write-Host "    cforge hola.cfv"
-Write-Host ""
+$Demo = Join-Path ([IO.Path]::GetTempPath()) ("cforge-hola-" + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $Demo | Out-Null
+$Salida = ''
+try {
+  [IO.File]::WriteAllText((Join-Path $Demo 'hola.cfv'), 'mostrar("Hola, mundo")')
+  Push-Location $Demo
+  $Salida = (& $Cforge hola.cfv 2>$null | Out-String).Trim()
+} catch { } finally { Pop-Location; Remove-Item $Demo -Recurse -Force -ErrorAction SilentlyContinue }
+if ($Salida -eq 'Hola, mundo') {
+  [Console]::Write("  $Nar$([char]0x276F)$Rst "); Teclear "Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"; [Console]::Write("`n")
+  [Console]::Write("  $Nar$([char]0x276F)$Rst "); Teclear 'cforge hola.cfv'; [Console]::Write("`n")
+  Start-Sleep -Milliseconds 100
+  Write-Host "  $Neg$Salida$Rst`n"
+} else {
+  Write-Host "  ${Ten}Empieza as$([char]0x00ED):$Rst"
+  Write-Host "    $Nar$([char]0x276F)$Rst Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"
+  Write-Host "    $Nar$([char]0x276F)$Rst cforge hola.cfv`n"
+}
+Write-Host "  ${Ten}Forjado en $Seg s $([char]0x00B7) $(MB $Bytes) MB $([char]0x00B7) SHA-256 $([char]0x2713)$Rst"
+if ($NuevoPath) { Write-Host "`n  $Ama!$Rst Agregado $Dest al PATH: abre una terminal nueva para usar ${Neg}cforge$Rst." }
+Write-Host "`n  ${Ten}Crea un proyecto:$Rst ${Neg}cforge init mi_app$Rst   ${Ten}Ayuda:$Rst ${Neg}cforge --help$Rst`n"
+Write-Host -NoNewline "$Esc[?25h"
