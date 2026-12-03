@@ -551,9 +551,22 @@ funcion subtexto(t, inicio, fin) {
 
 // Agrega a r un texto nuevo (un solo bloque) con los n bytes de p.
 funcion texto_trozo(r, p, n) {
-    sea trozo = dyn_texto_junto(n)
-    mem_copiar(trozo + 48, p, n)
-    vec_agregar(r, trozo)
+    // dyn_texto_junto en línea
+    sea c = __reservar_datos_rapido(49 + n)
+    si (c == 0) { c = mem_reservar_datos(49 + n) }
+    __guardar64(c, 1)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, n)
+    __guardar64(c + 24, n)
+    __guardar64(c + 32, c + 48)
+    __guardar64(c + 40, 3)
+    __guardar8(c + 48 + n, 0)
+    si (n >= 8 y n <= 16) {
+        // corto: dos palabras (pueden pisarse), sin llamada
+        __guardar64(c + 48, __cargar64(p))
+        __guardar64(c + 40 + n, __cargar64(p + n - 8))
+    } sino { mem_copiar(c + 48, p, n) }
+    vec_agregar(r, c)
     retornar 0
 }
 
@@ -624,11 +637,16 @@ funcion texto_unir(lista, separador) {
             k = 0
             mientras (k < n) {
                 si (k > 0 y ls > 0) {
-                    mem_copiar(q, __cargar64(sep + 16), ls)
+                    si (ls == 1) { __guardar8(q, __cargar8(__cargar64(sep + 16))) } sino { mem_copiar(q, __cargar64(sep + 16), ls) }
                     q = q + ls
                 }
                 sea st = __cargar64(__cargar64(__cargar64(l + 16) + k * 8) + 8)
-                mem_copiar(q, __cargar64(st + 16), __cargar64(st))
+                sea nq = __cargar64(st)
+                si (nq >= 8 y nq <= 16) {
+                    // corto: dos palabras (pueden pisarse), sin llamada
+                    __guardar64(q, __cargar64(__cargar64(st + 16)))
+                    __guardar64(q + nq - 8, __cargar64(__cargar64(st + 16) + nq - 8))
+                } sino { mem_copiar(q, __cargar64(st + 16), nq) }
                 q = q + __cargar64(st)
                 k = k + 1
             }

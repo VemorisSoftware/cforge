@@ -625,7 +625,7 @@ funcion dyn_ambos_enteros_gr(a, b) { retornar dyn_gr_es_entero(a) y dyn_gr_es_en
 funcion dyn_suma(a, b) {
     si (dyn_ambos_enteros(a, b)) { retornar dyn_suma_entera(a, b) }
     // texto + algo (lo más común después de los enteros): directo
-    si (__y_bits(a, 1) == 0 y a >= 8 y __cargar64(a) == 1) { retornar dyn_texto_sumar(a, b) }
+    si (__y_bits(a, 1) == 0 y a >= 8 y __cargar64(a) == 1) { retornar dyn_texto_mas(a, b) }
     si (dyn_ambos_enteros_gr(a, b)) { retornar dyn_gr_op_suma(a, b) }
     si (dyn_tipo(a) == 8 y __y_bits(b, 1) == 1) { retornar dyn_puntero(__cargar64(dyn_dato(a)), __cargar64(dyn_dato(a) + 8) + dyn_valor_entero(b)) }
     // Puntero de C + desplazamiento (memoria de c_reservar).
@@ -2342,6 +2342,41 @@ funcion dyn_texto_junto(largo) {
     retornar c
 }
 
+// texto + texto corto en el sitio (lo común en un ciclo s = s + "…"):
+// búfer compartido, nadie más allá de a y cabe. Función chica (todo en
+// registros); si no se puede, dyn_texto_sumar.
+funcion dyn_texto_mas(a, b) {
+    sea sa = dyn_dato(a)
+    si (__cargar64(sa + 24) == 2 y dyn_tipo(b) == 1 y mem_global(34) == 0) {
+        sea sb = __cargar64(b + 8)
+        sea la = __cargar64(sa)
+        sea lb = __cargar64(sb)
+        sea cap = __cargar64(sa + 8)
+        sea datos = __cargar64(sa + 16)
+        sea usado = datos + __y_bits(cap + 8, 0 - 8)
+        si (lb <= 16 y __cargar64(usado) == la y la + lb <= cap) {
+            sea q = __cargar64(sb + 16)
+            sea d = datos + la
+            si (lb <= 2) {
+                si (lb >= 1) { __guardar8(d, __cargar8(q)) }
+                si (lb == 2) { __guardar8(d + 1, __cargar8(q + 1)) }
+            } sino { mem_copiar(d, q, lb) }
+            __guardar8(d + lb, 0)
+            __guardar64(usado, la + lb)
+            sea cr = __reservar_lleno_rapido(48)
+            si (cr == 0) { cr = mem_reservar_lleno(48) }
+            __guardar64(cr, 1)
+            __guardar64(cr + 8, cr + 16)
+            __guardar64(cr + 16, la + lb)
+            __guardar64(cr + 24, cap)
+            __guardar64(cr + 32, datos)
+            __guardar64(cr + 40, 2)
+            retornar cr
+        }
+    }
+    retornar dyn_texto_sumar(a, b)
+}
+
 funcion dyn_texto_sumar(a, b) {
     // texto + entero chico (sin búfer compartido): de una vez, sin el texto
     // intermedio del número
@@ -2362,7 +2397,10 @@ funcion dyn_texto_sumar(a, b) {
             __guardar64(c0 + 32, c0 + 48)
             __guardar64(c0 + 40, 3)
             __guardar8(c0 + 48 + t0, 0)
-            mem_copiar(c0 + 48, __cargar64(sa0 + 16), la0)
+            si (la0 >= 8 y la0 <= 16) {
+                __guardar64(c0 + 48, __cargar64(__cargar64(sa0 + 16)))
+                __guardar64(c0 + 40 + la0, __cargar64(__cargar64(sa0 + 16) + la0 - 8))
+            } sino { mem_copiar(c0 + 48, __cargar64(sa0 + 16), la0) }
             str_escribir_entero(c0 + 48 + la0, k, lb0)
             retornar c0
         }
