@@ -26,6 +26,13 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 - c-forge.org: la barra de arriba lleva a páginas propias (Comparar, Ejemplos,
   Instalar, Estado y Novedades, en español e inglés) y marca la página actual.
   Novedades incluye el registro de cambios de todas las versiones.
+- c-forge.org: páginas completas y propias. Comparar (tabla con C, C++, Rust,
+  Java, C#, Go y Zig, rendimiento medido y el mismo programa en Go y Rust),
+  Ejemplos (23 ejemplos verificados por categoría y proyectos completos),
+  Instalar (requisitos, opciones, descarga manual con SHA-256, código fuente,
+  actualizar, desinstalar y problemas comunes), Estado (plataformas probadas,
+  verificaciones del CI, límites y la 6.1) y Novedades (lo que está en
+  desarrollo, sacado del CHANGELOG, y todas las versiones).
 - CI de macOS: prueba `install.sh` y que el sistema reconozca `.cfv` con su ícono.
 
 ## 6.0.0 — 2026-12-02

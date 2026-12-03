@@ -328,11 +328,57 @@ funcion registro(sitio, idioma) {
     retornar unir(bloques, "\n")
 }
 
+// Cambios en desarrollo: la sección "## Sin publicar" del CHANGELOG.md.
+funcion md_en_linea(t) {
+    sea r = escapar(t)
+    sea partes = texto_dividir(r, "`")
+    sea salida = []
+    sea k = 0
+    mientras (k < longitud(partes)) {
+        si (k % 2 == 1 y k < longitud(partes) - 1) { agregar(salida, "<code>" + partes[k] + "</code>") } sino {
+            si (k % 2 == 1) { agregar(salida, "`" + partes[k]) } sino { agregar(salida, partes[k]) }
+        }
+        k = k + 1
+    }
+    retornar unir(salida, "")
+}
+
+funcion sin_publicar(raiz, idioma) {
+    sea dentro = falso
+    sea items = []
+    sea actual = ""
+    para linea en texto_dividir(leer_archivo(raiz + "/CHANGELOG.md"), "\n") {
+        si (comienza(linea, "## ")) {
+            si (dentro) { romper }
+            dentro = linea == "## Sin publicar"
+        } sino {
+            si (dentro) {
+                si (comienza(linea, "- ")) {
+                    si (actual != "") { agregar(items, actual) }
+                    actual = subcadena(linea, 2, longitud(linea))
+                } sino {
+                    si (comienza(linea, "  ") y actual != "") { actual = actual + " " + texto_recortar(linea) }
+                }
+            }
+        }
+    }
+    si (actual != "") { agregar(items, actual) }
+    si (longitud(items) == 0) {
+        si (idioma == "en") { retornar "<li>Nothing pending: everything is already in the latest release.</li>" }
+        retornar "<li>Nada pendiente: todo está en la última versión.</li>"
+    }
+    sea html = []
+    para it en items { agregar(html, "<li>" + md_en_linea(it) + "</li>") }
+    retornar unir(html, "\n")
+}
+
 funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
     plantilla = expandir_parciales(sitio, plantilla, idioma)
     sea reemplazos = {
         "otro": otro,
         "registro": registro(sitio, idioma),
+        "sin_publicar": sin_publicar(raiz, idioma),
+        "num_versiones": "" + longitud(cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))["releases"]),
         "version": version(raiz),
         "estado": tabla_estado(raiz, idioma),
         "novedades": novedades(sitio, idioma),
