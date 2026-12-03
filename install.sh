@@ -387,6 +387,9 @@ registrar_cfv() {
         mkdir -p "$d/icons/hicolor/${s}x${s}/mimetypes"
         icono "cfv-$s.png" "$d/icons/hicolor/${s}x${s}/mimetypes/text-x-cforge.png" || return 1
       done
+      # Versión vectorial: nítida en cualquier tamaño.
+      mkdir -p "$d/icons/hicolor/scalable/mimetypes"
+      icono cfv.svg "$d/icons/hicolor/scalable/mimetypes/text-x-cforge.svg" || true
       cat > "$d/mime/packages/cforge.xml" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">

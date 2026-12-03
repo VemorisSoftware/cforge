@@ -12,5 +12,5 @@ cp -R index.html aprende.html 404.html llms.txt en favicon.png _headers _redirec
 cp ../install.sh ../install.ps1 dist/
 # Íconos de los archivos .cfv (los instaladores los usan si el paquete no los trae).
 mkdir -p dist/iconos
-cp ../herramientas/iconos/cfv.ico ../herramientas/iconos/cfv.icns ../herramientas/iconos/cfv-*.png dist/iconos/
+cp ../herramientas/iconos/cfv.ico ../herramientas/iconos/cfv.icns ../herramientas/iconos/cfv-*.png ../herramientas/iconos/cfv*.svg dist/iconos/
 echo "c-forge.org listo en site/dist"
