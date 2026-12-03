@@ -251,7 +251,24 @@ funcion mem_copiar(destino, origen, bytes) {
         __copiar8(destino, origen, bytes)
         retornar destino
     }
-    retornar mem_copiar_lento(destino, origen, bytes)
+    // corto: aquí mismo (sin otra llamada)
+    si (bytes >= 8) {
+        // de a 8 bytes; los últimos 8 (leídos antes de escribir) cubren el resto
+        sea cola = __cargar64(origen + bytes - 8)
+        sea i = 0
+        mientras (i + 8 <= bytes) {
+            __guardar64(destino + i, __cargar64(origen + i))
+            i = i + 8
+        }
+        __guardar64(destino + bytes - 8, cola)
+        retornar destino
+    }
+    sea k = 0
+    mientras (k < bytes) {
+        __guardar8(destino + k, __cargar8(origen + k))
+        k = k + 1
+    }
+    retornar destino
 }
 
 funcion mem_copiar_lento(destino, origen, bytes) {
@@ -754,14 +771,30 @@ funcion gc_marcar_pila(gc) {
                         m = __cargar8(b)
                         si (__y_bits(m, a) == 0 y __cargar64(x - 8) >= 0 y __cargar64(x - 8) < 128) {
                             __guardar8(b, __o_bits(m, a))
-                            si (tope < __cargar64(gc + 40)) {
-                                __guardar64(pila + tope * 8, x)
-                                tope = tope + 1
-                            } sino {
-                                __guardar64(gc + 88, tope)
-                                gc_apilar(gc, x)
-                                pila = __cargar64(gc + 32)
-                                tope = __cargar64(gc + 88)
+                            // ¿hay algo que recorrer? No en un bloque sin punteros ni
+                            // en una hoja (lista de un bloque con hasta 2
+                            // elementos que no son punteros): no se apila.
+                            a = 1
+                            si (__y_bits(__cargar64(x - 8), 32) != 0) {
+                                a = 0
+                            } sino si (__cargar64(x) == 2 y __cargar64(x + 8) == x + 16 y __cargar64(x + 32) == x + 40) {
+                                m = __cargar64(x + 16)
+                                si (m == 0) {
+                                    a = 0
+                                } sino si (m <= 2 y __y_bits(__cargar64(x + 40), 15) != 8) {
+                                    si (m == 1 o __y_bits(__cargar64(x + 48), 15) != 8) { a = 0 }
+                                }
+                            }
+                            si (a) {
+                                si (tope < __cargar64(gc + 40)) {
+                                    __guardar64(pila + tope * 8, x)
+                                    tope = tope + 1
+                                } sino {
+                                    __guardar64(gc + 88, tope)
+                                    gc_apilar(gc, x)
+                                    pila = __cargar64(gc + 32)
+                                    tope = __cargar64(gc + 88)
+                                }
                             }
                         }
                     }

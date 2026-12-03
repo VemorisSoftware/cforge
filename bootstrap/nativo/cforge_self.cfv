@@ -8929,8 +8929,8 @@ funcion tb_tabla(c) {
                     sino si (tb_cabe_bloque(__cargar64(p + 48)) == 0 o tb_termina(__cargar64(p + 48)) == 0) { tb_informe(c, "forma: ", nombre) }
                     sino si (tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p)) == 0) { tb_informe(c, "validar: ", nombre) }
                     si (tb_fallo(p) == 0 y tb_cabe_bloque(__cargar64(p + 48)) y tb_termina(__cargar64(p + 48)) y tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p))) {
-                        sea e = mem_reservar(152)
-                        mem_llenar(e, 0, 152)
+                        sea e = mem_reservar(184)
+                        mem_llenar(e, 0, 184)
                         __guardar64(e + 136, __cargar64(p + 40))
                         __guardar64(e, nombre)
                         __guardar64(e + 8, f)
@@ -9000,11 +9000,15 @@ funcion tb_tabla(c) {
             }
             si (fl != 0 y tb_mascaras(e, p, fl)) { vuelta = 1 }
             si (fl == 0) { tb_informe(c, "tipos: ", __cargar64(e)) }
+            sea diferir = 0
             si (fl != 0 y tb_llamadas_ok(__cargar64(p + 48), p, fl) == 0) {
-                tb_informe(c, "llamadas: ", __cargar64(e))
+                // si sembró decimales en otras, se vuelve a intentar con ellas
+                si (tb_contar_semillas(tabla) != semillas_aqui) { diferir = 1 } sino { tb_informe(c, "llamadas: ", __cargar64(e)) }
                 fl = 0
             }
-            si (fl == 0) {
+            si (diferir) {
+                vuelta = 1
+            } sino si (fl == 0) {
                 __guardar64(e + 40, 0)
                 vuelta = 1
             } sino {
@@ -10845,7 +10849,9 @@ funcion tb_llamada_especial(g, e, d, destino) {
         tb_sacar(c, tb_argumento(i))
         i = i + 1
     }
-    op_llamar(c, __cargar64(destino + 16))
+    sea a_quien = __cargar64(destino + 16)
+    si (__cargar64(g + 408) != 0 y tb_llamada_pura(g, e, destino)) { a_quien = __cargar64(destino + 152) }
+    op_llamar(c, a_quien)
     tb_jcc(c, 2, __cargar64(g + 24))                               // jc: repetir con la dinámica
     si (n > 6) { tb_op_inm(c, 0, 4, 8 * (n - 6)) }
     tb_mov(c, r, 0)
@@ -12304,11 +12310,17 @@ funcion tbf_cota_cruda(g, e) {
         retornar k
     }
     si (t == 2) {
-        si (tb_es_flotante(g, __cargar64(e + 8))) { retornar 52 }
+        si (tb_es_flotante(g, __cargar64(e + 8))) {
+            si (__cargar64(g + 408) != 0 y tb_declarada(__cargar64(g + 416), __cargar64(e + 8))) { retornar 0 - 1 }
+            retornar 52
+        }
         retornar 64
     }
     si (t == 32) {
-        si (tb_es_flotante(g, str_concatenar("[]", __cargar64(e + 8)))) { retornar 52 }
+        si (tb_es_flotante(g, str_concatenar("[]", __cargar64(e + 8)))) {
+            si (__cargar64(g + 408) != 0 y tb_declarada(__cargar64(g + 416), str_concatenar("[]", __cargar64(e + 8)))) { retornar 0 - 1 }
+            retornar 52
+        }
         retornar 64
     }
     si (t == 3) {
@@ -13561,8 +13573,8 @@ funcion tb_cierre(c, etiqueta) {
     si (ok == 0) { retornar 0 }
     sea fl_cierre = tb_fl_funcion(p, tabla)
     si (fl_cierre == 0) { retornar 0 }
-    sea e = mem_reservar(152)
-    mem_llenar(e, 0, 152)
+    sea e = mem_reservar(184)
+    mem_llenar(e, 0, 184)
     __guardar64(e, " cierre")                                        // sin recursión por nombre
     __guardar64(e + 64, tb_solo_normal(p, fl_cierre))
     __guardar64(e + 56, __y_bits(tb_fl_revisar(__cargar64(p + 48), fl_cierre, tabla), 2) != 0)
@@ -13740,6 +13752,28 @@ funcion tb_entrada_especial(c, e, p, fl, dinamica) {
         tb_memoria(c, 137, 0, 0 - 8 * (i + 1))
         i = i + 1
     }
+    // ¿Todo lo que entra a lo puro es decimal de verdad? (casilla n + 2)
+    sea puro = arm == 0 y tb_puros(c, e)
+    si (puro) {
+        tb_inmediato(c, 0, 1)
+        tb_memoria(c, 137, 0, 0 - 8 * (n + 2))
+        sea kp = 0
+        mientras (kp < n) {
+            sea pk = vec_obtener(params, kp)
+            si (tb_declarada(__cargar64(e + 160), pk) o tb_declarada(__cargar64(e + 160), str_concatenar("[]", pk))) {
+                tb_memoria(c, 139, 0, 16 + 8 * (n - 1 - kp))
+                tb_empujar(c, 0)
+                llamar_runtime(c, "dyn_turbo_puro", 1)
+                sea bien = nueva_etiqueta(c)
+                tb_rr(c, 133, 0, 0)                                    // test rax, rax
+                tb_jcc(c, 5, bien)
+                tb_inmediato(c, 0, 0)
+                tb_memoria(c, 137, 0, 0 - 8 * (n + 2))
+                definir_etiqueta(c, bien)
+            }
+            kp = kp + 1
+        }
+    }
     i = n - 1
     mientras (i >= 6) {
         tb_memoria(c, 139, 0, 0 - 8 * (i + 1))
@@ -13754,6 +13788,18 @@ funcion tb_entrada_especial(c, e, p, fl, dinamica) {
     si (arm) {
         a64_bl(c, __cargar64(e + 16))
         tba_jcc(c, 2, repetir)
+    } sino si (puro) {
+        sea usar_b = nueva_etiqueta(c)
+        sea hecho = nueva_etiqueta(c)
+        tb_memoria(c, 139, 0, 0 - 8 * (n + 2))
+        tb_rr(c, 133, 0, 0)
+        tb_jcc(c, 4, usar_b)
+        op_llamar(c, __cargar64(e + 152))
+        op_saltar(c, hecho)
+        definir_etiqueta(c, usar_b)
+        op_llamar(c, __cargar64(e + 16))
+        definir_etiqueta(c, hecho)
+        tb_jcc(c, 2, repetir)
     } sino {
         op_llamar(c, __cargar64(e + 16))
         tb_jcc(c, 2, repetir)
@@ -13828,6 +13874,188 @@ funcion tb_entrada_especial(c, e, p, fl, dinamica) {
     retornar 0
 }
 
+// ── Modo puro ─────────────────────────────────────────────────────────
+// Si cada decimal que entra (parámetros y elementos de listas decimales) es
+// un decimal de verdad (no un entero), las cuentas con ellos son decimales
+// también en la dinámica: no hace falta vigilar que pasen de 2^52. Se
+// genera un segundo cuerpo así (e + 152) y la entrada normal elige uno u
+// otro según lo que llega. "Puros" (e + 160): los parámetros, listas
+// ("[]l") y variables decimales que nunca reciben algo que pudiera ser
+// entero. e + 168: listas que se pueden escribir con algo no puro (quien
+// llama ya no las considera puras). e + 176: 0 sin calcular, 1 calculando,
+// 2 listo. Solo x86-64.
+funcion tb_puros(c, e) {
+    si (es_arm64(c) o es_wasm(c) o es_riscv(c)) { retornar 0 }
+    si (__cargar64(e + 176) == 2) { retornar __cargar64(e + 152) != 0 }
+    si (__cargar64(e + 176) == 1) { retornar 0 }                       // recursión: sin modo puro
+    si (str_igual(__cargar64(e), " cierre")) { retornar 0 }
+    __guardar64(e + 176, 1)
+    sea tabla = tb_tabla(c)
+    sea guardado = __cargar64(c + 8)
+    __guardar64(c + 8, __cargar64(e + 32))
+    sea p = tb_analizar_funcion(c)
+    __guardar64(c + 8, guardado)
+    si (tb_fallo(p)) {
+        __guardar64(e + 176, 2)
+        retornar 0
+    }
+    sea fl = tb_fl_funcion_con(p, tabla, __cargar64(e + 128))
+    si (fl == 0 o vec_largo(fl) == 0) {
+        __guardar64(e + 176, 2)
+        retornar 0
+    }
+    sea params = __cargar64(p + 40)
+    sea cuerpo = __cargar64(p + 48)
+    sea nombres_lista = vec_nuevo()
+    sea k = 0
+    mientras (k < vec_largo(params)) {
+        si (tb_es_param_lista(p, vec_obtener(params, k))) { vec_agregar(nombres_lista, vec_obtener(params, k)) }
+        k = k + 1
+    }
+    tb_inl(cuerpo, tabla, fl, nombres_lista)
+    tb_ordenar_sin_copia(p, cuerpo)
+    // candidatos: todo lo decimal salvo las listas locales
+    sea puros = vec_nuevo()
+    k = 0
+    mientras (k < vec_largo(fl)) {
+        sea x = vec_obtener(fl, k)
+        si (str_largo(x) > 2 y str_byte(x, 0) == 91 y str_byte(x, 1) == 93) {
+            si (tb_declarada(nombres_lista, str_rebanar(x, 2, str_largo(x)))) { vec_agregar(puros, x) }
+        } sino {
+            vec_agregar(puros, x)
+        }
+        k = k + 1
+    }
+    sea g = mem_reservar(432)
+    mem_llenar(g, 0, 432)
+    __guardar64(g, c)
+    __guardar64(g + 336, fl)
+    __guardar64(g + 408, 1)
+    __guardar64(g + 416, puros)
+    mientras (tb_puros_revisar(g, cuerpo)) { }
+    puros = __cargar64(g + 416)
+    sea mascara = 0
+    k = 0
+    mientras (k < vec_largo(params) y k < 60) {
+        sea pk = vec_obtener(params, k)
+        si (tb_declarada(nombres_lista, pk) y tb_declarada(puros, str_concatenar("[]", pk)) == 0) { mascara = __o_bits(mascara, __desplazar_izq(1, k)) }
+        k = k + 1
+    }
+    __guardar64(e + 168, mascara)
+    si (vec_largo(puros) > 0) {
+        __guardar64(e + 160, puros)
+        __guardar64(e + 152, nueva_etiqueta(c))
+        tb_informe(c, "puro: ", __cargar64(e))
+    }
+    __guardar64(e + 176, 2)
+    retornar __cargar64(e + 152) != 0
+}
+
+funcion tb_puros_quitar(g, nombre) {
+    sea v = __cargar64(g + 416)
+    sea r = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre) == 0) { vec_agregar(r, vec_obtener(v, i)) }
+        i = i + 1
+    }
+    __guardar64(g + 416, r)
+    retornar 1
+}
+
+// ¿La llamada e puede ir al cuerpo puro de otra? (cada parámetro puro de
+// otra recibe algo puro)
+funcion tb_llamada_pura(g, e, otra) {
+    si (tb_puros(__cargar64(g), otra) == 0) { retornar 0 }
+    sea suyos = __cargar64(otra + 160)
+    sea params = __cargar64(otra + 136)
+    sea args = __cargar64(e + 16)
+    sea k = 0
+    mientras (k < vec_largo(args) y k < vec_largo(params)) {
+        sea pk = vec_obtener(params, k)
+        sea a = vec_obtener(args, k)
+        si (tb_declarada(suyos, pk) y tbf_cota_cruda(g, a) >= 0) { retornar 0 }
+        si (tb_declarada(suyos, str_concatenar("[]", pk))) {
+            si (__cargar64(a) != 2) { retornar 0 }
+            si (tb_declarada(__cargar64(g + 416), str_concatenar("[]", __cargar64(a + 8))) == 0) { retornar 0 }
+        }
+        k = k + 1
+    }
+    retornar 1
+}
+
+// Listas puras que una llamada podría dejar con algo no puro.
+funcion tb_puros_llamadas(g, e) {
+    sea t = __cargar64(e)
+    sea cambio = 0
+    si (t == 6) {
+        sea args = __cargar64(e + 16)
+        sea k = 0
+        mientras (k < vec_largo(args)) {
+            si (tb_puros_llamadas(g, vec_obtener(args, k))) { cambio = 1 }
+            k = k + 1
+        }
+        sea otra = tb_destino_llamada(e)
+        si (otra != 0 y __cargar64(otra + 64) != 0) {
+            sea mascara = __cargar64(otra + 96)                       // las que escribe
+            si (tb_llamada_pura(g, e, otra)) { mascara = __cargar64(otra + 168) }
+            k = 0
+            mientras (k < vec_largo(args)) {
+                sea a = vec_obtener(args, k)
+                si (__cargar64(a) == 2 y tb_bit(mascara, k) y tb_declarada(__cargar64(g + 416), str_concatenar("[]", __cargar64(a + 8)))) {
+                    tb_puros_quitar(g, str_concatenar("[]", __cargar64(a + 8)))
+                    cambio = 1
+                }
+                k = k + 1
+            }
+        }
+        retornar cambio
+    }
+    si (t == 3 o t == 10 o t == 11 o t == 12) {
+        si (tb_puros_llamadas(g, __cargar64(e + 16))) { cambio = 1 }
+        si (tb_puros_llamadas(g, __cargar64(e + 24))) { cambio = 1 }
+        retornar cambio
+    }
+    si (t == 13 o t == 32) { retornar tb_puros_llamadas(g, __cargar64(e + 16)) }
+    si (t == 4 o t == 40 o t == 35 o t == 36) { retornar tb_puros_llamadas(g, __cargar64(e + 8)) }
+    si (t == 31) {
+        si (tb_puros_llamadas(g, __cargar64(e + 8))) { cambio = 1 }
+        si (tb_puros_llamadas(g, __cargar64(e + 16))) { cambio = 1 }
+        retornar cambio
+    }
+    retornar 0
+}
+
+funcion tb_puros_revisar(g, v) {
+    sea cambio = 0
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        sea puros = __cargar64(g + 416)
+        si ((t == 20 o t == 21) y tb_declarada(puros, __cargar64(s + 8)) y tbf_cota_cruda(g, __cargar64(s + 16)) >= 0) {
+            cambio = tb_puros_quitar(g, __cargar64(s + 8))
+        }
+        si (t == 33 y tb_declarada(puros, str_concatenar("[]", __cargar64(s + 8))) y tbf_cota_cruda(g, __cargar64(s + 24)) >= 0) {
+            cambio = tb_puros_quitar(g, str_concatenar("[]", __cargar64(s + 8)))
+        }
+        si (t == 34 y tb_declarada(puros, str_concatenar("[]", __cargar64(s + 8))) y tbf_cota_cruda(g, __cargar64(s + 16)) >= 0) {
+            cambio = tb_puros_quitar(g, str_concatenar("[]", __cargar64(s + 8)))
+        }
+        si ((t == 20 o t == 21 o t == 34) y tb_puros_llamadas(g, __cargar64(s + 16))) { cambio = 1 }
+        si ((t == 24 o t == 27 o t == 22 o t == 23) y tb_puros_llamadas(g, __cargar64(s + 8))) { cambio = 1 }
+        si (t == 33 y tb_puros_llamadas(g, __cargar64(s + 16))) { cambio = 1 }
+        si (t == 33 y tb_puros_llamadas(g, __cargar64(s + 24))) { cambio = 1 }
+        si (t == 22) {
+            si (tb_puros_revisar(g, __cargar64(s + 16))) { cambio = 1 }
+            si (__cargar64(s + 24) != 0 y tb_puros_revisar(g, __cargar64(s + 24))) { cambio = 1 }
+        }
+        si (t == 23 y tb_puros_revisar(g, __cargar64(s + 16))) { cambio = 1 }
+        i = i + 1
+    }
+    retornar cambio
+}
+
 funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     sea fin_tokens = __cargar64(c + 8)
     __guardar64(c + 8, inicio)
@@ -13900,10 +14128,33 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     op_saltar(c, dinamica)
     }
 
-    // 3) Entrada cruda.
-    sea g = mem_reservar(416)
-    mem_llenar(g, 0, 416)
+    // 3) Entrada cruda (y, si hay, la pura: misma función sin vigilar lo
+    // que es decimal de verdad).
+    tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, __cargar64(e + 16), 0)
+    si (tb_puros(c, e) != 0) {
+        // cuerpo nuevo: la generación anterior lo pudo marcar
+        sea fin2 = __cargar64(c + 8)
+        __guardar64(c + 8, inicio)
+        sea p2 = tb_analizar_funcion(c)
+        __guardar64(c + 8, fin2)
+        sea cuerpo2 = __cargar64(p2 + 48)
+        tb_inl(cuerpo2, tb_tabla(c), fl, nombres_lista)
+        tb_ordenar_sin_copia(p2, cuerpo2)
+        tb_emitir_cruda(c, e, p2, fl, __cargar64(p2 + 40), n, cuerpo2, especial, __cargar64(e + 152), 1)
+    }
+    definir_etiqueta(c, saltar)
+    retornar 0
+}
+
+// Cuerpo crudo de una función turbo en "etiqueta" (puro: ver tb_puros).
+funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro) {
+    sea g = mem_reservar(432)
+    mem_llenar(g, 0, 432)
     __guardar64(g, c)
+    // modo puro: entradas decimales de verdad (sin enteros): lo de "puros"
+    // nunca es entero en la dinámica y sus cuentas no se vigilan
+    __guardar64(g + 408, puro)
+    si (puro) { __guardar64(g + 416, __cargar64(e + 160)) }
     __guardar64(g + 8, vec_nuevo())
     __guardar64(g + 16, nueva_etiqueta(c))                           // salida (rdx ya fijado)
     __guardar64(g + 24, nueva_etiqueta(c))                           // fuera de i64: repetir
@@ -14020,7 +14271,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     __guardar64(g + 160, params)
     tb_no_negativas(g, params, cuerpo)
     tb_alinear(c)
-    definir_etiqueta(c, __cargar64(e + 16))
+    definir_etiqueta(c, etiqueta)
     // Solo se guardan los hogares que se usan (rbx, r13, r14, r15). Sin
     // variables en memoria no hace falta marco (rbp).
     sea total = n + tb_contar_sea(cuerpo) + cola * 2 + desenrollar
@@ -14118,7 +14369,6 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     tb_bloque_gen(g, cuerpo)
     si (es_arm64(c)) {
         tba_salida(c, g, usados, total)
-        definir_etiqueta(c, saltar)
         retornar 0
     }
     e3(c, 72, 49, 192)                                               // xor rax, rax (no se llega)
@@ -14143,7 +14393,6 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     definir_etiqueta(c, __cargar64(g + 24))
     e1(c, 249)                                                       // stc: repetir con la dinámica
     op_saltar(c, __cargar64(g + 16))
-    definir_etiqueta(c, saltar)
     retornar 0
 }
 
