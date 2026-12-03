@@ -2,6 +2,19 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.2 — 2026-12-03
+
+Versión de rendimiento: decimales en ciclos anidados.
+
+- Un ciclo de adentro ya no repite las pruebas de largo de listas que hizo
+  un ciclo de afuera (dentro de él los largos no cambian).
+- `raiz(x)` no prueba el signo si `x` no puede ser negativo, también cuando
+  `x` es una variable con una sola definición (`sea d = dx * dx + dy * dy`).
+- En el cuerpo puro no se revisa en cada vuelta un acumulado de vigilancia
+  (casi nada se vigila), y las listas que van en un registro no se copian
+  además a una casilla.
+- nbody: 37 → 28 ms (C++ 22, Rust 25).
+
 ## 6.1.1 — 2026-12-03
 
 Versión de rendimiento: decimales y textos más rápidos.
