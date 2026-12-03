@@ -2,6 +2,26 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.1 — 2026-12-03
+
+Versión de rendimiento: decimales y textos más rápidos.
+
+- **Modo puro del turbo**: cuando todo lo decimal que entra a una función
+  (parámetros y elementos de listas) es un decimal de verdad, se usa un
+  segundo cuerpo que no vigila cada cuenta (no hace falta: en la dinámica
+  también serían decimales). Si llega algún entero, se usa el cuerpo de
+  siempre. nbody: 63 → 37 ms (C++ 22, Rust 25).
+- Una función turbo que no pudo compilarse por los tipos de otra se vuelve a
+  intentar cuando esa otra recibe sus decimales.
+- `texto_dividir` con separador de un byte recorre los bytes sin volver a
+  leer el texto; `texto + entero` y `texto + texto` (en el sitio) crean un
+  solo bloque; las copias cortas no llaman a otra función. Textos: 65 → 56
+  ms (C++ 901, Rust 44).
+- La reserva de memoria en línea no guarda ni repone registros, y el
+  recolector no apila los bloques sin punteros ni las hojas.
+- Prueba nueva: `tests/cfv/53_turbo_puro.cfv` (enteros, decimales, mezclas
+  y números de más de 2^53 dan lo mismo que la dinámica).
+
 ## 6.1.0 — 2026-12-03
 
 Versión de rendimiento: C-Forge ya le gana a C++ y a Rust en mapas, y la
