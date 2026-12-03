@@ -1953,6 +1953,14 @@ funcion intrinseco(c, nombre) {
         op_syscall(c, n)
         retornar 1
     }
+    // __gc_marcar_rapido(gc, bytes): en x86-64, el marcado rápido; en el
+    // resto no hace nada (el ciclo general marca todo).
+    si (str_igual(nombre, "__gc_marcar_rapido")) {
+        si (dinamico(c)) { error_en(c, str_concatenar("función interna del runtime: ", nombre)) }
+        dos_argumentos(c)
+        si (es_arm64(c) == 0 y es_wasm(c) == 0 y es_riscv(c) == 0) { x64_gc_marcar(c) }
+        retornar 1
+    }
     // __llenar64(destino, valor, palabras) / __copiar8(destino, origen, bytes):
     // en x86-64, rep stosq / rep movsb; en el resto, el bucle del runtime.
     si (str_igual(nombre, "__llenar64") o str_igual(nombre, "__copiar8")) {
@@ -2442,6 +2450,35 @@ funcion llamada(c, nombre) {
         operador_rapido(c, nombre, nombre)
         fijar_tipo(c, 0)
         retornar 0
+    }
+    // longitud(x) de un texto o una lista (x86-64): en línea
+    si (dinamico(c) y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0 y str_igual(nombre, "longitud") y buscar_funcion(c, nombre) != 0 y __cargar64(buscar_funcion(c, nombre) + 24) != 2 y ver(c, "(")) {
+        requerir(c, "(")
+        expresion(c)
+        si (ver(c, ")")) {
+            requerir(c, ")")
+            sea lento = nueva_etiqueta(c)
+            sea fin = nueva_etiqueta(c)
+            e4(c, 72, 141, 80, 248)                                 // lea rdx, [rax - 8]
+            e3(c, 246, 194, 15)                                     // test dl, 15 (caja)
+            e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+            e3(c, 72, 139, 16)                                      // mov rdx, [rax] (tipo)
+            e3(c, 72, 255, 202)                                     // dec rdx
+            e4(c, 72, 131, 250, 1)                                  // cmp rdx, 1 (texto o lista)
+            e2(c, 15, 135)  nuevo_arreglo(c, 0, lento)
+            e4(c, 72, 139, 64, 8)                                   // mov rax, [rax + 8]
+            e3(c, 72, 139, 0)                                       // mov rax, [rax] (largo)
+            e5(c, 72, 141, 68, 0, 1)                                // lea rax, [rax + rax + 1]
+            e1(c, 233)  nuevo_arreglo(c, 0, fin)
+            definir_etiqueta(c, lento)
+            empujar(c)
+            llamar_runtime(c, "longitud", 1)
+            definir_etiqueta(c, fin)
+            mem_fijar_global(51, 0 - 1)
+            fijar_tipo(c, 0)
+            retornar 0
+        }
+        error_en(c, "longitud recibe un argumento")
     }
     // cociente(x, 2^k) con una potencia de 2 literal: desplazamiento.
     si (dinamico(c) y str_igual(nombre, "cociente") y buscar_funcion(c, "cociente") != 0 y __cargar64(buscar_funcion(c, "cociente") + 24) != 2 y cociente_potencia_de_2(c) > 0) {
@@ -4794,6 +4831,28 @@ funcion ciclo_para(c) {
     sea siguiente = nueva_etiqueta(c)
     sea fin = nueva_etiqueta(c)
     definir_etiqueta(c, inicio)
+    sea tengo = nueva_etiqueta(c)
+    si (es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
+        // x86-64: una lista se recorre en línea (largo y elemento sin llamar)
+        sea lento = nueva_etiqueta(c)
+        mem_fijar_global(51, 0 - 1)
+        cargar_local(c, indice)
+        e3(c, 72, 137, 193)                                         // mov rcx, rax
+        cargar_local(c, coleccion)
+        e4(c, 72, 141, 80, 248)                                     // lea rdx, [rax - 8]
+        e3(c, 246, 194, 15)                                         // test dl, 15 (caja)
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+        e4(c, 72, 131, 56, 2)                                       // cmp qword [rax], 2 (lista)
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+        e4(c, 72, 139, 80, 8)                                       // mov rdx, [rax + 8] (vec)
+        e3(c, 72, 59, 10)                                           // cmp rcx, [rdx] (largo)
+        e2(c, 15, 141)  nuevo_arreglo(c, 0, fin)                    // jge fin
+        e4(c, 72, 139, 82, 16)                                      // mov rdx, [rdx + 16] (datos)
+        e4(c, 72, 139, 4, 202)                                      // mov rax, [rdx + rcx·8]
+        e1(c, 233)  nuevo_arreglo(c, 0, tengo)
+        definir_etiqueta(c, lento)
+        mem_fijar_global(51, 0 - 1)
+    }
     cargar_local(c, coleccion)
     empujar(c)
     llamar_runtime(c, "dyn_iter_largo", 1)
@@ -4805,6 +4864,8 @@ funcion ciclo_para(c) {
     cargar_local(c, indice)
     empujar(c)
     llamar_runtime(c, "dyn_iter_obtener", 2)
+    definir_etiqueta(c, tengo)
+    mem_fijar_global(51, 0 - 1)
     si (celdas) {
         empujar(c)
         llamar_runtime(c, "dyn_celda_nueva", 1)
@@ -16787,6 +16848,7 @@ funcion tc_intrinseca(nombre) {
     si (str_igual(nombre, "__reservar_rapido") o str_igual(nombre, "__reservar_datos_rapido") o str_igual(nombre, "__reservar_lleno_rapido")) { retornar 1 }
     si (str_igual(nombre, "__guardar64") o str_igual(nombre, "__guardar8")) { retornar 102 }
     si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) { retornar 103 }
+    si (str_igual(nombre, "__gc_marcar_rapido")) { retornar 102 }
     // Decimales (bits IEEE en registros de enteros; se operan en xmm0/xmm1).
     si (str_igual(nombre, "__f64_suma") o str_igual(nombre, "__f64_resta") o str_igual(nombre, "__f64_mul") o str_igual(nombre, "__f64_div") o str_igual(nombre, "__f64_menor")) { retornar 2 }
     si (str_igual(nombre, "__f64_desde_entero") o str_igual(nombre, "__f64_a_entero") o str_igual(nombre, "__f64_raiz")) { retornar 1 }
@@ -17538,6 +17600,14 @@ funcion tc_llamada(g, e) {
         }
         si (str_igual(nombre, "__guardar64")) { retornar tc_guardar(g, 8, a0, a1) }
         si (str_igual(nombre, "__guardar8")) { retornar tc_guardar(g, 1, a0, a1) }
+        si (str_igual(nombre, "__gc_marcar_rapido")) {
+            tc_expr(g, a0)
+            tb_empujar(c, 0)
+            tc_expr(g, a1)
+            tb_mov(c, 1, 0)                                          // rcx = bytes de la arena
+            tb_sacar(c, 0)                                           // rax = estado
+            retornar x64_gc_marcar(c)
+        }
         si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) {
             tc_expr(g, a0)
             tb_empujar(c, 0)
