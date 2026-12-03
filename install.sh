@@ -104,14 +104,13 @@ COLUMNAS=$( (stty size </dev/tty) 2>/dev/null | awk '{print $2}')
 # incandescente y al final se templa en el naranja de C-Forge. Un solo awk
 # dibuja todos los cuadros.
 logo_forja() {
-  awk -v e="$E" 'BEGIN {
+  awk -v e="$E" -v fin="$F_NAR" 'BEGIN {
     l[1] = " ######        #######  ######  ######   ######  #######"
     l[2] = "##             ##      ##    ## ##   ## ##       ##     "
     l[3] = "##      #####  #####   ##    ## ######  ##   ### #####  "
     l[4] = "##             ##      ##    ## ##   ## ##    ## ##     "
     l[5] = " ######        ##       ######  ##   ##  ######  #######"
-    split("52 88 124 160 196 202 208 214 220 226 229 231", calor, " ")
-    split("166 202 202 208 208 214 214 208", templado, " ")
+    split("52 88 124 160 166 202", calor, " ")   # se enciende del rojo oscuro al naranja
     ancho = 57
     for (t = 0; t <= 16; t++) {
       if (t > 0) printf "%s[5A", e
@@ -120,13 +119,10 @@ logo_forja() {
         for (x = 1; x <= ancho; x++) {
           ch = substr(l[y], x, 1)
           if (ch != "#") { s = s " "; continue }
-          if (t == 16) c = templado[int((x - 1) * 8 / ancho) + 1]
-          else {
-            n = int(t * 1.5 - x / 5 + (y % 2) * 0.5)
-            if (n < 1) n = 1; if (n > 12) n = 12
-            c = calor[n]
-          }
-          s = s e "[38;5;" c "m█"
+          if (t == 16) { s = s e "[" fin "m█"; continue }   # termina en el naranja de C-Forge
+          n = int(t * 0.9 - x / 9 + (y % 2) * 0.3)
+          if (n < 1) n = 1; if (n > 6) n = 6
+          s = s e "[38;5;" calor[n] "m█"
         }
         printf "%s%s[0m\n", s, e
       }

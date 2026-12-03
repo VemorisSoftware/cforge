@@ -48,8 +48,7 @@ function Logo-Forja {
     '##      #####  #####   ##    ## ######  ##   ### #####  ',
     '##             ##      ##    ## ##   ## ##    ## ##     ',
     ' ######        ##       ######  ##   ##  ######  #######')
-  $calor = 52, 88, 124, 160, 196, 202, 208, 214, 220, 226, 229, 231
-  $templado = 166, 202, 202, 208, 208, 214, 214, 208
+  $calor = 52, 88, 124, 160, 166, 202
   $ancho = 57
   for ($t = 0; $t -le 16; $t++) {
     $sb = New-Object Text.StringBuilder
@@ -59,13 +58,10 @@ function Logo-Forja {
       for ($x = 1; $x -le $ancho; $x++) {
         $ch = if ($x -le $l[$y].Length) { $l[$y][$x - 1] } else { ' ' }
         if ($ch -ne '#') { [void]$sb.Append(' '); continue }
-        if ($t -eq 16) { $c = $templado[[int][Math]::Floor(($x - 1) * 8 / $ancho)] }
-        else {
-          $n = [int][Math]::Floor($t * 1.5 - $x / 5 + ((($y + 1) % 2) * 0.5))
-          if ($n -lt 1) { $n = 1 }; if ($n -gt 12) { $n = 12 }
-          $c = $calor[$n - 1]
-        }
-        [void]$sb.Append("$Esc[38;5;${c}m$([char]0x2588)")
+        if ($t -eq 16) { [void]$sb.Append("$Esc[38;2;255;106;50m$([char]0x2588)"); continue }
+        $niv = [int][Math]::Floor($t * 0.9 - $x / 9 + ((($y + 1) % 2) * 0.3))
+        if ($niv -lt 1) { $niv = 1 }; if ($niv -gt 6) { $niv = 6 }
+        [void]$sb.Append("$Esc[38;5;$($calor[$niv - 1])m$([char]0x2588)")
       }
       [void]$sb.Append("$Rst`n")
     }
