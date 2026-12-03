@@ -26,16 +26,16 @@ try {
 } catch { $Animar = $false }
 if ($env:CFORGE_FORZAR_ANIMACION -eq '1') { $Animar = $true }     # pruebas del instalador
 function Ancho { try { [Console]::WindowWidth } catch { 80 } }
-$E = [char]27
-function C($n) { "$E[38;5;${n}m" }
-$N = "$E[0m"; $B = "$E[1m"; $D = "$E[2m"; $G = "$E[32m"; $R = "$E[31m"; $Am = "$E[33m"
+$Esc = [char]27
+function C($n) { "$Esc[38;5;${n}m" }
+$Rst = "$Esc[0m"; $Neg = "$Esc[1m"; $Ten = "$Esc[2m"; $Ver = "$Esc[32m"; $Roj = "$Esc[31m"; $Ama = "$Esc[33m"
 $Nar = C 202
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
-function Info($m) { if ($Animar) { Write-Host "  $D$m$N" } else { Write-Host "[C-Forge] $m" } }
-function Ok($m) { if ($Animar) { Write-Host "  $G$([char]0x2713)$N $m" } else { Write-Host "[C-Forge] $m" } }
+function Info($m) { if ($Animar) { Write-Host "  $Ten$m$Rst" } else { Write-Host "[C-Forge] $m" } }
+function Ok($m) { if ($Animar) { Write-Host "  $Ver$([char]0x2713)$Rst $m" } else { Write-Host "[C-Forge] $m" } }
 function Fail($m) {
-  if ($Animar) { Write-Host "`r$E[2K  $R$([char]0x2717) $m$N"; Write-Host -NoNewline "$E[?25h" } else { Write-Host "[error] $m" -ForegroundColor Red }
+  if ($Animar) { Write-Host "`r$Esc[2K  $Roj$([char]0x2717) $m$Rst"; Write-Host -NoNewline "$Esc[?25h" } else { Write-Host "[error] $m" -ForegroundColor Red }
   exit 1
 }
 
@@ -53,7 +53,7 @@ function Logo-Forja {
   $ancho = 57
   for ($t = 0; $t -le 16; $t++) {
     $sb = New-Object Text.StringBuilder
-    if ($t -gt 0) { [void]$sb.Append("$E[5A") }
+    if ($t -gt 0) { [void]$sb.Append("$Esc[5A") }
     for ($y = 0; $y -lt 5; $y++) {
       [void]$sb.Append('  ')
       for ($x = 1; $x -le $ancho; $x++) {
@@ -65,9 +65,9 @@ function Logo-Forja {
           if ($n -lt 1) { $n = 1 }; if ($n -gt 12) { $n = 12 }
           $c = $calor[$n - 1]
         }
-        [void]$sb.Append("$E[38;5;${c}m$([char]0x2588)")
+        [void]$sb.Append("$Esc[38;5;${c}m$([char]0x2588)")
       }
-      [void]$sb.Append("$N`n")
+      [void]$sb.Append("$Rst`n")
     }
     [Console]::Write($sb.ToString())
     if ($t -lt 16) { Start-Sleep -Milliseconds 30 }
@@ -82,7 +82,7 @@ function Barra($p, $k, $txt) {
   $g = 124, 160, 196, 202, 202, 208, 208, 214, 214, 220
   $chispas = "$([char]0x2726)", "$([char]0x2727)", "$([char]0x00B7)", "$([char]0x2727)"
   $sb = New-Object Text.StringBuilder
-  [void]$sb.Append("`r$E[2K  $(C 208)$([char]0x2692)$N  ")
+  [void]$sb.Append("`r$Esc[2K  $(C 208)$([char]0x2692)$Rst  ")
   if ($p -lt 0) {
     $pos = ($k % ($w + 6)) - 3
     for ($x = 0; $x -lt $w; $x++) {
@@ -97,8 +97,8 @@ function Barra($p, $k, $txt) {
       else { [void]$sb.Append("$(C 238)$([char]0x2500)") }
     }
   }
-  [void]$sb.Append($N)
-  if ($p -ge 0 -and $p -lt 100) { [void]$sb.Append(" $(C 220)$($chispas[$k % 4])$N") } else { [void]$sb.Append('  ') }
+  [void]$sb.Append($Rst)
+  if ($p -ge 0 -and $p -lt 100) { [void]$sb.Append(" $(C 220)$($chispas[$k % 4])$Rst") } else { [void]$sb.Append('  ') }
   [void]$sb.Append(" $txt")
   [Console]::Write($sb.ToString())
 }
@@ -123,15 +123,15 @@ function Descargar($url, $destino, $etiqueta) {
         $vel = ('{0:N1}' -f ($leido / 1MB / [Math]::Max(0.001, $t0.Elapsed.TotalSeconds))).Replace('.', ',')
         if ($total -gt 0) {
           $pct = [Math]::Min(99, [int][Math]::Floor($leido * 100 / $total))
-          Barra $pct $k ("{0,3}%  $D$(MB $leido)/$(MB $total) MB $([char]0x00B7) $vel MB/s$N" -f $pct)
+          Barra $pct $k ("{0,3}%  $Ten$(MB $leido)/$(MB $total) MB $([char]0x00B7) $vel MB/s$Rst" -f $pct)
         } else {
-          Barra -1 $k "$D$(MB $leido) MB $([char]0x00B7) $vel MB/s$N"
+          Barra -1 $k "$Ten$(MB $leido) MB $([char]0x00B7) $vel MB/s$Rst"
         }
       }
     }
   } finally { $salida.Close(); $entrada.Close(); $resp.Close() }
-  Barra 100 0 "100%  $D$(MB $leido) MB$N"
-  [Console]::Write("`r$E[2K  $G$([char]0x2713)$N Descargado $etiqueta $D($(MB $leido) MB)$N`n")
+  Barra 100 0 "100%  $Ten$(MB $leido) MB$Rst"
+  [Console]::Write("`r$Esc[2K  $Ver$([char]0x2713)$Rst Descargado $etiqueta $Ten($(MB $leido) MB)$Rst`n")
 }
 
 # Un paso con Forge martillando mientras corre en segundo plano.
@@ -140,21 +140,21 @@ function Paso($msg, $hecho, [scriptblock]$accion) {
   $trabajo = [PowerShell]::Create().AddScript($accion.ToString())
   foreach ($v in 'Zip', 'Tmp', 'Dest', 'Src', 'Name', 'Base') { [void]$trabajo.Runspace.SessionStateProxy.SetVariable($v, (Get-Variable $v -ValueOnly -ErrorAction SilentlyContinue)) }
   $estado = $trabajo.BeginInvoke()
-  $cuadros = "$Nar$([char]0x2692)$N   ", "$Nar$([char]0x2692)$N$(C 220)$([char]0x00B7)$N  ", "$Nar$([char]0x2692)$N$(C 231)$([char]0x2726)$(C 220)$([char]0x00B7)$N ", "$Nar$([char]0x2692)$N $(C 220)$([char]0x2727)$([char]0x2726)$N", "$Nar$([char]0x2692)$N  $(C 214)$([char]0x2727)$N", "$Nar$([char]0x2692)$N   "
+  $cuadros = "$Nar$([char]0x2692)$Rst   ", "$Nar$([char]0x2692)$Rst$(C 220)$([char]0x00B7)$Rst  ", "$Nar$([char]0x2692)$Rst$(C 231)$([char]0x2726)$(C 220)$([char]0x00B7)$Rst ", "$Nar$([char]0x2692)$Rst $(C 220)$([char]0x2727)$([char]0x2726)$Rst", "$Nar$([char]0x2692)$Rst  $(C 214)$([char]0x2727)$Rst", "$Nar$([char]0x2692)$Rst   "
   $i = 0
   while (-not $estado.IsCompleted) {
-    [Console]::Write("`r$E[2K  $($cuadros[$i % 6]) $msg"); $i++; Start-Sleep -Milliseconds 80
+    [Console]::Write("`r$Esc[2K  $($cuadros[$i % 6]) $msg"); $i++; Start-Sleep -Milliseconds 80
   }
   $fallo = $null
   try { $res = $trabajo.EndInvoke($estado) } catch { $fallo = $_.Exception; $res = $null }
   if (-not $fallo -and $trabajo.Streams.Error.Count -gt 0) { $fallo = $trabajo.Streams.Error[0].Exception }
   $trabajo.Dispose()
   if ($fallo) {
-    [Console]::Write("`r$E[2K  $R$([char]0x2717)$N $msg`n")
+    [Console]::Write("`r$Esc[2K  $Roj$([char]0x2717)$Rst $msg`n")
     while ($fallo.InnerException) { $fallo = $fallo.InnerException }
     throw $fallo
   }
-  [Console]::Write("`r$E[2K  $G$([char]0x2713)$N $hecho`n")
+  [Console]::Write("`r$Esc[2K  $Ver$([char]0x2713)$Rst $hecho`n")
   return $res
 }
 
@@ -173,11 +173,11 @@ function Dibujar-Forge($cuadro, $txt) {
     for ($x = 0; $x -lt $f[$y].Length; $x++) {
       $a = [string]$f[$y][$x]; $b = [string]$f[$y + 1][$x]
       if ($a -eq '.' -and $b -eq '.') { [void]$sb.Append(' ') }
-      elseif ($a -eq '.') { [void]$sb.Append("$E[38;2;$($col[$b])m$([char]0x2584)$N") }
-      elseif ($b -eq '.') { [void]$sb.Append("$E[38;2;$($col[$a])m$([char]0x2580)$N") }
-      else { [void]$sb.Append("$E[38;2;$($col[$a]);48;2;$($col[$b])m$([char]0x2580)$N") }
+      elseif ($a -eq '.') { [void]$sb.Append("$Esc[38;2;$($col[$b])m$([char]0x2584)$Rst") }
+      elseif ($b -eq '.') { [void]$sb.Append("$Esc[38;2;$($col[$a])m$([char]0x2580)$Rst") }
+      else { [void]$sb.Append("$Esc[38;2;$($col[$a]);48;2;$($col[$b])m$([char]0x2580)$Rst") }
     }
-    [void]$sb.Append("   $($txt[$y / 2])$E[K`n")
+    [void]$sb.Append("   $($txt[$y / 2])$Esc[K`n")
   }
   [Console]::Write($sb.ToString())
 }
@@ -210,13 +210,13 @@ New-Item -ItemType Directory -Path $Tmp | Out-Null
 
 # -- Bienvenida -------------------------------------------------------------
 if ($Animar) {
-  Write-Host -NoNewline "$E[?25l"
+  Write-Host -NoNewline "$Esc[?25l"
   Write-Host ''
   if ((Ancho) -ge 62) {
     Logo-Forja
-    Write-Host "`n  ${B}v$Version$N $D$([char]0x00B7) Instalador oficial $([char]0x00B7) Windows $Arquitectura $([char]0x00B7) c-forge.org$N`n"
+    Write-Host "`n  ${Neg}v$Version$Rst $Ten$([char]0x00B7) Instalador oficial $([char]0x00B7) Windows $Arquitectura $([char]0x00B7) c-forge.org$Rst`n"
   } else {
-    Write-Host "  $B${Nar}C-Forge$N ${B}v$Version$N`n  $D Windows $Arquitectura $([char]0x00B7) c-forge.org$N`n"
+    Write-Host "  $Neg${Nar}C-Forge$Rst ${Neg}v$Version$Rst`n  $Ten Windows $Arquitectura $([char]0x00B7) c-forge.org$Rst`n"
   }
 } else {
   Info "instalando C-Forge v$Version"
@@ -284,9 +284,9 @@ if (-not $Animar) {
 Ok 'El compilador arranca'
 $Seg = ('{0:N1}' -f $Reloj.Elapsed.TotalSeconds).Replace('.', ',')
 Write-Host ""
-$T2 = '', '', "$B$Nar$([char]0x00A1)C-Forge est$([char]0x00E1) listo!$N", "$D$installed$N", "$D$Cforge$N", '', '', ''
+$T2 = '', '', "$Neg$Nar$([char]0x00A1)C-Forge est$([char]0x00E1) listo!$Rst", "$Ten$installed$Rst", "$Ten$Cforge$Rst", '', '', ''
 Dibujar-Forge 'normal' $T2; Start-Sleep -Milliseconds 250
-foreach ($cuadro in 'der', 'normal', 'parpadeo', 'normal') { [Console]::Write("$E[8A"); Dibujar-Forge $cuadro $T2; Start-Sleep -Milliseconds 150 }
+foreach ($cuadro in 'der', 'normal', 'parpadeo', 'normal') { [Console]::Write("$Esc[8A"); Dibujar-Forge $cuadro $T2; Start-Sleep -Milliseconds 150 }
 Write-Host ""
 $Demo = Join-Path ([IO.Path]::GetTempPath()) ("cforge-hola-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $Demo | Out-Null
@@ -297,16 +297,16 @@ try {
   $Salida = (& $Cforge hola.cfv 2>$null | Out-String).Trim()
 } catch { } finally { Pop-Location; Remove-Item $Demo -Recurse -Force -ErrorAction SilentlyContinue }
 if ($Salida -eq 'Hola, mundo') {
-  [Console]::Write("  $Nar$([char]0x276F)$N "); Teclear "Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"; [Console]::Write("`n")
-  [Console]::Write("  $Nar$([char]0x276F)$N "); Teclear 'cforge hola.cfv'; [Console]::Write("`n")
+  [Console]::Write("  $Nar$([char]0x276F)$Rst "); Teclear "Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"; [Console]::Write("`n")
+  [Console]::Write("  $Nar$([char]0x276F)$Rst "); Teclear 'cforge hola.cfv'; [Console]::Write("`n")
   Start-Sleep -Milliseconds 100
-  Write-Host "  $B$Salida$N`n"
+  Write-Host "  $Neg$Salida$Rst`n"
 } else {
-  Write-Host "  ${D}Empieza as$([char]0x00ED):$N"
-  Write-Host "    $Nar$([char]0x276F)$N Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"
-  Write-Host "    $Nar$([char]0x276F)$N cforge hola.cfv`n"
+  Write-Host "  ${Ten}Empieza as$([char]0x00ED):$Rst"
+  Write-Host "    $Nar$([char]0x276F)$Rst Set-Content hola.cfv 'mostrar(""Hola, mundo"")'"
+  Write-Host "    $Nar$([char]0x276F)$Rst cforge hola.cfv`n"
 }
-Write-Host "  ${D}Forjado en $Seg s $([char]0x00B7) $(MB $Bytes) MB $([char]0x00B7) SHA-256 $([char]0x2713)$N"
-if ($NuevoPath) { Write-Host "`n  $Am!$N Agregado $Dest al PATH: abre una terminal nueva para usar ${B}cforge$N." }
-Write-Host "`n  ${D}Crea un proyecto:$N ${B}cforge init mi_app$N   ${D}Ayuda:$N ${B}cforge --help$N`n"
-Write-Host -NoNewline "$E[?25h"
+Write-Host "  ${Ten}Forjado en $Seg s $([char]0x00B7) $(MB $Bytes) MB $([char]0x00B7) SHA-256 $([char]0x2713)$Rst"
+if ($NuevoPath) { Write-Host "`n  $Ama!$Rst Agregado $Dest al PATH: abre una terminal nueva para usar ${Neg}cforge$Rst." }
+Write-Host "`n  ${Ten}Crea un proyecto:$Rst ${Neg}cforge init mi_app$Rst   ${Ten}Ayuda:$Rst ${Neg}cforge --help$Rst`n"
+Write-Host -NoNewline "$Esc[?25h"
