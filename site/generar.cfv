@@ -288,8 +288,51 @@ funcion es_clave(t) {
     retornar verdadero
 }
 
-funcion renderizar(sitio, raiz, plantilla, idioma) {
+// {{parcial:nombre}}: plantillas/<idioma>/parciales/nombre.html (cabecera, pie y
+// secciones que comparten el inicio y las páginas propias).
+funcion expandir_parciales(sitio, plantilla, idioma) {
+    sea i = texto_indice(plantilla, "{{parcial:")
+    mientras (i >= 0) {
+        sea resto = subcadena(plantilla, i + 10, longitud(plantilla))
+        sea fin = texto_indice(resto, "}}")
+        si (fin < 0) { lanzar "parcial sin cerrar" }
+        sea nombre = subcadena(resto, 0, fin)
+        sea contenido = texto_recortar(leer_archivo(sitio + "/plantillas/" + idioma + "/parciales/" + nombre + ".html"))
+        plantilla = subcadena(plantilla, 0, i) + contenido + subcadena(resto, fin + 2, longitud(resto))
+        i = texto_indice(plantilla, "{{parcial:")
+    }
+    retornar plantilla
+}
+
+// Registro de cambios completo: todas las versiones de releases.json.
+funcion registro(sitio, idioma) {
+    sea datos = cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))
+    sea tipos = TIPOS_ES
+    si (idioma == "en") { tipos = TIPOS_EN }
+    sea notas = "Notas y descargas"
+    si (idioma == "en") { notas = "Notes and downloads" }
+    sea bloques = []
+    para rel en datos["releases"] {
+        sea items = []
+        para c en rel["changelog"] {
+            sea titulo = c["title" + sufijo(idioma)] ?? c["title"]
+            sea desc = c["desc" + sufijo(idioma)] ?? c["desc"]
+            agregar(items, "<li><span class=\"novedad-tipo\">" + (tipos[c["type"]] ?? c["type"]) + "</span> <b>" + escapar(titulo) + ":</b> " + escapar(desc) + "</li>")
+        }
+        sea fecha_rel = rel["date_display" + sufijo(idioma)] ?? rel["date_display"]
+        agregar(bloques, "<article class=\"version-registro r\" id=\"v" + rel["version"] + "\"><div class=\"version-cabeza\"><h3>v" + rel["version"] + "</h3>"
+            + "<span class=\"tenue\">" + escapar(fecha_rel) + " · " + rel["date"] + "</span>"
+            + "<a href=\"https://github.com/VemorisSoftware/cforge/releases/tag/v" + rel["version"] + "\">" + notas + " ↗</a></div>"
+            + "<ul>" + unir(items, "") + "</ul></article>")
+    }
+    retornar unir(bloques, "\n")
+}
+
+funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
+    plantilla = expandir_parciales(sitio, plantilla, idioma)
     sea reemplazos = {
+        "otro": otro,
+        "registro": registro(sitio, idioma),
         "version": version(raiz),
         "estado": tabla_estado(raiz, idioma),
         "novedades": novedades(sitio, idioma),
@@ -356,18 +399,28 @@ mientras (k < longitud(args)) {
 si (no existe_archivo(sitio + "/plantillas/es/index.html") y existe_archivo("plantillas/es/index.html")) { sitio = "." }
 sea raiz = sitio + "/.."
 
-// [plantilla, destino, idioma]
+// [plantilla, destino, idioma, la misma página en el otro idioma]
 sea PAGINAS = [
-    ["es/index.html", "index.html", "es"],
-    ["es/aprende.html", "aprende.html", "es"],
-    ["es/404.html", "404.html", "es"],
-    ["en/index.html", "en/index.html", "en"],
-    ["en/learn.html", "en/learn.html", "en"]
+    ["es/index.html", "index.html", "es", "/en/"],
+    ["es/aprende.html", "aprende.html", "es", "/en/learn"],
+    ["es/comparar.html", "comparar.html", "es", "/en/compare"],
+    ["es/ejemplos.html", "ejemplos.html", "es", "/en/examples"],
+    ["es/instalar.html", "instalar.html", "es", "/en/install"],
+    ["es/estado.html", "estado.html", "es", "/en/status"],
+    ["es/novedades.html", "novedades.html", "es", "/en/changelog"],
+    ["es/404.html", "404.html", "es", "/en/"],
+    ["en/index.html", "en/index.html", "en", "/"],
+    ["en/learn.html", "en/learn.html", "en", "/aprende"],
+    ["en/compare.html", "en/compare.html", "en", "/comparar"],
+    ["en/examples.html", "en/examples.html", "en", "/ejemplos"],
+    ["en/install.html", "en/install.html", "en", "/instalar"],
+    ["en/status.html", "en/status.html", "en", "/estado"],
+    ["en/changelog.html", "en/changelog.html", "en", "/novedades"]
 ]
 
 sea desactualizadas = []
 para p en PAGINAS {
-    sea resultado = renderizar(sitio, raiz, leer_archivo(sitio + "/plantillas/" + p[0]), p[2])
+    sea resultado = renderizar(sitio, raiz, leer_archivo(sitio + "/plantillas/" + p[0]), p[2], p[3])
     sea destino = sitio + "/" + p[1]
     si (comprobar) {
         si (no existe_archivo(destino) o leer_archivo(destino) != resultado) { agregar(desactualizadas, p[1]) }
