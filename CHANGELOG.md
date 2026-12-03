@@ -2,6 +2,17 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- Instalador nuevo (`install.sh` e `install.ps1`): el logo de C-Forge se
+  calienta en la terminal, la descarga muestra una barra de metal fundido con
+  avance, tamaño y velocidad reales, Forge martilla en cada paso y al final
+  corre `mostrar("Hola, mundo")` con el compilador recién instalado, más un
+  resumen (tiempo · MB · SHA-256 ✓). En CI, sin terminal, con `NO_COLOR` o
+  `CFORGE_SIMPLE=1` sigue en texto simple.
+- CI de Windows: prueba `install.ps1` contra un servidor local (texto simple,
+  animado y Windows PowerShell 5.1).
+
 ## 6.0.0 — 2026-12-02
 
 Versión estable. Junta las betas 6.0.1 a 6.0.8 (el detalle de cada una

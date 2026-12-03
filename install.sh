@@ -54,17 +54,16 @@ fail()  {
 tiene() { command -v "$1" >/dev/null 2>&1; }
 
 # Forge, la mascota, en medios bloques: O naranja, W blanco, D oscuro, . vacío.
-forge_rejilla() {
+forge_rejilla() {  # igual que en c-forge.org: ojos cuadrados con la pupila arriba a la izquierda
   case "$1" in
-    parpadeo) printf '%s\n' ".OOOOOOOOOOOO." "OOOOOOOOOOOOOO" "OOOOOOOOOOOOOO" "OOOOOOOOOOOOOO" "OOWWWWOOWWWWOO" "OOOOOOOOOOOOOO" "OOOOOOOOOOOOOO" "OOOODOOOODOOOO" "OOOOODDDDOOOOO" "OOOOOOOOOOOOOO" ".OOOOOOOOOOOO." ".............." ;;
-    feliz)    printf '%s\n' ".OOOOOOOOOOOO." "OOOOOOOOOOOOOO" "OOOWWOOOOWWOOO" "OOWOOWOOWOOWOO" "OOOOOOOOOOOOOO" "OOOOOOOOOOOOOO" "OOODOOOOOODOOO" "OOOODOOOODOOOO" "OOOOODDDDOOOOO" "OOOOOOOOOOOOOO" ".OOOOOOOOOOOO." ".............." ;;
-    izq)      printf '%s\n' ".OOOOOOOOOOOO." "OOOOOOOOOOOOOO" "OOWWWWOOWWWWOO" "OOWDDWOOWDDWOO" "OOWDDWOOWDDWOO" "OOWWWWOOWWWWOO" "OOOOOOOOOOOOOO" "OOOODOOOODOOOO" "OOOOODDDDOOOOO" "OOOOOOOOOOOOOO" ".OOOOOOOOOOOO." ".............." ;;
-    der)      printf '%s\n' ".OOOOOOOOOOOO." "OOOOOOOOOOOOOO" "OOWWWWOOWWWWOO" "OOWWDDOOWWDDOO" "OOWWDDOOWWDDOO" "OOWWWWOOWWWWOO" "OOOOOOOOOOOOOO" "OOOODOOOODOOOO" "OOOOODDDDOOOOO" "OOOOOOOOOOOOOO" ".OOOOOOOOOOOO." ".............." ;;
-    *)        printf '%s\n' ".OOOOOOOOOOOO." "OOOOOOOOOOOOOO" "OOWWWWOOWWWWOO" "OODDWWOODDWWOO" "OODDWWOODDWWOO" "OOWWWWOOWWWWOO" "OOOOOOOOOOOOOO" "OOOODOOOODOOOO" "OOOOODDDDOOOOO" "OOOOOOOOOOOOOO" ".OOOOOOOOOOOO." ".............." ;;
+    parpadeo) printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
+    der)      printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOWWDDWOWWDDWOO" "OOWWDDWOWWDDWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
+    arriba)   printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWDDWWOWDDWWOO" "OOWDDWWOWDDWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
+    *)        printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOWDDWWOWDDWWOO" "OOWDDWWOWDDWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
   esac
 }
 
-# Dibuja a Forge (6 líneas) con un texto al lado de cada línea.
+# Dibuja a Forge (8 líneas) con un texto al lado de cada línea.
 forge() {  # forge CUADRO "línea1|línea2|…|línea6"
   forge_rejilla "$1" | awk -v e="$E" -v t="$2" \
     -v fo="$F_NAR" -v bo="$B_NAR" -v fw="$F_BLA" -v bw="$B_BLA" -v fd="$F_OSC" -v bd="$B_OSC" '
@@ -89,6 +88,131 @@ forge() {  # forge CUADRO "línea1|línea2|…|línea6"
 
 subir() { printf '%s' "${E}[${1}A"; }   # sube el cursor N líneas
 
+# Reloj en milisegundos (GNU date con %N; si no, segundos).
+ahora_ms() {
+  t=$(date +%s%N 2>/dev/null)
+  case "$t" in *N|"") echo $(( $(date +%s) * 1000 )) ;; *) echo $(( t / 1000000 )) ;; esac
+}
+INICIO_MS=$(ahora_ms)
+
+# Columnas de la terminal (para no romper el dibujo en ventanas angostas).
+COLUMNAS=$( (stty size </dev/tty) 2>/dev/null | awk '{print $2}')
+[ -n "$COLUMNAS" ] || COLUMNAS=$(tput cols 2>/dev/null || echo 80)
+
+# ── El logo se calienta ──────────────────────────────────────────────────
+# "C-FORGE" en bloques: una ola de calor lo lleva del rojo oscuro al blanco
+# incandescente y al final se templa en el naranja de C-Forge. Un solo awk
+# dibuja todos los cuadros.
+logo_forja() {
+  awk -v e="$E" 'BEGIN {
+    l[1] = " ######        #######  ######  ######   ######  #######"
+    l[2] = "##             ##      ##    ## ##   ## ##       ##     "
+    l[3] = "##      #####  #####   ##    ## ######  ##   ### #####  "
+    l[4] = "##             ##      ##    ## ##   ## ##    ## ##     "
+    l[5] = " ######        ##       ######  ##   ##  ######  #######"
+    split("52 88 124 160 196 202 208 214 220 226 229 231", calor, " ")
+    split("166 202 202 208 208 214 214 208", templado, " ")
+    ancho = 57
+    for (t = 0; t <= 16; t++) {
+      if (t > 0) printf "%s[5A", e
+      for (y = 1; y <= 5; y++) {
+        s = "  "
+        for (x = 1; x <= ancho; x++) {
+          ch = substr(l[y], x, 1)
+          if (ch != "#") { s = s " "; continue }
+          if (t == 16) c = templado[int((x - 1) * 8 / ancho) + 1]
+          else {
+            n = int(t * 1.5 - x / 5 + (y % 2) * 0.5)
+            if (n < 1) n = 1; if (n > 12) n = 12
+            c = calor[n]
+          }
+          s = s e "[38;5;" c "m█"
+        }
+        printf "%s%s[0m\n", s, e
+      }
+      fflush()
+      if (t < 16) system("sleep 0.03")
+    }
+  }'
+}
+
+# ── Barra de descarga de metal fundido ───────────────────────────────────
+# barra PORCENTAJE(0-100 o -1 si no se sabe) CUADRO TEXTO
+barra() {
+  awk -v e="$E" -v p="$1" -v k="$2" -v txt="$3" -v cols="$COLUMNAS" 'BEGIN {
+    w = cols - 48; if (w > 30) w = 30; if (w < 10) w = 10
+    split("124 160 196 202 202 208 208 214 214 220", g, " ")
+    split("✦ ✧ · ✧", chispa, " ")
+    s = "  " e "[38;5;208m⚒" e "[0m  "
+    if (p < 0) {                       # sin tamaño: una veta caliente que corre
+      pos = k % (w + 6) - 3
+      for (x = 0; x < w; x++) {
+        d = x - pos; if (d < 0) d = -d
+        if (d <= 2) s = s e "[38;5;" (d == 0 ? 231 : 208) "m━"
+        else s = s e "[38;5;238m─"
+      }
+    } else {
+      lleno = int(p * w / 100)
+      for (x = 0; x < w; x++) {
+        if (x < lleno) s = s e "[38;5;" g[int(x * 10 / w) + 1] "m━"
+        else if (x == lleno && p < 100) s = s e "[38;5;231m╸"
+        else s = s e "[38;5;238m─"
+      }
+    }
+    s = s e "[0m"
+    if (p >= 0 && p < 100) s = s " " e "[38;5;220m" chispa[k % 4 + 1] e "[0m"
+    else s = s "  "
+    printf "\r%s[2K%s %s", e, s, txt
+  }'
+}
+
+# MB con un decimal y coma (1,8 MB)
+mb() { awk -v b="$1" 'BEGIN { v = sprintf("%.1f", b / 1048576); sub(/\./, ",", v); print v }'; }
+
+# Descarga mostrando la barra con el avance, el tamaño y la velocidad reales.
+descargar_con_barra() { # url destino etiqueta
+  if [ "$ANIMAR" != "1" ] || ! tiene curl; then
+    paso "Descargando $3" "Descargado $3" descargar "$1" "$2"; return
+  fi
+  : > "$TMP/cabeceras"
+  curl -fsSL --retry 3 -D "$TMP/cabeceras" "$1" -o "$2" 2>"$TMP/paso.log" &
+  pid=$!
+  t0=$(ahora_ms); k=0
+  while kill -0 "$pid" 2>/dev/null; do
+    total=$(awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }' "$TMP/cabeceras" 2>/dev/null | tr -d '\r')
+    actual=0
+    [ -f "$2" ] && actual=$(wc -c < "$2" | tr -d ' ')
+    dt=$(( $(ahora_ms) - t0 )); [ "$dt" -gt 0 ] || dt=1
+    vel=$(awk -v a="$actual" -v t="$dt" 'BEGIN { v = sprintf("%.1f", a / 1048.576 / t); sub(/\./, ",", v); print v }')
+    if [ "${total:-0}" -gt 0 ]; then
+      pct=$(( actual * 100 / total )); [ "$pct" -le 99 ] || pct=99
+      if [ "$COLUMNAS" -ge 66 ]; then
+        barra "$pct" "$k" "$(printf '%3d%%' "$pct")  ${D}$(mb "$actual")/$(mb "$total") MB · ${vel} MB/s${N}"
+      else
+        barra "$pct" "$k" "$(printf '%3d%%' "$pct")"
+      fi
+    elif [ "$COLUMNAS" -ge 66 ]; then
+      barra -1 "$k" "${D}$(mb "$actual") MB · ${vel} MB/s${N}"
+    else
+      barra -1 "$k" "${D}$(mb "$actual") MB${N}"
+    fi
+    k=$((k + 1)); sleep 0.08
+  done
+  if wait "$pid"; then
+    BYTES=$(wc -c < "$2" | tr -d ' ')
+    barra 100 0 "100%  ${D}$(mb "$BYTES") MB${N}"
+    printf "\r${E}[2K  ${G}✓${N} Descargado %s ${D}(%s MB)${N}\n" "$3" "$(mb "$BYTES")"
+    return 0
+  fi
+  printf "\r${E}[2K  ${R}✗${N} Descargando %s\n" "$3"
+  return 1
+}
+
+# Escribe un texto letra por letra, como si alguien lo tecleara.
+teclear() {
+  awk -v t="$1" 'BEGIN { for (i = 1; i <= length(t); i++) { printf "%s", substr(t, i, 1); fflush(); system("sleep 0.012") } }'
+}
+
 # Ejecuta un paso largo con un indicador animado; al terminar deja ✓ o ✗.
 paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
   msg=$1; hecho=$2; shift 2
@@ -101,10 +225,16 @@ paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
   pid=$!
   i=0
   while kill -0 "$pid" 2>/dev/null; do
-    case $((i % 10)) in
-      0) c="⠋";; 1) c="⠙";; 2) c="⠹";; 3) c="⠸";; 4) c="⠼";; 5) c="⠴";; 6) c="⠦";; 7) c="⠧";; 8) c="⠇";; *) c="⠏";;
+    # Forge golpea el yunque: el martillo sube, baja y saltan chispas.
+    case $((i % 6)) in
+      0) c="${NARANJA}⚒${N}   ";;
+      1) c="${NARANJA}⚒${N}${E}[38;5;220m·${N}  ";;
+      2) c="${NARANJA}⚒${N}${E}[38;5;231m✦${E}[38;5;220m·${N} ";;
+      3) c="${NARANJA}⚒${N} ${E}[38;5;220m✧✦${N}";;
+      4) c="${NARANJA}⚒${N}  ${E}[38;5;214m✧${N}";;
+      *) c="${NARANJA}⚒${N}   ";;
     esac
-    printf "\r${E}[2K  ${NARANJA}%s${N} %s" "$c" "$msg"
+    printf "\r${E}[2K  %s %s" "$c" "$msg"
     i=$((i + 1)); sleep 0.08
   done
   if wait "$pid"; then
@@ -152,13 +282,13 @@ case "$OS" in Darwin) SISTEMA="macOS" ;; *) SISTEMA="$OS" ;; esac
 
 # ── Bienvenida ─────────────────────────────────────────────────────────────
 if [ "$ANIMAR" = "1" ]; then
-  T1="|${B}${NARANJA}C-Forge${N} ${D}v${VERSION}${N}|Instalador oficial · ${SISTEMA} ${ARCH}|${D}c-forge.org · Vemoris Software${N}||"
   printf '\n'
-  forge centro "$T1"; sleep 0.35
-  for cuadro in izq centro der centro parpadeo centro; do
-    subir 6; forge "$cuadro" "$T1"; sleep 0.18
-  done
-  printf '\n'
+  if [ "$COLUMNAS" -ge 62 ]; then
+    logo_forja
+    printf "\n  ${B}v${VERSION}${N} ${D}· Instalador oficial · ${SISTEMA} ${ARCH} · c-forge.org${N}\n\n"
+  else
+    printf "  ${B}${NARANJA}C-Forge${N} ${B}v${VERSION}${N}\n  ${D}${SISTEMA} ${ARCH} · c-forge.org${N}\n\n"
+  fi
 fi
 
 # ── Destino ────────────────────────────────────────────────────────────────
@@ -197,11 +327,12 @@ verificar_sha() {
 if [ -n "$PAQUETE" ]; then
   # ── Binario oficial ──────────────────────────────────────────────────────
   BASE="${GITHUB}/releases/download/v${VERSION}"
-  paso "Descargando ${PAQUETE}" "Descargado ${PAQUETE}" descargar "${BASE}/${PAQUETE}.tar.gz" "$TMP/${PAQUETE}.tar.gz" \
+  descargar_con_barra "${BASE}/${PAQUETE}.tar.gz" "$TMP/${PAQUETE}.tar.gz" "${PAQUETE}" \
     || fail "no se pudo descargar ${BASE}/${PAQUETE}.tar.gz"
+  BYTES=$(wc -c < "$TMP/${PAQUETE}.tar.gz" | tr -d ' ')
   # La verificación es obligatoria: sin SHA256SUMS o sin la línea del
   # paquete no se instala nada.
-  paso "Verificando la firma SHA-256" "SHA-256 verificado" verificar_sha \
+  paso "Verificando la suma SHA-256" "SHA-256 verificado" verificar_sha \
     || fail "$(cat "$TMP/paso.log" 2>/dev/null | tail -1)"
   [ "$ANIMAR" = "1" ] || ok "SHA-256 verificado"
   tar -xzf "$TMP/${PAQUETE}.tar.gz" -C "$TMP"
@@ -236,7 +367,7 @@ instalar() {
     $SUDO xattr -d com.apple.quarantine "$BIN_DIR/cforge" 2>/dev/null || true
   fi
 }
-paso "Instalando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
+paso "Forjando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
 paso "Probando el compilador" "El compilador arranca" "$BIN_DIR/cforge" --version \
   || fail "el binario instalado no arranca"
 
@@ -252,22 +383,41 @@ if [ "$ANIMAR" != "1" ]; then
   return 0
 fi
 
-# ── Final: Forge celebra ───────────────────────────────────────────────────
-T2="|${B}${NARANJA}¡C-Forge está listo!${N}|${D}${VERSION_TXT}${N}|${D}${BIN_DIR}/cforge${N}||"
+# ── Final: Forge celebra y corre el primer programa ───────────────────────
+FIN_MS=$(ahora_ms)
+SEG=$(awk -v ms="$(( FIN_MS - INICIO_MS ))" 'BEGIN { v = sprintf("%.1f", ms / 1000); sub(/\./, ",", v); print v }')
+T2="||${B}${NARANJA}¡C-Forge está listo!${N}|${D}${VERSION_TXT}${N}|${D}${BIN_DIR}/cforge${N}|||"
 printf '\n'
-forge feliz "$T2"; sleep 0.25
-for cuadro in centro feliz parpadeo feliz; do
-  subir 6; forge "$cuadro" "$T2"; sleep 0.2
+forge normal "$T2"; sleep 0.25
+for cuadro in der normal parpadeo normal; do
+  subir 8; forge "$cuadro" "$T2"; sleep 0.15
 done
 printf '\n'
-if [ "$EN_PATH" = "0" ]; then
-  printf "  ${O}!${N} Agrega C-Forge a tu PATH:\n"
-  printf "    ${B}export PATH=\"%s:\$PATH\"${N}\n\n" "$BIN_DIR"
+
+# El primer programa, en vivo, con el cforge recién instalado.
+printf 'mostrar("Hola, mundo")\n' > "$TMP/hola.cfv"
+SALIDA=$(cd "$TMP" && "$BIN_DIR/cforge" hola.cfv 2>/dev/null || true)
+if [ "$SALIDA" = "Hola, mundo" ]; then
+  printf "  ${NARANJA}❯${N} "; teclear "echo 'mostrar(\"Hola, mundo\")' > hola.cfv"; printf '\n'
+  printf "  ${NARANJA}❯${N} "; teclear "cforge hola.cfv"; printf '\n'
+  sleep 0.1
+  printf "  ${B}%s${N}\n\n" "$SALIDA"
+else
+  printf "  ${D}Empieza así:${N}\n"
+  printf "    ${NARANJA}❯${N} echo 'mostrar(\"Hola, mundo\")' > hola.cfv\n"
+  printf "    ${NARANJA}❯${N} cforge hola.cfv\n\n"
 fi
-printf "  ${D}Empieza así:${N}\n"
-printf "    ${NARANJA}❯${N} echo 'mostrar(\"Hola, mundo\")' > hola.cfv\n"
-printf "    ${NARANJA}❯${N} cforge hola.cfv\n\n"
-printf "  ${D}Crea un proyecto:${N} ${B}cforge init mi_app${N}   ${D}Ayuda:${N} ${B}cforge --help${N}\n\n"
+
+if [ -n "${BYTES:-}" ]; then
+  printf "  ${D}Forjado en %s s · %s MB · SHA-256 ✓${N}\n" "$SEG" "$(mb "$BYTES")"
+else
+  printf "  ${D}Forjado en %s s desde el código fuente${N}\n" "$SEG"
+fi
+if [ "$EN_PATH" = "0" ]; then
+  printf "\n  ${O}!${N} Agrega C-Forge a tu PATH:\n"
+  printf "    ${B}export PATH=\"%s:\$PATH\"${N}\n" "$BIN_DIR"
+fi
+printf "\n  ${D}Crea un proyecto:${N} ${B}cforge init mi_app${N}   ${D}Ayuda:${N} ${B}cforge --help${N}\n\n"
 restaurar
 }
 

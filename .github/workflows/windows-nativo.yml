@@ -107,6 +107,33 @@ jobs:
           name: dist-windows
           path: dist-windows/
 
+      - name: Instalador install.ps1 (servidor local, con y sin animación)
+        shell: pwsh
+        run: |
+          $v = '6.0.0'
+          $n = "cforge-$v-windows-x64"
+          $raiz = "srv/releases/download/v$v"
+          New-Item -ItemType Directory -Force $raiz, $n | Out-Null
+          Copy-Item dist-windows/cforge.exe "$n/"
+          Copy-Item stdlib "$n/stdlib" -Recurse
+          Compress-Archive $n "$raiz/$n.zip"
+          $h = (Get-FileHash "$raiz/$n.zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content "$raiz/SHA256SUMS" "$h  $n.zip"
+          $srv = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'srv' -PassThru
+          Start-Sleep -Seconds 3
+          $env:CFORGE_VERSION = $v
+          $env:CFORGE_GITHUB_URL = 'http://127.0.0.1:8765'
+          pwsh -NoProfile -File ./install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 (texto simple) falló" }
+          & "$env:LOCALAPPDATA\Programs\cforge\cforge.exe" --version
+          $env:CFORGE_FORZAR_ANIMACION = '1'
+          pwsh -NoProfile -File ./install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 (animado) falló" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 en Windows PowerShell 5.1 falló" }
+          Stop-Process $srv
+          Write-Host "✓ install.ps1 instala desde un servidor local (texto simple, animado y PowerShell 5.1)"
+
       - name: Pruebas del dialecto nativo como .exe
         run: |
           fallas=0
