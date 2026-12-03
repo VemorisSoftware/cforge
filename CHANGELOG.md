@@ -34,6 +34,10 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   verificaciones del CI, límites y la 6.1) y Novedades (lo que está en
   desarrollo, sacado del CHANGELOG, y todas las versiones).
 - CI de macOS: prueba `install.sh` y que el sistema reconozca `.cfv` con su ícono.
+- c-forge.org: página 404 animada. Forge, con casco minero, forja el 404 en
+  su yunque: cada martillazo saca chispas y calienta el número, que se enfría
+  al naranja de C-Forge; un clic vuelve a martillar. Usa los colores del
+  sitio (claro y oscuro) y queda quieta con «reducir movimiento».
 
 ## 6.0.0 — 2026-12-02
 
