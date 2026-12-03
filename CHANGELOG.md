@@ -19,6 +19,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   `.cpp`. Los instaladores lo registran solo para el usuario actual
   (`CFORGE_SIN_ICONOS=1` lo omite). Los íconos están en `herramientas/iconos/`
   y van dentro de cada paquete.
+- `cforge build --target windows --icono app.ico`: el `.exe` lleva su ícono
+  (sección `.rsrc` escrita por C-Forge, sin herramientas externas). `cforge.exe`
+  ahora trae el logo de C-Forge.
+- c-forge.org se publica solo en cada cambio a `main` (Cloudflare Pages).
+- CI de macOS: prueba `install.sh` y que el sistema reconozca `.cfv` con su ícono.
 
 ## 6.0.0 — 2026-12-02
 

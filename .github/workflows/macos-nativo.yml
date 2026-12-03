@@ -338,3 +338,25 @@ jobs:
           xcodebuild -project Demo.xcodeproj -scheme Demo -configuration Debug -derivedDataPath build -quiet build
           build/Build/Products/Debug/Demo | diff -u ../main_swift.salida -
           echo "✓ Xcode compiló calculos.cfv con la regla de C-Forge y lo enlazó con Swift"
+
+      - name: Instalador install.sh y el ícono de los archivos .cfv
+        run: |
+          set -e
+          v=6.0.0; n="cforge-$v-macos-arm64"; raiz="srv/releases/download/v$v"
+          mkdir -p "$raiz" "$n/iconos"
+          cp dist-macos-arm64/cforge "$n/"; cp -R stdlib "$n/"; cp herramientas/iconos/cfv.icns "$n/iconos/"
+          tar czf "$raiz/$n.tar.gz" "$n"
+          (cd "$raiz" && shasum -a 256 "$n.tar.gz" > SHA256SUMS)
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory srv > /dev/null 2>&1 &
+          sleep 2
+          CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION=$v CFORGE_PREFIX="$HOME/cf" sh install.sh
+          test -f "$HOME/Applications/C-Forge.app/Contents/Resources/cfv.icns"
+          plutil -lint "$HOME/Applications/C-Forge.app/Contents/Info.plist"
+          cat > uti.swift <<'SWIFT'
+          import UniformTypeIdentifiers
+          let t = UTType(filenameExtension: "cfv")
+          print(t?.identifier ?? "ninguno")
+          exit(t?.identifier == "org.c-forge.cfv" ? 0 : 1)
+          SWIFT
+          swift uti.swift
+          echo "✓ macOS reconoce .cfv como org.c-forge.cfv con el ícono de C-Forge"
