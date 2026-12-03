@@ -723,14 +723,6 @@ funcion gc_marcar_pila(gc) {
     sea b = 0
     sea m = 0
     mientras (tope > 0) {
-        // Lo común (listas de un bloque ya revisadas, entradas x + 1): en
-        // x86-64, el marcado rápido de __gc_marcar_rapido (en ensamblador).
-        si (__y_bits(__cargar64(pila + tope * 8 - 8), 1) != 0) {
-            __guardar64(gc + 88, tope)
-            __gc_marcar_rapido(gc, mem_global(0) - __cargar64(gc + 96 + __cargar64(gc) * 32))
-            tope = __cargar64(gc + 88)
-        }
-        si (tope == 0) { __guardar64(gc + 88, 0)  retornar 0 }
         tope = tope - 1
         sea x = __cargar64(pila + tope * 8)
         sea p = x
@@ -763,6 +755,22 @@ funcion gc_marcar_pila(gc) {
             }
         }
         }
+        // En x86-64, el rango [p, hasta) y lo que siga en la pila (listas
+        // de un bloque ya revisadas), en ensamblador: 0 listo, 1 una
+        // palabra rara (por gc_escanear) y sigue, 2 sin ensamblador.
+        __guardar64(gc + 88, tope)
+        __guardar64(gc + 65488, p)
+        __guardar64(gc + 65496, hasta)
+        m = __gc_marcar_rapido(gc, mem_global(0) - __cargar64(gc + 96 + __cargar64(gc) * 32))
+        mientras (m == 1) {
+            p = __cargar64(gc + 65488)
+            gc_escanear(gc, p, p + 8)
+            __guardar64(gc + 65488, p + 8)
+            m = __gc_marcar_rapido(gc, mem_global(0) - __cargar64(gc + 96 + __cargar64(gc) * 32))
+        }
+        pila = __cargar64(gc + 32)
+        tope = __cargar64(gc + 88)
+        si (m == 0) { hasta = p }                                   // (ya hecho)
         mientras (p < hasta) {
             x = __cargar64(p)
             p = p + 8
