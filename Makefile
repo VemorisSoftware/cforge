@@ -131,7 +131,7 @@ RUNTIME_WINDOWS := runtime/sys_windows.cfv runtime/mem.cfv runtime/str.cfv runti
 FUENTES_CFORGE_WINDOWS := $(RUNTIME_WINDOWS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 windows-cruzado: cforge-nativo
 	@set -e; rm -rf dist-windows; mkdir -p dist-windows/pruebas; \
-	./cforge-nativo -o dist-windows/cforge.exe --target windows $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
+	./cforge-nativo -o dist-windows/cforge.exe --target windows --icono herramientas/iconos/cforge.ico $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
 	for prueba in 01_memoria 02_textos 03_listas 04_prueba_de_fuego; do \
 		./cforge-nativo -o dist-windows/pruebas/$$prueba.exe --target windows $(RUNTIME_WINDOWS) tests/nativo/$$prueba.cfv >/dev/null; \
 	done; \
@@ -141,7 +141,7 @@ windows-cruzado: cforge-nativo
 ## ── Windows ARM64 (PE32+ reubicable), compilado de forma cruzada ─────────
 windows-arm64-cruzado: cforge-nativo
 	@set -e; rm -rf dist-windows-arm64; mkdir -p dist-windows-arm64/pruebas; \
-	./cforge-nativo -o dist-windows-arm64/cforge.exe --target windows-arm64 $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
+	./cforge-nativo -o dist-windows-arm64/cforge.exe --target windows-arm64 --icono herramientas/iconos/cforge.ico $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
 	for prueba in 01_memoria 02_textos 03_listas 04_prueba_de_fuego; do \
 		./cforge-nativo -o dist-windows-arm64/pruebas/$$prueba.exe --target windows-arm64 $(RUNTIME_WINDOWS) tests/nativo/$$prueba.cfv >/dev/null; \
 	done; \

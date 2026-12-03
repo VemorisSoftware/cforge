@@ -6242,6 +6242,96 @@ funcion dbg_nombre_pe(k) {
     retornar ".debug_frame"
 }
 
+// --icono archivo.ico (o --icon): ícono del .exe de Windows, en una sección
+// .rsrc con los recursos RT_ICON (3) y RT_GROUP_ICON (14).
+funcion icono_pedido() {
+    sea i = 1
+    mientras (i + 1 < rt_argc()) {
+        si (str_igual(rt_argumento(i), "--icono") o str_igual(rt_argumento(i), "--icon")) { retornar rt_argumento(i + 1) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion pe_le16(s, p) { retornar str_byte(s, p) + str_byte(s, p + 1) * 256 }
+funcion pe_le32(s, p) { retornar pe_le16(s, p) + pe_le16(s, p + 2) * 65536 }
+
+// IMAGE_RESOURCE_DIRECTORY con n entradas por número.
+funcion pe_dir_recursos(r, n) {
+    bytes_le(r, 0, 12)
+    bytes_le(r, 0, 2)
+    bytes_le(r, n, 2)
+    retornar 0
+}
+
+// Árbol tipo → id → idioma → datos. Los datos llevan RVA (rva = inicio de .rsrc).
+funcion pe_recursos_icono(ico, rva) {
+    si (str_largo(ico) < 6 o pe_le16(ico, 0) != 0 o pe_le16(ico, 2) != 1) { rt_panico("--icono: el archivo no es un .ico") }
+    sea n = pe_le16(ico, 4)
+    si (n < 1 o str_largo(ico) < 6 + n * 16) { rt_panico("--icono: el .ico no tiene imágenes") }
+    sea subdir = 2147483648
+    sea dir_grupo = 32 + 16 + n * 8
+    sea dir_idiomas = dir_grupo + 24
+    sea entradas = dir_idiomas + (n + 1) * 24
+    sea pos = entradas + (n + 1) * 16
+    sea r = str_nuevo(pos + str_largo(ico) + 64)
+    pe_dir_recursos(r, 2)
+    bytes_le(r, 3, 4)
+    bytes_le(r, subdir + 32, 4)
+    bytes_le(r, 14, 4)
+    bytes_le(r, subdir + dir_grupo, 4)
+    pe_dir_recursos(r, n)
+    sea i = 0
+    mientras (i < n) {
+        bytes_le(r, i + 1, 4)
+        bytes_le(r, subdir + dir_idiomas + i * 24, 4)
+        i = i + 1
+    }
+    pe_dir_recursos(r, 1)
+    bytes_le(r, 1, 4)
+    bytes_le(r, subdir + dir_idiomas + n * 24, 4)
+    i = 0
+    mientras (i <= n) {
+        pe_dir_recursos(r, 1)
+        bytes_le(r, 1033, 4)                                   // inglés (EE. UU.), como los .exe de Windows
+        bytes_le(r, entradas + i * 16, 4)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < n) {
+        sea tam = pe_le32(ico, 6 + i * 16 + 8)
+        sea desde = pe_le32(ico, 6 + i * 16 + 12)
+        si (tam <= 0 o desde + tam > str_largo(ico)) { rt_panico("--icono: el .ico está dañado") }
+        bytes_le(r, rva + pos, 4)
+        bytes_le(r, tam, 4)
+        bytes_le(r, 0, 8)
+        pos = alinear(pos + tam, 8)
+        i = i + 1
+    }
+    bytes_le(r, rva + pos, 4)
+    bytes_le(r, 6 + n * 14, 4)
+    bytes_le(r, 0, 8)
+    i = 0
+    mientras (i < n) {
+        sea tam = pe_le32(ico, 6 + i * 16 + 8)
+        sea desde = pe_le32(ico, 6 + i * 16 + 12)
+        str_agregar(r, str_rebanar(ico, desde, desde + tam))
+        mientras (str_largo(r) % 8 != 0) { str_agregar_byte(r, 0) }
+        i = i + 1
+    }
+    // GRPICONDIR: como el encabezado del .ico, con el id del RT_ICON en vez del desplazamiento.
+    bytes_le(r, 0, 2)
+    bytes_le(r, 1, 2)
+    bytes_le(r, n, 2)
+    i = 0
+    mientras (i < n) {
+        str_agregar(r, str_rebanar(ico, 6 + i * 16, 6 + i * 16 + 12))
+        bytes_le(r, i + 1, 2)
+        i = i + 1
+    }
+    retornar r
+}
+
 funcion empaquetar_pe(c) {
     sea base = 4194304
     // Windows ARM64 no carga imágenes por debajo de 4 GiB.
@@ -6343,6 +6433,16 @@ funcion empaquetar_pe(c) {
         reloc = pe_reubicaciones(c, rva_datos)
         tam_imagen = alinear(rva_reloc + str_largo(reloc), 4096)
     }
+    // --icono: recursos del ícono en .rsrc.
+    sea ruta_icono = icono_pedido()
+    sea rsrc = 0
+    sea rva_rsrc = 0
+    sea off_rsrc = 0
+    si (ruta_icono != 0) {
+        rva_rsrc = tam_imagen
+        rsrc = pe_recursos_icono(archivo_leer(ruta_icono), rva_rsrc)
+        tam_imagen = alinear(rva_rsrc + str_largo(rsrc), 4096)
+    }
     // -g: secciones DWARF (lldb las lee del .exe) y tabla de símbolos COFF.
     sea dbg = dbg_activo(c)
     sea cab = 512
@@ -6354,6 +6454,10 @@ funcion empaquetar_pe(c) {
     sea off_reloc = cab + tam_crudo
     sea fin_crudo = cab + tam_crudo
     si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+    si (rsrc != 0) {
+        off_rsrc = fin_crudo
+        fin_crudo = fin_crudo + alinear(str_largo(rsrc), 512)
+    }
     sea rva_dwarf = vec_nuevo()
     sea off_dwarf = vec_nuevo()
     si (dbg) {
@@ -6361,6 +6465,10 @@ funcion empaquetar_pe(c) {
         off_reloc = cab + tam_crudo
         fin_crudo = off_reloc
         si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+        si (rsrc != 0) {
+            off_rsrc = fin_crudo
+            fin_crudo = fin_crudo + alinear(str_largo(rsrc), 512)
+        }
         secciones = dbg_secciones(c, base + rva_seccion)
         sea k = 0
         mientras (k < 5) {
@@ -6389,6 +6497,7 @@ funcion empaquetar_pe(c) {
     }
     sea nsecciones = 1
     si (arm) { nsecciones = 2 }
+    si (rsrc != 0) { nsecciones = nsecciones + 1 }
     si (dbg) { nsecciones = nsecciones + 5 }
     sea pe = str_nuevo(cab + tam_crudo)
     // Encabezado DOS.
@@ -6447,7 +6556,12 @@ funcion empaquetar_pe(c) {
                 si (i == 5 y arm) {
                     bytes_le(pe, rva_reloc, 4)
                     bytes_le(pe, str_largo(reloc), 4)
-                } sino { bytes_le(pe, 0, 8) }
+                } sino {
+                    si (i == 2 y rsrc != 0) {
+                        bytes_le(pe, rva_rsrc, 4)
+                        bytes_le(pe, str_largo(rsrc), 4)
+                    } sino { bytes_le(pe, 0, 8) }
+                }
             }
         }
         i = i + 1
@@ -6470,6 +6584,16 @@ funcion empaquetar_pe(c) {
         bytes_le(pe, off_reloc, 4)
         bytes_le(pe, 0, 12)
         bytes_le(pe, 1107296320, 4)                            // INITIALIZED | DISCARDABLE | READ
+    }
+    si (rsrc != 0) {
+        str_agregar(pe, ".rsrc")
+        bytes_le(pe, 0, 3)
+        bytes_le(pe, str_largo(rsrc), 4)
+        bytes_le(pe, rva_rsrc, 4)
+        bytes_le(pe, alinear(str_largo(rsrc), 512), 4)
+        bytes_le(pe, off_rsrc, 4)
+        bytes_le(pe, 0, 12)
+        bytes_le(pe, 1073741888, 4)                            // INITIALIZED | READ
     }
     si (dbg) {
         sea k = 0
@@ -6495,6 +6619,10 @@ funcion empaquetar_pe(c) {
     mientras (str_largo(pe) < cab + tam_crudo) { str_agregar_byte(pe, 0) }
     si (arm) {
         str_agregar(pe, reloc)
+        mientras (str_largo(pe) % 512 != 0) { str_agregar_byte(pe, 0) }
+    }
+    si (rsrc != 0) {
+        str_agregar(pe, rsrc)
         mientras (str_largo(pe) % 512 != 0) { str_agregar_byte(pe, 0) }
     }
     si (dbg) {
@@ -7621,6 +7749,9 @@ funcion cli_bajo_nivel() {
             indice = indice + 1
             mem_fijar_global(33, numero_plataforma(rt_argumento(indice)))
         } sino {
+        si (str_igual(argumento, "--icono") o str_igual(argumento, "--icon")) {
+            indice = indice + 1
+        } sino {
             sea nuevo_modo = modo_de_opcion(argumento)
             si (nuevo_modo >= 0) {
                 modo = nuevo_modo
@@ -7633,6 +7764,7 @@ funcion cli_bajo_nivel() {
                     agregar_fuente(fuente, modo, texto, argumento, archivos)
                 }
             }
+        }
         }
         }
         indice = indice + 1
