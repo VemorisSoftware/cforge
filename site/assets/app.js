@@ -118,6 +118,13 @@
     if (navigator.clipboard) navigator.clipboard.writeText(texto).then(listo, function () {});
   });
 
+  // Barra de arriba: marca la página actual.
+  var rutaActual = location.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
+  document.querySelectorAll(".nav-enlaces a").forEach(function (a) {
+    var h = a.getAttribute("href") || "";
+    if (h.charAt(0) === "/" && (h.replace(/\/$/, "") || "/") === rutaActual) a.setAttribute("aria-current", "page");
+  });
+
   // Pestañas accesibles
   document.querySelectorAll("[role=tablist]:not(.vitrina-lado)").forEach(function (lista) {
     var pestanas = Array.prototype.slice.call(lista.querySelectorAll("[role=tab]"));

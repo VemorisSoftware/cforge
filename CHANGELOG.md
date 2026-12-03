@@ -23,6 +23,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   (sección `.rsrc` escrita por C-Forge, sin herramientas externas). `cforge.exe`
   ahora trae el logo de C-Forge.
 - c-forge.org se publica solo en cada cambio a `main` (Cloudflare Pages).
+- c-forge.org: la barra de arriba lleva a páginas propias (Comparar, Ejemplos,
+  Instalar, Estado y Novedades, en español e inglés) y marca la página actual.
+  Novedades incluye el registro de cambios de todas las versiones.
 - CI de macOS: prueba `install.sh` y que el sistema reconozca `.cfv` con su ícono.
 
 ## 6.0.0 — 2026-12-02
