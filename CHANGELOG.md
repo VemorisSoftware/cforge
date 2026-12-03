@@ -2,7 +2,10 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.0.1 — 2026-12-03
+
+Versión de mantenimiento: Forge en la terminal, íconos para los archivos
+`.cfv` y `cforge.exe`, instalador nuevo y c-forge.org renovado.
 
 - Instalador nuevo (`install.sh` e `install.ps1`): el logo de C-Forge se
   calienta en la terminal, la descarga muestra una barra de metal fundido con
@@ -39,7 +42,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   al naranja de C-Forge; un clic vuelve a martillar. Usa los colores del
   sitio (claro y oscuro) y queda quieta con «reducir movimiento».
 - Forge en la terminal: `cforge --help` lo muestra arriba de la ayuda y
-  `cforge build` lo muestra contento junto al ejecutable creado (con «Ejecútalo:
+  `cforge build` lo muestra junto al ejecutable creado (con «Ejecútalo:
   ./app»). Solo en una terminal con color; con tuberías, CI, `NO_COLOR`,
   `CFORGE_SIMPLE` o Windows la salida sigue igual que antes.
 - c-forge.org: Forge con un accesorio en cada página: lentes de soldar en
