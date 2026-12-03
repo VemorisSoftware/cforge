@@ -14,6 +14,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   ojos siguen el puntero (sin animación con `prefers-reduced-motion`).
 - CI de Windows: prueba `install.ps1` contra un servidor local (texto simple,
   animado y Windows PowerShell 5.1).
+- Los archivos `.cfv` muestran el logo de C-Forge en el Explorador de Windows,
+  en Linux (tipo `text/x-cforge`) y en el Finder de macOS, como `.java` o
+  `.cpp`. Los instaladores lo registran solo para el usuario actual
+  (`CFORGE_SIN_ICONOS=1` lo omite). Los íconos están en `herramientas/iconos/`
+  y van dentro de cada paquete.
 
 ## 6.0.0 — 2026-12-02
 

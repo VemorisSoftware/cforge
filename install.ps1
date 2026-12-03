@@ -6,6 +6,7 @@
 # Variables opcionales:
 #   $env:CFORGE_VERSION = "6.0.0"   instala una version concreta
 #   $env:CFORGE_SIMPLE = "1"        sin animaciones ni colores (tambien NO_COLOR)
+#   $env:CFORGE_SIN_ICONOS = "1"    no registra el icono de los archivos .cfv
 #   $env:CFORGE_GITHUB_URL          solo para probar con un servidor local
 # ============================================================================
 $ErrorActionPreference = 'Stop'
@@ -259,6 +260,41 @@ if (-not (($UserPath -split ';') -contains $Dest)) {
   $NuevoPath = $true
 }
 $env:Path = "$Dest;$env:Path"
+
+# -- Archivos .cfv con el icono de C-Forge (como .java o .cpp) --------------
+# Solo para el usuario actual (HKCU), sin permisos de administrador.
+function Registrar-Cfv {
+  $ProgressPreference = 'SilentlyContinue'
+  $ico = Join-Path $Dest 'iconos\cfv.ico'
+  if (-not (Test-Path $ico)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $ico) | Out-Null
+    $base = if ($env:CFORGE_ICONOS_URL) { $env:CFORGE_ICONOS_URL } else { 'https://c-forge.org/iconos' }
+    Invoke-WebRequest "$base/cfv.ico" -OutFile $ico -UseBasicParsing
+  }
+  $c = 'HKCU:\Software\Classes'
+  New-Item "$c\.cfv" -Force | Out-Null
+  Set-ItemProperty "$c\.cfv" -Name '(default)' -Value 'CForge.Fuente'
+  Set-ItemProperty "$c\.cfv" -Name 'Content Type' -Value 'text/x-cforge'
+  Set-ItemProperty "$c\.cfv" -Name 'PerceivedType' -Value 'text'
+  New-Item "$c\CForge.Fuente\DefaultIcon" -Force | Out-Null
+  Set-ItemProperty "$c\CForge.Fuente" -Name '(default)' -Value "C$([char]0x00F3)digo C-Forge"
+  Set-ItemProperty "$c\CForge.Fuente\DefaultIcon" -Name '(default)' -Value "`"$ico`",0"
+  # Avisa al Explorador para que muestre el icono sin reiniciar.
+  try {
+    Add-Type -Namespace CForge -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);' -ErrorAction SilentlyContinue
+    [CForge.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+  } catch { }
+}
+if ($env:CFORGE_SIN_ICONOS -ne '1') {
+  $msgIco = "Archivos .cfv con el $([char]0x00ED)cono de C-Forge"
+  try {
+    if ($Animar) { Paso "Dando a los archivos .cfv el $([char]0x00ED)cono de C-Forge" $msgIco ${function:Registrar-Cfv} | Out-Null }
+    else { Registrar-Cfv; Info $msgIco }
+  } catch {
+    if ($Animar) { Write-Host "  $Ama!$Rst No se pudo registrar el $([char]0x00ED)cono de los archivos .cfv (C-Forge funciona igual)." }
+    else { Info "no se pudo registrar el icono de los archivos .cfv (C-Forge funciona igual)" }
+  }
+}
 
 $Cforge = Join-Path $Dest 'cforge.exe'
 $installed = & $Cforge --version | Select-Object -First 1
