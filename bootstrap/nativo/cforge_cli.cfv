@@ -16,6 +16,10 @@ funcion cli_ayuda() {
     mostrar(str_concatenar("C-Forge ", version_cforge()))
     mostrar("Sitio:   https://c-forge.org")
     mostrar("")
+    retornar cli_ayuda_cuerpo()
+}
+
+funcion cli_ayuda_cuerpo() {
     mostrar("Uso:")
     mostrar("  cforge archivo.cfv [args]        Compilar y ejecutar un programa")
     mostrar("  cforge run archivo.cfv [args]    Compilar y ejecutar un programa")
@@ -76,6 +80,8 @@ funcion bienvenida_con_color() {
     sea t = sys_variable_entorno("TERM")
     si (t == 0) { retornar 0 }
     si (str_largo(t) == 0 o str_igual(t, "dumb")) { retornar 0 }
+    // Solo en una terminal: con "cforge --help | grep" o en CI sale texto simple.
+    si (sys_es_terminal(1) == 0) { retornar 0 }
     retornar 1
 }
 
@@ -161,36 +167,82 @@ funcion bv_comando(r, comando, relleno, descripcion) {
     retornar r
 }
 
-funcion cli_bienvenida() {
-    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
-    sea filas = vec_nuevo()
-    vec_agregar(filas, ".OOOOOOOOOOOO.")
-    vec_agregar(filas, "OOOOOOOOOOOOOO")
-    vec_agregar(filas, "OOWWWWOOWWWWOO")
-    vec_agregar(filas, "OODDWWOODDWWOO")
-    vec_agregar(filas, "OODDWWOODDWWOO")
-    vec_agregar(filas, "OOWWWWOOWWWWOO")
-    vec_agregar(filas, "OOOOOOOOOOOOOO")
-    vec_agregar(filas, "OOOODOOOODOOOO")
-    vec_agregar(filas, "OOOOODDDDOOOOO")
-    vec_agregar(filas, "OOOOOOOOOOOOOO")
-    vec_agregar(filas, ".OOOOOOOOOOOO.")
-    vec_agregar(filas, "..............")
-    sea r = str_nuevo(4096)
-    str_agregar(r, "\n")
+// Forge como en c-forge.org: ojos cuadrados con la pupila arriba a la
+// izquierda. 15 columnas y 16 filas (8 líneas de medios bloques).
+funcion bv_forge_grande() {
+    sea f = vec_nuevo()
+    vec_agregar(f, "..OOOOOOOOOOO..")
+    vec_agregar(f, ".OOOOOOOOOOOOO.")
+    vec_agregar(f, "OOOOOOOOOOOOOOO")
+    vec_agregar(f, "OOOOOOOOOOOOOOO")
+    vec_agregar(f, "OOWWWWWOWWWWWOO")
+    vec_agregar(f, "OOWDDWWOWDDWWOO")
+    vec_agregar(f, "OOWDDWWOWDDWWOO")
+    vec_agregar(f, "OOWWWWWOWWWWWOO")
+    vec_agregar(f, "OOWWWWWOWWWWWOO")
+    vec_agregar(f, "OOOOOOOOOOOOOOO")
+    vec_agregar(f, "OOOOODOOODOOOOO")
+    vec_agregar(f, "OOOOOODDDOOOOOO")
+    vec_agregar(f, "OOOOOOOOOOOOOOO")
+    vec_agregar(f, ".OOOOOOOOOOOOO.")
+    vec_agregar(f, "..OOOOOOOOOOO..")
+    vec_agregar(f, "...............")
+    retornar f
+}
+
+// Forge chiquito y contento (8 × 8, 4 líneas) para cuando algo sale bien.
+funcion bv_forge_mini() {
+    sea f = vec_nuevo()
+    vec_agregar(f, ".OOOOOO.")
+    vec_agregar(f, "OOOOOOOO")
+    vec_agregar(f, "OWWOOWWO")
+    vec_agregar(f, "ODWOODWO")
+    vec_agregar(f, "OOOOOOOO")
+    vec_agregar(f, "ODOOOODO")
+    vec_agregar(f, "OODDDDOO")
+    vec_agregar(f, ".OOOOOO.")
+    retornar f
+}
+
+// Dibuja a Forge con un texto a la derecha de cada línea (textos: vec, "" = nada).
+funcion bv_dibujar(r, filas, textos) {
     sea k = 0
-    mientras (k < 12) {
+    mientras (k + 1 < vec_largo(filas)) {
         bv_fila(r, vec_obtener(filas, k), vec_obtener(filas, k + 1))
-        str_agregar(r, "   ")
-        si (k == 2) {
-            bv_texto(r, bv_naranja(), "C-Forge")
-            bv_texto(r, "2", str_concatenar(" v", version_cforge()))
+        sea linea = k / 2
+        si (linea < vec_largo(textos)) {
+            str_agregar(r, "   ")
+            str_agregar(r, vec_obtener(textos, linea))
         }
-        si (k == 4) { str_agregar(r, str_concatenar("Compilador nativo · ", sys_nombre_plataforma())) }
-        si (k == 6) { bv_texto(r, "2", "c-forge.org · Vemoris Software") }
         str_agregar(r, "\n")
         k = k + 2
     }
+    retornar r
+}
+
+funcion bv_estilo(estilo, texto) {
+    sea r = str_nuevo(64)
+    bv_texto(r, estilo, texto)
+    retornar r
+}
+
+// Cabecera con Forge: título, subtítulo y sitio.
+funcion bv_cabecera(r, subtitulo) {
+    sea t = vec_nuevo()
+    vec_agregar(t, "")
+    vec_agregar(t, "")
+    vec_agregar(t, str_concatenar(bv_estilo(bv_naranja(), "C-Forge"), bv_estilo("2", str_concatenar(" v", version_cforge()))))
+    vec_agregar(t, subtitulo)
+    vec_agregar(t, bv_estilo("2", "c-forge.org · Vemoris Software"))
+    str_agregar(r, "\n")
+    bv_dibujar(r, bv_forge_grande(), t)
+    retornar r
+}
+
+funcion cli_bienvenida() {
+    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
+    sea r = str_nuevo(8192)
+    bv_cabecera(r, str_concatenar("Compilador nativo · ", sys_nombre_plataforma()))
     str_agregar(r, "\n")
     bv_texto(r, "2", "  Empieza:")
     str_agregar(r, "\n")
@@ -200,6 +252,33 @@ funcion cli_bienvenida() {
     bv_comando(r, "cforge doctor", "          ", "Revisar la instalación")
     bv_comando(r, "cforge --help", "          ", "Todos los comandos")
     str_agregar(r, "\n")
+    sys_escribir(1, str_datos(r), str_largo(r))
+    retornar 0
+}
+
+// cforge --help: en una terminal con color, Forge encabeza la ayuda.
+funcion cli_ayuda_con_forge() {
+    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
+    sea r = str_nuevo(8192)
+    bv_cabecera(r, "Ayuda: todos los comandos")
+    str_agregar(r, "\n")
+    sys_escribir(1, str_datos(r), str_largo(r))
+    retornar cli_ayuda_cuerpo()
+}
+
+// "✓ salida (N bytes)" de cforge build; con color, Forge contento al lado.
+funcion mostrar_construido(mensaje, ejecutar) {
+    si (bienvenida_con_color() == 0) {
+        mostrar(mensaje)
+        retornar 0
+    }
+    sea t = vec_nuevo()
+    vec_agregar(t, "")
+    vec_agregar(t, bv_estilo("1;32", mensaje))
+    si (ejecutar != 0) { vec_agregar(t, str_concatenar(bv_estilo("2", "Ejecútalo: "), bv_estilo("1", ejecutar))) } sino { vec_agregar(t, "") }
+    vec_agregar(t, bv_estilo("2", "Forjado con C-Forge"))
+    sea r = str_nuevo(2048)
+    bv_dibujar(r, bv_forge_mini(), t)
     sys_escribir(1, str_datos(r), str_largo(r))
     retornar 0
 }
@@ -989,7 +1068,12 @@ funcion construir(ruta, salida) {
     str_agregar(m, " (")
     str_agregar(m, str_desde_entero(str_largo(ejecutable)))
     str_agregar(m, " bytes)")
-    mostrar(m)
+    sea correr = 0
+    si (tiene_argumento("--target") == 0 y sys_es_windows() == 0) {   // solo si es para este mismo equipo
+        correr = salida
+        si (str_largo(salida) > 0 y str_byte(salida, 0) != 47 y str_byte(salida, 0) != 46) { correr = str_concatenar("./", salida) }
+    }
+    mostrar_construido(m, correr)
     retornar 0
 }
 
@@ -1123,7 +1207,7 @@ si (str_igual(orden, "-o")) {
         mostrar(str_concatenar(str_concatenar(str_concatenar("C-Forge ", version_cforge()), " (compilador nativo autoalojado, "), str_concatenar(sys_nombre_plataforma(), ")")))
     } sino {
         si (str_igual(orden, "--help") o str_igual(orden, "-h") o str_igual(orden, "help") o str_igual(orden, "ayuda")) {
-            cli_ayuda()
+            cli_ayuda_con_forge()
         } sino {
             si (str_igual(orden, "doctor")) {
                 orden_doctor()
