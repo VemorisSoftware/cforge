@@ -2,6 +2,18 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.5 — 2026-12-03
+
+Versión de rendimiento: decimales.
+
+- Los ciclos de adentro reusan los datos de las listas que ya cargó el ciclo
+  de afuera (sin volver a leerlos en cada vuelta).
+- En ciclos sencillos con 6 o 7 listas, dos registros más para sus datos:
+  ninguna se guarda en la pila.
+- Números (ms de CPU, el mejor de 5): árboles 91 (C++ 103, Rust 93);
+  textos 40 (C++ 906, Rust 43); mapas 104 (C++ 189, Rust 186); nbody 24
+  (C++ 21, Rust 24).
+
 ## 6.1.4 — 2026-12-03
 
 Versión de rendimiento: textos.

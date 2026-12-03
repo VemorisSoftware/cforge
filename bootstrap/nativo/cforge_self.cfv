@@ -13728,6 +13728,18 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         vec_agregar(libres, 9)
         vec_agregar(libres, 10)
         vec_agregar(libres, 11)
+        // si caben todas, también rdi y rsi (sin listas en la memoria del
+        // marco, nada usa esos registros de paso en un ciclo sencillo)
+        sea cuantas = 0
+        sea q0 = 0
+        mientras (q0 < vec_largo(todas)) {
+            si (__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), vec_obtener(todas, q0)) == 0) { cuantas = cuantas + 1 }
+            q0 = q0 + 1
+        }
+        si (cuantas > 5 y cuantas <= 7) {
+            vec_agregar(libres, 7)
+            vec_agregar(libres, 6)
+        }
         // por cantidad de accesos
         sea quedan = tb_copiar_vec(todas)
         mientras (vec_largo(regs) < 2 * vec_largo(libres) y vec_largo(quedan) > 0) {
@@ -13747,8 +13759,13 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
                 vec_fijar(quedan, mk, " ")
                 si (__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), nombre) == 0) {
                     sea r = vec_obtener(libres, vec_largo(regs) / 2)
-                    tb_memoria(c, 139, r, tb_lista_desp(g, tb_lista_slot(g, nombre)))
-                    tb_carga_base(c, r, r, 16)
+                    si (cache_viejo != 0 y tb_declarada(cache_viejo, nombre)) {
+                        // el ciclo de afuera ya dejó los datos en su casilla
+                        tb_memoria(c, 139, r, tb_lista_desp(g, __cargar64(g + 376) + 2 + tb_lista_slot(g, nombre)))
+                    } sino {
+                        tb_memoria(c, 139, r, tb_lista_desp(g, tb_lista_slot(g, nombre)))
+                        tb_carga_base(c, r, r, 16)
+                    }
                     vec_agregar(regs, nombre)
                     vec_agregar(regs, r)
                 }
@@ -13761,6 +13778,11 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         mientras (j < vec_largo(todas)) {
             // las que ya van en un registro no necesitan casilla
             si (regs != 0 y tb_en_registro(regs, vec_obtener(todas, j))) {
+                j = j + 1
+                continuar
+            }
+            // ya en su casilla (de un ciclo de afuera que tampoco las cambia)
+            si (cache_viejo != 0 y tb_declarada(cache_viejo, vec_obtener(todas, j))) {
                 j = j + 1
                 continuar
             }
