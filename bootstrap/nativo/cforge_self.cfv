@@ -11483,6 +11483,54 @@ funcion tb_asignar(g, s) {
     retornar 0
 }
 
+// op x, l[i] (l decimal) con el operando en memoria; 0 si no se pudo.
+funcion tbf_op_lista(g, op, x, der) {
+    sea c = __cargar64(g)
+    si (op == 4 o es_arm64(c) o __cargar64(der) != 32 o tb_es_flotante(g, str_concatenar("[]", __cargar64(der + 8))) == 0) { retornar 0 }
+    sea nombre = __cargar64(der + 8)
+    sea ri = tb_fuente(g, __cargar64(der + 16), 0)
+    tb_marcar_sin_comprobar(g, nombre, __cargar64(der + 16))
+    sea b = tb_datos_comprobados(g, nombre, ri, tb_trabajo(1))
+    si (__y_bits(b, 7) == 5) {
+        tbf_elemento(c, 0, 13, b, ri)
+        tbf_op(c, op, x, 13)
+        retornar 1
+    }
+    sea codigo = 88
+    si (op == 2) { codigo = 92 }
+    si (op == 3) { codigo = 89 }
+    e1(c, 242)
+    sea rx = 64
+    si (x >= 8) { rx = rx + 4 }
+    si (ri >= 8) { rx = rx + 2 }
+    si (b >= 8) { rx = rx + 1 }
+    si (rx != 64) { e1(c, rx) }
+    e2(c, 15, codigo)
+    e2(c, 4 + __y_bits(x, 7) * 8, 192 + __y_bits(ri, 7) * 8 + __y_bits(b, 7))
+    retornar 1
+}
+
+// ¿e se carga en un xmm sin cuentas? (variable decimal, l[i] decimal o literal)
+funcion tbf_simple(g, e) {
+    sea t = __cargar64(e)
+    si (t == 8) { retornar 1 }
+    si (t == 2) { retornar tb_es_flotante(g, __cargar64(e + 8)) }
+    si (t == 32) { retornar tb_es_flotante(g, str_concatenar("[]", __cargar64(e + 8))) }
+    retornar 0
+}
+
+// x ← e simple (ver tbf_simple)
+funcion tbf_cargar_simple(g, e, x) {
+    sea c = __cargar64(g)
+    sea t = __cargar64(e)
+    si (t == 2) {
+        sea hv = tbf_hogar(g, __cargar64(e + 8))
+        si (hv >= 0) { retornar tbf_copiar(c, x, hv) }
+        retornar tbf_cargar_var(g, x, tb_variable(g, __cargar64(e + 8)))
+    }
+    retornar tb_fexpr(g, e, x)
+}
+
 funcion tb_sentencia_gen(g, s) {
     sea c = __cargar64(g)
     sea t = __cargar64(s)
@@ -11499,6 +11547,27 @@ funcion tb_sentencia_gen(g, s) {
         }
         // copia directa de otra variable decimal con hogar xmm
         si (h >= 0 y __cargar64(e) == 2 y tbf_hogar(g, __cargar64(e + 8)) >= 0) { retornar tbf_copiar(c, h, tbf_hogar(g, __cargar64(e + 8))) }
+        // x = A op B (sin leer x, A simple): directo en el hogar de x
+        si (h >= 0 y es_arm64(c) == 0 y __cargar64(e) == 3 y __cargar64(e + 8) >= 1 y __cargar64(e + 8) <= 3 y tb_usa(e, nombre) == 0 y tbf_simple(g, __cargar64(e + 16))) {
+            sea der = __cargar64(e + 24)
+            sea op = __cargar64(e + 8)
+            sea hd = 0 - 1
+            si (__cargar64(der) == 2) { hd = tbf_hogar(g, __cargar64(der + 8)) }
+            si (hd < 0 y tbf_simple(g, der) == 0) { tb_fexpr(g, der, 0) }       // B primero (no toca hogares)
+            tbf_cargar_simple(g, __cargar64(e + 16), h)
+            si (hd >= 0) {
+                tbf_op(c, op, h, hd)
+            } sino si (tbf_op_lista(g, op, h, der)) {
+            } sino si (tbf_simple(g, der)) {
+                tbf_cargar_simple(g, der, 0)
+                tbf_op(c, op, h, 0)
+            } sino {
+                tbf_op(c, op, h, 0)
+            }
+            tbf_exacto(g, e, h)
+            si (tbf_hay_que_vigilar(g, e)) { tbf_vigilar_final(g, h) }
+            retornar 0
+        }
         tb_fexpr(g, e, 0)
         si (h >= 0) { tbf_copiar(c, h, 0) } sino { tbf_guardar_var(g, tb_variable(g, nombre), 0) }
         si (tbf_hay_que_vigilar(g, e)) { tbf_vigilar_final(g, 0) }
@@ -11537,6 +11606,19 @@ funcion tb_sentencia_gen(g, s) {
         sea valor = __cargar64(s + 24)
         sea flotante = tb_es_flotante(g, str_concatenar("[]", nombre))
         sea inmediato = flotante == 0 y __cargar64(valor) == 1 y tb_cabe32(__cargar64(valor + 8))
+        // l[k] = l[k] + E: E primero y la suma con el operando en memoria
+        si (flotante y es_arm64(c) == 0 y __cargar64(valor) == 3 y __cargar64(valor + 8) == 1 y __cargar64(__cargar64(valor + 16)) == 32 y str_igual(__cargar64(__cargar64(valor + 16) + 8), nombre) y tb_mismo_indice(__cargar64(__cargar64(valor + 16) + 16), __cargar64(s + 16)) y tb_llama_expr(__cargar64(valor + 24)) == 0) {
+            tb_fexpr(g, __cargar64(valor + 24), 0)
+            si (tbf_op_lista(g, 1, 0, __cargar64(valor + 16))) {
+                tbf_exacto(g, valor, 0)
+                i = tb_fuente(g, __cargar64(s + 16), 1)
+                tb_marcar_sin_comprobar(g, nombre, __cargar64(s + 16))
+                b = tb_datos_comprobados(g, nombre, i, b)
+                tbf_elemento(c, 1, 0, b, i)
+                si (tbf_hay_que_vigilar(g, valor)) { tbf_vigilar_final(g, 0) }
+                retornar 0
+            }
+        }
         si (flotante) {
             tb_fexpr(g, valor, 0)
             i = tb_fuente(g, __cargar64(s + 16), 1)
@@ -12412,6 +12494,23 @@ funcion tbf_op(c, op, a, b) {
     retornar 0
 }
 
+// ¿Mismo índice? (la misma variable o el mismo literal)
+funcion tb_mismo_indice(a, b) {
+    si (__cargar64(a) != __cargar64(b)) { retornar 0 }
+    si (__cargar64(a) == 2) { retornar str_igual(__cargar64(a + 8), __cargar64(b + 8)) }
+    si (__cargar64(a) == 1) { retornar __cargar64(a + 8) == __cargar64(b + 8) }
+    retornar 0
+}
+
+// x ← raíz de y
+funcion tbf_raiz_de(c, x, y) {
+    tbf_cero(c, x)                                                  // sin depender del valor viejo de x
+    e1(c, 242)
+    tbf_rex(c, 0, x, y)
+    e3(c, 15, 81, 192 + __y_bits(x, 7) * 8 + __y_bits(y, 7))
+    retornar 0
+}
+
 funcion tbf_raiz(c, a) {
     si (es_arm64(c)) { retornar a64(c, 509722624 + tbf_v(a) * 32 + tbf_v(a)) }        // fsqrt
     e1(c, 242)
@@ -12947,6 +13046,16 @@ funcion tb_fexpr(g, e, d) {
         e4(c, 72, 15, 186, 248)
         e1(c, 63)                                                  // btc rax, 63
         retornar tbf_desde_r(c, d, 0)
+    }
+    si (t == 40 y es_arm64(c) == 0 y __cargar64(__cargar64(e + 8)) == 2 y tb_es_flotante(g, __cargar64(__cargar64(e + 8) + 8)) y tbf_hogar(g, __cargar64(__cargar64(e + 8) + 8)) >= 0) {
+        // raíz de una variable en un xmm: directo (sin copiarla antes)
+        sea hv = tbf_hogar(g, __cargar64(__cargar64(e + 8) + 8))
+        si (tbf_no_negativo_en(g, __cargar64(e + 8), 0) == 0) {
+            tbf_cero(c, 13)
+            tbf_comparar(c, hv, 13)
+            tb_jcc(c, 2, __cargar64(g + 24))
+        }
+        retornar tbf_raiz_de(c, d, hv)
     }
     si (t == 40) {
         tb_fexpr(g, __cargar64(e + 8), d)
