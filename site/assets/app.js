@@ -168,4 +168,24 @@
     }, { rootMargin: "-20% 0px -70% 0px" });
     document.querySelectorAll(".docs-contenido section[id]").forEach(function (s) { obs.observe(s); });
   }
+
+  // Forge mira el puntero (las pupilas se mueven dentro de los ojos).
+  var forge = document.querySelector(".mascota-svg");
+  if (forge && !sinMovimiento) {
+    var pupilas = forge.querySelectorAll(".forge-pupila");
+    var ultimo = null, programado = false;
+    window.addEventListener("pointermove", function (e) {
+      ultimo = e;
+      if (programado) return;
+      programado = true;
+      requestAnimationFrame(function () {
+        programado = false;
+        var b = forge.getBoundingClientRect();
+        var dx = ultimo.clientX - (b.left + b.width / 2), dy = ultimo.clientY - (b.top + b.height / 2);
+        var d = Math.max(1, Math.sqrt(dx * dx + dy * dy)), k = Math.min(1, d / 260);
+        var x = 14 + 14 * k * dx / d, y = 14 + 14 * k * dy / d;   // 0..28 unidades del SVG
+        pupilas.forEach(function (p) { p.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)"; });
+      });
+    }, { passive: true });
+  }
 })();

@@ -10,6 +10,8 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   corre `mostrar("Hola, mundo")` con el compilador recién instalado, más un
   resumen (tiempo · MB · SHA-256 ✓). En CI, sin terminal, con `NO_COLOR` o
   `CFORGE_SIMPLE=1` sigue en texto simple.
+- c-forge.org: Forge vuelve al inicio de la página; flota, parpadea y sus
+  ojos siguen el puntero (sin animación con `prefers-reduced-motion`).
 - CI de Windows: prueba `install.ps1` contra un servidor local (texto simple,
   animado y Windows PowerShell 5.1).
 
