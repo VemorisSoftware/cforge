@@ -4,6 +4,22 @@
   document.documentElement.classList.add("js");
   var sinMovimiento = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Sistema del visitante: windows, macos, linux o null (móviles y otros).
+  var ua = navigator.userAgent;
+  var soVisitante = /Android|iPhone|iPad/.test(ua) ? null : /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : /Linux/.test(ua) ? "linux" : null;
+  var promptTerm = soVisitante === "windows" ? "PS> " : "$ ";
+  var cmdSh = "curl -fsSL https://c-forge.org/install.sh | sh", cmdPs = "irm https://c-forge.org/install.ps1 | iex";
+
+  // Inicio: en Windows, el comando de PowerShell.
+  if (soVisitante === "windows") {
+    document.querySelectorAll("[data-comando-so]").forEach(function (c) {
+      var pr = c.querySelector(".prompt"), co = c.querySelector("code"), bo = c.querySelector(".copiar");
+      if (pr) pr.textContent = "PS>";
+      if (co) co.textContent = cmdPs;
+      if (bo) bo.setAttribute("data-copiar", cmdPs);
+    });
+  }
+
   // Aparición al hacer scroll
   var revelar = document.querySelectorAll(".r");
   if ("IntersectionObserver" in window && !sinMovimiento) {
@@ -26,6 +42,9 @@
   var term = document.getElementById("terminal");
   if (term) {
     var escenas = JSON.parse(term.getAttribute("data-escenas"));
+    if (soVisitante === "windows") {
+      escenas.forEach(function (e) { e.forEach(function (p) { if (p[0] === "$" && p[1] === cmdSh) p[1] = cmdPs; }); });
+    }
     var turno = 0;
     var linea = function (clase, texto) {
       var d = document.createElement("div");
@@ -35,7 +54,7 @@
     };
     var cursor = function () {
       var d = document.createElement("div");
-      d.innerHTML = '<span class="tp">$ </span><span class="cursor"></span>';
+      d.innerHTML = '<span class="tp">' + promptTerm + '</span><span class="cursor"></span>';
       term.appendChild(d);
     };
     var reproducir = function (n) {
@@ -43,7 +62,7 @@
       var pasos = escenas[n] || [];
       term.textContent = "";
       if (sinMovimiento) {
-        pasos.forEach(function (p) { if (p[0] === "$") { var d = linea("tp", "$ "); d.appendChild(document.createTextNode(p[1])); } else linea(p[0], p[1]); });
+        pasos.forEach(function (p) { if (p[0] === "$") { var d = linea("tp", promptTerm); d.appendChild(document.createTextNode(p[1])); } else linea(p[0], p[1]); });
         cursor(); return;
       }
       var i = 0;
@@ -52,7 +71,7 @@
         if (i >= pasos.length) { cursor(); return; }
         var p = pasos[i++];
         if (p[0] === "$") {
-          var d = linea("tp", "$ "); var t = document.createElement("span"); d.appendChild(t);
+          var d = linea("tp", promptTerm); var t = document.createElement("span"); d.appendChild(t);
           var k = 0;
           var teclear = function () {
             if (k >= p[1].length) { luego(siguiente, 350); return; }
@@ -121,9 +140,7 @@
     });
     // Instalar: abrir la pestaña del sistema del visitante
     if (lista.hasAttribute("data-detectar-so")) {
-      var ua = navigator.userAgent;
-      var so = /Windows/.test(ua) ? "windows" : /Mac/.test(ua) ? "macos" : /Linux/.test(ua) ? "linux" : null;
-      var p = so && lista.querySelector('[data-so="' + so + '"]');
+      var p = soVisitante && lista.querySelector('[data-so="' + soVisitante + '"]');
       if (p) activar(p);
     }
   });
