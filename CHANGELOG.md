@@ -2,6 +2,35 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.0 — 2026-12-03
+
+Versión de rendimiento: C-Forge ya le gana a C++ y a Rust en mapas, y la
+brecha en árboles, textos y decimales bajó a la mitad o menos.
+
+- Las funciones turbo se pasan listas y decimales entre sí **sin copiarlas**
+  (también con más de 6 parámetros). Un bucle que llama a una función de
+  física con 7 listas corre 5,8 veces más rápido (nbody: 370 → 64 ms).
+- Los tipos decimales también van de quien llama a quien es llamado: una
+  función que recibe `0.5` de otra función turbo se compila con decimales.
+- Recolector de basura: marcado sin una llamada por bloque y solo los
+  elementos vivos de cada lista (35 % menos trabajo); si casi todo sigue
+  vivo, espera más antes de la siguiente recolección.
+- Las arenas de memoria piden páginas grandes al sistema (Linux): cientos de
+  veces menos fallos de página al crear muchos objetos.
+- `texto_unir` mide y reserva una sola vez; `texto_dividir` con separador de
+  un byte hace una pasada y crea cada trozo en un solo bloque.
+- `claves(m)` ordena con inserción en tramos cortos y sin llamadas por byte;
+  `texto + algo` va directo al camino de textos.
+- El código del runtime usa 11 registros para variables en vez de 7, y el
+  peso de cada variable cuenta menos dentro de un `si`.
+- El compilador usa **47 MB** para compilarse a sí mismo (antes 6 GB) y
+  tarda 0,2 s en vez de 4,5 s: la ruta de la biblioteca estándar se calcula
+  una sola vez.
+- Comparativa nueva en `benchmarks/comparativa/` (C-Forge, C++ y Rust con
+  los mismos programas): `bash benchmarks/comparativa/medir.sh`.
+- `CFORGE_TB_INFORME=1` muestra qué funciones del programa van en turbo y
+  por qué alguna no.
+
 ## 6.0.1 — 2026-12-03
 
 Versión de mantenimiento: Forge en la terminal, íconos para los archivos

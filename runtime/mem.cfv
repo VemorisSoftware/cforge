@@ -676,90 +676,95 @@ funcion gc_escanear(gc, desde, hasta) {
 // (otra arena, bloques grandes, punteros al medio de un bloque) va por
 // gc_escanear.
 funcion gc_marcar_pila(gc) {
+    // Pocas variables, reusadas (a, b, m): así casi todo vive en registros.
     sea pila = __cargar64(gc + 32)
     sea tope = __cargar64(gc + 88)
-    sea r = gc + 128 + (__cargar64(gc) - 1) * 32
-    sea inicio = __cargar64(r)
-    sea fin = mem_global(0)
-    sea iniciales = __cargar64(r + 16)
-    sea marcas = __cargar64(r + 24)
+    sea a = gc + 128 + (__cargar64(gc) - 1) * 32
+    sea inicio = __cargar64(a)
+    sea tam = mem_global(0) - inicio
+    sea iniciales = __cargar64(a + 16)
+    sea delta = __cargar64(a + 24) - iniciales                     // marcas = iniciales + delta
+    sea b = 0
+    sea m = 0
     mientras (tope > 0) {
         tope = tope - 1
-        sea w = __cargar64(pila + tope * 8)
-        sea cabecera = __cargar64(w - 8)
-        sea hasta = w
-        si (cabecera < 0) { hasta = w - cabecera - 8 } sino {
-            si (__y_bits(cabecera, 32) == 0) { hasta = w + __desplazar_izq(16, __y_bits(cabecera, 31)) - 8 }
+        sea x = __cargar64(pila + tope * 8)
+        sea p = x
+        sea hasta = x
+        a = __cargar64(x - 8)
+        si (a < 0) { hasta = x - a - 8 } sino {
+            si (__y_bits(a, 32) == 0) { hasta = x + __desplazar_izq(16, __y_bits(a, 31)) - 8 }
         }
-        sea p = w
         // Lista de un solo bloque (caja + vec + datos): solo sus n elementos
         // (más allá de n hay restos) o, si los datos se fueron a otro
         // bloque, ese puntero.
-        si (hasta - w >= 48 y __cargar64(w) == 2 y __cargar64(w + 8) == w + 16) {
-            sea n = __cargar64(w + 16)
-            si (n >= 0 y n <= __cargar64(w + 24)) {
-                si (__cargar64(w + 32) == w + 40) {
-                    si (40 + n * 8 <= hasta - w) {
-                        p = w + 40
-                        hasta = w + 40 + n * 8
+        si (hasta - x >= 48 y __cargar64(x) == 2 y __cargar64(x + 8) == x + 16) {
+            a = __cargar64(x + 16)
+            si (a >= 0 y a <= __cargar64(x + 24)) {
+                si (__cargar64(x + 32) == x + 40) {
+                    si (40 + a * 8 <= hasta - x) {
+                        p = x + 40
+                        hasta = p + a * 8
                     }
                 } sino {
-                    p = w + 32
-                    hasta = w + 40
+                    p = x + 32
+                    hasta = x + 40
                 }
             }
         }
         mientras (p < hasta) {
-            sea x = __cargar64(p)
+            x = __cargar64(p)
             p = p + 8
             si (__y_bits(x, 15) == 8) {
-                sea bloque = x - 8
-                sea hecho = 0
-                si (bloque < inicio o bloque >= inicio + 67108864) {
-                    // otra arena: quedarse con ella
-                    sea na = __cargar64(gc)
-                    sea ia = 0
-                    mientras (ia < na) {
-                        sea q = gc + 128 + ia * 32
-                        si (bloque >= __cargar64(q) y bloque < __cargar64(q) + 67108864) {
-                            inicio = __cargar64(q)
-                            fin = __cargar64(q + 8)
-                            si (ia == na - 1) { fin = mem_global(0) }
-                            iniciales = __cargar64(q + 16)
-                            marcas = __cargar64(q + 24)
-                            ia = na
-                        }
-                        ia = ia + 1
-                    }
-                }
-                si (bloque >= inicio y bloque < fin) {
-                    sea k = __desplazar_der(bloque - inicio, 4)
-                    sea byte = __desplazar_der(k, 3)
-                    sea bit = __desplazar_izq(1, __y_bits(k, 7))
-                    si (__y_bits(__cargar8(iniciales + byte), bit) != 0) {
-                        hecho = 1
-                        si (__y_bits(__cargar8(marcas + byte), bit) == 0) {
-                            sea cab = __cargar64(bloque)
-                            si (cab >= 0 y cab < 128) {
-                                __guardar8(marcas + byte, __o_bits(__cargar8(marcas + byte), bit))
-                                si (tope < __cargar64(gc + 40)) {
-                                    __guardar64(pila + tope * 8, x)
-                                    tope = tope + 1
-                                } sino {
-                                    __guardar64(gc + 88, tope)
-                                    gc_apilar(gc, x)
-                                    pila = __cargar64(gc + 32)
-                                    tope = __cargar64(gc + 88)
-                                }
-                            }
-                        }
-                    }
-                }
-                si (hecho == 0) {
+                a = x - 8 - inicio
+                si (a < 0 o a >= tam) {
+                    // otra arena (o un bloque grande): por el camino general,
+                    // y la arena encontrada queda a mano
                     __guardar64(gc + 88, tope)
                     gc_escanear(gc, p - 8, p)
                     pila = __cargar64(gc + 32)
                     tope = __cargar64(gc + 88)
+                    b = x - 8
+                    sea na = __cargar64(gc)
+                    sea ia = 0
+                    mientras (ia < na) {
+                        m = gc + 128 + ia * 32
+                        si (b >= __cargar64(m) y b < __cargar64(m) + 67108864) {
+                            inicio = __cargar64(m)
+                            tam = __cargar64(m + 8) - inicio
+                            si (ia == na - 1) { tam = mem_global(0) - inicio }
+                            iniciales = __cargar64(m + 16)
+                            delta = __cargar64(m + 24) - iniciales
+                            ia = na
+                        }
+                        ia = ia + 1
+                    }
+                } sino {
+                    a = __desplazar_der(a, 4)
+                    b = iniciales + __desplazar_der(a, 3)
+                    a = __desplazar_izq(1, __y_bits(a, 7))
+                    si (__y_bits(__cargar8(b), a) == 0) {
+                        // al medio de un bloque (el vec o el str de uno de un bloque)
+                        __guardar64(gc + 88, tope)
+                        gc_escanear(gc, p - 8, p)
+                        pila = __cargar64(gc + 32)
+                        tope = __cargar64(gc + 88)
+                    } sino {
+                        b = b + delta
+                        m = __cargar8(b)
+                        si (__y_bits(m, a) == 0 y __cargar64(x - 8) >= 0 y __cargar64(x - 8) < 128) {
+                            __guardar8(b, __o_bits(m, a))
+                            si (tope < __cargar64(gc + 40)) {
+                                __guardar64(pila + tope * 8, x)
+                                tope = tope + 1
+                            } sino {
+                                __guardar64(gc + 88, tope)
+                                gc_apilar(gc, x)
+                                pila = __cargar64(gc + 32)
+                                tope = __cargar64(gc + 88)
+                            }
+                        }
+                    }
                 }
             }
         }
