@@ -13,7 +13,7 @@ ms() { # mejor de 5 ejecuciones, tiempo de CPU (usuario + sistema) en ms
 printf "%-10s %10s %10s %10s\n" prueba C-Forge "C++" Rust
 for p in $PRUEBAS; do
   CFORGE_STDLIB="$RAIZ/stdlib" "$RAIZ/cforge" build --release "$DIR/$p.cfv" -o "$OUT/$p-cf" > /dev/null
-  g++ -O2 -o "$OUT/$p-cpp" "$DIR/$p.cpp"
+  g++ -O2 -x c++ -o "$OUT/$p-cpp" "$DIR/$p.cpp.txt"   # .cpp.txt: el repositorio es 100 % C-Forge
   rustc -O -o "$OUT/$p-rs" "$DIR/$p.rs" 2>/dev/null
   a=$(ms "$OUT/$p-cf"); ra=$(cat "$OUT/salida"); b=$(ms "$OUT/$p-cpp"); rb=$(cat "$OUT/salida"); c=$(ms "$OUT/$p-rs"); rc=$(cat "$OUT/salida")
   printf "%-10s %10s %10s %10s   %s | %s | %s\n" "$p" "$a" "$b" "$c" "$ra" "$rb" "$rc"
