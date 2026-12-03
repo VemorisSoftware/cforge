@@ -888,13 +888,18 @@ funcion x64_reservar_rapido(c, datos, sin_cero) {
 // que poner en cero se escribe sin ciclo. rax ← bloque (o 0); pisa rcx,
 // rdx y r8-r11 (sin tocar rsi ni rdi: nada que guardar). r8 = globales,
 // r9 = recolector, r11 = arena principal.
-funcion x64_reservar_fijo(c, datos, sin_cero, bytes) {
+funcion x64_reservar_fijo(c, datos, sin_cero, bytes) { retornar x64_reservar_fijo_a(c, datos, sin_cero, bytes, 0 - 1) }
+
+// Como x64_reservar_fijo; si fallo_ext >= 0, sin bloque se salta ahí
+// (rax sin valor).
+funcion x64_reservar_fijo_a(c, datos, sin_cero, bytes, fallo_ext) {
     sea clase = 0
     sea log = 0
     mientras (__desplazar_izq(1, log + 1) <= bytes + 7) { log = log + 1 }
     si (log > 3) { clase = log - 3 }
     sea tam = __desplazar_izq(16, clase)
     sea fallo = nueva_etiqueta(c)
+    si (fallo_ext >= 0) { fallo = fallo_ext }
     sea fin = nueva_etiqueta(c)
     sea arena = nueva_etiqueta(c)
     sea comun = nueva_etiqueta(c)
@@ -965,9 +970,11 @@ funcion x64_reservar_fijo(c, datos, sin_cero, bytes) {
     e4(c, 73, 15, 171, 201)                                    // bts r9, rcx
     e3(c, 76, 137, 10)                                         // mov [rdx], r9
     e4(c, 72, 131, 192, 8)                                     // add rax, 8
-    e1(c, 233)  nuevo_arreglo(c, 0, fin)
-    definir_etiqueta(c, fallo)
-    e2(c, 49, 192)                                             // xor eax, eax
+    si (fallo_ext < 0) {
+        e1(c, 233)  nuevo_arreglo(c, 0, fin)
+        definir_etiqueta(c, fallo)
+        e2(c, 49, 192)                                         // xor eax, eax
+    }
     definir_etiqueta(c, fin)
     retornar 0
 }

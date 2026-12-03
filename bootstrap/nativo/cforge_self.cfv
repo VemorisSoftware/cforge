@@ -2939,9 +2939,7 @@ funcion x64_lista_literal(c, k) {
     si (k > 2) { cap = 4 }
     sea lento = nueva_etiqueta(c)
     sea fin = nueva_etiqueta(c)
-    x64_reservar_fijo(c, 0, 1, 40 + cap * 8)
-    e3(c, 72, 133, 192)                                        // test rax, rax
-    e2(c, 15, 132)  nuevo_arreglo(c, 0, lento)
+    x64_reservar_fijo_a(c, 0, 1, 40 + cap * 8, lento)
     e3(c, 72, 199, 0)  e32(c, 2)                               // mov qword [rax], 2
     e4(c, 72, 141, 72, 16)                                     // lea rcx, [rax + 16]
     e4(c, 72, 137, 72, 8)                                      // mov [rax + 8], rcx
@@ -10619,6 +10617,12 @@ funcion tb_operando(g, e) {
 
 // Fuente de un operando derecho: registro de la variable o el registro de
 // trabajo d (evaluándolo ahí).
+// ¿Se empuja como inmediato? (nulo o un entero chico)
+funcion tbv_inmediato(a) {
+    si (tbv_seudo(a, "  nulo")) { retornar 1 }
+    retornar __cargar64(a) == 1 y __cargar64(a + 8) > 0 - 1000000000 y __cargar64(a + 8) < 1000000000
+}
+
 // Valores del lenguaje: nulo, l[i] de una lista del lenguaje y [a, b, …].
 funcion tbv_gen(g, e, d) {
     sea c = __cargar64(g)
@@ -10633,12 +10637,9 @@ funcion tbv_gen(g, e, d) {
         si (lit == 0) { ri = tb_fuente(g, idx, d + 1) }
         tb_expr(g, vec_obtener(args, 0), d)                         // la lista en r
         // ¿una lista? (no un entero, ni nulo ni un booleano: caja de tipo 2)
-        tb_rex(c, 0, r)
-        e2(c, 247, 192 + __y_bits(r, 7))                            // test r, 1
-        e32(c, 1)
+        tc_mem(c, 1, 141, 0 - 1, 0, r, 0 - 8)                       // lea rax, [r - 8]
+        e2(c, 168, 15)                                              // test al, 15: caja (≡ 8 mód 16)
         tb_jcc(c, 5, falla)
-        tb_op_inm(c, 7, r, 8)                                       // cmp r, 8
-        tb_jcc(c, 2, falla)
         tc_mem(c, 1, 131, 0 - 1, 7, r, 0)                           // cmp qword [r], 2
         e1(c, 2)
         tb_jcc(c, 5, falla)
@@ -10663,8 +10664,8 @@ funcion tbv_gen(g, e, d) {
     mientras (j < vec_largo(args)) {
         sea a = vec_obtener(args, j)
         sea rj = tb_trabajo(d + j)
-        tb_expr(g, a, d + j)
-        si (tb_tipo(a, fl, tabla) == 1) {
+        si (tbv_inmediato(a) == 0) { tb_expr(g, a, d + j) }
+        si (tbv_inmediato(a) == 0 y tb_tipo(a, fl, tabla) == 1) {
             tb_rr(c, 1, rj, rj)                                     // add rj, rj
             tb_jcc(c, 0, falla)                                     // no cabe: dinámica
             tb_op_inm(c, 1, rj, 1)                                  // or rj, 1
@@ -10680,7 +10681,13 @@ funcion tbv_gen(g, e, d) {
     }
     j = 0
     mientras (j < vec_largo(regs)) {
-        tb_empujar(c, vec_obtener(regs, j))
+        sea aj = vec_obtener(args, j)
+        si (tbv_seudo(aj, "  nulo")) {
+            e2(c, 106, 0)                                           // push 0
+        } sino si (tbv_inmediato(aj)) {
+            e1(c, 104)                                              // push imm32 (con etiqueta)
+            e32(c, __cargar64(aj + 8) * 2 + 1)
+        } sino { tb_empujar(c, vec_obtener(regs, j)) }
         j = j + 1
     }
     x64_lista_literal(c, vec_largo(regs))
@@ -11348,6 +11355,15 @@ funcion tb_cond(g, e, etiqueta, sentido) {
         sea tabla = tb_tabla(c)
         si (tb_tipo(izq, __cargar64(g + 336), tabla) == 3 o tb_tipo(der, __cargar64(g + 336), tabla) == 3) { retornar tb_fcond(g, cc, izq, der, etiqueta, sentido) }
     }
+    // valor == nulo / != nulo: test r, r
+    si (es_arm64(c) == 0 y (cc == 4 o cc == 5) y (tbv_seudo(der, "  nulo") o tbv_seudo(izq, "  nulo"))) {
+        sea otro = izq
+        si (tbv_seudo(izq, "  nulo")) { otro = der }
+        sea rn = tb_fuente(g, otro, 0)
+        tb_rr(c, 133, rn, rn)
+        si (sentido == 0) { cc = __xo_bits(cc, 1) }
+        retornar tb_jcc(c, cc, etiqueta)
+    }
     si (sentido == 0) { cc = __xo_bits(cc, 1) }
     // x % 2^k == 0 / != 0 con x >= 0: probar los bits bajos
     si ((cc == 4 o cc == 5) y __cargar64(der) == 1 y __cargar64(der + 8) == 0 y __cargar64(izq) == 3 y __cargar64(izq + 8) == 5 y __cargar64(__cargar64(izq + 24)) == 1) {
@@ -11835,7 +11851,7 @@ funcion tb_sentencia_gen(g, s) {
             tb_jcc(c, 0, __cargar64(g + 24))
             tb_op_inm(c, 1, tb_trabajo(0), 1)
         }
-        tb_mov(c, 0, tb_trabajo(0))
+        si (tbv_seudo(e, "  lista") == 0) { tb_mov(c, 0, tb_trabajo(0)) }   // (la lista ya quedó en rax)
         op_saltar(c, __cargar64(g + 56))
         retornar 0
     }
