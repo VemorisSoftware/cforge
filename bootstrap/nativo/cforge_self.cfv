@@ -12423,6 +12423,50 @@ funcion tbf_cero(c, x) {
 
 // ¿e >= 0 siempre? (cuadrados, raíces y sus sumas y productos; NaN no
 // llega: cada raíz y cada cociente se revisan)
+// Como tbf_no_negativo, siguiendo variables con una sola definición
+// ("sea d = dx * dx + dy * dy" y nunca "d = …").
+funcion tbf_no_negativo_en(g, e, prof) {
+    si (tbf_no_negativo(e)) { retornar 1 }
+    si (prof > 8) { retornar 0 }
+    sea t = __cargar64(e)
+    si (t == 2 y __cargar64(g + 144) != 0) {
+        sea def = tb_definicion_unica(__cargar64(g + 144), __cargar64(e + 8))
+        si (def != 0) { retornar tbf_no_negativo_en(g, def, prof + 1) }
+        retornar 0
+    }
+    si (t == 3) {
+        sea op = __cargar64(e + 8)
+        si (op == 1 o op == 3 o op == 4) { retornar tbf_no_negativo_en(g, __cargar64(e + 16), prof + 1) y tbf_no_negativo_en(g, __cargar64(e + 24), prof + 1) }
+    }
+    retornar 0
+}
+
+// La expresión de la única "sea nombre = …" de v, si no hay ninguna
+// "nombre = …" (o 0).
+funcion tb_definicion_unica(v, nombre) {
+    sea defs = vec_nuevo()
+    si (tb_juntar_definiciones(v, nombre, defs) == 0 o vec_largo(defs) != 1) { retornar 0 }
+    retornar vec_obtener(defs, 0)
+}
+
+// Junta las "sea nombre = e"; 0 si hay una asignación "nombre = …".
+funcion tb_juntar_definiciones(v, nombre, defs) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 20 y str_igual(__cargar64(s + 8), nombre)) { vec_agregar(defs, __cargar64(s + 16)) }
+        si (t == 21 y str_igual(__cargar64(s + 8), nombre)) { retornar 0 }
+        si (t == 22) {
+            si (tb_juntar_definiciones(__cargar64(s + 16), nombre, defs) == 0) { retornar 0 }
+            si (__cargar64(s + 24) != 0 y tb_juntar_definiciones(__cargar64(s + 24), nombre, defs) == 0) { retornar 0 }
+        }
+        si (t == 23 y tb_juntar_definiciones(__cargar64(s + 16), nombre, defs) == 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion tbf_no_negativo(e) {
     sea t = __cargar64(e)
     si (t == 8) { retornar __cargar64(e + 8) >= 0 }
@@ -12478,7 +12522,7 @@ funcion tb_fexpr(g, e, d) {
     si (t == 40) {
         tb_fexpr(g, __cargar64(e + 8), d)
         // raíz de un negativo: error en la dinámica
-        si (tbf_no_negativo(__cargar64(e + 8)) == 0) {
+        si (tbf_no_negativo_en(g, __cargar64(e + 8), 0) == 0) {
             tbf_cero(c, 13)
             tbf_comparar(c, d, 13)
             si (es_arm64(c)) { tb_jcc(c, 12, __cargar64(g + 24)) } sino { tb_jcc(c, 2, __cargar64(g + 24)) }   // < 0 (o NaN)
@@ -12871,6 +12915,16 @@ funcion tb_ciclo_sencillo(g, v) {
     retornar 1
 }
 
+// ¿La lista l está en regs ([nombre][registro]…)?
+funcion tb_en_registro(regs, l) {
+    sea i = 0
+    mientras (i + 1 < vec_largo(regs)) {
+        si (str_igual(vec_obtener(regs, i), l)) { retornar 1 }
+        i = i + 2
+    }
+    retornar 0
+}
+
 // ¿Un ciclo de afuera (versión rápida) ya probó largo(l) >= minimo?
 funcion tb_largo_probado(g, l, minimo) {
     sea v = __cargar64(g + 424)
@@ -13039,6 +13093,11 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     si (__cargar64(g + 376) != 0) {
         j = 0
         mientras (j < vec_largo(todas)) {
+            // las que ya van en un registro no necesitan casilla
+            si (regs != 0 y tb_en_registro(regs, vec_obtener(todas, j))) {
+                j = j + 1
+                continuar
+            }
             sea k = tb_lista_slot(g, vec_obtener(todas, j))
             sea h = tb_trabajo(2)
             tb_memoria(c, 139, h, tb_lista_desp(g, k))
