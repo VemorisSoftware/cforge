@@ -172,7 +172,7 @@ funcion mem_reservar_cuenta(bytes, desde) {
     sea tamano = __desplazar_izq(16, clase)
     sea cursor = __cargar64(__globales() + 0)
     si (cursor == 0 o cursor + tamano > __cargar64(__globales() + 8)) {
-        sea arena = sys_mapear(67108864)
+        sea arena = sys_mapear_grande(67108864)
         si (arena < 0) { rt_panico("sin memoria") }
         si (__cargar64(__globales() + 144) != 0) { gc_registrar_arena(arena, cursor) }
         cursor = arena
@@ -671,6 +671,103 @@ funcion gc_escanear(gc, desde, hasta) {
 }
 
 // ¿Hay hilos de tarea() vivos? (casilla 34: bases; [base + 16] = vivo)
+// Vacía la pila de grises: cada bloque se recorre aquí mismo, con la
+// arena más reciente en variables (sin una llamada por bloque). Lo raro
+// (otra arena, bloques grandes, punteros al medio de un bloque) va por
+// gc_escanear.
+funcion gc_marcar_pila(gc) {
+    sea pila = __cargar64(gc + 32)
+    sea tope = __cargar64(gc + 88)
+    sea r = gc + 128 + (__cargar64(gc) - 1) * 32
+    sea inicio = __cargar64(r)
+    sea fin = mem_global(0)
+    sea iniciales = __cargar64(r + 16)
+    sea marcas = __cargar64(r + 24)
+    mientras (tope > 0) {
+        tope = tope - 1
+        sea w = __cargar64(pila + tope * 8)
+        sea cabecera = __cargar64(w - 8)
+        sea hasta = w
+        si (cabecera < 0) { hasta = w - cabecera - 8 } sino {
+            si (__y_bits(cabecera, 32) == 0) { hasta = w + __desplazar_izq(16, __y_bits(cabecera, 31)) - 8 }
+        }
+        sea p = w
+        // Lista de un solo bloque (caja + vec + datos): solo sus n elementos
+        // (más allá de n hay restos) o, si los datos se fueron a otro
+        // bloque, ese puntero.
+        si (hasta - w >= 48 y __cargar64(w) == 2 y __cargar64(w + 8) == w + 16) {
+            sea n = __cargar64(w + 16)
+            si (n >= 0 y n <= __cargar64(w + 24)) {
+                si (__cargar64(w + 32) == w + 40) {
+                    si (40 + n * 8 <= hasta - w) {
+                        p = w + 40
+                        hasta = w + 40 + n * 8
+                    }
+                } sino {
+                    p = w + 32
+                    hasta = w + 40
+                }
+            }
+        }
+        mientras (p < hasta) {
+            sea x = __cargar64(p)
+            p = p + 8
+            si (__y_bits(x, 15) == 8) {
+                sea bloque = x - 8
+                sea hecho = 0
+                si (bloque < inicio o bloque >= inicio + 67108864) {
+                    // otra arena: quedarse con ella
+                    sea na = __cargar64(gc)
+                    sea ia = 0
+                    mientras (ia < na) {
+                        sea q = gc + 128 + ia * 32
+                        si (bloque >= __cargar64(q) y bloque < __cargar64(q) + 67108864) {
+                            inicio = __cargar64(q)
+                            fin = __cargar64(q + 8)
+                            si (ia == na - 1) { fin = mem_global(0) }
+                            iniciales = __cargar64(q + 16)
+                            marcas = __cargar64(q + 24)
+                            ia = na
+                        }
+                        ia = ia + 1
+                    }
+                }
+                si (bloque >= inicio y bloque < fin) {
+                    sea k = __desplazar_der(bloque - inicio, 4)
+                    sea byte = __desplazar_der(k, 3)
+                    sea bit = __desplazar_izq(1, __y_bits(k, 7))
+                    si (__y_bits(__cargar8(iniciales + byte), bit) != 0) {
+                        hecho = 1
+                        si (__y_bits(__cargar8(marcas + byte), bit) == 0) {
+                            sea cab = __cargar64(bloque)
+                            si (cab >= 0 y cab < 128) {
+                                __guardar8(marcas + byte, __o_bits(__cargar8(marcas + byte), bit))
+                                si (tope < __cargar64(gc + 40)) {
+                                    __guardar64(pila + tope * 8, x)
+                                    tope = tope + 1
+                                } sino {
+                                    __guardar64(gc + 88, tope)
+                                    gc_apilar(gc, x)
+                                    pila = __cargar64(gc + 32)
+                                    tope = __cargar64(gc + 88)
+                                }
+                            }
+                        }
+                    }
+                }
+                si (hecho == 0) {
+                    __guardar64(gc + 88, tope)
+                    gc_escanear(gc, p - 8, p)
+                    pila = __cargar64(gc + 32)
+                    tope = __cargar64(gc + 88)
+                }
+            }
+        }
+    }
+    __guardar64(gc + 88, 0)
+    retornar 0
+}
+
 funcion gc_hay_hilos() {
     sea bases = mem_global(34)
     si (bases == 0) { retornar 0 }
@@ -694,34 +791,7 @@ funcion gc_recolectar(gc) {
     gc_escanear(gc, __globales(), __cargar64(gc + 56))
     gc_escanear(gc, __pila(), mem_global(63))
     // Marcado transitivo.
-    mientras (__cargar64(gc + 88) > 0) {
-        sea tope = __cargar64(gc + 88) - 1
-        __guardar64(gc + 88, tope)
-        sea w = __cargar64(__cargar64(gc + 32) + tope * 8)
-        sea cabecera = __cargar64(w - 8)
-        sea bytes = 0
-        si (cabecera < 0) { bytes = 0 - cabecera - 8 } sino {
-            bytes = mem_tamano_clase(__y_bits(cabecera, 31)) - 8
-            si (__y_bits(cabecera, 32) != 0) { bytes = 0 }            // sin punteros
-        }
-        // Lista de un solo bloque (caja + vec + datos): solo sus n elementos
-        // (los de más allá de n son restos) o, si los datos se fueron a
-        // otro bloque, ese puntero. Se salta la caja y el vec.
-        si (bytes >= 48 y __cargar64(w) == 2 y __cargar64(w + 8) == w + 16) {
-            sea n = __cargar64(w + 16)
-            sea cap = __cargar64(w + 24)
-            sea datos = __cargar64(w + 32)
-            si (datos == w + 40 y n >= 0 y n <= cap y 40 + cap * 8 <= bytes) {
-                gc_escanear(gc, w + 40, w + 40 + n * 8)
-            } sino si (datos != w + 40 y n >= 0 y n <= cap) {
-                gc_escanear(gc, w + 32, w + 40)
-            } sino {
-                gc_escanear(gc, w, w + bytes)
-            }
-        } sino {
-            gc_escanear(gc, w, w + bytes)
-        }
-    }
+    gc_marcar_pila(gc)
     // Barrido de las arenas: lo vivo sin marcar va a las listas libres.
     sea antes = mem_global(14)
     sea n = __cargar64(gc)

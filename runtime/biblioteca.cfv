@@ -561,6 +561,23 @@ funcion texto_dividir(t, separador) {
         }
         retornar dyn_caja(2, r)
     }
+    // Separador de un byte (lo común): una pasada, cada trozo en un solo bloque.
+    si (str_largo(sep) == 1) {
+        sea b = __cargar8(__cargar64(sep + 16))
+        sea largo = __cargar64(s)
+        sea desde = 0
+        sea j = 0
+        mientras (j <= largo) {
+            si (j == largo o __cargar8(__cargar64(s + 16) + j) == b) {
+                sea trozo = dyn_texto_junto(j - desde)
+                mem_copiar(trozo + 48, __cargar64(s + 16) + desde, j - desde)
+                vec_agregar(r, trozo)
+                desde = j + 1
+            }
+            j = j + 1
+        }
+        retornar dyn_caja(2, r)
+    }
     sea i = 0
     sea seguir = 1
     mientras (seguir) {
@@ -579,6 +596,37 @@ funcion texto_dividir(t, separador) {
 funcion texto_unir(lista, separador) {
     si (dyn_tipo(lista) != 2) { dyn_error_tipo("texto_unir", lista) }
     sea l = dyn_dato(lista)
+    // Todo texto (lo común): se mide, se reserva una vez y se copia.
+    sea n = vec_largo(l)
+    si (dyn_tipo(separador) == 1) {
+        sea sep = dyn_dato(separador)
+        sea ls = __cargar64(sep)
+        sea total = 0
+        sea todos = 1
+        sea k = 0
+        mientras (k < n y todos) {
+            sea v = __cargar64(__cargar64(l + 16) + k * 8)
+            si (__y_bits(v, 1) == 0 y v >= 8 y __cargar64(v) == 1) { total = total + __cargar64(__cargar64(v + 8)) } sino { todos = 0 }
+            k = k + 1
+        }
+        si (todos) {
+            si (n > 0) { total = total + ls * (n - 1) }
+            sea c = dyn_texto_junto(total)
+            sea q = c + 48
+            k = 0
+            mientras (k < n) {
+                si (k > 0 y ls > 0) {
+                    mem_copiar(q, __cargar64(sep + 16), ls)
+                    q = q + ls
+                }
+                sea st = __cargar64(__cargar64(__cargar64(l + 16) + k * 8) + 8)
+                mem_copiar(q, __cargar64(st + 16), __cargar64(st))
+                q = q + __cargar64(st)
+                k = k + 1
+            }
+            retornar c
+        }
+    }
     sea r = str_nuevo(16)
     sea i = 0
     mientras (i < vec_largo(l)) {
