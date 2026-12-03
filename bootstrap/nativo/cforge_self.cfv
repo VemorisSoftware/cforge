@@ -12871,6 +12871,30 @@ funcion tb_ciclo_sencillo(g, v) {
     retornar 1
 }
 
+// ¿Un ciclo de afuera (versión rápida) ya probó largo(l) >= minimo?
+funcion tb_largo_probado(g, l, minimo) {
+    sea v = __cargar64(g + 424)
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i + 1 < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), l) y vec_obtener(v, i + 1) >= minimo) { retornar 1 }
+        i = i + 2
+    }
+    retornar 0
+}
+
+// ¿Un ciclo de afuera ya probó 0 <= v < largo(l)?
+funcion tb_indice_probado(g, v, l) {
+    sea xs = __cargar64(g + 264)
+    si (xs == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(xs)) {
+        si (str_igual(vec_obtener(xs, i), v) y tb_declarada(vec_obtener(__cargar64(g + 272), i), l)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
 funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     sea c = __cargar64(g)
     sea cond = __cargar64(s + 8)
@@ -12892,16 +12916,34 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         tb_op_inm(c, 7, rs, 2147483647)
         tb_jcc(c, 15, normal)
     }
-    // E < largo (<=) o E <= largo (<) de cada lista
+    // E < largo (<=) o E <= largo (<) de cada lista (salvo si un ciclo de
+    // afuera ya probó un largo suficiente: adentro los largos no cambian)
     sea re = tb_fuente(g, der, 1)
+    sea minimo = 0 - 1
+    si (__cargar64(der) == 1) {
+        minimo = __cargar64(der + 8)
+        si (cc == 14) { minimo = minimo + 1 }
+    }
+    si (__cargar64(g + 424) == 0) { __guardar64(g + 424, vec_nuevo()) }
+    sea pruebas_antes = vec_largo(__cargar64(g + 424))
     sea j = 0
     mientras (j < vec_largo(listas)) {
-        sea h = tb_trabajo(2)
-        tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(listas, j))))
-        tb_carga_base(c, h, h, 0)
-        tb_rr(c, 57, re, h)                                        // cmp E, largo
-        si (cc == 14) { tb_jcc(c, 13, normal) } sino { tb_jcc(c, 15, normal) }   // jge / jg
+        si (minimo < 0 o tb_largo_probado(g, vec_obtener(listas, j), minimo) == 0) {
+            sea h = tb_trabajo(2)
+            tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(listas, j))))
+            tb_carga_base(c, h, h, 0)
+            tb_rr(c, 57, re, h)                                        // cmp E, largo
+            si (cc == 14) { tb_jcc(c, 13, normal) } sino { tb_jcc(c, 15, normal) }   // jge / jg
+        }
         j = j + 1
+    }
+    si (minimo >= 0) {
+        j = 0
+        mientras (j < vec_largo(listas)) {
+            vec_agregar(__cargar64(g + 424), vec_obtener(listas, j))
+            vec_agregar(__cargar64(g + 424), minimo)
+            j = j + 1
+        }
     }
     // índices fijos en el ciclo (l[v] sin escribir v): 0 <= v < largo, una vez
     sea fijos = vec_nuevo()
@@ -12911,8 +12953,15 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     mientras (j < vec_largo(candidatos)) {
         sea v = vec_obtener(candidatos, j)
         si (str_igual(v, x) == 0 y tb_es_lista_gen(g, v) == 0 y tb_es_flotante(g, v) == 0 y tb_declarada(__cargar64(g + 8), v) y tb_escrituras(__cargar64(s + 16), v) == 0) {
+            sea ls0 = vec_nuevo()
+            tb_listas_con_indice(__cargar64(s + 16), v, ls0)
+            // las que un ciclo de afuera ya probó para v no se vuelven a probar
             sea ls = vec_nuevo()
-            tb_listas_con_indice(__cargar64(s + 16), v, ls)
+            sea k0 = 0
+            mientras (k0 < vec_largo(ls0)) {
+                si (tb_indice_probado(g, v, vec_obtener(ls0, k0)) == 0) { vec_agregar(ls, vec_obtener(ls0, k0)) }
+                k0 = k0 + 1
+            }
             si (vec_largo(ls) > 0) {
                 sea rv = tb_fuente(g, tb_nodo(2, v, 0, 0), 1)
                 tb_op_inm(c, 7, rv, 0)
@@ -13029,6 +13078,7 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     }
     __guardar64(g + 368, cache_viejo)
     __guardar64(g + 392, regs_viejo)
+    mientras (vec_largo(__cargar64(g + 424)) > pruebas_antes) { vec_quitar_ultimo(__cargar64(g + 424)) }
     op_saltar(c, fin)
     // versión de siempre
     definir_etiqueta(c, normal)
@@ -13926,8 +13976,8 @@ funcion tb_puros(c, e) {
         }
         k = k + 1
     }
-    sea g = mem_reservar(432)
-    mem_llenar(g, 0, 432)
+    sea g = mem_reservar(440)
+    mem_llenar(g, 0, 440)
     __guardar64(g, c)
     __guardar64(g + 336, fl)
     __guardar64(g + 408, 1)
@@ -14148,8 +14198,8 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
 
 // Cuerpo crudo de una función turbo en "etiqueta" (puro: ver tb_puros).
 funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro) {
-    sea g = mem_reservar(432)
-    mem_llenar(g, 0, 432)
+    sea g = mem_reservar(440)
+    mem_llenar(g, 0, 440)
     __guardar64(g, c)
     // modo puro: entradas decimales de verdad (sin enteros): lo de "puros"
     // nunca es entero en la dinámica y sus cuentas no se vigilan
