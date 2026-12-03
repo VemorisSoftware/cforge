@@ -10,4 +10,7 @@ mkdir -p dist
 cp -R index.html aprende.html 404.html llms.txt en favicon.png _headers _redirects assets data dist/
 # Los instaladores viven en la raíz del repo: una sola fuente de verdad.
 cp ../install.sh ../install.ps1 dist/
+# Íconos de los archivos .cfv (los instaladores los usan si el paquete no los trae).
+mkdir -p dist/iconos
+cp ../herramientas/iconos/cfv.ico ../herramientas/iconos/cfv.icns ../herramientas/iconos/cfv-*.png dist/iconos/
 echo "c-forge.org listo en site/dist"

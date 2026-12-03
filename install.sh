@@ -8,6 +8,7 @@
 #   CFORGE_VERSION=6.0.0   instala una versión concreta (por defecto: la última)
 #   CFORGE_PREFIX=$HOME/.local   carpeta de instalación (por defecto: /usr/local)
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
+#   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
 #   CFORGE_SIMPLE=1        sin animaciones ni colores (también NO_COLOR=1)
 # ============================================================================
 set -eu
@@ -366,6 +367,90 @@ instalar() {
 paso "Forjando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
 paso "Probando el compilador" "El compilador arranca" "$BIN_DIR/cforge" --version \
   || fail "el binario instalado no arranca"
+
+# ── Archivos .cfv con el ícono de C-Forge (como .java o .cpp) ──────────────
+# Linux: tipo MIME text/x-cforge en ~/.local/share. macOS: una app mínima en
+# ~/Applications declara el tipo .cfv con su ícono. Si algo falla, solo avisa.
+ICONOS_URL="${CFORGE_ICONOS_URL:-https://c-forge.org/iconos}"
+icono() {  # icono ARCHIVO DESTINO
+  for o in "$ORIGEN/iconos" "$ORIGEN/herramientas/iconos"; do
+    [ -f "$o/$1" ] && { cp "$o/$1" "$2"; return 0; }
+  done
+  descargar "$ICONOS_URL/$1" "$2"
+}
+registrar_cfv() {
+  case "$OS" in
+    Linux)
+      d="${XDG_DATA_HOME:-$HOME/.local/share}"
+      mkdir -p "$d/mime/packages"
+      for s in 16 32 48 64 128 256; do
+        mkdir -p "$d/icons/hicolor/${s}x${s}/mimetypes"
+        icono "cfv-$s.png" "$d/icons/hicolor/${s}x${s}/mimetypes/text-x-cforge.png" || return 1
+      done
+      cat > "$d/mime/packages/cforge.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-cforge">
+    <comment>Código C-Forge</comment>
+    <sub-class-of type="text/plain"/>
+    <icon name="text-x-cforge"/>
+    <glob pattern="*.cfv"/>
+  </mime-type>
+</mime-info>
+XML
+      if tiene update-mime-database; then update-mime-database "$d/mime" >/dev/null 2>&1 || true; fi
+      touch "$d/icons/hicolor" 2>/dev/null || true
+      if tiene gtk-update-icon-cache; then gtk-update-icon-cache -f -t "$d/icons/hicolor" >/dev/null 2>&1 || true; fi
+      ;;
+    Darwin)
+      app="$HOME/Applications/C-Forge.app"
+      rm -rf "$app"
+      mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+      icono cfv.icns "$app/Contents/Resources/cfv.icns" || return 1
+      printf '#!/bin/sh\nexit 0\n' > "$app/Contents/MacOS/C-Forge"
+      chmod 755 "$app/Contents/MacOS/C-Forge"
+      cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>org.c-forge.tipos</string>
+  <key>CFBundleName</key><string>C-Forge</string>
+  <key>CFBundleExecutable</key><string>C-Forge</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+  <key>LSUIElement</key><true/>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>Código C-Forge</string>
+    <key>CFBundleTypeRole</key><string>None</string>
+    <key>LSHandlerRank</key><string>None</string>
+    <key>CFBundleTypeIconFile</key><string>cfv.icns</string>
+    <key>LSItemContentTypes</key><array><string>org.c-forge.cfv</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>org.c-forge.cfv</string>
+    <key>UTTypeDescription</key><string>Código C-Forge</string>
+    <key>UTTypeIconFile</key><string>cfv.icns</string>
+    <key>UTTypeConformsTo</key><array><string>public.source-code</string><string>public.plain-text</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>cfv</string></array>
+      <key>public.mime-type</key><array><string>text/x-cforge</string></array>
+    </dict>
+  </dict></array>
+</dict></plist>
+PLIST
+      ls_reg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+      [ -x "$ls_reg" ] && "$ls_reg" -f "$app" >/dev/null 2>&1
+      return 0
+      ;;
+  esac
+}
+if [ "${CFORGE_SIN_ICONOS:-0}" != "1" ]; then
+  if paso "Dando a los archivos .cfv el ícono de C-Forge" "Archivos .cfv con el ícono de C-Forge" registrar_cfv 2>/dev/null; then
+    [ "$ANIMAR" = "1" ] || ok "archivos .cfv con el ícono de C-Forge"
+  else
+    warn "no se pudo registrar el ícono de los archivos .cfv (C-Forge funciona igual)"
+  fi
+fi
 
 VERSION_TXT=$("$BIN_DIR/cforge" --version | head -1)
 EN_PATH=1
