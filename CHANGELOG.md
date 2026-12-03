@@ -38,6 +38,13 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   su yunque: cada martillazo saca chispas y calienta el número, que se enfría
   al naranja de C-Forge; un clic vuelve a martillar. Usa los colores del
   sitio (claro y oscuro) y queda quieta con «reducir movimiento».
+- Forge en la terminal: `cforge --help` lo muestra arriba de la ayuda y
+  `cforge build` lo muestra contento junto al ejecutable creado (con «Ejecútalo:
+  ./app»). Solo en una terminal con color; con tuberías, CI, `NO_COLOR`,
+  `CFORGE_SIMPLE` o Windows la salida sigue igual que antes.
+- c-forge.org: Forge con un accesorio en cada página: lentes de soldar en
+  Novedades, birrete en Aprende, casco de obra en Instalar, lentes en Ejemplos,
+  vincha en Comparar y monóculo en Estado.
 
 ## 6.0.0 — 2026-12-02
 
