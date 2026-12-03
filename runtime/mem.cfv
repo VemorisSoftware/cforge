@@ -861,7 +861,8 @@ funcion gc_hay_hilos() {
 // bloque se toca justo antes de volver a usarse (todavía en la caché) y
 // en orden de direcciones. Estado (al final del de gc): 65408 arena,
 // 65416 palabra, 65424 fin de la última arena al marcar, 65432 arenas
-// al marcar (las nuevas no se barren). Pista: el bit 62
+// al marcar (las nuevas no se barren); 65440..65487, el bloque de
+// __gc_barrer_rapido. Pista: el bit 62
 // de la casilla 56 (así el camino rápido no crece la arena mientras quede
 // algo por barrer).
 funcion gc_barrer_trozo(gc, cuantas) {
@@ -882,6 +883,15 @@ funcion gc_barrer_trozo(gc, cuantas) {
     sea w = __cargar64(gc + 65416)
     sea hasta = w + cuantas
     si (hasta > palabras) { hasta = palabras }
+    // En x86-64, el trozo entero en ensamblador (bloque en gc + 65440).
+    sea b = gc + 65440
+    __guardar64(b, iniciales)
+    __guardar64(b + 8, marcas)
+    __guardar64(b + 16, inicio)
+    __guardar64(b + 24, w)
+    __guardar64(b + 32, hasta)
+    __guardar64(b + 40, libres)
+    si (__gc_barrer_rapido(b) != 0) { w = hasta }
     // Por palabras de los mapas: inicio sin marca = muerto (o libre de
     // antes: las listas se vaciaron, vuelve a ellas). Los vivos ni se leen.
     mientras (w < hasta) {

@@ -1955,6 +1955,13 @@ funcion intrinseco(c, nombre) {
     }
     // __gc_marcar_rapido(gc, bytes): en x86-64, el marcado rápido; en el
     // resto no hace nada (el ciclo general marca todo).
+    // __gc_barrer_rapido(bloque): 1 si barrió (x86-64); 0 si no (lo hace el runtime).
+    si (str_igual(nombre, "__gc_barrer_rapido")) {
+        si (dinamico(c)) { error_en(c, str_concatenar("función interna del runtime: ", nombre)) }
+        un_argumento(c)
+        si (es_arm64(c) == 0 y es_wasm(c) == 0 y es_riscv(c) == 0) { x64_gc_barrer(c) } sino { op_inmediato(c, 0) }
+        retornar 1
+    }
     si (str_igual(nombre, "__gc_marcar_rapido")) {
         si (dinamico(c)) { error_en(c, str_concatenar("función interna del runtime: ", nombre)) }
         dos_argumentos(c)
@@ -11230,6 +11237,16 @@ funcion tb_resto(g, der, d, literal) {
 funcion tb_simple(e, nombre) {
     sea t = __cargar64(e)
     si (t == 1) { retornar 1 }
+    // [nulo, 1, …] (inmediatos): la lista se arma en el sitio
+    si (t == 6 y tbv_seudo(e, "  lista")) {
+        sea args = __cargar64(e + 16)
+        sea i = 0
+        mientras (i < vec_largo(args)) {
+            si (tbv_inmediato(vec_obtener(args, i)) == 0) { retornar 0 }
+            i = i + 1
+        }
+        retornar 1
+    }
     si (t == 2) { retornar str_igual(__cargar64(e + 8), nombre) }
     si (t == 3) { retornar __cargar64(e + 8) != 5 y tb_simple(__cargar64(e + 16), nombre) y tb_simple(__cargar64(e + 24), nombre) }
     si (t == 4) { retornar tb_simple(__cargar64(e + 8), nombre) }
@@ -16860,6 +16877,7 @@ funcion tc_intrinseca(nombre) {
     si (str_igual(nombre, "__guardar64") o str_igual(nombre, "__guardar8")) { retornar 102 }
     si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) { retornar 103 }
     si (str_igual(nombre, "__gc_marcar_rapido")) { retornar 102 }
+    si (str_igual(nombre, "__gc_barrer_rapido")) { retornar 1 }
     // Decimales (bits IEEE en registros de enteros; se operan en xmm0/xmm1).
     si (str_igual(nombre, "__f64_suma") o str_igual(nombre, "__f64_resta") o str_igual(nombre, "__f64_mul") o str_igual(nombre, "__f64_div") o str_igual(nombre, "__f64_menor")) { retornar 2 }
     si (str_igual(nombre, "__f64_desde_entero") o str_igual(nombre, "__f64_a_entero") o str_igual(nombre, "__f64_raiz")) { retornar 1 }
@@ -17611,6 +17629,10 @@ funcion tc_llamada(g, e) {
         }
         si (str_igual(nombre, "__guardar64")) { retornar tc_guardar(g, 8, a0, a1) }
         si (str_igual(nombre, "__guardar8")) { retornar tc_guardar(g, 1, a0, a1) }
+        si (str_igual(nombre, "__gc_barrer_rapido")) {
+            tc_expr(g, a0)
+            retornar x64_gc_barrer(c)
+        }
         si (str_igual(nombre, "__gc_marcar_rapido")) {
             tc_expr(g, a0)
             tb_empujar(c, 0)
