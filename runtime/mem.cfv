@@ -704,7 +704,23 @@ funcion gc_recolectar(gc) {
             bytes = mem_tamano_clase(__y_bits(cabecera, 31)) - 8
             si (__y_bits(cabecera, 32) != 0) { bytes = 0 }            // sin punteros
         }
-        gc_escanear(gc, w, w + bytes)
+        // Lista de un solo bloque (caja + vec + datos): solo sus n elementos
+        // (los de más allá de n son restos) o, si los datos se fueron a
+        // otro bloque, ese puntero. Se salta la caja y el vec.
+        si (bytes >= 48 y __cargar64(w) == 2 y __cargar64(w + 8) == w + 16) {
+            sea n = __cargar64(w + 16)
+            sea cap = __cargar64(w + 24)
+            sea datos = __cargar64(w + 32)
+            si (datos == w + 40 y n >= 0 y n <= cap y 40 + cap * 8 <= bytes) {
+                gc_escanear(gc, w + 40, w + 40 + n * 8)
+            } sino si (datos != w + 40 y n >= 0 y n <= cap) {
+                gc_escanear(gc, w + 32, w + 40)
+            } sino {
+                gc_escanear(gc, w, w + bytes)
+            }
+        } sino {
+            gc_escanear(gc, w, w + bytes)
+        }
     }
     // Barrido de las arenas: lo vivo sin marcar va a las listas libres.
     sea antes = mem_global(14)
@@ -768,8 +784,11 @@ funcion gc_recolectar(gc) {
     }
     __guardar64(gc + 64, __cargar64(gc + 64) + 1)
     __guardar64(gc + 72, __cargar64(gc + 72) + antes - mem_global(14))
-    // 4 veces lo vivo (2 desde 256 MiB): menos recolecciones con poco vivo
+    // 4 veces lo vivo (2 desde 256 MiB): menos recolecciones con poco vivo.
+    // Si casi todo seguía vivo (el programa está construyendo datos que
+    // duran), recolectar pronto otra vez sería trabajo perdido: 8 veces.
     sea umbral = mem_global(14) * 4
+    si (antes - mem_global(14) < __desplazar_der(antes, 2) y mem_global(14) < 134217728) { umbral = mem_global(14) * 8 }
     si (mem_global(14) > 268435456) { umbral = mem_global(14) * 2 }
     si (umbral < __cargar64(gc + 80)) { umbral = __cargar64(gc + 80) }
     __guardar64(gc + 48, umbral)

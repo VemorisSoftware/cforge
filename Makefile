@@ -44,14 +44,14 @@ build: cforge-desde-semilla
 
 cforge-desde-semilla:
 	@cp $(SEMILLA) ./.semilla && chmod +x ./.semilla
-	@./.semilla -o $(TARGET) $(FUENTES_CFORGE) >/dev/null && rm -f ./.semilla
+	@CFORGE_STDLIB=stdlib ./.semilla -o $(TARGET) $(FUENTES_CFORGE) >/dev/null && rm -f ./.semilla
 	@echo "  ✓ cforge compilado por la semilla: $$(./$(TARGET) --version)"
 
 ## ./cforge-nativo verificado: semilla → s1 → s2 → s3, con s2 = s3.
 cforge-nativo:
 	@set -e; dir=$$(mktemp -d /tmp/cforge-nativo.XXXXXX); \
 	cp $(SEMILLA) "$$dir/semilla"; chmod +x "$$dir/semilla"; \
-	env -i PATH=/nonexistent "$$dir/semilla" -o "$$dir/s1" $(FUENTES_CFORGE) >/dev/null; \
+	env -i PATH=/nonexistent CFORGE_STDLIB=stdlib "$$dir/semilla" -o "$$dir/s1" $(FUENTES_CFORGE) >/dev/null; \
 	env -i PATH=/nonexistent "$$dir/s1" -o "$$dir/s2" $(FUENTES_CFORGE) >/dev/null; \
 	env -i PATH=/nonexistent "$$dir/s2" -o "$$dir/s3" $(FUENTES_CFORGE) >/dev/null; \
 	cmp "$$dir/s2" "$$dir/s3"; \
@@ -62,7 +62,7 @@ cforge-nativo:
 embebido:
 	@set -e; dir=$$(mktemp -d /tmp/cforge-emb.XXXXXX); \
 	cp $(SEMILLA) "$$dir/semilla"; chmod +x "$$dir/semilla"; \
-	"$$dir/semilla" -o "$$dir/embeber" $(RUNTIME_NATIVO) bootstrap/nativo/embeber.cfv >/dev/null; \
+	CFORGE_STDLIB=stdlib "$$dir/semilla" -o "$$dir/embeber" $(RUNTIME_NATIVO) bootstrap/nativo/embeber.cfv >/dev/null; \
 	"$$dir/embeber" bootstrap/nativo/embebido.cfv $(VERSION) $(EMBEBIDO_ARGS); rm -rf "$$dir"
 
 ## Actualiza la semilla con el cforge actual (tras cambiar el compilador).

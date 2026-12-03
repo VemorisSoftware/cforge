@@ -7661,6 +7661,32 @@ funcion evaluar_comptime(tokens, i, archivos) {
 
 // ¿La línea global pertenece a un archivo del usuario (no del runtime ni de
 // la biblioteca estándar)? Sin información de archivos: sí (conservador).
+// Estado del compilador entre funciones: [tabla turbo en análisis][ruta de
+// la stdlib]. Global 29 (en un programa la usa cripto.cfv, que el
+// compilador no incluye).
+funcion cf_estado() {
+    sea e = mem_global(29)
+    si (e == 0) {
+        e = mem_reservar(16)
+        __guardar64(e, 0)
+        __guardar64(e + 8, 0)
+        mem_fijar_global(29, e)
+    }
+    retornar e
+}
+
+// ¿s empieza con p? (sin reservar memoria)
+funcion cf_empieza_con(s, p) {
+    sea n = str_largo(p)
+    si (str_largo(s) < n) { retornar 0 }
+    sea i = 0
+    mientras (i < n) {
+        si (str_byte(s, i) != str_byte(p, i)) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion linea_de_usuario(c, linea) {
     sea archivos = __cargar64(c + 208)
     si (archivos == 0 o linea <= 0) { retornar 1 }
@@ -7672,9 +7698,9 @@ funcion linea_de_usuario(c, linea) {
         i = i + 1
     }
     si (nombre == 0) { retornar 1 }
-    si (str_largo(nombre) >= 8 y str_igual(str_rebanar(nombre, 0, 8), "runtime/")) { retornar 0 }
+    si (cf_empieza_con(nombre, "runtime/")) { retornar 0 }
     sea stdlib = ruta_stdlib()
-    si (str_largo(nombre) > str_largo(stdlib) y str_igual(str_rebanar(nombre, 0, str_largo(stdlib)), stdlib)) { retornar 0 }
+    si (str_largo(nombre) > str_largo(stdlib) y cf_empieza_con(nombre, stdlib)) { retornar 0 }
     retornar 1
 }
 
@@ -7957,6 +7983,22 @@ funcion tb_literal(lex) {
     retornar 1
 }
 
+// 19 cifras sin pasar de 9223372036854775807 (el mayor entero de 64 bits).
+funcion tb_literal_64(lex) {
+    si (str_largo(lex) != 19) { retornar 0 }
+    sea tope = "9223372036854775807"
+    sea i = 0
+    mientras (i < 19) {
+        sea b = str_byte(lex, i)
+        si (b < 48 o b > 57) { retornar 0 }
+        sea t = str_byte(tope, i)
+        si (b < t) { retornar 1 }
+        si (b > t) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 // primario: número, nombre, nombre(args), (expr), -primario
 funcion tb_primario(p) {
     sea c = __cargar64(p)
@@ -7977,7 +8019,9 @@ funcion tb_primario(p) {
     si (tok_tipo(c) == 2) {
         sea lex = tok_lexema(c)
         si (posicion_exponente(lex) >= 0 o (ver_siguiente_es(c, ".") y tok_tipo_en(c, 2) == 2)) { retornar tb_literal_decimal(c) }
-        si (tb_literal(lex) == 0) { retornar tb_fallar(p) }
+        // Dialecto nativo: también los enteros de 19 cifras que caben en 64 bits
+        // (constantes de bits del runtime como 9218868437227405313).
+        si (tb_literal(lex) == 0 y (__cargar64(p + 56) == 0 o tb_literal_64(lex) == 0)) { retornar tb_fallar(p) }
         avanzar(c)
         retornar tb_nodo(1, numero_literal(lex), 0, 0)
     }
@@ -8028,7 +8072,7 @@ funcion tb_primario(p) {
                 mientras (tomar(c, ",")) { vec_agregar(args, tb_valor(p)) }
             }
             si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
-            si (vec_largo(args) > 6) { retornar tb_fallar(p) }
+            si (vec_largo(args) > 12 o (vec_largo(args) > 6 y __cargar64(p + 56) != 0)) { retornar tb_fallar(p) }
             vec_agregar(__cargar64(p + 16), nombre)
             retornar tb_nodo(6, nombre, args, 0)
         }
@@ -8329,6 +8373,195 @@ funcion tb_analizar_con(c, crudo) {
 // decimales; si algún elemento no es de ese tipo, se repite con la
 // dinámica) y, si se escribe, se copia de vuelta al salir. Si se repite,
 // la lista original no se tocó.
+// ── Listas entre funciones turbo ─────────────────────────────────────
+// Una función turbo puede pasar sus listas a otra (sin copiarlas): la tabla
+// (cf_estado, mientras se analiza) guarda por función, con un bit por
+// parámetro: +88 listas · +96 listas que escribe · +104 decimales ·
+// +112 listas decimales · +120 listas que crecen (esas no se pasan).
+funcion tb_bit(m, k) { retornar __y_bits(__desplazar_der(m, k), 1) }
+
+funcion tb_destino_llamada(e) {
+    sea tabla = __cargar64(cf_estado())
+    si (tabla == 0) { retornar 0 }
+    retornar tb_buscar(tabla, __cargar64(e + 8))
+}
+
+// ¿El argumento k de la llamada e va a un parámetro lista?
+funcion tb_arg_es_lista(e, k) {
+    sea otra = tb_destino_llamada(e)
+    si (otra == 0) { retornar 0 }
+    retornar tb_bit(__cargar64(otra + 88), k)
+}
+
+// ¿La llamada e pasa "nombre" a un parámetro con el bit de la máscara +off?
+funcion tb_pasa_aqui(e, nombre, off) {
+    sea otra = tb_destino_llamada(e)
+    si (otra == 0) { retornar 0 }
+    sea args = __cargar64(e + 16)
+    sea k = 0
+    mientras (k < vec_largo(args)) {
+        sea a = vec_obtener(args, k)
+        si (__cargar64(a) == 2 y str_igual(__cargar64(a + 8), nombre) y tb_bit(__cargar64(otra + off), k)) { retornar 1 }
+        k = k + 1
+    }
+    retornar 0
+}
+
+funcion tb_pasa_expr(e, nombre, off) {
+    sea t = __cargar64(e)
+    si (t == 6) {
+        si (tb_pasa_aqui(e, nombre, off)) { retornar 1 }
+        sea args = __cargar64(e + 16)
+        sea k = 0
+        mientras (k < vec_largo(args)) {
+            si (tb_pasa_expr(vec_obtener(args, k), nombre, off)) { retornar 1 }
+            k = k + 1
+        }
+        retornar 0
+    }
+    si (t == 3 o t == 10 o t == 11 o t == 12) { retornar tb_pasa_expr(__cargar64(e + 16), nombre, off) o tb_pasa_expr(__cargar64(e + 24), nombre, off) }
+    si (t == 13 o t == 32) { retornar tb_pasa_expr(__cargar64(e + 16), nombre, off) }
+    si (t == 4 o t == 40 o t == 35 o t == 36) { retornar tb_pasa_expr(__cargar64(e + 8), nombre, off) }
+    si (t == 31) { retornar tb_pasa_expr(__cargar64(e + 8), nombre, off) o tb_pasa_expr(__cargar64(e + 16), nombre, off) }
+    retornar 0
+}
+
+funcion tb_pasa_bloque(v, nombre, off) {
+    si (__cargar64(cf_estado()) == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si ((t == 20 o t == 21 o t == 34) y tb_pasa_expr(__cargar64(s + 16), nombre, off)) { retornar 1 }
+        si ((t == 24 o t == 27) y tb_pasa_expr(__cargar64(s + 8), nombre, off)) { retornar 1 }
+        si (t == 33 y (tb_pasa_expr(__cargar64(s + 16), nombre, off) o tb_pasa_expr(__cargar64(s + 24), nombre, off))) { retornar 1 }
+        si (t == 22) {
+            si (tb_pasa_expr(__cargar64(s + 8), nombre, off) o tb_pasa_bloque(__cargar64(s + 16), nombre, off)) { retornar 1 }
+            si (__cargar64(s + 24) != 0 y tb_pasa_bloque(__cargar64(s + 24), nombre, off)) { retornar 1 }
+        }
+        si (t == 23 y (tb_pasa_expr(__cargar64(s + 8), nombre, off) o tb_pasa_bloque(__cargar64(s + 16), nombre, off))) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ¿La lista "nombre" puede crecer (agregar) aquí o en una función a la que se pasa?
+funcion tb_crece(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 34 y str_igual(__cargar64(s + 8), nombre)) { retornar 1 }
+        si (t == 22) {
+            si (tb_crece(__cargar64(s + 16), nombre)) { retornar 1 }
+            si (__cargar64(s + 24) != 0 y tb_crece(__cargar64(s + 24), nombre)) { retornar 1 }
+        }
+        si (t == 23 y tb_crece(__cargar64(s + 16), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar tb_pasa_bloque(v, nombre, 120)
+}
+
+// Recalcula las máscaras de e (fl = 0: aún sin decimales). 1 si cambiaron.
+funcion tb_mascaras(e, p, fl) {
+    sea params = __cargar64(p + 40)
+    sea cuerpo = __cargar64(p + 48)
+    sea ml = 0
+    sea mw = 0
+    sea mf = 0
+    sea mfl = 0
+    sea mg = 0
+    sea k = 0
+    mientras (k < vec_largo(params) y k < 60) {
+        sea pn = vec_obtener(params, k)
+        sea bit = __desplazar_izq(1, k)
+        si (tb_es_param_lista(p, pn)) {
+            ml = __o_bits(ml, bit)
+            si (tb_escribe_lista(cuerpo, pn)) { mw = __o_bits(mw, bit) }
+            si (tb_crece(cuerpo, pn)) { mg = __o_bits(mg, bit) }
+            si (fl != 0 y tb_declarada(fl, str_concatenar("[]", pn))) { mfl = __o_bits(mfl, bit) }
+        } sino {
+            si (fl != 0 y tb_declarada(fl, pn)) { mf = __o_bits(mf, bit) }
+        }
+        k = k + 1
+    }
+    sea cambio = 0
+    si (__cargar64(e + 88) != ml o __cargar64(e + 96) != mw o __cargar64(e + 120) != mg) { cambio = 1 }
+    si (fl != 0 y (__cargar64(e + 104) != mf o __cargar64(e + 112) != mfl)) { cambio = 1 }
+    __guardar64(e + 88, __o_bits(__cargar64(e + 88), ml))
+    __guardar64(e + 96, __o_bits(__cargar64(e + 96), mw))
+    __guardar64(e + 120, __o_bits(__cargar64(e + 120), mg))
+    si (fl != 0) {
+        __guardar64(e + 104, mf)
+        __guardar64(e + 112, mfl)
+    }
+    retornar cambio
+}
+
+// ¿Cada llamada con listas o decimales cumple? (listas: un parámetro lista
+// de quien llama, del mismo tipo, que no crece y no repetida si se escribe;
+// decimales: una expresión decimal).
+funcion tb_llamada_ok(e, p, fl) {
+    sea otra = tb_destino_llamada(e)
+    sea args = __cargar64(e + 16)
+    sea k = 0
+    mientras (k < vec_largo(args)) {
+        si (tb_llamadas_ok_expr(vec_obtener(args, k), p, fl) == 0) { retornar 0 }
+        k = k + 1
+    }
+    si (otra == 0 o __cargar64(otra + 64) == 0) { retornar 1 }
+    si (vec_largo(args) != __cargar64(otra + 24) o vec_largo(args) > 60) { retornar 0 }
+    k = 0
+    mientras (k < vec_largo(args)) {
+        sea a = vec_obtener(args, k)
+        si (tb_bit(__cargar64(otra + 88), k)) {
+            si (__cargar64(a) != 2) { retornar 0 }
+            sea nombre = __cargar64(a + 8)
+            si (tb_es_param_lista(p, nombre) == 0) { retornar 0 }
+            si (tb_bit(__cargar64(otra + 120), k)) { retornar 0 }
+            si (tb_bit(__cargar64(otra + 112), k) != tb_declarada(fl, str_concatenar("[]", nombre))) { retornar 0 }
+            sea j = 0
+            mientras (j < k) {
+                sea b = vec_obtener(args, j)
+                si (tb_bit(__cargar64(otra + 88), j) y str_igual(__cargar64(b + 8), nombre) y (tb_bit(__cargar64(otra + 96), j) o tb_bit(__cargar64(otra + 96), k))) { retornar 0 }
+                j = j + 1
+            }
+        } sino si (tb_bit(__cargar64(otra + 104), k)) {
+            si (tb_tipo(a, fl, __cargar64(cf_estado())) != 3) { retornar 0 }
+        }
+        k = k + 1
+    }
+    retornar 1
+}
+
+funcion tb_llamadas_ok_expr(e, p, fl) {
+    sea t = __cargar64(e)
+    si (t == 6) { retornar tb_llamada_ok(e, p, fl) }
+    si (t == 3 o t == 10 o t == 11 o t == 12) { retornar tb_llamadas_ok_expr(__cargar64(e + 16), p, fl) y tb_llamadas_ok_expr(__cargar64(e + 24), p, fl) }
+    si (t == 13 o t == 32) { retornar tb_llamadas_ok_expr(__cargar64(e + 16), p, fl) }
+    si (t == 4 o t == 40 o t == 35 o t == 36) { retornar tb_llamadas_ok_expr(__cargar64(e + 8), p, fl) }
+    si (t == 31) { retornar tb_llamadas_ok_expr(__cargar64(e + 8), p, fl) y tb_llamadas_ok_expr(__cargar64(e + 16), p, fl) }
+    retornar 1
+}
+
+funcion tb_llamadas_ok(v, p, fl) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si ((t == 20 o t == 21 o t == 34) y tb_llamadas_ok_expr(__cargar64(s + 16), p, fl) == 0) { retornar 0 }
+        si ((t == 24 o t == 27 o t == 22 o t == 23) y tb_llamadas_ok_expr(__cargar64(s + 8), p, fl) == 0) { retornar 0 }
+        si (t == 33 y (tb_llamadas_ok_expr(__cargar64(s + 16), p, fl) == 0 o tb_llamadas_ok_expr(__cargar64(s + 24), p, fl) == 0)) { retornar 0 }
+        si (t == 22) {
+            si (tb_llamadas_ok(__cargar64(s + 16), p, fl) == 0) { retornar 0 }
+            si (__cargar64(s + 24) != 0 y tb_llamadas_ok(__cargar64(s + 24), p, fl) == 0) { retornar 0 }
+        }
+        si (t == 23 y tb_llamadas_ok(__cargar64(s + 16), p, fl) == 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion tb_usa_como_lista_expr(e, nombre) {
     sea t = __cargar64(e)
     si (t == 32) { retornar str_igual(__cargar64(e + 8), nombre) o tb_usa_como_lista_expr(__cargar64(e + 16), nombre) }
@@ -8342,6 +8575,7 @@ funcion tb_usa_como_lista_expr(e, nombre) {
     si (t == 4 o t == 40 o t == 36) { retornar tb_usa_como_lista_expr(__cargar64(e + 8), nombre) }
     si (t == 31) { retornar tb_usa_como_lista_expr(__cargar64(e + 8), nombre) o tb_usa_como_lista_expr(__cargar64(e + 16), nombre) }
     si (t == 6) {
+        si (tb_pasa_aqui(e, nombre, 88)) { retornar 1 }
         sea args = __cargar64(e + 16)
         sea i = 0
         mientras (i < vec_largo(args)) {
@@ -8381,6 +8615,7 @@ funcion tb_ordena_expr(e, nombre) {
 }
 
 funcion tb_escribe_lista(v, nombre) {
+    si (tb_pasa_bloque(v, nombre, 96)) { retornar 1 }
     sea i = 0
     mientras (i < vec_largo(v)) {
         sea s = vec_obtener(v, i)
@@ -8415,7 +8650,8 @@ funcion tb_escalar_expr(e, nombre) {
         sea args = __cargar64(e + 16)
         sea i = 0
         mientras (i < vec_largo(args)) {
-            si (tb_escalar_expr(vec_obtener(args, i), nombre)) { retornar 1 }
+            sea a = vec_obtener(args, i)
+            si ((__cargar64(a) == 2 y tb_arg_es_lista(e, i)) == 0 y tb_escalar_expr(a, nombre)) { retornar 1 }
             i = i + 1
         }
     }
@@ -8578,7 +8814,10 @@ funcion tb_validar_expr(e, nombres) {
         sea args = __cargar64(e + 16)
         sea i = 0
         mientras (i < vec_largo(args)) {
-            si (tb_validar_expr(vec_obtener(args, i), nombres) == 0) { retornar 0 }
+            sea a = vec_obtener(args, i)
+            si (tb_arg_es_lista(e, i)) {
+                si (__cargar64(a) != 2 o tb_es_lista_var(nombres, __cargar64(a + 8)) == 0) { retornar 0 }
+            } sino si (tb_validar_expr(a, nombres) == 0) { retornar 0 }
             i = i + 1
         }
         // una local con el nombre de la función la taparía
@@ -8641,9 +8880,30 @@ funcion tb_termina(v) {
 }
 
 // Arma la tabla de funciones turbo (una vez por pasada).
+funcion tb_contar_semillas(tabla) {
+    sea n = 0
+    sea i = 0
+    mientras (i < vec_largo(tabla)) {
+        sea s = __cargar64(vec_obtener(tabla, i) + 128)
+        si (s != 0) { n = n + vec_largo(s) }
+        i = i + 1
+    }
+    retornar n
+}
+
+// CFORGE_TB_INFORME=1: por qué una función del lenguaje no va en turbo.
+funcion tb_informe(c, que, nombre) {
+    si (sys_variable_entorno("CFORGE_TB_INFORME") != 0) { escribir_error_tc(str_concatenar(str_concatenar("turbo ", que), nombre)) }
+    retornar 0
+}
+
 funcion tb_tabla(c) {
-    si (__cargar64(c + 480) != 0 y __cargar64(c + 488) == __cargar64(c + 40)) { retornar __cargar64(c + 480) }
+    si (__cargar64(c + 480) != 0 y __cargar64(c + 488) == __cargar64(c + 40)) {
+        __guardar64(cf_estado(), __cargar64(c + 480))
+        retornar __cargar64(c + 480)
+    }
     sea tabla = vec_nuevo()
+    __guardar64(cf_estado(), tabla)
     __guardar64(c + 480, tabla)
     __guardar64(c + 488, __cargar64(c + 40))
     __guardar64(c + 496, 0)                                          // rutina de orden (por pasada)
@@ -8665,9 +8925,13 @@ funcion tb_tabla(c) {
                 si (f != 0 y __cargar64(f + 24) == 2 y tb_buscar(tabla, nombre) == 0) {
                     __guardar64(c + 8, i + 2)
                     sea p = tb_analizar_funcion(c)
+                    si (tb_fallo(p) != 0) { tb_informe(c, "analizador: ", nombre) }
+                    sino si (tb_cabe_bloque(__cargar64(p + 48)) == 0 o tb_termina(__cargar64(p + 48)) == 0) { tb_informe(c, "forma: ", nombre) }
+                    sino si (tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p)) == 0) { tb_informe(c, "validar: ", nombre) }
                     si (tb_fallo(p) == 0 y tb_cabe_bloque(__cargar64(p + 48)) y tb_termina(__cargar64(p + 48)) y tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p))) {
-                        sea e = mem_reservar(88)
-                        mem_llenar(e, 0, 88)
+                        sea e = mem_reservar(152)
+                        mem_llenar(e, 0, 152)
+                        __guardar64(e + 136, __cargar64(p + 40))
                         __guardar64(e, nombre)
                         __guardar64(e + 8, f)
                         __guardar64(e + 16, nueva_etiqueta(c))
@@ -8678,6 +8942,7 @@ funcion tb_tabla(c) {
                         __guardar64(e + 56, 0)
                         __guardar64(e + 64, 0)
                         vec_agregar(tabla, e)
+                        tb_mascaras(e, p, 0)
                     }
                 }
             }
@@ -8701,7 +8966,8 @@ funcion tb_tabla(c) {
                 sea j = 0
                 mientras (j < vec_largo(llamadas)) {
                     sea otra = tb_buscar(tabla, vec_obtener(llamadas, j))
-                    si (otra == 0 o __cargar64(otra + 40) != 1 o __cargar64(otra + 64) != 0) {
+                    si (otra == 0 o __cargar64(otra + 40) != 1) {
+                        tb_informe(c, "llama a otra: ", __cargar64(e))
                         __guardar64(e + 40, 0)
                         cambio = 1
                     }
@@ -8711,6 +8977,7 @@ funcion tb_tabla(c) {
             k = k + 1
         }
     }
+    sea semillas_antes = tb_contar_semillas(tabla)
     sea kk = 0
     mientras (kk < vec_largo(tabla)) {
         sea e = vec_obtener(tabla, kk)
@@ -8718,7 +8985,25 @@ funcion tb_tabla(c) {
             __guardar64(c + 8, __cargar64(e + 32))
             sea p = tb_analizar_funcion(c)
             __guardar64(c + 8, guardado)
-            sea fl = tb_fl_funcion(p, tabla)
+            sea semillas_aqui = tb_contar_semillas(tabla)
+            sea fl = tb_fl_funcion_con(p, tabla, __cargar64(e + 128))
+            si (fl == 0 y tb_contar_semillas(tabla) != semillas_aqui) {
+                // sembró decimales en otras: se vuelve a intentar con ellas
+                vuelta = 1
+            } sino {
+            si (fl == 0 y __cargar64(e + 128) != 0) {
+                // las semillas no le sirven: sin ellas (quien llama no pasará decimales)
+                __guardar64(e + 128, 0)
+                __guardar64(e + 144, 1)
+                fl = tb_fl_funcion(p, tabla)
+                vuelta = 1
+            }
+            si (fl != 0 y tb_mascaras(e, p, fl)) { vuelta = 1 }
+            si (fl == 0) { tb_informe(c, "tipos: ", __cargar64(e)) }
+            si (fl != 0 y tb_llamadas_ok(__cargar64(p + 48), p, fl) == 0) {
+                tb_informe(c, "llamadas: ", __cargar64(e))
+                fl = 0
+            }
             si (fl == 0) {
                 __guardar64(e + 40, 0)
                 vuelta = 1
@@ -8741,9 +9026,18 @@ funcion tb_tabla(c) {
                     __guardar64(e + 80, __cargar64(p + 40))
                 }
             }
+            }
         }
         kk = kk + 1
     }
+    si (tb_contar_semillas(tabla) != semillas_antes) { vuelta = 1 }
+    }
+    si (sys_variable_entorno("CFORGE_TB_INFORME") != 0) {
+        sea q = 0
+        mientras (q < vec_largo(tabla)) {
+            si (__cargar64(vec_obtener(tabla, q) + 40) == 1) { tb_informe(c, "sí: ", __cargar64(vec_obtener(tabla, q))) }
+            q = q + 1
+        }
     }
     retornar tabla
 }
@@ -10518,9 +10812,56 @@ funcion tb_sustituir(e, nombre, r) {
     retornar e
 }
 
+// Llamada a una función turbo con listas, decimales o más de 6
+// parámetros: las listas van como su cabecera cruda (sin copiar), los
+// decimales en bits; del 7.° en adelante, en la pila.
+funcion tb_llamada_especial(g, e, d, destino) {
+    sea c = __cargar64(g)
+    sea args = __cargar64(e + 16)
+    sea n = vec_largo(args)
+    sea r = tb_trabajo(d)
+    sea i = 0
+    mientras (i < d) {
+        tb_empujar(c, tb_trabajo(i))
+        i = i + 1
+    }
+    i = n - 1
+    mientras (i >= 0) {
+        sea a = vec_obtener(args, i)
+        si (tb_bit(__cargar64(destino + 88), i)) {
+            tb_memoria(c, 139, r, tb_lista_desp(g, tb_lista_slot(g, __cargar64(a + 8))))
+        } sino si (tb_bit(__cargar64(destino + 104), i)) {
+            tb_fexpr(g, a, 0)
+            si (tbf_hay_que_vigilar(g, a)) { tbf_vigilar(g, 0) }
+            tbf_a_r(c, r, 0)
+        } sino {
+            tb_expr(g, a, d)
+        }
+        tb_empujar(c, r)
+        i = i - 1
+    }
+    i = 0
+    mientras (i < n y i < 6) {
+        tb_sacar(c, tb_argumento(i))
+        i = i + 1
+    }
+    op_llamar(c, __cargar64(destino + 16))
+    tb_jcc(c, 2, __cargar64(g + 24))                               // jc: repetir con la dinámica
+    si (n > 6) { tb_op_inm(c, 0, 4, 8 * (n - 6)) }
+    tb_mov(c, r, 0)
+    tbf_constantes(g)
+    i = d - 1
+    mientras (i >= 0) {
+        tb_sacar(c, tb_trabajo(i))
+        i = i - 1
+    }
+    retornar 0
+}
+
 funcion tb_llamada(g, e, d) {
     sea c = __cargar64(g)
     sea destino = tb_buscar(tb_tabla(c), __cargar64(e + 8))
+    si (__cargar64(destino + 64) != 0) { retornar tb_llamada_especial(g, e, d, destino) }
     sea args = __cargar64(e + 16)
     sea guarda = __cargar64(g + 104)
     si (guarda != 0 y vec_largo(args) == 1 y str_igual(__cargar64(e + 8), __cargar64(g + 72)) y d < 6) {
@@ -11334,12 +11675,15 @@ funcion tb_tipo(e, fl, tabla) {
     }
     si (t == 6) {
         sea args = __cargar64(e + 16)
+        sea otra = tb_buscar(tabla, __cargar64(e + 8))
         sea i = 0
         mientras (i < vec_largo(args)) {
-            si (tb_tipo(vec_obtener(args, i), fl, tabla) != 1) { retornar 0 - 1 }
+            sea k = tb_tipo(vec_obtener(args, i), fl, tabla)
+            si (otra != 0 y tb_bit(__cargar64(otra + 88), i)) { k = 1 }
+            si (k == 3 y otra != 0 y tb_bit(__cargar64(otra + 104), i)) { k = 1 }
+            si (k != 1) { retornar 0 - 1 }
             i = i + 1
         }
-        sea otra = tb_buscar(tabla, __cargar64(e + 8))
         si (otra != 0 y __cargar64(otra + 56) != 0) { retornar 3 }
         retornar 1
     }
@@ -11392,6 +11736,16 @@ funcion tb_fl_forzar(e, fl) {
     retornar 0
 }
 
+funcion tb_sembrar(otra, nombre) {
+    sea v = __cargar64(otra + 128)
+    si (v == 0) {
+        v = vec_nuevo()
+        __guardar64(otra + 128, v)
+    }
+    si (tb_declarada(v, nombre) == 0) { vec_agregar(v, nombre) }
+    retornar 0
+}
+
 funcion tb_fl_contexto(e, fl, tabla, params) {
     sea t = __cargar64(e)
     sea cambio = 0
@@ -11415,6 +11769,34 @@ funcion tb_fl_contexto(e, fl, tabla, params) {
     }
     si (t == 13) { retornar tb_fl_contexto(__cargar64(e + 16), fl, tabla, params) }
     si (t == 4 o t == 40) { retornar tb_fl_contexto(__cargar64(e + 8), fl, tabla, params) }
+    si (t == 6) {
+        sea otra = tb_buscar(tabla, __cargar64(e + 8))
+        sea args = __cargar64(e + 16)
+        sea k = 0
+        mientras (k < vec_largo(args)) {
+            sea a = vec_obtener(args, k)
+            si (otra != 0 y tb_bit(__cargar64(otra + 112), k) y __cargar64(a) == 2 y tb_declarada(fl, str_concatenar("[]", __cargar64(a + 8))) == 0) {
+                vec_agregar(fl, str_concatenar("[]", __cargar64(a + 8)))
+                cambio = 1
+            }
+            si (otra != 0 y tb_bit(__cargar64(otra + 104), k)) {
+                si (tb_fl_marcar(fl, a, params)) { cambio = 1 }
+                si (tb_fl_forzar(a, fl)) { cambio = 1 }
+            }
+            // quien llama pasa un decimal (o una lista decimal): semilla para la otra
+            si (otra != 0 y __cargar64(otra + 144) == 0 y k < vec_largo(__cargar64(otra + 136))) {
+                sea pk = vec_obtener(__cargar64(otra + 136), k)
+                si (tb_bit(__cargar64(otra + 88), k)) {
+                    si (__cargar64(a) == 2 y tb_declarada(fl, str_concatenar("[]", __cargar64(a + 8))) y tb_bit(__cargar64(otra + 112), k) == 0) { tb_sembrar(otra, str_concatenar("[]", pk)) }
+                } sino si (tb_bit(__cargar64(otra + 104), k) == 0 y tb_tipo(a, fl, tabla) == 3) {
+                    tb_sembrar(otra, pk)
+                }
+            }
+            si (tb_fl_contexto(a, fl, tabla, params)) { cambio = 1 }
+            k = k + 1
+        }
+        retornar cambio
+    }
     retornar 0
 }
 
@@ -11507,8 +11889,18 @@ funcion tb_fl_revisar(v, fl, tabla) {
 
 // Decimales de una función analizada: el vector (vacío si no hay) o 0 si
 // algo no tiene tipo. Un parámetro es decimal si está junto a un decimal.
-funcion tb_fl_funcion(p, tabla) {
+funcion tb_fl_funcion(p, tabla) { retornar tb_fl_funcion_con(p, tabla, 0) }
+
+// semillas: decimales que vienen de quien llama (parámetros y "[]listas").
+funcion tb_fl_funcion_con(p, tabla, semillas) {
     sea fl = vec_nuevo()
+    si (semillas != 0) {
+        sea q = 0
+        mientras (q < vec_largo(semillas)) {
+            vec_agregar(fl, vec_obtener(semillas, q))
+            q = q + 1
+        }
+    }
     sea cuerpo = __cargar64(p + 48)
     // los parámetros lista no son "parámetros decimales" (su lista sí puede serlo)
     sea params = vec_nuevo()
@@ -13169,8 +13561,8 @@ funcion tb_cierre(c, etiqueta) {
     si (ok == 0) { retornar 0 }
     sea fl_cierre = tb_fl_funcion(p, tabla)
     si (fl_cierre == 0) { retornar 0 }
-    sea e = mem_reservar(88)
-    mem_llenar(e, 0, 88)
+    sea e = mem_reservar(152)
+    mem_llenar(e, 0, 152)
     __guardar64(e, " cierre")                                        // sin recursión por nombre
     __guardar64(e + 64, tb_solo_normal(p, fl_cierre))
     __guardar64(e + 56, __y_bits(tb_fl_revisar(__cargar64(p + 48), fl_cierre, tabla), 2) != 0)
@@ -13449,7 +13841,7 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
     sea saltar = saltar_por_encima(c)
 
     // decimales (los tipos ya se revisaron al armar la tabla)
-    sea fl = tb_fl_funcion(p, tb_tabla(c))
+    sea fl = tb_fl_funcion_con(p, tb_tabla(c), __cargar64(e + 128))
     si (fl == 0) { error_en(c, "turbo: tipos inconsistentes") }
     sea especial = tb_solo_normal(p, fl)
     // llamadas chicas en línea (nombres de lista: los parámetros lista y las "sea")
@@ -15425,6 +15817,9 @@ funcion tc_intrinseca(nombre) {
     si (str_igual(nombre, "__reservar_rapido") o str_igual(nombre, "__reservar_datos_rapido") o str_igual(nombre, "__reservar_lleno_rapido")) { retornar 1 }
     si (str_igual(nombre, "__guardar64") o str_igual(nombre, "__guardar8")) { retornar 102 }
     si (str_igual(nombre, "__copiar8") o str_igual(nombre, "__llenar64")) { retornar 103 }
+    // Decimales (bits IEEE en registros de enteros; se operan en xmm0/xmm1).
+    si (str_igual(nombre, "__f64_suma") o str_igual(nombre, "__f64_resta") o str_igual(nombre, "__f64_mul") o str_igual(nombre, "__f64_div") o str_igual(nombre, "__f64_menor")) { retornar 2 }
+    si (str_igual(nombre, "__f64_desde_entero") o str_igual(nombre, "__f64_a_entero") o str_igual(nombre, "__f64_raiz")) { retornar 1 }
     retornar 0 - 1
 }
 
@@ -16004,6 +16399,25 @@ funcion tc_empujar_valor(g, e) {
     retornar tb_empujar(c, 0)
 }
 
+// rax = a, rcx = b (como los dos argumentos de un intrínseco).
+funcion tc_rax_rcx(g, a, b) {
+    sea c = __cargar64(g)
+    si (tc_simple(g, b) != 0) {
+        tc_expr(g, a)
+        retornar tc_cargar_simple(g, 1, b)
+    }
+    si (tc_simple(g, a) != 0) {
+        tc_expr(g, b)
+        tb_mov(c, 1, 0)
+        retornar tc_cargar_simple(g, 0, a)
+    }
+    tc_expr(g, a)
+    tb_empujar(c, 0)
+    tc_expr(g, b)
+    tb_mov(c, 1, 0)
+    retornar tb_sacar(c, 0)
+}
+
 funcion tc_llamada(g, e) {
     sea c = __cargar64(g)
     sea nombre = __cargar64(e + 8)
@@ -16059,6 +16473,21 @@ funcion tc_llamada(g, e) {
         }
         si (str_igual(nombre, "__globales")) { retornar op_direccion(c, 2, 0) }
         si (str_igual(nombre, "__pila")) { retornar tb_mov(c, 0, 4) }
+        // Decimales: solo tocan rax, rcx, xmm0 y xmm1 (no los hogares).
+        si (str_igual(nombre, "__f64_desde_entero") o str_igual(nombre, "__f64_a_entero") o str_igual(nombre, "__f64_raiz")) {
+            tc_expr(g, a0)
+            si (str_igual(nombre, "__f64_desde_entero")) { retornar op_f64_desde_entero(c) }
+            si (str_igual(nombre, "__f64_a_entero")) { retornar op_f64_a_entero(c) }
+            retornar op_f64_raiz(c)
+        }
+        si (str_igual(nombre, "__f64_suma") o str_igual(nombre, "__f64_resta") o str_igual(nombre, "__f64_mul") o str_igual(nombre, "__f64_div") o str_igual(nombre, "__f64_menor")) {
+            tc_rax_rcx(g, a0, a1)
+            si (str_igual(nombre, "__f64_suma")) { retornar x64_f64(c, 88) }
+            si (str_igual(nombre, "__f64_resta")) { retornar x64_f64(c, 92) }
+            si (str_igual(nombre, "__f64_mul")) { retornar x64_f64(c, 89) }
+            si (str_igual(nombre, "__f64_div")) { retornar x64_f64(c, 94) }
+            retornar op_f64_menor(c)
+        }
         si (str_igual(nombre, "dyn_valor_entero")) {
             tc_expr(g, a0)
             retornar e3(c, 72, 209, 248)                             // sar rax, 1
