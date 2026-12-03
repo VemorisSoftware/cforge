@@ -2,6 +2,19 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.4 — 2026-12-03
+
+Versión de rendimiento: textos.
+
+- `s = s + "…"` agrega en el sitio en una función chica, sin llamadas.
+- `texto_dividir` y `texto_unir` copian los trozos cortos con dos palabras
+  (sin llamar a `mem_copiar`) y el separador de un byte directo.
+- El recolector no repite una pasada mientras el programa arma sus datos
+  (casi todo vivo y todavía chico: espera más).
+- Números (ms de CPU, el mejor de 5): textos ~41 (C++ 906, Rust 41);
+  árboles 96–116 según la corrida (C++ 98–111, Rust 90–100); mapas 120
+  (C++ 252, Rust 215); nbody 27 (C++ 22, Rust 24).
+
 ## 6.1.3 — 2026-12-03
 
 Versión de rendimiento: árboles, textos y el recolector.
