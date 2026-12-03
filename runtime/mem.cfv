@@ -60,6 +60,10 @@ funcion mem_reservar_cuenta(bytes, desde) {
     si (total > 16) {
         si (total <= 32) { clase = 1 } sino si (total <= 64) { clase = 2 } sino si (total <= 128) { clase = 3 } sino { clase = mem_clase(total) }
     }
+    // Barrido pendiente: de a trozos hasta tener uno de esta clase.
+    si (gc != 0 y clase <= 11 y __y_bits(__cargar64(g + 448), 4611686018427387904) != 0) {
+        mientras (__cargar64(g + 16 + clase * 8) == 0 y gc_barrer_trozo(gc, 64)) { }
+    }
     // Camino rápido: bloque libre de su clase.
     sea casilla = g + 16 + clase * 8
     sea libre = __cargar64(casilla)
@@ -157,6 +161,7 @@ funcion mem_reservar_cuenta(bytes, desde) {
             mayor = mayor - 1
             sea mitad = bloque + __desplazar_izq(16, mayor)          // dato de la mitad alta
             __guardar64(mitad - 8, mayor + 128)
+            si (gc != 0) { gc_marcar_inicio(mitad - 8) }               // libre, pero inicio de bloque
             __guardar64(mitad, __cargar64(__globales() + (2 + mayor) * 8))
             __guardar64(__globales() + (2 + mayor) * 8, mitad)
             __guardar64(__globales() + 448, __o_bits(__cargar64(__globales() + 448), __desplazar_izq(1, mayor)))
@@ -421,7 +426,7 @@ funcion gc_activar(fin_globales, minimo) {
         gc_registrar_arena(inicio, 0)
         sea p = inicio
         mientras (p < cursor) {
-            si (__cargar64(p) < 128) { gc_marcar_inicio(p) }        // solo los usados
+            gc_marcar_inicio(p)                                     // también los libres
             p = p + mem_tamano_clase(__y_bits(__cargar64(p), 31))
         }
     }
@@ -594,6 +599,7 @@ funcion gc_considerar(gc, w) {
             sea cabecera = __cargar64(bloque)
             si (cabecera < 0 o cabecera >= 128) { retornar 0 }
             gc_fijar_bit(__cargar64(r + 24), k)
+            __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
             gc_apilar(gc, w)
             retornar 0
         }
@@ -673,6 +679,7 @@ funcion gc_escanear(gc, desde, hasta) {
                     sea cabecera = __cargar64(bloque)
                     si (cabecera >= 0 y cabecera < 128) {
                         __guardar8(marcas + byte, __o_bits(__cargar8(marcas + byte), bit))
+                        __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
                         sea tope = __cargar64(gc + 88)
                         si (tope < __cargar64(gc + 40)) {
                             __guardar64(__cargar64(gc + 32) + tope * 8, w)
@@ -683,6 +690,18 @@ funcion gc_escanear(gc, desde, hasta) {
             } sino { gc_considerar(gc, w) }
         }
         p = p + 8
+    }
+    retornar 0
+}
+
+// Registro de la arena de b (para gc_marcar_pila), o 0.
+funcion gc_arena_reg(gc, b) {
+    sea na = __cargar64(gc)
+    sea ia = 0
+    mientras (ia < na) {
+        sea m = gc + 128 + ia * 32
+        si (b >= __cargar64(m) y b < __cargar64(m) + 67108864) { retornar m }
+        ia = ia + 1
     }
     retornar 0
 }
@@ -708,6 +727,12 @@ funcion gc_marcar_pila(gc) {
         sea x = __cargar64(pila + tope * 8)
         sea p = x
         sea hasta = x
+        // x + 1: lista de un bloque ya revisada al apilarla (sus n elementos)
+        si (__y_bits(x, 1) != 0) {
+            x = x - 1
+            p = x + 40
+            hasta = p + __cargar64(x + 16) * 8
+        } sino {
         a = __cargar64(x - 8)
         si (a < 0) { hasta = x - a - 8 } sino {
             si (__y_bits(a, 32) == 0) { hasta = x + __desplazar_izq(16, __y_bits(a, 31)) - 8 }
@@ -729,6 +754,23 @@ funcion gc_marcar_pila(gc) {
                 }
             }
         }
+        }
+        // En x86-64, el rango [p, hasta) y lo que siga en la pila (listas
+        // de un bloque ya revisadas), en ensamblador: 0 listo, 1 una
+        // palabra rara (por gc_escanear) y sigue, 2 sin ensamblador.
+        __guardar64(gc + 88, tope)
+        __guardar64(gc + 65488, p)
+        __guardar64(gc + 65496, hasta)
+        m = __gc_marcar_rapido(gc, mem_global(0) - __cargar64(gc + 96 + __cargar64(gc) * 32))
+        mientras (m == 1) {
+            p = __cargar64(gc + 65488)
+            gc_escanear(gc, p, p + 8)
+            __guardar64(gc + 65488, p + 8)
+            m = __gc_marcar_rapido(gc, mem_global(0) - __cargar64(gc + 96 + __cargar64(gc) * 32))
+        }
+        pila = __cargar64(gc + 32)
+        tope = __cargar64(gc + 88)
+        si (m == 0) { hasta = p }                                   // (ya hecho)
         mientras (p < hasta) {
             x = __cargar64(p)
             p = p + 8
@@ -741,20 +783,13 @@ funcion gc_marcar_pila(gc) {
                     gc_escanear(gc, p - 8, p)
                     pila = __cargar64(gc + 32)
                     tope = __cargar64(gc + 88)
-                    b = x - 8
-                    sea na = __cargar64(gc)
-                    sea ia = 0
-                    mientras (ia < na) {
-                        m = gc + 128 + ia * 32
-                        si (b >= __cargar64(m) y b < __cargar64(m) + 67108864) {
-                            inicio = __cargar64(m)
-                            tam = __cargar64(m + 8) - inicio
-                            si (ia == na - 1) { tam = mem_global(0) - inicio }
-                            iniciales = __cargar64(m + 16)
-                            delta = __cargar64(m + 24) - iniciales
-                            ia = na
-                        }
-                        ia = ia + 1
+                    b = gc_arena_reg(gc, x - 8)
+                    si (b != 0) {
+                        inicio = __cargar64(b)
+                        tam = __cargar64(b + 8) - inicio
+                        si (b == gc + 128 + (__cargar64(gc) - 1) * 32) { tam = mem_global(0) - inicio }
+                        iniciales = __cargar64(b + 16)
+                        delta = __cargar64(b + 24) - iniciales
                     }
                 } sino {
                     a = __desplazar_der(a, 4)
@@ -769,20 +804,30 @@ funcion gc_marcar_pila(gc) {
                     } sino {
                         b = b + delta
                         m = __cargar8(b)
-                        si (__y_bits(m, a) == 0 y __cargar64(x - 8) >= 0 y __cargar64(x - 8) < 128) {
+                        si (__y_bits(m, a) == 0) {
+                            // (un bloque libre marcado por error solo queda
+                            // sin barrer hasta la próxima vez)
                             __guardar8(b, __o_bits(m, a))
-                            // ¿hay algo que recorrer? No en un bloque sin punteros ni
-                            // en una hoja (lista de un bloque con hasta 2
-                            // elementos que no son punteros): no se apila.
-                            a = 1
-                            si (__y_bits(__cargar64(x - 8), 32) != 0) {
-                                a = 0
-                            } sino si (__cargar64(x) == 2 y __cargar64(x + 8) == x + 16 y __cargar64(x + 32) == x + 40) {
-                                m = __cargar64(x + 16)
-                                si (m == 0) {
-                                    a = 0
-                                } sino si (m <= 2 y __y_bits(__cargar64(x + 40), 15) != 8) {
-                                    si (m == 1 o __y_bits(__cargar64(x + 48), 15) != 8) { a = 0 }
+                            m = __cargar64(x - 8)                              // cabecera
+                            a = 0
+                            si (m >= 0 y m < 128) {
+                                __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(m, 31)))
+                                // ¿hay algo que recorrer? No en un bloque sin
+                                // punteros ni en una hoja (lista de un bloque con
+                                // hasta 2 elementos que no son punteros).
+                                si (__y_bits(m, 32) == 0) {
+                                    a = 1
+                                    si (__cargar64(x) == 2 y __cargar64(x + 8) == x + 16 y __cargar64(x + 32) == x + 40) {
+                                        b = __desplazar_izq(16, __y_bits(m, 31)) - 48   // lo que caben los datos
+                                        m = __cargar64(x + 16)
+                                        si (m == 0) {
+                                            a = 0
+                                        } sino si (m <= 2 y __y_bits(__cargar64(x + 40), 15) != 8 y (m == 1 o __y_bits(__cargar64(x + 48), 15) != 8)) {
+                                            a = 0
+                                        } sino si (m > 0 y m <= __cargar64(x + 24) y m * 8 <= b) {
+                                            x = x + 1                                  // revisada: al sacarla, directo
+                                        }
+                                    }
                                 }
                             }
                             si (a) {
@@ -818,64 +863,111 @@ funcion gc_hay_hilos() {
     retornar 0
 }
 
+// ── Barrido perezoso ──────────────────────────────────────────────────
+// Tras marcar, las listas libres se vacían y lo muerto se pasa a ellas de
+// a trozos, cuando quien reserva se queda sin bloques de su clase: cada
+// bloque se toca justo antes de volver a usarse (todavía en la caché) y
+// en orden de direcciones. Estado (al final del de gc): 65408 arena,
+// 65416 palabra, 65424 fin de la última arena al marcar, 65432 arenas
+// al marcar (las nuevas no se barren); 65440..65487, el bloque de
+// __gc_barrer_rapido. Pista: el bit 62
+// de la casilla 56 (así el camino rápido no crece la arena mientras quede
+// algo por barrer).
+funcion gc_barrer_trozo(gc, cuantas) {
+    sea n = __cargar64(gc + 65432)                               // arenas al marcar
+    sea ia = __cargar64(gc + 65408)
+    si (ia >= n) {
+        __guardar64(__globales() + 448, __y_bits(__cargar64(__globales() + 448), 4611686018427387903))
+        retornar 0
+    }
+    sea r = gc + 128 + ia * 32
+    sea inicio = __cargar64(r)
+    sea fin = __cargar64(r + 8)
+    si (ia == n - 1) { fin = __cargar64(gc + 65424) }
+    sea marcas = __cargar64(r + 24)
+    sea iniciales = __cargar64(r + 16)
+    sea libres = __globales() + 16
+    sea palabras = (fin - inicio + 1023) / 1024
+    sea w = __cargar64(gc + 65416)
+    sea hasta = w + cuantas
+    si (hasta > palabras) { hasta = palabras }
+    // En x86-64, el trozo entero en ensamblador (bloque en gc + 65440).
+    sea b = gc + 65440
+    __guardar64(b, iniciales)
+    __guardar64(b + 8, marcas)
+    __guardar64(b + 16, inicio)
+    __guardar64(b + 24, w)
+    __guardar64(b + 32, hasta)
+    __guardar64(b + 40, libres)
+    si (__gc_barrer_rapido(b) != 0) { w = hasta }
+    // Por palabras de los mapas: inicio sin marca = muerto (o libre de
+    // antes: las listas se vaciaron, vuelve a ellas). Los vivos ni se leen.
+    mientras (w < hasta) {
+        sea muertos = __y_bits(__cargar64(iniciales + w * 8), 0 - 1 - __cargar64(marcas + w * 8))
+        __guardar64(marcas + w * 8, 0)
+        si (muertos != 0) {
+            sea base = inicio + w * 1024
+            mientras (muertos != 0) {
+                sea p = base + __ctz(muertos) * 16
+                muertos = __y_bits(muertos, muertos - 1)
+                sea cabecera = __cargar64(p)
+                si (cabecera >= 0) {
+                    cabecera = __y_bits(cabecera, 31)
+                    sea lista = libres + cabecera * 8
+                    __guardar64(p + 8, __cargar64(lista))
+                    __guardar64(lista, p + 8)
+                    __guardar64(p, cabecera + 128)
+                }
+            }
+        }
+        w = w + 1
+    }
+    si (w >= palabras) {
+        __guardar64(gc + 65408, ia + 1)
+        __guardar64(gc + 65416, 0)
+    } sino { __guardar64(gc + 65416, w) }
+    __guardar64(__globales() + 448, __o_bits(__cargar64(__globales() + 448), 4095))
+    retornar 1
+}
+
+funcion gc_barrer_todo(gc) {
+    mientras (gc_barrer_trozo(gc, 1073741824)) { }
+    retornar 0
+}
+
 funcion gc_recolectar(gc) {
     si (gc_hay_hilos()) {
         __guardar64(gc + 48, mem_global(14) * 2)
         retornar 0
     }
+    gc_barrer_todo(gc)                                           // lo pendiente de la vez anterior
     __guardar64(gc + 88, 0)
+    __guardar64(gc + 120, 0)                                     // bytes vivos (al marcar)
     // Raíces: casillas globales y variables de nivel superior; pila del
     // lenguaje (incluye los marcos de esta misma llamada).
     gc_escanear(gc, __globales(), __cargar64(gc + 56))
     gc_escanear(gc, __pila(), mem_global(63))
     // Marcado transitivo.
     gc_marcar_pila(gc)
-    // Barrido de las arenas: lo vivo sin marcar va a las listas libres.
     sea antes = mem_global(14)
-    sea n = __cargar64(gc)
-    sea i = 0
-    mientras (i < n) {
-        sea r = gc + 128 + i * 32
-        sea inicio = __cargar64(r)
-        sea fin = __cargar64(r + 8)
-        si (i == n - 1) { fin = mem_global(0) }
-        sea marcas = __cargar64(r + 24)
-        sea iniciales = __cargar64(r + 16)
-        sea libres = __globales() + 16
-        sea liberados = 0
-        // Por palabras de los mapas: inicio sin marca = muerto (o ya libre).
-        // Solo se tocan esos bloques; los vivos ni se leen.
-        sea palabras = (fin - inicio + 1023) / 1024
-        sea w = 0
-        mientras (w < palabras) {
-            sea ini = __cargar64(iniciales + w * 8)
-            sea muertos = __y_bits(ini, 0 - 1 - __cargar64(marcas + w * 8))
-            si (muertos != 0) {
-                __guardar64(iniciales + w * 8, __y_bits(ini, __cargar64(marcas + w * 8)))
-                sea base = inicio + w * 1024
-                mientras (muertos != 0) {
-                    // directo al próximo bloque muerto
-                    sea p = base + __ctz(muertos) * 16
-                    muertos = __y_bits(muertos, muertos - 1)
-                    sea cabecera = __cargar64(p)
-                    si (cabecera >= 0 y cabecera < 128) {
-                        cabecera = __y_bits(cabecera, 31)
-                        sea lista = libres + cabecera * 8
-                        __guardar64(p + 8, __cargar64(lista))
-                        __guardar64(lista, p + 8)
-                        __guardar64(p, cabecera + 128)
-                        liberados = liberados + __desplazar_izq(16, cabecera)
-                    }
-                }
-            }
-            w = w + 1
-        }
-        si (liberados > 0) {
-            __guardar64(__globales() + 112, __cargar64(__globales() + 112) - liberados)
-            __guardar64(__globales() + 448, __o_bits(__cargar64(__globales() + 448), 4095))
-        }
-        mem_llenar(marcas, 0, (fin - inicio + 127) / 128)        // bits de 16 B: sin pasarse del mapa (512 KiB)
-        i = i + 1
+    // Barrido perezoso: listas libres vacías; se llenan de a trozos.
+    sea k = 0
+    mientras (k < 12) {
+        __guardar64(__globales() + 16 + k * 8, 0)
+        k = k + 1
+    }
+    __guardar64(gc + 65408, 0)
+    __guardar64(gc + 65416, 0)
+    __guardar64(gc + 65424, mem_global(0))
+    __guardar64(gc + 65432, __cargar64(gc))
+    __guardar64(__globales() + 448, 4611686018427387904)
+    // Bytes de los bloques grandes que siguen vivos.
+    sea grandes = 0
+    sea t0 = __cargar64(gc + 8)
+    sea j0 = 0
+    mientras (j0 < __cargar64(gc + 16)) {
+        si (__y_bits(__cargar64(t0 + j0 * 16 + 8), 1) != 0) { grandes = grandes - __cargar64(__cargar64(t0 + j0 * 16)) }
+        j0 = j0 + 1
     }
     // Bloques grandes sin marcar.
     sea t = __cargar64(gc + 8)
@@ -890,6 +982,8 @@ funcion gc_recolectar(gc) {
             j = j + 1
         }
     }
+    // en uso: lo marcado (lo muerto ya no cuenta, aunque falte barrerlo)
+    __guardar64(__globales() + 112, __cargar64(gc + 120) + grandes)
     __guardar64(gc + 64, __cargar64(gc + 64) + 1)
     __guardar64(gc + 72, __cargar64(gc + 72) + antes - mem_global(14))
     // 4 veces lo vivo (2 desde 256 MiB): menos recolecciones con poco vivo.

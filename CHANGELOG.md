@@ -2,6 +2,30 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.3 — 2026-12-03
+
+Versión de rendimiento: árboles, textos y el recolector.
+
+- **Turbo con valores del lenguaje**: las funciones que arman o recorren
+  listas anidadas (`[a, b]`, `l[i]`, `== nulo`) ahora van en turbo. Una
+  variable "valor" guarda el valor tal cual; si algo no es una lista o un
+  índice no cabe, se repite con la dinámica (el resultado es el de siempre).
+  Las guardas `p[k] == nulo` y los casos base `[nulo, nulo]` se resuelven
+  antes de llamar.
+- **Recolector**: el marcado y el barrido van en ensamblador en x86-64 (los
+  mapas de bits de a palabras) y el barrido es perezoso (de a trozos, justo
+  antes de reusar cada bloque). Un bloque libre conserva su bit de inicio:
+  sacarlo de la lista libre no toca los mapas.
+- **Runtime**: en cada llamada solo se guardan los registros vivos;
+  comparaciones con un operando en memoria sin pasar por la pila; `para x en
+  lista` y `longitud(x)` en línea; NOP de varios bytes para alinear ciclos.
+- **Decimales**: operandos en memoria, cuentas directo en el registro de la
+  variable, `l[k] = l[k] + E` con la suma en memoria y `raiz` sin dependencia
+  falsa.
+- Números (ms de CPU, el mejor de 5, `bash benchmarks/comparativa/medir.sh`):
+  árboles 156 → ~96–110 (C++ 107, Rust 100); textos 54 → ~41 (Rust 40);
+  mapas 125 (C++ 198, Rust 202); nbody 26 (C++ 23, Rust 26).
+
 ## 6.1.2 — 2026-12-03
 
 Versión de rendimiento: decimales en ciclos anidados.
