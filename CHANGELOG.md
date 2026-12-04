@@ -2,6 +2,25 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.6 — 2026-12-03
+
+Versión de rendimiento: decimales y ciclos.
+
+- **Acumuladores en registros**: `l[i] = l[i] ± …` dentro de un ciclo, con
+  `i` fijo, se hace en un registro y se guarda una vez al salir.
+- Los ciclos con pocas vueltas sabidas (`mientras (j < 5)` tras `j = i + 1`
+  en un ciclo desenrollado) se escriben sin saltos.
+- Los largos de las listas que recibe una función sin llamadas se prueban
+  una vez al entrar; los ciclos ya no los repiten.
+- Con un decimal de por medio, `a / b` ya no prueba el cero (da ±inf o nan,
+  como la dinámica); `v + k` con `v` un paso probado va sin prueba de
+  desborde.
+- Los ciclos quedan alineados a 16 bytes de verdad en Linux.
+- Reservar de la lista libre no mira el umbral del recolector.
+- Números (ms de CPU, el mejor de 5; esta máquina varía ±10 %): nbody 22–24
+  (C++ 21–23, Rust 24–25); árboles 98–101 (C++ 106–116, Rust 94–99);
+  textos 38–44 (Rust 45–47); mapas ~130 (C++ ~260, Rust ~210).
+
 ## 6.1.5 — 2026-12-03
 
 Versión de rendimiento: decimales.
