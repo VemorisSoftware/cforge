@@ -9743,9 +9743,9 @@ funcion tb_alinear(c) {
         mientras (__y_bits(posicion_codigo(c), 15) != 0) { a64(c, 3573751839) }   // nop
         retornar 0
     }
-    // En Linux el código empieza tras las cabeceras ELF (64 + 56 = 120 bytes).
+    // En Linux el código empieza tras las cabeceras ELF (176 o 288 bytes,
+    // múltiplos de 16): la posición ya sirve.
     sea desfase = 0
-    si (es_macos(c) == 0 y es_windows(c) == 0) { desfase = 120 }
     // NOP de varios bytes (si se llega de arriba, se ejecutan una o dos)
     sea n = __y_bits(16 - __y_bits(posicion_codigo(c) + desfase, 15), 15)
     mientras (n > 0) {
@@ -10822,6 +10822,18 @@ funcion tb_expr(g, e, d) {
     // x·c (+ k) con x >= 0 y c en {3, 5, 9}: una prueba de cota fuera de la
     // cadena de dependencias y lea (sin imul)
     si (tb_lea_posible(g, op, izq, der)) { retornar tb_lea_mul(g, op, izq, der, d) }
+    // v + c con v un paso probado (no se desborda): lea r, [v + c]
+    si (op == 1 y es_arm64(c) == 0 y __cargar64(der) == 1 y __cargar64(der + 8) >= 0 y __cargar64(der + 8) < 128 y __cargar64(izq) == 2 y tb_paso_probado(g, __cargar64(izq + 8))) {
+        sea x = tb_operando(g, izq)
+        si (x >= 0 y __y_bits(x, 7) != 4) {
+            sea rex = 72
+            si (r >= 8) { rex = rex + 4 }
+            si (x >= 8) { rex = rex + 1 }
+            e3(c, rex, 141, 64 + __y_bits(r, 7) * 8 + __y_bits(x, 7))
+            e1(c, __cargar64(der + 8))
+            retornar 0
+        }
+    }
     // p - c sin desborde con p en un registro: lea r, [p - c]
     si (op == 2 y __cargar64(der) == 1 y __cargar64(der + 8) >= 0 y __cargar64(der + 8) < 128 y tb_acotado(g, izq)) {
         sea x = tb_operando(g, izq)
@@ -10879,6 +10891,8 @@ funcion tb_expr(g, e, d) {
         si (op == 2) { tb_rr(c, 41, r, s) }
         si (op == 3) { tb_imul(c, r, s) }
     }
+    // paso de un ciclo probado (0 <= x <= largo) + c chico: no se desborda
+    si (literal y op == 1 y __cargar64(der + 8) >= 0 y __cargar64(der + 8) < 1048576 y __cargar64(izq) == 2 y tb_paso_probado(g, __cargar64(izq + 8))) { retornar 0 }
     tb_jcc(c, 0, __cargar64(g + 24))                              // jo desborde
     retornar 0
 }
@@ -11509,6 +11523,7 @@ funcion tb_bloque_gen(g, v) {
     sea marca = vec_largo(nombres)
     sea i = 0
     mientras (i < vec_largo(v)) {
+        si (i > 0) { __guardar64(g + 456, vec_obtener(v, i - 1)) } sino { __guardar64(g + 456, 0) }
         tb_sentencia_gen(g, vec_obtener(v, i))
         // tras la guarda del cuerpo (que solo se reasigna al volver al ciclo)
         si (__cargar64(g + 104) != 0 y vec_obtener(v, i) == __cargar64(g + 104) y vec_largo(v) == 2 y __cargar64(vec_obtener(v, 1)) == 24) {
@@ -11591,6 +11606,10 @@ funcion tb_asignar(g, s) {
 funcion tbf_op_lista(g, op, x, der) {
     sea c = __cargar64(g)
     si (op == 4 o es_arm64(c) o __cargar64(der) != 32 o tb_es_flotante(g, str_concatenar("[]", __cargar64(der + 8))) == 0) { retornar 0 }
+    si (tbf_izado(g, der) >= 0) {
+        tbf_op(c, op, x, tbf_izado(g, der))
+        retornar 1
+    }
     sea nombre = __cargar64(der + 8)
     sea ri = tb_fuente(g, __cargar64(der + 16), 0)
     tb_marcar_sin_comprobar(g, nombre, __cargar64(der + 16))
@@ -11652,18 +11671,30 @@ funcion tb_sentencia_gen(g, s) {
         // copia directa de otra variable decimal con hogar xmm
         si (h >= 0 y __cargar64(e) == 2 y tbf_hogar(g, __cargar64(e + 8)) >= 0) { retornar tbf_copiar(c, h, tbf_hogar(g, __cargar64(e + 8))) }
         // x = A op B (sin leer x, A simple): directo en el hogar de x
-        si (h >= 0 y es_arm64(c) == 0 y __cargar64(e) == 3 y __cargar64(e + 8) >= 1 y __cargar64(e + 8) <= 3 y tb_usa(e, nombre) == 0 y tbf_simple(g, __cargar64(e + 16))) {
+        si (h >= 0 y es_arm64(c) == 0 y __cargar64(e) == 3 y __cargar64(e + 8) >= 1 y __cargar64(e + 8) <= 4 y tb_usa(e, nombre) == 0 y tbf_simple(g, __cargar64(e + 16))) {
             sea der = __cargar64(e + 24)
             sea op = __cargar64(e + 8)
             sea hd = 0 - 1
             si (__cargar64(der) == 2) { hd = tbf_hogar(g, __cargar64(der + 8)) }
             si (hd < 0 y tbf_simple(g, der) == 0) { tb_fexpr(g, der, 0) }       // B primero (no toca hogares)
+            sea rb = 0
+            si (hd >= 0) { rb = hd }
+            sea dividir_probar = op == 4 y tbf_cota(g, der) >= 0 y tbf_cota(g, __cargar64(e + 16)) >= 0
+            si (dividir_probar y (hd >= 0 o tbf_simple(g, der) == 0)) {
+                // / 0: error en la dinámica
+                tbf_comparar_cero(g, rb)
+                tb_jcc(c, 4, __cargar64(g + 24))
+            }
             tbf_cargar_simple(g, __cargar64(e + 16), h)
             si (hd >= 0) {
                 tbf_op(c, op, h, hd)
-            } sino si (tbf_op_lista(g, op, h, der)) {
+            } sino si (op != 4 y tbf_op_lista(g, op, h, der)) {
             } sino si (tbf_simple(g, der)) {
                 tbf_cargar_simple(g, der, 0)
+                si (dividir_probar) {
+                    tbf_comparar_cero(g, 0)
+                    tb_jcc(c, 4, __cargar64(g + 24))
+                }
                 tbf_op(c, op, h, 0)
             } sino {
                 tbf_op(c, op, h, 0)
@@ -11710,6 +11741,25 @@ funcion tb_sentencia_gen(g, s) {
         sea valor = __cargar64(s + 24)
         sea flotante = tb_es_flotante(g, str_concatenar("[]", nombre))
         sea inmediato = flotante == 0 y __cargar64(valor) == 1 y tb_cabe32(__cargar64(valor + 8))
+        // acumulador en un xmm
+        si (flotante y tbf_izado_li(g, nombre, __cargar64(s + 16)) >= 0) {
+            sea ra = tbf_izado_li(g, nombre, __cargar64(s + 16))
+            sea opv = __cargar64(valor + 8)
+            si (__cargar64(valor) == 3 y opv >= 1 y opv <= 4 y tbf_izado(g, __cargar64(valor + 16)) == ra) {
+                tb_fexpr(g, __cargar64(valor + 24), 0)
+                si (opv == 4 y tbf_cota(g, __cargar64(valor + 24)) >= 0 y tbf_cota(g, __cargar64(valor + 16)) >= 0) {
+                    tbf_comparar_cero(g, 0)
+                    tb_jcc(c, 4, __cargar64(g + 24))
+                }
+                tbf_op(c, opv, ra, 0)
+                tbf_exacto(g, valor, ra)
+            } sino {
+                tb_fexpr(g, valor, 0)
+                tbf_copiar(c, ra, 0)
+            }
+            si (tbf_hay_que_vigilar(g, valor)) { tbf_vigilar(g, ra) }
+            retornar 0
+        }
         // l[k] = l[k] + E: E primero y la suma con el operando en memoria
         si (flotante y es_arm64(c) == 0 y __cargar64(valor) == 3 y __cargar64(valor + 8) == 1 y __cargar64(__cargar64(valor + 16)) == 32 y str_igual(__cargar64(__cargar64(valor + 16) + 8), nombre) y tb_mismo_indice(__cargar64(__cargar64(valor + 16) + 16), __cargar64(s + 16)) y tb_llama_expr(__cargar64(valor + 24)) == 0) {
             tb_fexpr(g, __cargar64(valor + 24), 0)
@@ -11900,7 +11950,7 @@ funcion tb_sentencia_gen(g, s) {
                 retornar 0
             }
         }
-        si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s)) {
+        si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s) y tb_tope_chico(s) == 0) {
             tb_ciclo_doble(g, s, fin)
             definir_etiqueta(c, prueba)
             definir_etiqueta(c, cuerpo)
@@ -12658,8 +12708,16 @@ funcion tbf_constantes(g) {
     tbf_desde_r(c, 14, 0)
     tb_inmediato(c, 0, 4841369599423283200)
     tbf_desde_r(c, 15, 0)
-    si (__cargar64(g + 400) != 0) { tbf_cero(c, 12) }
+    tbf_cero(c, 12)            // sin juntar: xmm12 = 0 para las pruebas de cero
     retornar 0
+}
+
+// ucomisd x, 0.0
+funcion tbf_comparar_cero(g, x) {
+    sea c = __cargar64(g)
+    si (es_arm64(c) == 0 y __cargar64(g + 400) == 0 y __cargar64(g + 344) != 0) { retornar tbf_comparar(c, x, 12) }
+    tbf_cero(c, 13)
+    retornar tbf_comparar(c, x, 13)
 }
 
 // |xmm| >= 2^52 (o infinito): repetir con la dinámica. Sin llamadas, en
@@ -12890,6 +12948,167 @@ funcion tbf_prof_bloque(v) {
 
 // Hogar xmm (8–12) de una variable decimal, o -1. Solo en funciones sin
 // llamadas (las llamadas no guardan los xmm).
+// l[v] decimal sacado del ciclo (en un xmm): el registro o -1
+funcion tbf_izado(g, e) {
+    si (__cargar64(g + 448) == 0 o __cargar64(e) != 32) { retornar 0 - 1 }
+    retornar tbf_izado_li(g, __cargar64(e + 8), __cargar64(e + 16))
+}
+
+funcion tbf_izado_li(g, nombre, idx) {
+    sea v = __cargar64(g + 448)
+    si (v == 0 o __cargar64(idx) != 2) { retornar 0 - 1 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre) y str_igual(vec_obtener(v, i + 1), __cargar64(idx + 8))) { retornar vec_obtener(v, i + 2) }
+        i = i + 3
+    }
+    retornar 0 - 1
+}
+
+// Índices con que se usa la lista "nombre" en el bloque (nodos).
+funcion tb_indices_lista_expr(e, nombre, out) {
+    sea t = __cargar64(e)
+    si (t == 32) {
+        si (str_igual(__cargar64(e + 8), nombre)) { vec_agregar(out, __cargar64(e + 16)) }
+        retornar tb_indices_lista_expr(__cargar64(e + 16), nombre, out)
+    }
+    si (t == 3 o t == 10 o t == 11 o t == 12) {
+        tb_indices_lista_expr(__cargar64(e + 16), nombre, out)
+        retornar tb_indices_lista_expr(__cargar64(e + 24), nombre, out)
+    }
+    si (t == 13) { retornar tb_indices_lista_expr(__cargar64(e + 16), nombre, out) }
+    si (t == 4 o t == 40) { retornar tb_indices_lista_expr(__cargar64(e + 8), nombre, out) }
+    si (t == 2 y str_igual(__cargar64(e + 8), nombre)) { vec_agregar(out, 0) }      // la lista como valor
+    retornar 0
+}
+
+// Acumuladores: l[v] = … en un ciclo sencillo con v fijo, y l solo como
+// l[v] o l[x] con x = v + c (c >= 1) justo antes del ciclo y x que solo
+// sube (x != v siempre). Salen [l][v] en out.
+funcion tbf_acumuladores(g, cuerpo, x, ind, out) {
+    sea previa = __cargar64(g + 456)
+    sea base = 0
+    si (previa != 0 y ind != 0 y str_igual(ind, x) y (__cargar64(previa) == 20 o __cargar64(previa) == 21) y str_igual(__cargar64(previa + 8), x)) {
+        sea e = __cargar64(previa + 16)
+        si (__cargar64(e) == 3 y __cargar64(e + 8) == 1 y __cargar64(__cargar64(e + 16)) == 2 y __cargar64(__cargar64(e + 24)) == 1 y __cargar64(__cargar64(e + 24) + 8) >= 1) { base = __cargar64(__cargar64(e + 16) + 8) }
+    }
+    sea i = 0
+    mientras (i < vec_largo(cuerpo)) {
+        sea s = vec_obtener(cuerpo, i)
+        si (__cargar64(s) == 33 y __cargar64(__cargar64(s + 16)) == 2) {
+            sea nombre = __cargar64(s + 8)
+            sea v = __cargar64(__cargar64(s + 16) + 8)
+            sea ya = 0
+            sea k = 0
+            mientras (k < vec_largo(out)) {
+                si (str_igual(vec_obtener(out, k), nombre)) { ya = 1 }
+                k = k + 2
+            }
+            si (ya == 0 y str_igual(v, x) == 0 y tb_es_flotante(g, str_concatenar("[]", nombre)) y tb_es_lista_gen(g, v) == 0 y tb_es_flotante(g, v) == 0 y tb_escrituras(cuerpo, v) == 0) {
+                sea idx = vec_nuevo()
+                k = 0
+                mientras (k < vec_largo(cuerpo)) {
+                    sea s2 = vec_obtener(cuerpo, k)
+                    sea t2 = __cargar64(s2)
+                    si (t2 == 20 o t2 == 21) { tb_indices_lista_expr(__cargar64(s2 + 16), nombre, idx) }
+                    si (t2 == 33) {
+                        si (str_igual(__cargar64(s2 + 8), nombre)) { vec_agregar(idx, __cargar64(s2 + 16)) }
+                        tb_indices_lista_expr(__cargar64(s2 + 16), nombre, idx)
+                        tb_indices_lista_expr(__cargar64(s2 + 24), nombre, idx)
+                    }
+                    k = k + 1
+                }
+                sea bien = 1
+                k = 0
+                mientras (k < vec_largo(idx)) {
+                    sea n = vec_obtener(idx, k)
+                    si (n == 0 o __cargar64(n) != 2) { bien = 0 } sino {
+                        sea nv = __cargar64(n + 8)
+                        si (str_igual(nv, v) == 0 y (str_igual(nv, x) == 0 o base == 0 o str_igual(base, v) == 0)) { bien = 0 }
+                    }
+                    k = k + 1
+                }
+                si (bien) {
+                    sea nodo = tb_nodo(2, v, 0, 0)
+                    __guardar64(g + 280, 0)
+                    tb_marcar_sin_comprobar(g, nombre, nodo)
+                    si (__cargar64(g + 280) != 0) {
+                        vec_agregar(out, nombre)
+                        vec_agregar(out, v)
+                    }
+                    __guardar64(g + 280, 0)
+                }
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tbf_guardar_acumuladores(g, acum) {
+    sea c = __cargar64(g)
+    sea q = 0
+    mientras (q < vec_largo(acum)) {
+        sea nombre = vec_obtener(acum, q)
+        sea idx = tb_nodo(2, vec_obtener(acum, q + 1), 0, 0)
+        sea ri = tb_fuente(g, idx, 0)
+        tb_marcar_sin_comprobar(g, nombre, idx)
+        sea b = tb_datos_comprobados(g, nombre, ri, tb_trabajo(1))
+        tbf_elemento(c, 1, vec_obtener(acum, q + 2), b, ri)
+        q = q + 3
+    }
+    retornar 0
+}
+
+funcion tbf_izables_expr(g, e, x, cuerpo, out) {
+    sea t = __cargar64(e)
+    si (t == 32) {
+        sea idx = __cargar64(e + 16)
+        sea nombre = __cargar64(e + 8)
+        si (__cargar64(idx) == 2 y str_igual(__cargar64(idx + 8), x) == 0 y tb_es_flotante(g, str_concatenar("[]", nombre))) {
+            sea v = __cargar64(idx + 8)
+            sea ya = 0
+            sea k = 0
+            mientras (k < vec_largo(out)) {
+                si (str_igual(vec_obtener(out, k), nombre) y str_igual(vec_obtener(out, k + 1), v)) { ya = 1 }
+                k = k + 2
+            }
+            si (ya == 0 y tb_es_lista_gen(g, v) == 0 y tb_es_flotante(g, v) == 0 y tb_escrituras(cuerpo, v) == 0 y tb_escribe_lista(cuerpo, nombre) == 0) {
+                __guardar64(g + 280, 0)
+                tb_marcar_sin_comprobar(g, nombre, idx)
+                si (__cargar64(g + 280) != 0) {
+                    vec_agregar(out, nombre)
+                    vec_agregar(out, v)
+                }
+                __guardar64(g + 280, 0)
+            }
+        }
+        retornar tbf_izables_expr(g, idx, x, cuerpo, out)
+    }
+    si (t == 3 o t == 10 o t == 11 o t == 12) {
+        tbf_izables_expr(g, __cargar64(e + 16), x, cuerpo, out)
+        retornar tbf_izables_expr(g, __cargar64(e + 24), x, cuerpo, out)
+    }
+    si (t == 13) { retornar tbf_izables_expr(g, __cargar64(e + 16), x, cuerpo, out) }
+    si (t == 4 o t == 40) { retornar tbf_izables_expr(g, __cargar64(e + 8), x, cuerpo, out) }
+    retornar 0
+}
+
+funcion tbf_izables(g, v, x, cuerpo, out) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 20 o t == 21) { tbf_izables_expr(g, __cargar64(s + 16), x, cuerpo, out) }
+        si (t == 33) {
+            tbf_izables_expr(g, __cargar64(s + 16), x, cuerpo, out)
+            tbf_izables_expr(g, __cargar64(s + 24), x, cuerpo, out)
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
 funcion tbf_hogar(g, nombre) {
     sea v = __cargar64(g + 360)
     si (v == 0) { retornar 0 - 1 }
@@ -13138,6 +13357,7 @@ funcion tb_fexpr(g, e, d) {
         tb_inmediato(c, 0, __cargar64(e + 8))
         retornar tbf_desde_r(c, d, 0)
     }
+    si (t == 32 y tbf_izado(g, e) >= 0) { retornar tbf_copiar(c, d, tbf_izado(g, e)) }
     si (t == 2 y tb_es_flotante(g, __cargar64(e + 8))) {
         sea h = tbf_hogar(g, __cargar64(e + 8))
         si (h >= 0) { retornar tbf_copiar(c, d, h) }
@@ -13155,8 +13375,7 @@ funcion tb_fexpr(g, e, d) {
         // raíz de una variable en un xmm: directo (sin copiarla antes)
         sea hv = tbf_hogar(g, __cargar64(__cargar64(e + 8) + 8))
         si (tbf_no_negativo_en(g, __cargar64(e + 8), 0) == 0) {
-            tbf_cero(c, 13)
-            tbf_comparar(c, hv, 13)
+            tbf_comparar_cero(g, hv)
             tb_jcc(c, 2, __cargar64(g + 24))
         }
         retornar tbf_raiz_de(c, d, hv)
@@ -13165,8 +13384,7 @@ funcion tb_fexpr(g, e, d) {
         tb_fexpr(g, __cargar64(e + 8), d)
         // raíz de un negativo: error en la dinámica
         si (tbf_no_negativo_en(g, __cargar64(e + 8), 0) == 0) {
-            tbf_cero(c, 13)
-            tbf_comparar(c, d, 13)
+            tbf_comparar_cero(g, d)
             si (es_arm64(c)) { tb_jcc(c, 12, __cargar64(g + 24)) } sino { tb_jcc(c, 2, __cargar64(g + 24)) }   // < 0 (o NaN)
         }
         retornar tbf_raiz(c, d)
@@ -13184,11 +13402,21 @@ funcion tb_fexpr(g, e, d) {
             tbf_op(c, 1, d, d)
             retornar tbf_exacto(g, e, d)
         }
+        // a op B (conmutativa) con a en un xmm y B con cuentas: B en d, luego op d, a
+        si ((op == 1 o op == 3) y es_arm64(c) == 0 y __cargar64(__cargar64(e + 16)) == 2 y tbf_simple(g, __cargar64(e + 24)) == 0 y tbf_hogar(g, __cargar64(__cargar64(e + 16) + 8)) >= 0) {
+            tb_fexpr(g, __cargar64(e + 24), d)
+            tbf_op(c, op, d, tbf_hogar(g, __cargar64(__cargar64(e + 16) + 8)))
+            retornar tbf_exacto(g, e, d)
+        }
         tb_fexpr(g, __cargar64(e + 16), d)
         sea der = __cargar64(e + 24)
         sea fuente = d + 1
         si (op != 4 y __cargar64(der) == 2 y tbf_hogar(g, __cargar64(der + 8)) >= 0) {
             tbf_op(c, op, d, tbf_hogar(g, __cargar64(der + 8)))
+            retornar tbf_exacto(g, e, d)
+        }
+        si (op != 4 y tbf_izado(g, der) >= 0) {
+            tbf_op(c, op, d, tbf_izado(g, der))
             retornar tbf_exacto(g, e, d)
         }
         si (op != 4 y es_arm64(c) == 0 y __cargar64(der) == 32 y tb_es_flotante(g, str_concatenar("[]", __cargar64(der + 8)))) {
@@ -13216,10 +13444,9 @@ funcion tb_fexpr(g, e, d) {
             retornar tbf_exacto(g, e, d)
         }
         tb_fexpr(g, der, d + 1)
-        si (op == 4 y tb_positivo(g, der) == 0) {
-            // / 0: error en la dinámica
-            tbf_cero(c, 13)
-            tbf_comparar(c, d + 1, 13)
+        si (op == 4 y tb_positivo(g, der) == 0 y tbf_cota(g, der) >= 0 y tbf_cota(g, __cargar64(e + 16)) >= 0) {
+            // / 0: error en la dinámica (solo entre enteros: con un decimal, ±inf o nan)
+            tbf_comparar_cero(g, d + 1)
             tb_jcc(c, 4, __cargar64(g + 24))
         }
         tbf_op(c, op, d, d + 1)
@@ -13564,6 +13791,30 @@ funcion tb_fl_sencilla(g, e) {
     retornar 0
 }
 
+// Ciclo de afuera de un nido: cuentas enteras sencillas y ciclos
+// mientras sencillos (sin llamadas ni nada que use rdx/r8–r11).
+funcion tb_nido_sencillo(g, v) {
+    sea hay = 0
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 23) {
+            sea cnd = __cargar64(s + 8)
+            si (__cargar64(cnd) != 10) { retornar 0 }
+            sea a = __cargar64(__cargar64(cnd + 16))
+            sea b = __cargar64(__cargar64(cnd + 24))
+            si ((a != 1 y a != 2) o (b != 1 y b != 2)) { retornar 0 }
+            si (tb_ciclo_sencillo(g, __cargar64(s + 16)) == 0) { retornar 0 }
+            hay = 1
+        } sino si (t == 20 o t == 21) {
+            si (tb_es_flotante(g, __cargar64(s + 8)) o tb_fl_sencilla(g, __cargar64(s + 16)) == 0) { retornar 0 }
+        } sino { retornar 0 }
+        i = i + 1
+    }
+    retornar hay
+}
+
 funcion tb_ciclo_sencillo(g, v) {
     sea i = 0
     mientras (i < vec_largo(v)) {
@@ -13615,6 +13866,130 @@ funcion tb_indice_probado(g, v, l) {
     retornar 0
 }
 
+// ¿La sentencia de justo antes (g + 456) deja x >= 0?
+funcion tb_recien_no_negativo(g, x) {
+    sea previa = __cargar64(g + 456)
+    si (previa == 0 o (__cargar64(previa) != 20 y __cargar64(previa) != 21) o str_igual(__cargar64(previa + 8), x) == 0) { retornar 0 }
+    sea e = __cargar64(previa + 16)
+    si (__cargar64(e) == 1) { retornar __cargar64(e + 8) >= 0 }
+    si (__cargar64(e) == 3 y __cargar64(e + 8) == 1 y __cargar64(__cargar64(e + 16)) == 2 y __cargar64(__cargar64(e + 24)) == 1 y __cargar64(__cargar64(e + 24) + 8) >= 0 y __cargar64(__cargar64(e + 24) + 8) < 1048576) {
+        retornar tb_paso_probado(g, __cargar64(__cargar64(e + 16) + 8))
+    }
+    retornar 0
+}
+
+// Sin llamadas, las listas que recibe la función no cambian de largo: los
+// largos que piden sus ciclos con tope fijo (mientras (v < K) con l[v]) se
+// prueban una vez al entrar (si no alcanzan, todo va con la dinámica, antes
+// de hacer nada) y los ciclos ya no los vuelven a probar.
+funcion tb_probar_largos_entrada(g, p, v, cuerpo) {
+    sea pedidos = vec_nuevo()
+    tb_largos_pedidos(g, p, v, cuerpo, pedidos)
+    si (vec_largo(pedidos) == 0) { retornar 0 }
+    sea c = __cargar64(g)
+    si (__cargar64(g + 424) == 0) { __guardar64(g + 424, vec_nuevo()) }
+    sea i = 0
+    mientras (i < vec_largo(pedidos)) {
+        sea h = tb_trabajo(2)
+        tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(pedidos, i))))
+        tb_carga_base(c, h, h, 0)
+        tb_op_inm(c, 7, h, vec_obtener(pedidos, i + 1))
+        tb_jcc(c, 12, __cargar64(g + 24))                            // jl: con la dinámica
+        vec_agregar(__cargar64(g + 424), vec_obtener(pedidos, i))
+        vec_agregar(__cargar64(g + 424), vec_obtener(pedidos, i + 1))
+        i = i + 2
+    }
+    retornar 0
+}
+
+funcion tb_largos_pedidos(g, p, v, cuerpo, pedidos) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si (t == 22) {
+            tb_largos_pedidos(g, p, __cargar64(s + 16), cuerpo, pedidos)
+            si (__cargar64(s + 24) != 0) { tb_largos_pedidos(g, p, __cargar64(s + 24), cuerpo, pedidos) }
+        }
+        si (t == 23) {
+            sea cond = __cargar64(s + 8)
+            si (__cargar64(cond) == 10 y (__cargar64(cond + 8) == 12 o __cargar64(cond + 8) == 14) y __cargar64(__cargar64(cond + 16)) == 2 y __cargar64(__cargar64(cond + 24)) == 1) {
+                sea k = __cargar64(__cargar64(cond + 24) + 8)
+                si (__cargar64(cond + 8) == 14) { k = k + 1 }
+                sea ls = vec_nuevo()
+                tb_listas_con_indice(__cargar64(s + 16), __cargar64(__cargar64(cond + 16) + 8), ls)
+                sea j = 0
+                mientras (j < vec_largo(ls) y k >= 0 y k < 1048576) {
+                    sea l = vec_obtener(ls, j)
+                    si (tb_es_param_lista(p, l) y tb_escrituras(cuerpo, l) == 0) {
+                        sea ya = 0
+                        sea q = 0
+                        mientras (q < vec_largo(pedidos)) {
+                            si (str_igual(vec_obtener(pedidos, q), l)) {
+                                ya = 1
+                                si (vec_obtener(pedidos, q + 1) < k) { vec_fijar(pedidos, q + 1, k) }
+                            }
+                            q = q + 2
+                        }
+                        si (ya == 0) {
+                            vec_agregar(pedidos, l)
+                            vec_agregar(pedidos, k)
+                        }
+                    }
+                    j = j + 1
+                }
+            }
+            tb_largos_pedidos(g, p, __cargar64(s + 16), cuerpo, pedidos)
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Valor entero sabido al generar (literal, o variable de un ciclo
+// desenrollado más + literal), o -1.
+funcion tb_valor_sabido(g, e) {
+    si (__cargar64(e) == 1) {
+        si (__cargar64(e + 8) >= 0 y __cargar64(e + 8) < 1048576) { retornar __cargar64(e + 8) }
+        retornar 0 - 1
+    }
+    si (__cargar64(e) == 2 y __cargar64(g + 464) != 0) {
+        sea v = __cargar64(g + 464)
+        sea i = vec_largo(v) - 2
+        mientras (i >= 0) {
+            si (str_igual(vec_obtener(v, i), __cargar64(e + 8))) { retornar vec_obtener(v, i + 1) }
+            i = i - 2
+        }
+        retornar 0 - 1
+    }
+    si (__cargar64(e) == 3 y __cargar64(e + 8) == 1) {
+        sea a = tb_valor_sabido(g, __cargar64(e + 16))
+        sea b = tb_valor_sabido(g, __cargar64(e + 24))
+        si (a >= 0 y b >= 0) { retornar a + b }
+    }
+    retornar 0 - 1
+}
+
+// mientras (x < N) con x = K justo antes (K sabido), "x = x + 1" al final
+// y un cuerpo sin saltos ni llamadas: cuántas vueltas da (o -1).
+funcion tb_vueltas_fijas(g, s, x, ind, simple) {
+    si (simple == 0 o ind == 0 o str_igual(ind, x) == 0 o es_arm64(__cargar64(g)) o __cargar64(g + 400) != 0) { retornar 0 - 1 }
+    sea cond = __cargar64(s + 8)
+    sea der = __cargar64(cond + 24)
+    si (__cargar64(der) != 1) { retornar 0 - 1 }
+    sea n = __cargar64(der + 8)
+    si (__cargar64(cond + 8) == 14) { n = n + 1 }
+    sea cuerpo = __cargar64(s + 16)
+    si (vec_largo(cuerpo) == 0 o tb_es_mas_uno(vec_obtener(cuerpo, vec_largo(cuerpo) - 1), x) == 0) { retornar 0 - 1 }
+    sea previa = __cargar64(g + 456)
+    si (previa == 0 o (__cargar64(previa) != 20 y __cargar64(previa) != 21) o str_igual(__cargar64(previa + 8), x) == 0) { retornar 0 - 1 }
+    sea k = tb_valor_sabido(g, __cargar64(previa + 16))
+    si (k < 0) { retornar 0 - 1 }
+    si (n - k > 8) { retornar 0 - 1 }
+    si (n <= k) { retornar 0 }
+    retornar n - k
+}
+
 funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     sea c = __cargar64(g)
     sea cond = __cargar64(s + 8)
@@ -13624,10 +13999,12 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     sea ult = vec_obtener(__cargar64(s + 16), vec_largo(__cargar64(s + 16)) - 1)
     sea paso = __cargar64(__cargar64(ult + 16) + 24)
     sea normal = nueva_etiqueta(c)
-    // x >= 0
-    sea rx = tb_fuente(g, __cargar64(cond + 16), 0)
-    tb_op_inm(c, 7, rx, 0)
-    tb_jcc(c, 12, normal)
+    // x >= 0 (salvo si justo antes se le dio k >= 0 o v + k con v un paso probado)
+    si (tb_recien_no_negativo(g, x) == 0) {
+        sea rx = tb_fuente(g, __cargar64(cond + 16), 0)
+        tb_op_inm(c, 7, rx, 0)
+        tb_jcc(c, 12, normal)
+    }
     // 0 <= S < 2^31
     si (__cargar64(paso) == 2) {
         sea rs = tb_fuente(g, paso, 0)
@@ -13638,7 +14015,7 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     }
     // E < largo (<=) o E <= largo (<) de cada lista (salvo si un ciclo de
     // afuera ya probó un largo suficiente: adentro los largos no cambian)
-    sea re = tb_fuente(g, der, 1)
+    sea re = 0 - 1
     sea minimo = 0 - 1
     si (__cargar64(der) == 1) {
         minimo = __cargar64(der + 8)
@@ -13650,6 +14027,7 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     mientras (j < vec_largo(listas)) {
         si (minimo < 0 o tb_largo_probado(g, vec_obtener(listas, j), minimo) == 0) {
             sea h = tb_trabajo(2)
+            si (re < 0) { re = tb_fuente(g, der, 1) }
             tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(listas, j))))
             tb_carga_base(c, h, h, 0)
             tb_rr(c, 57, re, h)                                        // cmp E, largo
@@ -13720,29 +14098,36 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     // libres (rdx, r8–r11): ahí solo hay índices y cuentas decimales.
     sea regs_viejo = __cargar64(g + 392)
     sea regs = 0
-    si (regs_viejo == 0 y tb_ciclo_sencillo(g, __cargar64(s + 16))) {
-        regs = vec_nuevo()
+    sea sencillo = tb_ciclo_sencillo(g, __cargar64(s + 16))
+    // un nido (ciclo de afuera con solo cuentas enteras y ciclos sencillos):
+    // los datos se cargan una vez afuera; el de adentro solo agrega rsi/rdi
+    sea nido = sencillo == 0 y regs_viejo == 0 y tb_nido_sencillo(g, __cargar64(s + 16))
+    si ((regs_viejo == 0 y (sencillo o nido)) o (regs_viejo != 0 y sencillo)) {
         sea libres = vec_nuevo()
-        vec_agregar(libres, 2)
-        vec_agregar(libres, 8)
-        vec_agregar(libres, 9)
-        vec_agregar(libres, 10)
-        vec_agregar(libres, 11)
+        si (regs_viejo == 0) {
+            regs = vec_nuevo()
+            vec_agregar(libres, 2)
+            vec_agregar(libres, 8)
+            vec_agregar(libres, 9)
+            vec_agregar(libres, 10)
+            vec_agregar(libres, 11)
+        } sino { regs = tb_copiar_vec(regs_viejo) }
         // si caben todas, también rdi y rsi (sin listas en la memoria del
         // marco, nada usa esos registros de paso en un ciclo sencillo)
         sea cuantas = 0
         sea q0 = 0
         mientras (q0 < vec_largo(todas)) {
-            si (__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), vec_obtener(todas, q0)) == 0) { cuantas = cuantas + 1 }
+            si ((__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), vec_obtener(todas, q0)) == 0) y tb_en_registro(regs, vec_obtener(todas, q0)) == 0) { cuantas = cuantas + 1 }
             q0 = q0 + 1
         }
-        si (cuantas > 5 y cuantas <= 7) {
+        si (sencillo y ((regs_viejo == 0 y cuantas > 5 y cuantas <= 7) o (regs_viejo != 0 y cuantas <= 2))) {
             vec_agregar(libres, 7)
             vec_agregar(libres, 6)
         }
         // por cantidad de accesos
         sea quedan = tb_copiar_vec(todas)
-        mientras (vec_largo(regs) < 2 * vec_largo(libres) y vec_largo(quedan) > 0) {
+        sea usados = 0
+        mientras (usados < vec_largo(libres) y vec_largo(quedan) > 0) {
             sea mejor = 0 - 1
             sea mk = 0 - 1
             sea q = 0
@@ -13757,8 +14142,9 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
             si (mk < 0) { quedan = vec_nuevo() } sino {
                 sea nombre = vec_obtener(quedan, mk)
                 vec_fijar(quedan, mk, " ")
-                si (__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), nombre) == 0) {
-                    sea r = vec_obtener(libres, vec_largo(regs) / 2)
+                si ((__cargar64(g + 168) == 0 o str_igual(__cargar64(g + 168), nombre) == 0) y tb_en_registro(regs, nombre) == 0) {
+                    sea r = vec_obtener(libres, usados)
+                    usados = usados + 1
                     si (cache_viejo != 0 y tb_declarada(cache_viejo, nombre)) {
                         // el ciclo de afuera ya dejó los datos en su casilla
                         tb_memoria(c, 139, r, tb_lista_desp(g, __cargar64(g + 376) + 2 + tb_lista_slot(g, nombre)))
@@ -13772,6 +14158,49 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
             }
         }
         __guardar64(g + 392, regs)
+    }
+    sea iz_viejo = __cargar64(g + 448)
+    sea acum = vec_nuevo()
+    sea falla_vieja = __cargar64(g + 24)
+    sea div_vieja = __cargar64(g + 32)
+    sea falla = 0
+    si (sencillo) {
+        // l[v] decimales que el ciclo no cambia (o que solo acumula): a los
+        // xmm libres, una vez
+        si (es_arm64(c) == 0 y __cargar64(g + 360) != 0 y __cargar64(g + 448) == 0) {
+            sea libre = __cargar64(g + 384) + vec_largo(__cargar64(g + 360))
+            sea cands = vec_nuevo()
+            tbf_acumuladores(g, __cargar64(s + 16), x, ind, cands)
+            sea nac = vec_largo(cands)
+            tbf_izables(g, __cargar64(s + 16), x, __cargar64(s + 16), cands)
+            sea iz = vec_nuevo()
+            sea q = 0
+            mientras (q < vec_largo(cands) y libre <= 11) {
+                sea nombre = vec_obtener(cands, q)
+                sea idx = tb_nodo(2, vec_obtener(cands, q + 1), 0, 0)
+                sea ri = tb_fuente(g, idx, 0)
+                tb_marcar_sin_comprobar(g, nombre, idx)
+                sea b = tb_datos_comprobados(g, nombre, ri, tb_trabajo(1))
+                tbf_elemento(c, 0, libre, b, ri)
+                vec_agregar(iz, nombre)
+                vec_agregar(iz, vec_obtener(cands, q + 1))
+                vec_agregar(iz, libre)
+                si (q < nac) {
+                    vec_agregar(acum, nombre)
+                    vec_agregar(acum, vec_obtener(cands, q + 1))
+                    vec_agregar(acum, libre)
+                }
+                libre = libre + 1
+                q = q + 2
+            }
+            si (vec_largo(iz) > 0) { __guardar64(g + 448, iz) }
+            si (vec_largo(acum) > 0) {
+                // si algo falla adentro, primero se guardan los acumuladores
+                falla = nueva_etiqueta(c)
+                __guardar64(g + 24, falla)
+                __guardar64(g + 32, falla)
+            }
+        }
     }
     si (__cargar64(g + 376) != 0) {
         j = 0
@@ -13805,7 +14234,22 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         vec_agregar(__cargar64(g + 272), vec_obtener(fijos, j + 1))
         j = j + 2
     }
-    si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s)) {
+    sea vueltas = tb_vueltas_fijas(g, s, x, ind, sencillo o nido)
+    si (vueltas >= 0) {
+        // pocas vueltas sabidas: el cuerpo una vez por vuelta, sin saltos
+        sea inicio = __cargar64(__cargar64(g + 456) + 16)
+        sea k0 = tb_valor_sabido(g, inicio)
+        si (__cargar64(g + 464) == 0) { __guardar64(g + 464, vec_nuevo()) }
+        sea kk = 0
+        mientras (kk < vueltas) {
+            vec_agregar(__cargar64(g + 464), x)
+            vec_agregar(__cargar64(g + 464), k0 + kk)
+            tb_cuerpo_ciclo(g, __cargar64(s + 16))
+            vec_quitar_ultimo(__cargar64(g + 464))
+            vec_quitar_ultimo(__cargar64(g + 464))
+            kk = kk + 1
+        }
+    } sino si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s) y tb_tope_chico(s) == 0) {
         tb_ciclo_doble(g, s, fin)
     } sino {
         sea cuerpo2 = nueva_etiqueta(c)
@@ -13824,6 +14268,18 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         j = j + 2
     }
     __guardar64(g + 368, cache_viejo)
+    si (falla != 0) {
+        __guardar64(g + 24, falla_vieja)
+        __guardar64(g + 32, div_vieja)
+        sea sobre = nueva_etiqueta(c)
+        tbf_guardar_acumuladores(g, acum)
+        op_saltar(c, fin)
+        definir_etiqueta(c, falla)
+        tbf_guardar_acumuladores(g, acum)
+        op_saltar(c, falla_vieja)
+        definir_etiqueta(c, sobre)
+    }
+    __guardar64(g + 448, iz_viejo)
     __guardar64(g + 392, regs_viejo)
     mientras (vec_largo(__cargar64(g + 424)) > pruebas_antes) { vec_quitar_ultimo(__cargar64(g + 424)) }
     op_saltar(c, fin)
@@ -13837,6 +14293,13 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     tb_cond(g, cond, cuerpo, 1)
     definir_etiqueta(c, fin)
     retornar 0
+}
+
+// mientras (v < N) con N literal chico: pocas vueltas, desenrollar
+// solo agrega saltos difíciles de predecir
+funcion tb_tope_chico(s) {
+    sea der = __cargar64(__cargar64(s + 8) + 24)
+    retornar __cargar64(der) == 1 y __cargar64(der + 8) <= 16
 }
 
 funcion tb_doble_posible(s) {
@@ -14731,8 +15194,8 @@ funcion tb_puros(c, e) {
         }
         k = k + 1
     }
-    sea g = mem_reservar(448)
-    mem_llenar(g, 0, 448)
+    sea g = mem_reservar(472)
+    mem_llenar(g, 0, 472)
     __guardar64(g, c)
     __guardar64(g + 336, fl)
     __guardar64(g + 408, 1)
@@ -14957,8 +15420,8 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
 
 // Cuerpo crudo de una función turbo en "etiqueta" (puro: ver tb_puros).
 funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro) {
-    sea g = mem_reservar(448)
-    mem_llenar(g, 0, 448)
+    sea g = mem_reservar(472)
+    mem_llenar(g, 0, 472)
     __guardar64(g, c)
     // modo puro: entradas decimales de verdad (sin enteros): lo de "puros"
     // nunca es entero en la dinámica y sus cuentas no se vigilan
@@ -15174,6 +15637,7 @@ funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro
     }
     comprobar_pila(c)
     tbf_constantes(g)
+    si (cola == 0 y es_arm64(c) == 0 y tb_bloque_llama(cuerpo) == 0) { tb_probar_largos_entrada(g, p, cuerpo, cuerpo) }
     si (cola) {
         // acumulador (después de los parámetros) y comienzo del ciclo
         vec_agregar(__cargar64(g + 8), "  acumulador")
