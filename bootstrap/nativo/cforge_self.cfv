@@ -13946,6 +13946,50 @@ funcion tb_largos_pedidos(g, p, v, cuerpo, pedidos) {
     retornar 0
 }
 
+// Valor entero sabido al generar (literal, o variable de un ciclo
+// desenrollado más + literal), o -1.
+funcion tb_valor_sabido(g, e) {
+    si (__cargar64(e) == 1) {
+        si (__cargar64(e + 8) >= 0 y __cargar64(e + 8) < 1048576) { retornar __cargar64(e + 8) }
+        retornar 0 - 1
+    }
+    si (__cargar64(e) == 2 y __cargar64(g + 464) != 0) {
+        sea v = __cargar64(g + 464)
+        sea i = vec_largo(v) - 2
+        mientras (i >= 0) {
+            si (str_igual(vec_obtener(v, i), __cargar64(e + 8))) { retornar vec_obtener(v, i + 1) }
+            i = i - 2
+        }
+        retornar 0 - 1
+    }
+    si (__cargar64(e) == 3 y __cargar64(e + 8) == 1) {
+        sea a = tb_valor_sabido(g, __cargar64(e + 16))
+        sea b = tb_valor_sabido(g, __cargar64(e + 24))
+        si (a >= 0 y b >= 0) { retornar a + b }
+    }
+    retornar 0 - 1
+}
+
+// mientras (x < N) con x = K justo antes (K sabido), "x = x + 1" al final
+// y un cuerpo sin saltos ni llamadas: cuántas vueltas da (o -1).
+funcion tb_vueltas_fijas(g, s, x, ind, simple) {
+    si (simple == 0 o ind == 0 o str_igual(ind, x) == 0 o es_arm64(__cargar64(g)) o __cargar64(g + 400) != 0) { retornar 0 - 1 }
+    sea cond = __cargar64(s + 8)
+    sea der = __cargar64(cond + 24)
+    si (__cargar64(der) != 1) { retornar 0 - 1 }
+    sea n = __cargar64(der + 8)
+    si (__cargar64(cond + 8) == 14) { n = n + 1 }
+    sea cuerpo = __cargar64(s + 16)
+    si (vec_largo(cuerpo) == 0 o tb_es_mas_uno(vec_obtener(cuerpo, vec_largo(cuerpo) - 1), x) == 0) { retornar 0 - 1 }
+    sea previa = __cargar64(g + 456)
+    si (previa == 0 o (__cargar64(previa) != 20 y __cargar64(previa) != 21) o str_igual(__cargar64(previa + 8), x) == 0) { retornar 0 - 1 }
+    sea k = tb_valor_sabido(g, __cargar64(previa + 16))
+    si (k < 0) { retornar 0 - 1 }
+    si (n - k > 8) { retornar 0 - 1 }
+    si (n <= k) { retornar 0 }
+    retornar n - k
+}
+
 funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
     sea c = __cargar64(g)
     sea cond = __cargar64(s + 8)
@@ -14190,7 +14234,22 @@ funcion tb_ciclo_probado(g, s, listas, prueba, fin, cuerpo, ind) {
         vec_agregar(__cargar64(g + 272), vec_obtener(fijos, j + 1))
         j = j + 2
     }
-    si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s) y tb_tope_chico(s) == 0) {
+    sea vueltas = tb_vueltas_fijas(g, s, x, ind, sencillo o nido)
+    si (vueltas >= 0) {
+        // pocas vueltas sabidas: el cuerpo una vez por vuelta, sin saltos
+        sea inicio = __cargar64(__cargar64(g + 456) + 16)
+        sea k0 = tb_valor_sabido(g, inicio)
+        si (__cargar64(g + 464) == 0) { __guardar64(g + 464, vec_nuevo()) }
+        sea kk = 0
+        mientras (kk < vueltas) {
+            vec_agregar(__cargar64(g + 464), x)
+            vec_agregar(__cargar64(g + 464), k0 + kk)
+            tb_cuerpo_ciclo(g, __cargar64(s + 16))
+            vec_quitar_ultimo(__cargar64(g + 464))
+            vec_quitar_ultimo(__cargar64(g + 464))
+            kk = kk + 1
+        }
+    } sino si (ind != 0 y tb_desenrollable(__cargar64(s + 16), ind) y tb_doble_posible(s) y tb_tope_chico(s) == 0) {
         tb_ciclo_doble(g, s, fin)
     } sino {
         sea cuerpo2 = nueva_etiqueta(c)
@@ -15135,8 +15194,8 @@ funcion tb_puros(c, e) {
         }
         k = k + 1
     }
-    sea g = mem_reservar(464)
-    mem_llenar(g, 0, 464)
+    sea g = mem_reservar(472)
+    mem_llenar(g, 0, 472)
     __guardar64(g, c)
     __guardar64(g + 336, fl)
     __guardar64(g + 408, 1)
@@ -15361,8 +15420,8 @@ funcion tb_emitir_turbo(c, e, normal, dinamica, inicio) {
 
 // Cuerpo crudo de una función turbo en "etiqueta" (puro: ver tb_puros).
 funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro) {
-    sea g = mem_reservar(464)
-    mem_llenar(g, 0, 464)
+    sea g = mem_reservar(472)
+    mem_llenar(g, 0, 472)
     __guardar64(g, c)
     // modo puro: entradas decimales de verdad (sin enteros): lo de "puros"
     // nunca es entero en la dinámica y sus cuentas no se vigilan
