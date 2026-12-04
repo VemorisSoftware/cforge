@@ -13882,18 +13882,27 @@ funcion tb_recien_no_negativo(g, x) {
 // largos que piden sus ciclos con tope fijo (mientras (v < K) con l[v]) se
 // prueban una vez al entrar (si no alcanzan, todo va con la dinámica, antes
 // de hacer nada) y los ciclos ya no los vuelven a probar.
-funcion tb_probar_largos_entrada(g, p, v, cuerpo) {
+funcion tb_probar_largos_entrada(g, p, cuerpo, params) {
     sea pedidos = vec_nuevo()
-    tb_largos_pedidos(g, p, v, cuerpo, pedidos)
+    tb_largos_pedidos(g, p, cuerpo, cuerpo, pedidos)
     si (vec_largo(pedidos) == 0) { retornar 0 }
     sea c = __cargar64(g)
     si (__cargar64(g + 424) == 0) { __guardar64(g + 424, vec_nuevo()) }
     sea i = 0
     mientras (i < vec_largo(pedidos)) {
+        // el parámetro sigue en su registro: cmp qword [r], K
+        sea pi = 0 - 1
+        sea q = 0
+        mientras (q < vec_largo(params) y q < 6) {
+            si (str_igual(vec_obtener(params, q), vec_obtener(pedidos, i))) { pi = q }
+            q = q + 1
+        }
         sea h = tb_trabajo(2)
-        tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(pedidos, i))))
-        tb_carga_base(c, h, h, 0)
-        tb_op_inm(c, 7, h, vec_obtener(pedidos, i + 1))
+        si (pi >= 0) { h = tb_argumento(pi) } sino { tb_memoria(c, 139, h, tb_lista_desp(g, tb_lista_slot(g, vec_obtener(pedidos, i)))) }
+        sea rx = 72
+        si (h >= 8) { rx = 73 }
+        e3(c, rx, 129, 56 + __y_bits(h, 7))                           // cmp qword [h], imm32
+        e32(c, vec_obtener(pedidos, i + 1))
         tb_jcc(c, 12, __cargar64(g + 24))                            // jl: con la dinámica
         vec_agregar(__cargar64(g + 424), vec_obtener(pedidos, i))
         vec_agregar(__cargar64(g + 424), vec_obtener(pedidos, i + 1))
@@ -15637,7 +15646,7 @@ funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro
     }
     comprobar_pila(c)
     tbf_constantes(g)
-    si (cola == 0 y es_arm64(c) == 0 y tb_bloque_llama(cuerpo) == 0) { tb_probar_largos_entrada(g, p, cuerpo, cuerpo) }
+    si (cola == 0 y es_arm64(c) == 0 y tb_bloque_llama(cuerpo) == 0) { tb_probar_largos_entrada(g, p, cuerpo, params) }
     si (cola) {
         // acumulador (después de los parámetros) y comienzo del ciclo
         vec_agregar(__cargar64(g + 8), "  acumulador")
