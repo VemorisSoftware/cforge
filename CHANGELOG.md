@@ -2,6 +2,25 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.3.0 — 2026-12-05
+
+Registro de paquetes.
+
+- **`cforge publish`**: registra el paquete del proyecto en el registro
+  (`CFORGE_REGISTRO`). Lee `[paquete] nombre`, `repo` y `descripcion` de
+  `cforge.toml` (o el remoto `origin` de GitHub). Las versiones no se suben:
+  son los tags del repositorio.
+- **`cforge install nombre[@versión]`** (y `cforge add nombre`): resuelve el
+  nombre en el registro a `usuario/repo@tag` y lo agrega con su candado
+  (commit + sha256), como cualquier dependencia de GitHub.
+- **Servidor del registro escrito en C-Forge** (`herramientas/registro/registro.cfv`):
+  `GET /api/paquetes`, `/api/paquetes/<nombre>`, `/api/resolver/<nombre>` y
+  `POST /api/publicar` (token opcional). Lee los tags con `git ls-remote`;
+  probado contra GitHub real. Falta alojarlo en línea.
+- Prueba de punta a punta en `make release-check` (`tests/paquetes/registro.sh`).
+- Cifras honestas: la biblioteca estándar tiene 485 módulos que compilan;
+  360 tienen prueba automática y 125 todavía no. La web decía 42.
+
 ## 6.2.0 — 2026-12-05
 
 Recolector con generaciones: sin tirones.

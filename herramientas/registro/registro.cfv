@@ -1,0 +1,234 @@
+// herramientas/registro/registro.cfv — registro de paquetes de C-Forge.
+//
+// Un índice nombre → repositorio de GitHub. Las versiones no se guardan:
+// se leen en cada consulta de los tags del repositorio (git ls-remote), así
+// que publicar una versión nueva es solo crear un tag en GitHub.
+//
+//   cforge herramientas/registro/registro.cfv
+//
+// Variables de entorno:
+//   REGISTRO_PUERTO   puerto (por defecto 8090)
+//   REGISTRO_DATOS    archivo del índice (por defecto registro.json)
+//   REGISTRO_TOKEN    si está, POST /api/publicar exige "Authorization: Bearer <token>"
+//   REGISTRO_MAX      atender N solicitudes y terminar (pruebas)
+//   CFORGE_GIT_BASE   base de los repositorios (por defecto https://github.com/)
+//
+// API:
+//   GET  /api/paquetes              lista [{nombre, repo, descripcion}]
+//   GET  /api/paquetes/<nombre>     {nombre, repo, descripcion, versiones, ultima}
+//   GET  /api/resolver/<nombre>     texto "usuario/repo@tag" (la última versión)
+//   GET  /api/resolver/<nombre>?version=1.2.0   ese tag (1.2.0 o v1.2.0)
+//   POST /api/publicar              {"nombre", "repo", "descripcion"}
+
+importar "json"
+importar "sistema"
+
+funcion entorno(nombre, defecto) {
+    sea v = variable_entorno(nombre)
+    si (v == nulo o v == "") { retornar defecto }
+    retornar v
+}
+
+sea PUERTO = a_numero(entorno("REGISTRO_PUERTO", "8090"))
+sea DATOS = entorno("REGISTRO_DATOS", "registro.json")
+sea TOKEN = entorno("REGISTRO_TOKEN", "")
+sea MAXIMO = a_numero(entorno("REGISTRO_MAX", "0"))
+sea BASE = entorno("CFORGE_GIT_BASE", "https://github.com/")
+
+// ── Validación (los nombres van a una línea de comandos: solo caracteres seguros)
+
+funcion caracter_ok(c, con_mayusculas) {
+    si (c >= 97 y c <= 122) { retornar verdadero }               // a-z
+    si (c >= 48 y c <= 57) { retornar verdadero }                // 0-9
+    si (c == 45 o c == 95) { retornar verdadero }                // - _
+    si (con_mayusculas y ((c >= 65 y c <= 90) o c == 46)) { retornar verdadero }   // A-Z .
+    retornar falso
+}
+
+funcion nombre_valido(n) {
+    si (tipo_de(n) != "texto" o longitud(n) == 0 o longitud(n) > 64) { retornar falso }
+    para c en texto_codigos(n) { si (caracter_ok(c, falso) == falso) { retornar falso } }
+    retornar verdadero
+}
+
+funcion parte_valida(p) {
+    si (longitud(p) == 0 o longitud(p) > 100 o p == "." o p == "..") { retornar falso }
+    para c en texto_codigos(p) { si (caracter_ok(c, verdadero) == falso) { retornar falso } }
+    retornar verdadero
+}
+
+funcion repo_valido(r) {
+    si (tipo_de(r) != "texto") { retornar falso }
+    sea partes = texto_dividir(r, "/")
+    retornar longitud(partes) == 2 y parte_valida(partes[0]) y parte_valida(partes[1])
+}
+
+funcion tag_valido(t) {
+    si (longitud(t) == 0 o longitud(t) > 100) { retornar falso }
+    para c en texto_codigos(t) { si (caracter_ok(c, verdadero) == falso) { retornar falso } }
+    retornar verdadero
+}
+
+// ── Índice
+
+funcion cargar() {
+    si (existe_archivo(DATOS) == falso) { retornar {} }
+    retornar json_parsear(leer_archivo(DATOS))
+}
+
+funcion guardar(indice) {
+    escribir_archivo(DATOS + ".tmp", json_bonito(indice))
+    escribir_archivo(DATOS, leer_archivo(DATOS + ".tmp"))
+    eliminar_archivo(DATOS + ".tmp")
+}
+
+// ── Versiones: tags del repositorio
+
+funcion url_repo(repo) {
+    si (texto_empieza_con(BASE, "https://")) { retornar BASE + repo + ".git" }
+    retornar BASE + repo
+}
+
+funcion tags_de(repo) {
+    sea salida = sistema_comando("git ls-remote --tags --refs '" + url_repo(repo) + "'")
+    sea r = []
+    si (salida == nulo) { retornar r }
+    para linea en texto_dividir(salida, "\n") {
+        sea i = texto_indice(linea, "refs/tags/")
+        si (i >= 0) {
+            sea t = texto_recortar(subtexto(linea, i + 10, longitud(linea)))
+            si (tag_valido(t)) { r.agregar(t) }
+        }
+    }
+    retornar r
+}
+
+// [mayor, menor, parche] de "v1.2.3" / "1.2" (nulo si no es una versión)
+funcion numeros(tag) {
+    sea t = tag
+    si (texto_empieza_con(t, "v")) { t = subtexto(t, 1, longitud(t)) }
+    sea partes = texto_dividir(t, ".")
+    si (longitud(partes) < 1 o longitud(partes) > 3) { retornar nulo }
+    sea r = []
+    para p en partes {
+        si (longitud(p) == 0) { retornar nulo }
+        para c en texto_codigos(p) { si (c < 48 o c > 57) { retornar nulo } }
+        r.agregar(a_numero(p))
+    }
+    mientras (longitud(r) < 3) { r.agregar(0) }
+    retornar r
+}
+
+funcion mayor_que(a, b) {
+    sea i = 0
+    mientras (i < 3) {
+        si (a[i] != b[i]) { retornar a[i] > b[i] }
+        i = i + 1
+    }
+    retornar falso
+}
+
+funcion ultima(tags) {
+    sea mejor = nulo
+    sea mejor_n = nulo
+    para t en tags {
+        sea n = numeros(t)
+        si (n != nulo) {
+            si (mejor == nulo o mayor_que(n, mejor_n)) {
+                mejor = t
+                mejor_n = n
+            }
+        }
+    }
+    retornar mejor
+}
+
+// ── Respuestas
+
+funcion json(srv, estado, valor) {
+    servidor_http_responder(srv, estado, json_serializar(valor) + "\n", "application/json")
+}
+
+funcion error(srv, estado, mensaje) { json(srv, estado, {"error": mensaje}) }
+
+funcion info(indice, nombre) {
+    sea p = indice[nombre]
+    sea tags = tags_de(p["repo"])
+    retornar {"nombre": nombre, "repo": p["repo"], "descripcion": p["descripcion"], "versiones": tags, "ultima": ultima(tags)}
+}
+
+funcion version_pedida(query) {
+    para par en texto_dividir(query, "&") {
+        si (texto_empieza_con(par, "version=")) { retornar subtexto(par, 8, longitud(par)) }
+    }
+    retornar ""
+}
+
+funcion publicar(srv, s, indice) {
+    si (TOKEN != "") {
+        sea cab = s["cabeceras"]
+        si (tiene_clave(cab, "authorization") == falso o cab["authorization"] != "Bearer " + TOKEN) {
+            retornar error(srv, 401, "falta el token (Authorization: Bearer ...)")
+        }
+    }
+    sea pedido = nulo
+    intentar { pedido = json_parsear(s["cuerpo"]) } capturar (e) { retornar error(srv, 400, "el cuerpo no es JSON") }
+    si (tipo_de(pedido) != "mapa") { retornar error(srv, 400, "se espera un objeto JSON") }
+    sea nombre = pedido["nombre"]
+    sea repo = pedido["repo"]
+    sea descripcion = ""
+    si (tiene_clave(pedido, "descripcion") y tipo_de(pedido["descripcion"]) == "texto") { descripcion = subtexto(pedido["descripcion"], 0, minimo(200, longitud(pedido["descripcion"]))) }
+    si (nombre_valido(nombre) == falso) { retornar error(srv, 400, "nombre inválido (a-z, 0-9, '-' y '_', hasta 64)") }
+    si (repo_valido(repo) == falso) { retornar error(srv, 400, "repo inválido (usuario/repo)") }
+    si (tiene_clave(indice, nombre) y indice[nombre]["repo"] != repo) {
+        retornar error(srv, 409, "el nombre ya es de " + indice[nombre]["repo"])
+    }
+    sea tags = tags_de(repo)
+    si (longitud(tags) == 0) { retornar error(srv, 422, "el repo no existe o no tiene tags (crea uno: git tag v0.1.0 && git push --tags)") }
+    indice[nombre] = {"repo": repo, "descripcion": descripcion}
+    guardar(indice)
+    mostrar("publicado: " + nombre + " → " + repo + " (" + ultima(tags) + ")")
+    json(srv, 201, {"nombre": nombre, "repo": repo, "versiones": tags, "ultima": ultima(tags)})
+}
+
+funcion atender(srv, s) {
+    sea indice = cargar()
+    sea ruta = s["ruta"]
+    si (s["metodo"] == "POST" y ruta == "/api/publicar") { retornar publicar(srv, s, indice) }
+    si (s["metodo"] != "GET") { retornar error(srv, 405, "método no permitido") }
+    si (ruta == "/api/paquetes") {
+        sea r = []
+        para n en ordenar(claves(indice)) { r.agregar({"nombre": n, "repo": indice[n]["repo"], "descripcion": indice[n]["descripcion"]}) }
+        retornar json(srv, 200, r)
+    }
+    si (texto_empieza_con(ruta, "/api/paquetes/")) {
+        sea n = subtexto(ruta, 14, longitud(ruta))
+        si (nombre_valido(n) == falso o tiene_clave(indice, n) == falso) { retornar error(srv, 404, "no existe el paquete " + n) }
+        retornar json(srv, 200, info(indice, n))
+    }
+    si (texto_empieza_con(ruta, "/api/resolver/")) {
+        sea n = subtexto(ruta, 14, longitud(ruta))
+        si (nombre_valido(n) == falso o tiene_clave(indice, n) == falso) {
+            retornar servidor_http_responder(srv, 404, "no existe el paquete " + n + "\n", "text/plain")
+        }
+        sea tags = tags_de(indice[n]["repo"])
+        sea v = version_pedida(s["query"])
+        sea tag = nulo
+        si (v == "") { tag = ultima(tags) } sino {
+            para t en tags { si (t == v o t == "v" + v) { tag = t } }
+        }
+        si (tag == nulo) { retornar servidor_http_responder(srv, 404, "sin esa versión de " + n + "\n", "text/plain") }
+        retornar servidor_http_responder(srv, 200, indice[n]["repo"] + "@" + tag + "\n", "text/plain")
+    }
+    error(srv, 404, "ruta desconocida")
+}
+
+sea srv = servidor_http_escuchar(PUERTO)
+mostrar("registro de C-Forge en :" + PUERTO + " (índice: " + DATOS + ")")
+sea atendidas = 0
+mientras (MAXIMO == 0 o atendidas < MAXIMO) {
+    sea s = servidor_http_solicitud(srv)
+    intentar { atender(srv, s) } capturar (e) { error(srv, 500, "" + e) }
+    atendidas = atendidas + 1
+}
+servidor_http_cerrar(srv)
