@@ -1,29 +1,80 @@
-# Registro público de paquetes C-Forge
+# Registro de paquetes C-Forge (formato 2)
 
-URL oficial del registro: **[pkg.c-forge.org](https://pkg.c-forge.org)**
+**Estado: vacío.** Todavía no hay paquetes revisados y firmados, ni
+publicadores con clave aprobada. `pkg.c-forge.org` aún no está alojado.
+El índice no lleva contadores de descargas: no existe un contador real.
 
-Este directorio define el índice público, auditable y versionado del gestor `cforge pkg`.
-Cada versión del formato 2 debe publicar una URL HTTPS, el SHA-256 exacto del
-archivo `.tar.gz`, la clave pública Ed25519, su `key_id` y la firma. El cliente
-verifica todos esos campos antes de extraer el paquete y rechaza versiones o claves
-incluidas en `revocations`.
+## Cómo publica un paquete un autor
 
-La publicación se realiza mediante pull request para conservar revisión, historial y
-protecciones de rama. `cforge pkg build` crea el archivo y su digest; ningún paquete se
-ejecuta durante instalación. El cliente rechaza HTTP, rutas ascendentes, enlaces,
-archivos mayores a 32 MiB y hashes incorrectos.
+```sh
+cforge pkg keygen mi-clave.pem          # una vez; la clave privada nunca se publica
+cforge pkg build                        # <nombre>-<versión>.tar.gz reproducible (lee cforge.toml)
+cforge pkg sign saludos-1.0.0.tar.gz mi-clave.pem saludos 1.0.0 \
+    --url https://github.com/usuario/saludos/releases/download/v1.0.0/saludos-1.0.0.tar.gz
+```
 
-El publicador crea su identidad mediante `cforge pkg keygen` y firma el archivo con
-`cforge pkg sign archivo.tar.gz clave.pem nombre versión`. La clave privada nunca
-se publica. La cuenta del publicador sigue representada por su identidad GitHub y
-la revisión del pull request; un servicio de cuentas independiente aún no está
-operativo.
+El autor sube el `.tar.gz` a esa URL (por ejemplo, un release de GitHub) y
+abre un pull request que agrega la entrada que imprime `sign` (también queda
+en `saludos-1.0.0.tar.gz.firma.json`). La revisión del pull request es la
+aprobación: se revisa el código del paquete, la identidad de GitHub del
+publicador y que su `key_id` sea suya.
 
-El registro está vacío hasta que el primer paquete sea revisado y aceptado. Esto evita
-presentar paquetes de ejemplo como dependencias oficiales.
+## Formato
 
-`publishers` contiene identidades aprobadas, claves y estado. El instalador exige
-que cada paquete señale un publicador `active` y que su `key_id` esté autorizada
-por esa cuenta. Esta fase usa
-identidades de GitHub y revisión por pull request; todavía no existe un servicio
-central de inicio de sesión, recuperación de cuenta ni publicación automática.
+```json
+{
+  "format": 2,
+  "publishers": {
+    "usuario": {
+      "nombre": "Nombre visible",
+      "github": "usuario",
+      "estado": "active",
+      "claves": { "<key_id>": "<clave pública Ed25519, 64 hex>" }
+    }
+  },
+  "revocations": [
+    { "key_id": "<key_id>" },
+    { "paquete": "saludos", "version": "1.0.0" }
+  ],
+  "packages": {
+    "saludos": {
+      "descripcion": "…",
+      "publisher": "usuario",
+      "licencia": "…",
+      "versiones": {
+        "1.0.0": {
+          "url": "https://…/saludos-1.0.0.tar.gz",
+          "sha256": "<64 hex>",
+          "key_id": "<16 hex>",
+          "clave_publica": "<64 hex>",
+          "firma": "<128 hex>"
+        }
+      }
+    }
+  }
+}
+```
+
+- `key_id` = primeros 16 hex del SHA-256 de la clave pública (32 bytes).
+- Mensaje firmado: `"cforge-pkg/2\n" + nombre + "\n" + versión + "\n" + sha256 + "\n"`.
+- La clave privada es PKCS#8 estándar (OpenSSL la lee).
+
+## Lo que verifica `cforge install nombre[@versión]`
+
+Antes de extraer: formato 2, URL `https://`, publicador `active` que autoriza
+ese `key_id` con esa clave, nada revocado, archivo de hasta 32 MiB, SHA-256
+exacto y firma Ed25519 válida. Al extraer: solo archivos regulares con rutas
+internas seguras (sin `..` ni absolutas), hasta 128 MiB, y el `cforge.toml`
+del paquete debe declarar el mismo nombre y versión. Nada del paquete se
+ejecuta al instalar. El proyecto guarda `pkg:nombre@versión` en `cforge.toml`
+y el SHA-256 del árbol en `cforge.lock`.
+
+El índice se lee de `CFORGE_INDICE` (ruta local o URL `https`), por defecto
+`https://pkg.c-forge.org/index.json`. Si está definido `CFORGE_REGISTRO`,
+`cforge install nombre` usa en cambio el registro por tags de GitHub
+(`herramientas/registro`, sin firmas).
+
+Prueba de punta a punta: `tests/paquetes/firmados.sh` (HTTPS real con una CA
+de prueba, 10 rechazos: firma, hash, clave no autorizada, publicador
+inactivo, revocación, http, campos faltantes, el índice antiguo y rutas
+inseguras).
