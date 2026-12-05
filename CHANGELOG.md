@@ -18,7 +18,9 @@ Recolector con generaciones: sin tirones.
 - **Verificación**: con `CFORGE_GC_VERIFICAR=1` cada menor se compara con
   una completa y avisa si faltó una anotación; `make gc-check` corre la
   suite así, en estrés y sin generaciones. `CFORGE_GC_GENERACIONAL=0` las
-  apaga; `CFORGE_GC_TRAZA=1` muestra cada recolección.
+  apaga.
+- El runtime crece ~4 KB (x86-64) y ~8 KB (ARM64); en macOS ARM64 el
+  "hola" en `--release` pasa de 66 KB a 83 KB (páginas de 16 KB).
 - `recolector_ahora()` siempre hace una completa.
 - Corrección: el búfer de `ordenar` ya no comparte espacio con la tabla de
   arenas del recolector.

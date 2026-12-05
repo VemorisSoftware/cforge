@@ -964,14 +964,6 @@ funcion gc_recolectar(gc) {
     __guardar64(gc + 65504, sys_reloj_gc(gc + 65488))
     gc_recolectar_ya(gc)
     sea dt = sys_reloj_gc(gc + 65488) - __cargar64(gc + 65504)
-    si (__cargar64(gc + 64168) == 2) {
-        __guardar64(gc + 48, __cargar64(gc + 48) + 0)
-        sea pg = __cargar64(gc + 65528)
-        __guardar64(gc + 65528, 1)
-        rt_mostrar(str_concatenar(str_concatenar("gc ", str_desde_entero(__cargar64(gc + 64176))), str_concatenar(" us=", str_concatenar(str_desde_entero(dt / 1000), str_concatenar(" vivos=", str_desde_entero(mem_global(14) / 1024))))))
-        rt_mostrar(str_concatenar(" barrido_us=", str_concatenar(str_desde_entero(__cargar64(gc + 64248) / 1000), str_concatenar(" anotadas=", str_concatenar(str_desde_entero(__cargar64(gc + 64256)), str_concatenar(" pendientes=", str_concatenar(str_desde_entero(__cargar64(gc + 64232)), str_concatenar(" marcar_us=", str_desde_entero(__cargar64(gc + 64264) / 1000)))))))))
-        __guardar64(gc + 65528, pg)
-    }
     si (dt > __cargar64(gc + 65512)) { __guardar64(gc + 65512, dt) }
     __guardar64(gc + 65520, __cargar64(gc + 65520) + dt)
     retornar 0
@@ -1202,34 +1194,9 @@ funcion gc_escanear_anotadas(gc) {
 
 // Verificación (pruebas): lo que marcó la menor debe incluir todo lo que
 // marca una completa entre lo nuevo; si no, falta una anotación.
-// Diagnóstico: un bloque de arena que contiene la palabra w (o 0):
-// [bloque][desplazamiento] en memoria fuera del montón.
-funcion gc_quien_apunta(gc, w) {
-    sea n = __cargar64(gc)
-    sea i = 0
-    mientras (i < n) {
-        sea r = gc + 128 + i * 32
-        sea inicio = __cargar64(r)
-        sea fin = __cargar64(r + 8)
-        si (i == n - 1) { fin = mem_global(0) }
-        sea p = inicio
-        mientras (p < fin) {
-            si (__cargar64(p) == w) {
-                // el bloque que empieza antes de p (bit de inicio)
-                sea q = __y_bits(p, 0 - 16)
-                mientras (q > inicio y gc_bit(__cargar64(r + 16), (q - inicio) / 16) == 0) { q = q - 16 }
-                sea res = sys_mapear(4096)
-                __guardar64(res, q)
-                __guardar64(res + 8, p - q - 8)
-                retornar res
-            }
-            p = p + 8
-        }
-        i = i + 1
-    }
-    retornar 0
-}
-
+// Verificación (pruebas, CFORGE_GC_VERIFICAR=1): lo que marcó la menor
+// debe incluir todo lo que marca una completa; si no, faltó una anotación
+// (barrera de escritura).
 funcion gc_verificar_menor(gc) {
     sea n = __cargar64(gc)
     // copias de las marcas (fuera del montón: aquí no se reserva)
@@ -1252,6 +1219,7 @@ funcion gc_verificar_menor(gc) {
     gc_escanear(gc, __globales(), __cargar64(gc + 56))
     gc_escanear(gc, __pila(), mem_global(63))
     gc_marcar_pila(gc)
+    sea falta = 0
     i = 0
     mientras (i < n) {
         sea r = gc + 128 + i * 32
@@ -1259,51 +1227,17 @@ funcion gc_verificar_menor(gc) {
         sea palabras = __cargar64(copias + i * 16 + 8) / 8
         sea w = 0
         mientras (w < palabras) {
-            sea falta = __y_bits(__cargar64(__cargar64(r + 24) + w * 8), 0 - 1 - __cargar64(c + w * 8))
-            mientras (falta != 0) {
-                sea p = __cargar64(r) + w * 1024 + __ctz(falta) * 16
-                falta = __y_bits(falta, falta - 1)
-                // ¿quién lo apunta? si ese bloque sí quedó marcado en la menor
-                // (viejo), ahí faltó la anotación (sin recolectar mientras)
-                __guardar64(gc + 48, 4611686018427387904)
-                __guardar64(gc + 65528, 1)
-                sea quien = gc_quien_apunta(gc, p + 8)
-                sea q = 0
-                si (quien != 0) { q = __cargar64(quien) }
-                sea viejo = 0
-                si (q != 0) {
-                    sea rq = gc_arena_de(gc, q)
-                    si (rq != 0) {
-                        sea iq = (rq - gc - 128) / 32
-                        sea kq = (q - __cargar64(rq)) / 16
-                        viejo = gc_bit(__cargar64(copias + iq * 16), kq)
-                    }
-                }
-                si (viejo o __cargar64(gc + 64208) == 0) {
-                    __guardar64(gc + 64208, 1)
-                    sea msg = str_concatenar("recolector: falta una anotación (barrera de escritura); bloque de clase ", str_desde_entero(__y_bits(__cargar64(p), 31)))
-                    msg = str_concatenar(msg, str_concatenar(" [", str_concatenar(str_desde_entero(__cargar64(p + 8)), "]")))
-                    si (q != 0) {
-                        msg = str_concatenar(msg, str_concatenar(", apuntado desde un bloque de clase ", str_desde_entero(__y_bits(__cargar64(q), 31))))
-                        msg = str_concatenar(msg, str_concatenar(" en el byte ", str_desde_entero(__cargar64(quien + 8))))
-                        sea qq = 0
-                        mientras (qq < 6) {
-                            msg = str_concatenar(msg, str_concatenar(" w", str_concatenar(str_desde_entero(qq), str_concatenar("=", str_desde_entero(__cargar64(q + 8 + qq * 8))))))
-                            qq = qq + 1
-                        }
-                    }
-                    si (viejo) { msg = str_concatenar(msg, " (contenedor viejo)") }
-                    si (viejo) { rt_panico(msg) }
-                    __guardar64(gc + 64216, msg)
-                }
-            }
+            falta = __o_bits(falta, __y_bits(__cargar64(__cargar64(r + 24) + w * 8), 0 - 1 - __cargar64(c + w * 8)))
             w = w + 1
         }
         sys_desmapear(c, __cargar64(copias + i * 16 + 8) + 8)
         i = i + 1
     }
     sys_desmapear(copias, n * 16 + 16)
-    si (__cargar64(gc + 64208) != 0) { rt_panico(__cargar64(gc + 64216)) }
+    si (falta != 0) {
+        __guardar64(gc + 48, 4611686018427387904)               // sin recolectar más
+        rt_panico("recolector: falta una anotación (barrera de escritura)")
+    }
     retornar 0
 }
 
@@ -1316,10 +1250,7 @@ funcion gc_recolectar_ya(gc) {
     // (el barrido borra las marcas); con generaciones no hace falta: lo que
     // quedó sin barrer está muerto (sin marca) o viejo (marcado), y el
     // barrido nuevo empieza otra vez desde el principio
-    sea tq0 = sys_reloj_gc(gc + 65488)
     si (__cargar64(gc + 64152) == 0) { gc_barrer_todo(gc) }
-    __guardar64(gc + 64248, sys_reloj_gc(gc + 65488) - tq0)
-    __guardar64(gc + 64256, __cargar64(gc + 64136))
     // Generaciones: una recolección menor recorre solo lo nuevo (lo marcado
     // antes sigue marcado) y, como raíces extra, las casillas de objetos
     // viejos escritas desde la última vez (gc_anotar). Una mayor borra las
@@ -1340,9 +1271,7 @@ funcion gc_recolectar_ya(gc) {
         gc_escanear_pendientes(gc)
     }
     // Marcado transitivo.
-    sea tq1 = sys_reloj_gc(gc + 65488)
     gc_marcar_pila(gc)
-    __guardar64(gc + 64264, sys_reloj_gc(gc + 65488) - tq1)
     si (menor y __cargar64(gc + 64168) == 1) {
         gc_verificar_menor(gc)                                   // CFORGE_GC_VERIFICAR=1
         menor = 0
