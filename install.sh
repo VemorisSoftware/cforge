@@ -9,7 +9,7 @@
 #   CFORGE_PREFIX=$HOME/.local   carpeta de instalación (por defecto: /usr/local)
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
 #   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
-#   CFORGE_SIMPLE=1        sin animaciones ni colores (también NO_COLOR=1)
+#   CFORGE_SIMPLE=1        sin colores ni indicadores (también NO_COLOR=1)
 # ============================================================================
 set -eu
 
@@ -22,72 +22,30 @@ REPO="VemorisSoftware/cforge"
 GITHUB="${CFORGE_GITHUB_URL:-https://github.com/${REPO}}"
 
 # ── Interfaz ───────────────────────────────────────────────────────────────
-# Con terminal de verdad: Forge (la mascota) animado, colores y pasos con
-# indicador de progreso. Sin terminal (CI, logs) o con NO_COLOR/CFORGE_SIMPLE:
-# texto simple, igual que siempre.
+# Con terminal de verdad: colores, barra de descarga y pasos con indicador.
+# Sin terminal (CI, logs) o con NO_COLOR/CFORGE_SIMPLE: texto simple.
 ANIMAR=0
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${CFORGE_SIMPLE:-0}" != "1" ] && [ "${TERM:-dumb}" != "dumb" ]; then
   ANIMAR=1
 fi
 E=$(printf '\033')
 if [ "$ANIMAR" = "1" ]; then
-  case "${COLORTERM:-}" in
-    truecolor|24bit) NARANJA="${E}[38;2;255;106;50m"; F_NAR="38;2;255;106;50"; B_NAR="48;2;255;106;50"
-                     F_BLA="38;2;255;255;255"; B_BLA="48;2;255;255;255"; F_OSC="38;2;24;24;24"; B_OSC="48;2;24;24;24" ;;
-    *)               NARANJA="${E}[38;5;202m"; F_NAR="38;5;202"; B_NAR="48;5;202"
-                     F_BLA="38;5;231"; B_BLA="48;5;231"; F_OSC="38;5;234"; B_OSC="48;5;234" ;;
-  esac
   B="${E}[1m"; G="${E}[32m"; R="${E}[31m"; O="${E}[33m"; D="${E}[2m"; N="${E}[0m"
   printf '%s' "${E}[?25l"
 else
-  NARANJA=''; B=''; G=''; R=''; O=''; D=''; N=''
+  B=''; G=''; R=''; O=''; D=''; N=''
 fi
 
 restaurar() { [ "$ANIMAR" = "1" ] && printf '%s' "${E}[?25h${E}[0m"; return 0; }
 
 info()  { if [ "$ANIMAR" = "1" ]; then printf "  ${D}%s${N}\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
-ok()    { if [ "$ANIMAR" = "1" ]; then printf "  ${G}✓${N} %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
-warn()  { if [ "$ANIMAR" = "1" ]; then printf "  ${O}!${N} %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
+ok()    { if [ "$ANIMAR" = "1" ]; then printf "  ✅ %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
+warn()  { if [ "$ANIMAR" = "1" ]; then printf "  ⚠️  %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
 fail()  {
-  if [ "$ANIMAR" = "1" ]; then printf "\r${E}[2K  ${R}✗ %s${N}\n" "$1" >&2; else printf "[error] %s\n" "$1" >&2; fi
+  if [ "$ANIMAR" = "1" ]; then printf "\r${E}[2K  ❌ ${R}%s${N}\n" "$1" >&2; else printf "[error] %s\n" "$1" >&2; fi
   restaurar; exit 1
 }
 tiene() { command -v "$1" >/dev/null 2>&1; }
-
-# Forge, la mascota, en medios bloques: O naranja, W blanco, D oscuro, . vacío.
-forge_rejilla() {  # igual que en c-forge.org: ojos cuadrados con la pupila arriba a la izquierda
-  case "$1" in
-    parpadeo) printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
-    der)      printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOWWDDWOWWDDWOO" "OOWWDDWOWWDDWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
-    arriba)   printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWDDWWOWDDWWOO" "OOWDDWWOWDDWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
-    *)        printf '%s\n' "..OOOOOOOOOOO.." ".OOOOOOOOOOOOO." "OOOOOOOOOOOOOOO" "OOOOOOOOOOOOOOO" "OOWWWWWOWWWWWOO" "OOWDDWWOWDDWWOO" "OOWDDWWOWDDWWOO" "OOWWWWWOWWWWWOO" "OOWWWWWOWWWWWOO" "OOOOOOOOOOOOOOO" "OOOOODOOODOOOOO" "OOOOOODDDOOOOOO" "OOOOOOOOOOOOOOO" ".OOOOOOOOOOOOO." "..OOOOOOOOOOO.." "..............." ;;
-  esac
-}
-
-# Dibuja a Forge (8 líneas) con un texto al lado de cada línea.
-forge() {  # forge CUADRO "línea1|línea2|…|línea6"
-  forge_rejilla "$1" | awk -v e="$E" -v t="$2" \
-    -v fo="$F_NAR" -v bo="$B_NAR" -v fw="$F_BLA" -v bw="$B_BLA" -v fd="$F_OSC" -v bd="$B_OSC" '
-    function fg(c) { return c == "O" ? fo : (c == "W" ? fw : fd) }
-    function bg(c) { return c == "O" ? bo : (c == "W" ? bw : bd) }
-    { fila[NR] = $0 }
-    END {
-      split(t, txt, "|")
-      for (y = 1; y < NR; y += 2) {
-        a = fila[y]; b = fila[y + 1]; s = "  "
-        for (x = 1; x <= length(a); x++) {
-          ca = substr(a, x, 1); cb = substr(b, x, 1)
-          if (ca == "." && cb == ".") s = s " "
-          else if (ca == ".") s = s e "[" fg(cb) "m▄" e "[0m"
-          else if (cb == ".") s = s e "[" fg(ca) "m▀" e "[0m"
-          else s = s e "[" fg(ca) ";" bg(cb) "m▀" e "[0m"
-        }
-        printf "%s   %s\n", s, txt[(y + 1) / 2]
-      }
-    }'
-}
-
-subir() { printf '%s' "${E}[${1}A"; }   # sube el cursor N líneas
 
 # Reloj en milisegundos (GNU date con %N; si no, segundos).
 ahora_ms() {
@@ -96,69 +54,22 @@ ahora_ms() {
 }
 INICIO_MS=$(ahora_ms)
 
-# Columnas de la terminal (para no romper el dibujo en ventanas angostas).
 COLUMNAS=$( (stty size </dev/tty) 2>/dev/null | awk '{print $2}')
 [ -n "$COLUMNAS" ] || COLUMNAS=$(tput cols 2>/dev/null || echo 80)
 
-# ── El logo se calienta ──────────────────────────────────────────────────
-# "C-FORGE" en bloques: una ola de calor lo lleva del rojo oscuro al blanco
-# incandescente y al final se templa en el naranja de C-Forge. Un solo awk
-# dibuja todos los cuadros.
-logo_forja() {
-  awk -v e="$E" -v fin="$F_NAR" 'BEGIN {
-    l[1] = " ######        #######  ######  ######   ######  #######"
-    l[2] = "##             ##      ##    ## ##   ## ##       ##     "
-    l[3] = "##      #####  #####   ##    ## ######  ##   ### #####  "
-    l[4] = "##             ##      ##    ## ##   ## ##    ## ##     "
-    l[5] = " ######        ##       ######  ##   ##  ######  #######"
-    split("52 88 124 160 166 202", calor, " ")   # se enciende del rojo oscuro al naranja
-    ancho = 57
-    for (t = 0; t <= 16; t++) {
-      if (t > 0) printf "%s[5A", e
-      for (y = 1; y <= 5; y++) {
-        s = "  "
-        for (x = 1; x <= ancho; x++) {
-          ch = substr(l[y], x, 1)
-          if (ch != "#") { s = s " "; continue }
-          if (t == 16) { s = s e "[" fin "m█"; continue }   # termina en el naranja de C-Forge
-          n = int(t * 0.9 - x / 9 + (y % 2) * 0.3)
-          if (n < 1) n = 1; if (n > 6) n = 6
-          s = s e "[38;5;" calor[n] "m█"
-        }
-        printf "%s%s[0m\n", s, e
-      }
-      fflush()
-      if (t < 16) system("sleep 0.03")
-    }
-  }'
-}
-
-# ── Barra de descarga de metal fundido ───────────────────────────────────
+# ── Barra de descarga ────────────────────────────────────────────────────
 # barra PORCENTAJE(0-100 o -1 si no se sabe) CUADRO TEXTO
 barra() {
   awk -v e="$E" -v p="$1" -v k="$2" -v txt="$3" -v cols="$COLUMNAS" 'BEGIN {
-    w = cols - 48; if (w > 30) w = 30; if (w < 10) w = 10
-    split("124 160 196 202 202 208 208 214 214 220", g, " ")
-    split("✦ ✧ · ✧", chispa, " ")
-    s = "  " e "[38;5;208m⚒" e "[0m  "
-    if (p < 0) {                       # sin tamaño: una veta caliente que corre
-      pos = k % (w + 6) - 3
-      for (x = 0; x < w; x++) {
-        d = x - pos; if (d < 0) d = -d
-        if (d <= 2) s = s e "[38;5;" (d == 0 ? 231 : 208) "m━"
-        else s = s e "[38;5;238m─"
-      }
+    w = cols - 44; if (w > 30) w = 30; if (w < 10) w = 10
+    s = "  "
+    if (p < 0) {                       # sin tamaño: un tramo que avanza
+      pos = k % (w + 4) - 2
+      for (x = 0; x < w; x++) s = s ((x >= pos && x < pos + 4) ? "█" : e "[2m░" e "[0m")
     } else {
       lleno = int(p * w / 100)
-      for (x = 0; x < w; x++) {
-        if (x < lleno) s = s e "[38;5;" g[int(x * 10 / w) + 1] "m━"
-        else if (x == lleno && p < 100) s = s e "[38;5;231m╸"
-        else s = s e "[38;5;238m─"
-      }
+      for (x = 0; x < w; x++) s = s (x < lleno ? "█" : e "[2m░" e "[0m")
     }
-    s = s e "[0m"
-    if (p >= 0 && p < 100) s = s " " e "[38;5;220m" chispa[k % 4 + 1] e "[0m"
-    else s = s "  "
     printf "\r%s[2K%s %s", e, s, txt
   }'
 }
@@ -188,8 +99,6 @@ descargar_con_barra() { # url destino etiqueta
       else
         barra "$pct" "$k" "$(printf '%3d%%' "$pct")"
       fi
-    elif [ "$COLUMNAS" -ge 66 ]; then
-      barra -1 "$k" "${D}$(mb "$actual") MB · ${vel} MB/s${N}"
     else
       barra -1 "$k" "${D}$(mb "$actual") MB${N}"
     fi
@@ -197,20 +106,14 @@ descargar_con_barra() { # url destino etiqueta
   done
   if wait "$pid"; then
     BYTES=$(wc -c < "$2" | tr -d ' ')
-    barra 100 0 "100%  ${D}$(mb "$BYTES") MB${N}"
-    printf "\r${E}[2K  ${G}✓${N} Descargado %s ${D}(%s MB)${N}\n" "$3" "$(mb "$BYTES")"
+    printf "\r${E}[2K  ✅ Descargado %s ${D}(%s MB)${N}\n" "$3" "$(mb "$BYTES")"
     return 0
   fi
-  printf "\r${E}[2K  ${R}✗${N} Descargando %s\n" "$3"
+  printf "\r${E}[2K  ❌ Descargando %s\n" "$3"
   return 1
 }
 
-# Escribe un texto letra por letra, como si alguien lo tecleara.
-teclear() {
-  awk -v t="$1" 'BEGIN { for (i = 1; i <= length(t); i++) { printf "%s", substr(t, i, 1); fflush(); system("sleep 0.012") } }'
-}
-
-# Ejecuta un paso largo con un indicador animado; al terminar deja ✓ o ✗.
+# Ejecuta un paso largo con un indicador; al terminar deja ✅ o ❌.
 paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
   msg=$1; hecho=$2; shift 2
   if [ "$ANIMAR" != "1" ]; then
@@ -222,22 +125,16 @@ paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
   pid=$!
   i=0
   while kill -0 "$pid" 2>/dev/null; do
-    # Forge golpea el yunque: el martillo sube, baja y saltan chispas.
-    case $((i % 6)) in
-      0) c="${NARANJA}⚒${N}   ";;
-      1) c="${NARANJA}⚒${N}${E}[38;5;220m·${N}  ";;
-      2) c="${NARANJA}⚒${N}${E}[38;5;231m✦${E}[38;5;220m·${N} ";;
-      3) c="${NARANJA}⚒${N} ${E}[38;5;220m✧✦${N}";;
-      4) c="${NARANJA}⚒${N}  ${E}[38;5;214m✧${N}";;
-      *) c="${NARANJA}⚒${N}   ";;
+    case $((i % 10)) in
+      0) c="⠋";; 1) c="⠙";; 2) c="⠹";; 3) c="⠸";; 4) c="⠼";; 5) c="⠴";; 6) c="⠦";; 7) c="⠧";; 8) c="⠇";; *) c="⠏";;
     esac
-    printf "\r${E}[2K  %s %s" "$c" "$msg"
+    printf "\r${E}[2K  ${D}%s${N} %s" "$c" "$msg"
     i=$((i + 1)); sleep 0.08
   done
   if wait "$pid"; then
-    printf "\r${E}[2K  ${G}✓${N} %s\n" "$hecho"; return 0
+    printf "\r${E}[2K  ✅ %s\n" "$hecho"; return 0
   fi
-  printf "\r${E}[2K  ${R}✗${N} %s\n" "$msg"
+  printf "\r${E}[2K  ❌ %s\n" "$msg"
   sed 's/^/    /' "$TMP/paso.log" | tail -5 >&2
   return 1
 }
@@ -279,13 +176,7 @@ case "$OS" in Darwin) SISTEMA="macOS" ;; *) SISTEMA="$OS" ;; esac
 
 # ── Bienvenida ─────────────────────────────────────────────────────────────
 if [ "$ANIMAR" = "1" ]; then
-  printf '\n'
-  if [ "$COLUMNAS" -ge 62 ]; then
-    logo_forja
-    printf "\n  ${B}v${VERSION}${N} ${D}· Instalador oficial · ${SISTEMA} ${ARCH} · c-forge.org${N}\n\n"
-  else
-    printf "  ${B}${NARANJA}C-Forge${N} ${B}v${VERSION}${N}\n  ${D}${SISTEMA} ${ARCH} · c-forge.org${N}\n\n"
-  fi
+  printf "\n  ${B}C-Forge v${VERSION}${N} ${D}· ${SISTEMA} ${ARCH}${N}\n\n"
 fi
 
 # ── Destino ────────────────────────────────────────────────────────────────
@@ -345,7 +236,7 @@ elif [ "$OS" = "Linux" ] && { [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "amd64" ]; }
   ORIGEN=$(find "$TMP" -maxdepth 1 -type d \( -name 'cforge-*' -o -name 'C-Forge-*' \) | head -1)
   [ -f "$ORIGEN/bootstrap/semilla/cforge-linux-x64" ] || fail "esta versión no trae la semilla nativa"
   compilar() { (cd "$ORIGEN" && make build >/dev/null); }
-  paso "Forjando cforge con la semilla (C-Forge se compila a sí mismo)" "cforge forjado desde el código fuente" compilar \
+  paso "Compilando cforge desde el código fuente" "cforge compilado desde el código fuente" compilar \
     || fail "la compilación falló"
 else
   fail "no hay binario para ${OS} ${ARCH}"
@@ -364,7 +255,7 @@ instalar() {
     $SUDO xattr -d com.apple.quarantine "$BIN_DIR/cforge" 2>/dev/null || true
   fi
 }
-paso "Forjando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
+paso "Instalando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
 paso "Probando el compilador" "El compilador arranca" "$BIN_DIR/cforge" --version \
   || fail "el binario instalado no arranca"
 
@@ -467,41 +358,15 @@ if [ "$ANIMAR" != "1" ]; then
   return 0
 fi
 
-# ── Final: Forge celebra y corre el primer programa ───────────────────────
+# ── Final ──────────────────────────────────────────────────────────────────
 FIN_MS=$(ahora_ms)
 SEG=$(awk -v ms="$(( FIN_MS - INICIO_MS ))" 'BEGIN { v = sprintf("%.1f", ms / 1000); sub(/\./, ",", v); print v }')
-T2="||${B}${NARANJA}¡C-Forge está listo!${N}|${D}${VERSION_TXT}${N}|${D}${BIN_DIR}/cforge${N}|||"
-printf '\n'
-forge normal "$T2"; sleep 0.25
-for cuadro in der normal parpadeo normal; do
-  subir 8; forge "$cuadro" "$T2"; sleep 0.15
-done
-printf '\n'
-
-# El primer programa, en vivo, con el cforge recién instalado.
-printf 'mostrar("Hola, mundo")\n' > "$TMP/hola.cfv"
-SALIDA=$(cd "$TMP" && "$BIN_DIR/cforge" hola.cfv 2>/dev/null || true)
-if [ "$SALIDA" = "Hola, mundo" ]; then
-  printf "  ${NARANJA}❯${N} "; teclear "echo 'mostrar(\"Hola, mundo\")' > hola.cfv"; printf '\n'
-  printf "  ${NARANJA}❯${N} "; teclear "cforge hola.cfv"; printf '\n'
-  sleep 0.1
-  printf "  ${B}%s${N}\n\n" "$SALIDA"
-else
-  printf "  ${D}Empieza así:${N}\n"
-  printf "    ${NARANJA}❯${N} echo 'mostrar(\"Hola, mundo\")' > hola.cfv\n"
-  printf "    ${NARANJA}❯${N} cforge hola.cfv\n\n"
-fi
-
-if [ -n "${BYTES:-}" ]; then
-  printf "  ${D}Forjado en %s s · %s MB · SHA-256 ✓${N}\n" "$SEG" "$(mb "$BYTES")"
-else
-  printf "  ${D}Forjado en %s s desde el código fuente${N}\n" "$SEG"
-fi
+if [ -n "${BYTES:-}" ]; then DETALLE="$(mb "$BYTES") MB · SHA-256 verificado"; else DETALLE="desde el código fuente"; fi
+printf "\n  🚀 ${B}C-Forge v%s listo${N} en %s\n     ${D}%s s · %s${N}\n" "$VERSION" "${BIN_DIR}/cforge" "$SEG" "$DETALLE"
 if [ "$EN_PATH" = "0" ]; then
-  printf "\n  ${O}!${N} Agrega C-Forge a tu PATH:\n"
-  printf "    ${B}export PATH=\"%s:\$PATH\"${N}\n" "$BIN_DIR"
+  printf "\n  ⚠️  Agrega C-Forge a tu PATH:\n     export PATH=\"%s:\$PATH\"\n" "$BIN_DIR"
 fi
-printf "\n  ${D}Crea un proyecto:${N} ${B}cforge init mi_app${N}   ${D}Ayuda:${N} ${B}cforge --help${N}\n\n"
+printf "\n  ${D}Primeros pasos:${N} cforge init mi_app   ${D}·${N}   cforge --help\n\n"
 restaurar
 }
 
