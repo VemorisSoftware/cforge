@@ -935,7 +935,25 @@ funcion gc_barrer_todo(gc) {
     retornar 0
 }
 
+// Pausas (para juegos y tiempo real):
+//   gc + 65504 comienzo de la pausa · 65512 pausa más larga (ns)
+//   gc + 65520 suma de pausas (ns) · 65528 1 = pausado (recolector_pausar)
+//   reloj: gc + 65488 (16 bytes, libres fuera del marcado)
 funcion gc_recolectar(gc) {
+    si (__cargar64(gc + 65528) != 0) {
+        // pausado: no se detiene el programa; el umbral sigue al uso
+        __guardar64(gc + 48, mem_global(14) * 2)
+        retornar 0
+    }
+    __guardar64(gc + 65504, sys_reloj_gc(gc + 65488))
+    gc_recolectar_ya(gc)
+    sea dt = sys_reloj_gc(gc + 65488) - __cargar64(gc + 65504)
+    si (dt > __cargar64(gc + 65512)) { __guardar64(gc + 65512, dt) }
+    __guardar64(gc + 65520, __cargar64(gc + 65520) + dt)
+    retornar 0
+}
+
+funcion gc_recolectar_ya(gc) {
     si (gc_hay_hilos()) {
         __guardar64(gc + 48, mem_global(14) * 2)
         retornar 0
