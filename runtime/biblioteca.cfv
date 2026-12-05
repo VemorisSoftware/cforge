@@ -2408,7 +2408,43 @@ funcion memoria_estadisticas() {
     map_fijar(m, "liberados", dyn_entero(liberados))
     map_fijar(m, "arena", dyn_entero(arena))
     map_fijar(m, "recolector", dyn_bool(gc != 0))
+    sea pmax = 0
+    sea ptot = 0
+    si (gc != 0) {
+        pmax = __cargar64(gc + 65512) / 1000
+        ptot = __cargar64(gc + 65520) / 1000
+    }
+    map_fijar(m, "pausa_maxima_us", dyn_entero(pmax))
+    map_fijar(m, "pausa_total_us", dyn_entero(ptot))
     retornar dyn_caja(3, m)
+}
+
+// ── Control del recolector (juegos y tiempo real) ────────────────────────
+// recolector_pausar(): no recolecta solo hasta recolector_reanudar() (la
+// memoria crece; útil durante una partida o un cuadro crítico).
+// recolector_ahora(): recolecta ya, completo (en una pantalla de carga o
+// entre rondas), aunque esté pausado.
+funcion recolector_pausar() {
+    sea gc = mem_global(18)
+    si (gc != 0) { __guardar64(gc + 65528, 1) }
+    retornar 0
+}
+
+funcion recolector_reanudar() {
+    sea gc = mem_global(18)
+    si (gc != 0) { __guardar64(gc + 65528, 0) }
+    retornar 0
+}
+
+funcion recolector_ahora() {
+    sea gc = mem_global(18)
+    si (gc == 0) { retornar 0 }
+    sea pausado = __cargar64(gc + 65528)
+    __guardar64(gc + 65528, 0)
+    gc_recolectar(gc)
+    gc_barrer_todo(gc)
+    __guardar64(gc + 65528, pausado)
+    retornar 0
 }
 
 // Un byte como texto de un carácter (sin codificar UTF-8).
