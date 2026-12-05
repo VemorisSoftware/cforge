@@ -2,6 +2,21 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.1.7 — 2026-12-05
+
+Control del recolector para juegos y tiempo real.
+
+- `recolector_pausar()` / `recolector_reanudar()`: el recolector no limpia
+  solo mientras está pausado (sin tirones en una partida o un cuadro
+  crítico; la memoria crece).
+- `recolector_ahora()`: limpia completo en el momento elegido (pantalla de
+  carga, entre rondas), aunque esté pausado.
+- `memoria_estadisticas()` mide las pausas: `pausa_maxima_us` y
+  `pausa_total_us` (Linux; en macOS y Windows, 0 por ahora). Con 32 MB de
+  objetos vivos, una pausa dura ~9–11 ms.
+- Turbo: los largos de las listas que recibe una función se prueban en el
+  registro del parámetro.
+
 ## 6.1.6 — 2026-12-03
 
 Versión de rendimiento: decimales y ciclos.
