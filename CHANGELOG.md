@@ -2,6 +2,16 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.4.1 — 2026-12-05
+
+Instalador sobrio.
+
+- `install.sh` ya no dibuja el logo grande de C-FORGE, la mascota ni la
+  demo tecleada. En una terminal muestra solo una línea de título, la barra
+  de descarga, cada paso con ✅ o ❌ y un resumen final (tiempo, tamaño y
+  SHA-256 verificado). Sin terminal (CI, logs) la salida no cambia.
+- La descarga, la verificación SHA-256 y la instalación no cambian.
+
 ## 6.4.0 — 2026-12-05
 
 Paquetes firmados y registro honesto.
