@@ -11,11 +11,11 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.2.0
+VERSION  := 6.3.0
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := estable
-VERSION_ESTABLE := 6.2.0
+VERSION_ESTABLE := 6.3.0
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 
@@ -120,6 +120,7 @@ autoalojado-check: cforge-nativo
 	env -i $$C --version | grep -q "$(VERSION)"; \
 	sh tests/nativo/ejemplos.sh $$C; \
 	sh tests/paquetes/prueba.sh $$C; \
+	sh tests/paquetes/registro.sh $$C; \
 	sh tests/herramientas/prueba.sh $$C; \
 	$$C fmt --stdout tests/formato/entrada.cfv | cmp - tests/formato/esperado.cfv; \
 	$$C fmt --check tests/formato/esperado.cfv; \

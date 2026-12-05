@@ -964,6 +964,13 @@ funcion orden_install() {
 
 funcion orden_add(texto, alias) {
     sea proyecto = proyecto_requerido()
+    // sin '/': un nombre del registro (CFORGE_REGISTRO)
+    si (posicion_de(texto, 47) < 0) {
+        sea nombre = texto
+        si (posicion_de(texto, 64) >= 0) { nombre = str_rebanar(texto, 0, posicion_de(texto, 64)) }
+        texto = resolver_en_registro(texto)
+        si (alias == 0) { alias = nombre }
+    }
     sea e = especificacion(texto)
     si (alias == 0) { alias = __cargar64(e + 8) }
     si (componente_seguro(alias, 0) == 0) { rt_panico(str_concatenar("alias inválido (--como): ", alias)) }
@@ -1004,5 +1011,161 @@ funcion orden_doctor() {
     mostrar(str_concatenar("  ✓ caché de paquetes: ", unir_ruta(directorio_cforge(), "paquetes")))
     sea proyecto = buscar_proyecto(".")
     si (proyecto == 0) { mostrar("  · info: no hay cforge.toml aquí (cforge init crea un proyecto)") } sino { mostrar(str_concatenar("  ✓ proyecto: ", unir_ruta(proyecto, "cforge.toml"))) }
+    retornar 0
+}
+
+// ── Registro de paquetes (herramientas/registro/registro.cfv) ─────────────
+// CFORGE_REGISTRO = URL del registro. cforge publish registra el paquete
+// (nombre → repo de GitHub; las versiones son sus tags) y cforge add/install
+// <nombre>[@versión] lo resuelve a usuario/repo@tag.
+
+funcion registro_url() {
+    sea u = sys_variable_entorno("CFORGE_REGISTRO")
+    si (u == 0 o str_largo(u) == 0) { rt_panico("define CFORGE_REGISTRO con la URL del registro (p. ej. CFORGE_REGISTRO=http://localhost:8090)") }
+    mientras (str_largo(u) > 0 y str_byte(u, str_largo(u) - 1) == 47) { u = str_rebanar(u, 0, str_largo(u) - 1) }
+    retornar u
+}
+
+funcion curl(argumentos) {
+    sea programa = buscar_programa("curl")
+    si (programa == 0) { rt_panico("cforge necesita curl en el PATH para hablar con el registro") }
+    retornar sys_ejecutar_programa(programa, argumentos)
+}
+
+// nombre de paquete del registro: a-z, 0-9, '-', '_' (hasta 64)
+funcion nombre_registro_valido(n) {
+    si (str_largo(n) == 0 o str_largo(n) > 64) { retornar 0 }
+    sea i = 0
+    mientras (i < str_largo(n)) {
+        sea c = str_byte(n, i)
+        si ((c >= 97 y c <= 122) == 0 y (c >= 48 y c <= 57) == 0 y c != 45 y c != 95) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
+// "nombre[@versión]" (sin '/') → "usuario/repo@tag" según el registro
+funcion resolver_en_registro(texto) {
+    sea nombre = texto
+    sea version = 0
+    sea arroba = posicion_de(texto, 64)
+    si (arroba >= 0) {
+        nombre = str_rebanar(texto, 0, arroba)
+        version = str_rebanar(texto, arroba + 1, str_largo(texto))
+    }
+    si (nombre_registro_valido(nombre) == 0) { rt_panico(str_concatenar("nombre de paquete inválido: ", nombre)) }
+    sea url = str_concatenar(registro_url(), "/api/resolver/")
+    str_agregar(url, nombre)
+    si (version != 0) {
+        si (especificacion_cruda_segura(version) == 0 o posicion_de(version, 47) >= 0) { rt_panico(str_concatenar("versión inválida: ", version)) }
+        str_agregar(url, "?version=")
+        str_agregar(url, version)
+    }
+    sea tmp = str_concatenar(sys_ruta_temporal(), "cforge-registro-")
+    str_agregar(tmp, str_desde_entero(sys_proceso_id()))
+    str_agregar(tmp, ".txt")
+    sea args = vec_nuevo()
+    vec_agregar(args, "-fsS")
+    vec_agregar(args, "-o")
+    vec_agregar(args, tmp)
+    vec_agregar(args, url)
+    si (curl(args) != 0) {
+        sys_borrar(str_c(tmp))
+        rt_panico(str_concatenar("el registro no encontró ", texto))
+    }
+    sea r = recortar(archivo_leer(tmp))
+    sys_borrar(str_c(tmp))
+    si (especificacion_cruda_segura(r) == 0 o posicion_de(r, 47) < 0) { rt_panico(str_concatenar("respuesta inválida del registro: ", r)) }
+    mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", texto), " → "), r))
+    retornar r
+}
+
+// usuario/repo del remoto "origin" (github.com:usuario/repo.git o https://github.com/usuario/repo)
+funcion repo_de_git(proyecto) {
+    sea config = unir_ruta(proyecto, ".git/config")
+    si (existe_ruta(config) == 0) { retornar 0 }
+    sea lineas = lineas_de(archivo_leer(config))
+    sea en_origin = 0
+    sea i = 0
+    mientras (i < vec_largo(lineas)) {
+        sea l = recortar(vec_obtener(lineas, i))
+        si (str_largo(l) > 0 y str_byte(l, 0) == 91) { en_origin = str_igual(l, "[remote \"origin\"]") }
+        si (en_origin y empieza_con(l, "url")) {
+            sea u = recortar(str_rebanar(l, posicion_de(l, 61) + 1, str_largo(l)))
+            sea p = posicion_de_texto(u, "github.com")
+            si (p >= 0) {
+                sea resto = str_rebanar(u, p + 11, str_largo(u))
+                si (termina_en(resto, ".git")) { resto = str_rebanar(resto, 0, str_largo(resto) - 4) }
+                retornar resto
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion posicion_de_texto(t, buscado) {
+    sea n = str_largo(buscado)
+    sea i = 0
+    mientras (i + n <= str_largo(t)) {
+        si (str_igual(str_rebanar(t, i, i + n), buscado)) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+// texto JSON sin comillas ni barras invertidas ni controles
+funcion json_texto_simple(t) {
+    sea r = str_nuevo(str_largo(t) + 2)
+    str_agregar_byte(r, 34)
+    sea i = 0
+    mientras (i < str_largo(t) y i < 200) {
+        sea c = str_byte(t, i)
+        si (c >= 32 y c != 34 y c != 92) { str_agregar_byte(r, c) }
+        i = i + 1
+    }
+    str_agregar_byte(r, 34)
+    retornar r
+}
+
+// cforge publish: registra este paquete (cforge.toml: [paquete] nombre,
+// repo opcional, descripcion opcional; si no hay repo, el remoto origin).
+funcion orden_publish() {
+    sea proyecto = proyecto_requerido()
+    sea toml = toml_leer(unir_ruta(proyecto, "cforge.toml"))
+    sea nombre = toml_valor(toml, "paquete", "nombre")
+    si (nombre == 0 o nombre_registro_valido(nombre) == 0) { rt_panico("cforge.toml: [paquete] nombre debe ser a-z, 0-9, '-' o '_' (hasta 64)") }
+    sea repo = toml_valor(toml, "paquete", "repo")
+    si (repo == 0) { repo = repo_de_git(proyecto) }
+    si (repo == 0) { rt_panico("no sé el repo de GitHub: agrega repo = \"usuario/repo\" en [paquete] o un remoto origin de github.com") }
+    especificacion(repo)                                       // valida usuario/repo
+    sea descripcion = toml_valor(toml, "paquete", "descripcion")
+    si (descripcion == 0) { descripcion = "" }
+    sea cuerpo = str_concatenar("{\"nombre\": ", json_texto_simple(nombre))
+    str_agregar(cuerpo, ", \"repo\": ")
+    str_agregar(cuerpo, json_texto_simple(repo))
+    str_agregar(cuerpo, ", \"descripcion\": ")
+    str_agregar(cuerpo, json_texto_simple(descripcion))
+    str_agregar(cuerpo, "}")
+    mostrar(str_concatenar(str_concatenar(str_concatenar("⬆ publicando ", nombre), " → "), repo))
+    sea args = vec_nuevo()
+    vec_agregar(args, "-sS")
+    vec_agregar(args, "--fail-with-body")
+    vec_agregar(args, "-X")
+    vec_agregar(args, "POST")
+    vec_agregar(args, "-H")
+    vec_agregar(args, "Content-Type: application/json")
+    sea token = sys_variable_entorno("CFORGE_REGISTRO_TOKEN")
+    si (token != 0 y str_largo(token) > 0) {
+        vec_agregar(args, "-H")
+        vec_agregar(args, str_concatenar("Authorization: Bearer ", token))
+    }
+    vec_agregar(args, "--data")
+    vec_agregar(args, cuerpo)
+    vec_agregar(args, "-w")
+    vec_agregar(args, "\n")
+    vec_agregar(args, str_concatenar(registro_url(), "/api/publicar"))
+    si (curl(args) != 0) { rt_panico("el registro rechazó la publicación (ver arriba)") }
+    mostrar(str_concatenar("✓ publicado: ", nombre))
     retornar 0
 }

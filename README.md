@@ -6,7 +6,7 @@
 
 C-Forge es un lenguaje de programación creado por Vemoris Group. Su objetivo es ofrecer una sintaxis clara, ejecución nativa y una biblioteca estándar escrita en el propio lenguaje.
 
-> **C-Forge 6.2.0** — Lenguaje **100 % autoalojado** (compilador, runtime y biblioteca estándar escritos en C-Forge, sin C ni C++), verificado en cada cambio con **fuzzing y pruebas ofensivas** (entradas hostiles, bombas de compresión, ataques a HTTP/WebSocket y al gestor de paquetes) y **listo para producción**: el gate reproducible `make release-check` pasa en macOS (ARM64 e Intel), Linux (x64 y ARM64) y Windows x64. La criptografía está probada contra vectores oficiales, pero aún no tiene una auditoría externa independiente.
+> **C-Forge 6.3.0** — Lenguaje **100 % autoalojado** (compilador, runtime y biblioteca estándar escritos en C-Forge, sin C ni C++), verificado en cada cambio con **fuzzing y pruebas ofensivas** (entradas hostiles, bombas de compresión, ataques a HTTP/WebSocket y al gestor de paquetes) y **listo para producción**: el gate reproducible `make release-check` pasa en macOS (ARM64 e Intel), Linux (x64 y ARM64) y Windows x64. La criptografía está probada contra vectores oficiales, pero aún no tiene una auditoría externa independiente.
 
 ---
 
@@ -29,7 +29,7 @@ y Windows x64. Todos los compila C-Forge mismo: no hay C++ en el proyecto.
 Opciones:
 
 ```sh
-curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.2.0 sh   # versión fija
+curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.3.0 sh   # versión fija
 curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # sin sudo
 ```
 
@@ -39,13 +39,13 @@ curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # si
 ### Linux x64 (.deb)
 
 ```sh
-wget https://github.com/VemorisSoftware/cforge/releases/download/v6.2.0/cforge_6.2.0_amd64.deb
-sudo dpkg -i cforge_6.2.0_amd64.deb
+wget https://github.com/VemorisSoftware/cforge/releases/download/v6.3.0/cforge_6.3.0_amd64.deb
+sudo dpkg -i cforge_6.3.0_amd64.deb
 ```
 
 ### Windows x64
 
-1. Descarga `cforge-6.2.0-windows-x64.zip` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
+1. Descarga `cforge-6.3.0-windows-x64.zip` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
 2. Extrae el ZIP en una carpeta fija, por ejemplo `C:\cforge`.
 3. Añade esa carpeta al `PATH`. La `stdlib` incluida junto a `cforge.exe` se detecta sola.
 4. Abre una nueva terminal y ejecuta `cforge --version`.
@@ -65,7 +65,7 @@ Con `.deb`: `sudo dpkg -r cforge`.
 
 ```sh
 cforge --version
-# → C-Forge 6.2.0
+# → C-Forge 6.3.0
 
 cforge --help
 # → muestra todos los comandos disponibles
@@ -136,6 +136,10 @@ s.decir()                     // Hola desde C-Forge
 | `cforge fmt archivo.cfv` | Validar formato sin modificar |
 | `cforge new <nombre>` | Crear proyecto nuevo |
 | `cforge init` | Inicializar proyecto en directorio actual |
+| `cforge add usuario/repo@v1.2.0` | Agregar una dependencia de GitHub (con candado) |
+| `cforge install` | Descargar las dependencias de `cforge.lock` |
+| `cforge install nombre[@versión]` | Agregar un paquete del registro (`CFORGE_REGISTRO`) |
+| `cforge publish` | Registrar este paquete; las versiones son los tags de GitHub |
 | `cforge doctor` | Diagnosticar entorno |
 | `cforge --version` | Mostrar versión |
 | `cforge --help` | Mostrar ayuda |
@@ -144,7 +148,7 @@ s.decir()                     // Hola desde C-Forge
 
 ## Extensión de Visual Studio Code
 
-1. Descarga `c-forge-6.2.0.vsix` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.2.0).
+1. Descarga `c-forge-6.3.0.vsix` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.3.0).
 2. En VS Code: **Extensions** (⇧⌘X) → **···** → **Install from VSIX…** → selecciona el archivo.
 3. Los archivos `.cfv` tendrán resaltado de sintaxis, snippets y diagnósticos automáticos al guardar.
 
@@ -179,7 +183,7 @@ importar "matematica"
 mostrar(piso(3.7))   // 3
 ```
 
-Módulos disponibles: `matematica`, `lista`, `mapa`, `colecciones`, `algoritmos`, `texto`, `json`, `errores`, `fecha`, `numero`, `base64`, `regex`, `concurrencia`, `crypto`, `red` (HTTP/HTTPS, TCP, UDP), `tls`, `redis`, `db` y `sqlite`, `sdl`, `gl` (OpenGL 3.3), `apple` (macOS e iOS) y el resto de `stdlib/`: los 35 módulos cargan con el compilador nativo.
+Módulos disponibles: `matematica`, `lista`, `mapa`, `colecciones`, `algoritmos`, `texto`, `json`, `errores`, `fecha`, `numero`, `base64`, `regex`, `concurrencia`, `crypto`, `red` (HTTP/HTTPS, TCP, UDP), `tls`, `redis`, `db` y `sqlite`, `sdl`, `gl` (OpenGL 3.3), `apple` (macOS e iOS) y el resto de `stdlib/`: 485 módulos, todos compilan con el compilador nativo; 360 tienen prueba automática y 125 todavía no.
 
 ```cfv
 importar "red"
@@ -231,6 +235,21 @@ Sin generar nada, `c_biblioteca("libfoo.so")`, `c_simbolo(h, "f")` y
 `c_llamar(f, …)` cargan y llaman cualquier biblioteca dinámica en tiempo de
 ejecución (como `ctypes` o `dlopen`).
 
+## Registro de paquetes
+
+El registro asocia un nombre a un repo de GitHub; las versiones son sus tags. El servidor está escrito en C-Forge:
+
+```sh
+REGISTRO_PUERTO=8090 cforge herramientas/registro/registro.cfv   # servidor
+export CFORGE_REGISTRO=http://localhost:8090
+cforge publish                 # en tu paquete (con un tag, p. ej. v0.1.0)
+cforge install saludos@0.1.0   # en otro proyecto
+```
+
+Todavía no hay un registro público en línea.
+
+---
+
 ## Ecosistema de bibliotecas
 
 [`docs/BIBLIOTECAS.md`](docs/BIBLIOTECAS.md) define las 251 bibliotecas del
@@ -257,7 +276,7 @@ por byte a los compilados en cada sistema: `make windows-cruzado`,
 
 ---
 
-## Plataformas verificadas en 6.2.0
+## Plataformas verificadas en 6.3.0
 
 | Plataforma | Build CI | Tests | Distribuible |
 |-----------|----------|-------|-------------|
