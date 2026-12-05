@@ -266,8 +266,16 @@ funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
     retornar dyn_caja(7, r)
 }
 
+// celda = valor (variable capturada), anotado para el recolector.
+funcion dyn_celda_guardar(valor, celda) {
+    __guardar64(celda, valor)
+    gc_anotar(celda, valor)
+    retornar valor
+}
+
 funcion dyn_cierre_fijar(f, i, celda) {
     __guardar64(dyn_dato(f) + 24 + i * 8, celda)
+    gc_anotar(dyn_dato(f) + 24 + i * 8, celda)
     retornar f
 }
 
@@ -362,6 +370,15 @@ funcion dyn_gc_iniciar() {
     sea minimo = 8388608
     si (sys_variable_entorno("CFORGE_GC_ESTRES") != 0) { minimo = 65536 }
     gc_activar(__globales() + 512 + cantidad * 8, minimo)
+    // generaciones (CFORGE_GC_GENERACIONAL=0 las apaga); verificación de
+    // cada menor contra una completa con CFORGE_GC_VERIFICAR=1 (pruebas)
+    sea gc = __cargar64(__globales() + 144)
+    si (gc != 0) {
+        __guardar64(gc + 64152, 1)
+        sea ge = sys_variable_entorno("CFORGE_GC_GENERACIONAL")
+        si (ge != 0) { si (str_igual(ge, "0")) { __guardar64(gc + 64152, 0) } }
+        si (sys_variable_entorno("CFORGE_GC_VERIFICAR") != 0) { __guardar64(gc + 64168, 1) }
+    }
     retornar 0
 }
 
@@ -2564,6 +2581,7 @@ funcion dyn_crudo_crecer(h) {
     __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), dyn_crudo_bytes(__cargar64(h), ancho), dyn_crudo_bytes(cap * 2, ancho)))
     __guardar64(h + 8, cap * 2)
     gc_sin_punteros(__cargar64(h + 16))
+    gc_anotar(h + 16, __cargar64(h + 16))
     retornar 0
 }
 
@@ -2607,12 +2625,13 @@ funcion dyn_crudo_reservar(h, cuantos) {
     __guardar64(h + 16, mem_redimensionar(__cargar64(h + 16), dyn_crudo_bytes(__cargar64(h), ancho), dyn_crudo_bytes(quiere, ancho)))
     __guardar64(h + 8, quiere)
     gc_sin_punteros(__cargar64(h + 16))
+    gc_anotar(h + 16, __cargar64(h + 16))
     retornar 0
 }
 
 // Búfer auxiliar (n palabras + 6·2048 contadores) o 0 si r ya está ordenada.
 // Con el recolector, el búfer (fuera del montón) se guarda para el próximo
-// orden: [tamaño][-] y los datos, en la casilla 200 del recolector; se toma
+// orden: [tamaño][-] y los datos, en la casilla 64192 del recolector; se toma
 // y se devuelve con intercambios atómicos (los hilos no lo comparten).
 funcion dyn_crudo_temporal(r) {
     sea n = __cargar64(r)
@@ -2620,7 +2639,7 @@ funcion dyn_crudo_temporal(r) {
     sea necesita = n * 8 + 98304
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0) { retornar mem_reservar(necesita) }
-    sea b = __intercambiar(gc + 200, 0)
+    sea b = __intercambiar(gc + 64192, 0)
     si (b != 0) {
         si (__cargar64(b) >= necesita) { retornar b + 16 }
         sys_desmapear(b, __cargar64(b) + 16)
@@ -2638,7 +2657,7 @@ funcion dyn_crudo_soltar(t) {
         mem_liberar(t)
         retornar 0
     }
-    sea viejo = __intercambiar(gc + 200, t - 16)
+    sea viejo = __intercambiar(gc + 64192, t - 16)
     si (viejo != 0) { sys_desmapear(viejo, __cargar64(viejo) + 16) }
     retornar 0
 }

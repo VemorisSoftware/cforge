@@ -11,11 +11,11 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.1.7
+VERSION  := 6.2.0
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := estable
-VERSION_ESTABLE := 6.1.7
+VERSION_ESTABLE := 6.2.0
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 
@@ -302,8 +302,10 @@ gc-check: build
 	CFORGE_STDLIB=./stdlib ./$(TARGET) tests/memoria/arena_llena.cfv | grep -q '^\[OK\]' || { echo "  ✗ tests/memoria/arena_llena"; exit 1; }; \
 	for file in tests/cfv/*.cfv; do \
 		CFORGE_GC_ESTRES=1 CFORGE_STDLIB=./stdlib ./$(TARGET) "$$file" | grep -q '^\[OK\]' || { echo "  ✗ $$file (GC en estrés)"; exit 1; }; \
+		CFORGE_GC_ESTRES=1 CFORGE_GC_VERIFICAR=1 CFORGE_STDLIB=./stdlib ./$(TARGET) "$$file" | grep -q '^\[OK\]' || { echo "  ✗ $$file (generaciones verificadas)"; exit 1; }; \
+		CFORGE_GC_ESTRES=1 CFORGE_GC_GENERACIONAL=0 CFORGE_STDLIB=./stdlib ./$(TARGET) "$$file" | grep -q '^\[OK\]' || { echo "  ✗ $$file (sin generaciones)"; exit 1; }; \
 	done; \
-	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés"
+	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
 ## Verificador de tipos: 36 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.

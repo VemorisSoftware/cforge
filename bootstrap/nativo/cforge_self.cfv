@@ -1723,17 +1723,20 @@ funcion guardar_var(c, a) {
     sea tipo = __cargar64(a)
     sea valor = __cargar64(a + 8)
     si (tipo == 0) { guardar_local(c, valor) retornar 0 }
+    // celdas (variables capturadas): objetos del montón; el runtime guarda
+    // y lo anota para el recolector (generaciones)
     si (tipo == 1) {
-        op_cargar32(c, 1, 5, valor)                            // b ← [marco + d]
-        op_guardar(c, 1, 0, 0)                                 // [b] ← a
+        empujar(c)                                             // valor
+        op_cargar32(c, 0, 5, valor)                            // a ← [marco + d] (celda)
+        empujar(c)
+        llamar_runtime(c, "dyn_celda_guardar", 2)              // a ← valor
         retornar 0
     }
     si (tipo == 2) {
         empujar(c)
         cargar_celda_captura(c, valor)
-        op_mov(c, 1, 0)
-        op_sacar(c, 0)
-        op_guardar(c, 1, 0, 0)
+        empujar(c)
+        llamar_runtime(c, "dyn_celda_guardar", 2)
         retornar 0
     }
     op_guardar_global(c, 512 + valor * 8)
@@ -2374,6 +2377,16 @@ funcion indice_rapido(c) {
 funcion fijar_indice_rapido(c) {
     sea lento = nueva_etiqueta(c)
     sea fin = nueva_etiqueta(c)
+    // un puntero (caja) va por dyn_fijar_indice, que lo anota para el
+    // recolector (generaciones); enteros, nulo y booleanos, en línea
+    sea sin_anotar = nueva_etiqueta(c)
+    op_cargar(c, 0, 4, 0)
+    op_y_uno(c)
+    op_saltar_si_no_cero(c, sin_anotar)                        // entero
+    op_cargar(c, 0, 4, 0)
+    op_constante_rcx(c, 8)
+    op_saltar_si_mayor_igual(c, lento)                         // caja
+    definir_etiqueta(c, sin_anotar)
     comprobar_lista_en_linea(c, 16, 8, lento)
     op_mov(c, 0, 1)
     op_constante_rcx(c, 3)
@@ -3411,6 +3424,15 @@ funcion agregar_rapido(c, fin) {
     sea f = buscar_funcion(c, "agregar")
     si (f == 0 o __cargar64(f + 24) != 1) { retornar 0 }
     sea lento = nueva_etiqueta(c)
+    // un puntero (caja) va por agregar(), que lo anota para el recolector
+    sea sin_anotar = nueva_etiqueta(c)
+    op_cargar(c, 0, 4, 0)
+    op_y_uno(c)
+    op_saltar_si_no_cero(c, sin_anotar)                        // entero
+    op_cargar(c, 0, 4, 0)
+    op_constante_rcx(c, 8)
+    op_saltar_si_mayor_igual(c, lento)                         // caja
+    definir_etiqueta(c, sin_anotar)
     op_cargar(c, 0, 4, 8)
     op_mov(c, 2, 0)
     op_y_uno(c)
