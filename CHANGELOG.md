@@ -2,6 +2,27 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.2.0 — 2026-12-05
+
+Recolector con generaciones: sin tirones.
+
+- **Recolecciones menores**: lo que sobrevivió a una recolección queda
+  marcado ("viejo") y la siguiente solo recorre lo nuevo. Con un mundo de
+  200 000 objetos y basura en cada cuadro, las pausas bajan de ~40 ms a
+  **0,01–0,3 ms** (mediana 0,03 ms). Las recolecciones completas siguen
+  existiendo, pero son pocas.
+- **Barrera de escritura**: guardar algo en una lista, un mapa o una celda
+  ya existente lo anota para la próxima menor (en rangos: agregar a una
+  lista es una sola anotación). Lo que estaba en la pila durante una
+  recolección se vuelve a revisar en la siguiente.
+- **Verificación**: con `CFORGE_GC_VERIFICAR=1` cada menor se compara con
+  una completa y avisa si faltó una anotación; `make gc-check` corre la
+  suite así, en estrés y sin generaciones. `CFORGE_GC_GENERACIONAL=0` las
+  apaga; `CFORGE_GC_TRAZA=1` muestra cada recolección.
+- `recolector_ahora()` siempre hace una completa.
+- Corrección: el búfer de `ordenar` ya no comparte espacio con la tabla de
+  arenas del recolector.
+
 ## 6.1.7 — 2026-12-05
 
 Control del recolector para juegos y tiempo real.
