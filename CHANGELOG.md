@@ -2,6 +2,29 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.4.0 — 2026-12-05
+
+Paquetes firmados y registro honesto.
+
+- **`cforge pkg keygen`**: clave Ed25519 del publicador (PKCS#8 estándar;
+  OpenSSL la lee). No sobrescribe una clave existente.
+- **`cforge pkg build`**: `<nombre>-<versión>.tar.gz` reproducible (mismo
+  contenido, mismos bytes) a partir de `cforge.toml`.
+- **`cforge pkg sign`**: firma nombre + versión + SHA-256 y entrega la
+  entrada lista para `registry/index.json`.
+- **`cforge install nombre[@versión]`** (sin `CFORGE_REGISTRO`) y
+  `cforge pkg install`: leen el índice (formato 2), descargan por HTTPS y,
+  antes de extraer, verifican publicador activo, clave autorizada,
+  revocaciones, tamaño, SHA-256 y firma Ed25519. Al extraer exigen rutas
+  internas seguras y que el `cforge.toml` del paquete coincida. El proyecto
+  guarda `pkg:nombre@versión` y su hash en `cforge.lock`.
+- **Registro honesto**: `registry/index.json` queda vacío. Las 14 entradas
+  anteriores eran de relleno: descargas inventadas, sin URL, sin hash y sin
+  firma (`cforge install` las rechaza). Se quitan `herramientas/cfpkg.cfv`
+  (v3.7, las mostraba) y la carpeta `paquetes/` que dejó.
+- Prueba de punta a punta en `make release-check` con HTTPS real y 10
+  rechazos (`tests/paquetes/firmados.sh`).
+
 ## 6.3.0 — 2026-12-05
 
 Registro de paquetes.

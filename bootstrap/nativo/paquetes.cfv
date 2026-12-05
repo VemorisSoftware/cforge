@@ -837,6 +837,9 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
     mientras (i < vec_largo(deps)) {
         sea d = vec_obtener(deps, i)
         sea alias = __cargar64(d + 8)
+        si (paquete_registrado(paquetes, alias) == 0 y empieza_con(__cargar64(d + 16), "pkg:")) {
+            registrar_firmado(alias, __cargar64(d + 16), paquetes, lock)
+        } sino {
         si (paquete_registrado(paquetes, alias) == 0) {
             sea spec = __cargar64(d + 16)
             sea e = especificacion(spec)
@@ -874,9 +877,99 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
             }
             registrar_dependencias(dir, paquetes, lock)
         }
+        }
         i = i + 1
     }
     retornar 0
+}
+
+// ── Paquetes firmados del registro (formato 2): "pkg:nombre@versión" ──────
+// La descarga y la verificación (https, sha256, firma Ed25519, publicador y
+// revocaciones) las hace herramientas/pkg/pkg.cfv, incrustada en cforge.
+
+funcion pkg_partes(spec) {
+    sea resto = str_rebanar(spec, 4, str_largo(spec))
+    sea a = posicion_de(resto, 64)
+    si (a <= 0) { rt_panico(str_concatenar("dependencia inválida (pkg:nombre@versión): ", spec)) }
+    sea r = vec_nuevo()
+    vec_agregar(r, str_rebanar(resto, 0, a))
+    vec_agregar(r, str_rebanar(resto, a + 1, str_largo(resto)))
+    si (nombre_registro_valido(vec_obtener(r, 0)) == 0 o componente_seguro(vec_obtener(r, 1), 0) == 0) { rt_panico(str_concatenar("dependencia inválida: ", spec)) }
+    retornar r
+}
+
+funcion directorio_firmado(nombre, version) {
+    retornar unir_ruta(unir_ruta(unir_ruta(unir_ruta(directorio_cforge(), "paquetes"), "registro"), nombre), version)
+}
+
+// Ejecuta la herramienta pkg incrustada con estos argumentos; devuelve el código.
+funcion ejecutar_pkg(argumentos) {
+    sea base = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-pkg-", str_desde_entero(sys_proceso_id())))
+    sea fuente = str_concatenar(base, ".cfv")
+    archivo_escribir(fuente, recurso_embebido("herramientas/pkg/pkg.cfv"))
+    sea ejecutable = compilar_archivo(fuente)
+    sys_borrar(str_c(fuente))
+    sea programa = str_concatenar(base, ".bin")
+    si (sys_es_windows()) { str_agregar(programa, ".exe") }
+    escribir_ejecutable(programa, ejecutable)
+    sea codigo = sys_ejecutar_programa(programa, argumentos)
+    sys_borrar(str_c(programa))
+    retornar codigo
+}
+
+funcion registrar_firmado(alias, spec, paquetes, lock) {
+    sea p = pkg_partes(spec)
+    sea nombre = vec_obtener(p, 0)
+    sea version = vec_obtener(p, 1)
+    sea dir = directorio_firmado(nombre, version)
+    si (existe_ruta(unir_ruta(dir, ".cforge-registro")) == 0) {
+        sea args = vec_nuevo()
+        vec_agregar(args, "install")
+        vec_agregar(args, str_concatenar(str_concatenar(nombre, "@"), version))
+        si (ejecutar_pkg(args) != 0) { rt_panico(str_concatenar("no se pudo instalar ", spec)) }
+    }
+    sea hash = hash_arbol(dir)
+    si (mem_global(54) != 0) {
+        sea previo = toml_valor(mem_global(54), "paquetes", alias)
+        si (previo != 0 y str_igual(parte_lock(previo, 0), spec)) {
+            sea esperado = parte_lock(previo, 2)
+            si (esperado != 0 y str_igual(esperado, str_concatenar("sha256:", hash)) == 0) {
+                rt_panico(str_concatenar(str_concatenar("integridad: el paquete ", alias), " no coincide con el SHA-256 de cforge.lock"))
+            }
+        }
+    }
+    sea r = mem_reservar(24)
+    __guardar64(r, alias)
+    __guardar64(r + 8, dir)
+    __guardar64(r + 16, principal_paquete(dir, nombre))
+    vec_agregar(paquetes, r)
+    si (lock != 0) {
+        sea l = str_concatenar(spec, "#registro#sha256:")
+        str_agregar(l, hash)
+        vec_agregar(lock, linea_toml(alias, l))
+    }
+    registrar_dependencias(dir, paquetes, lock)
+    retornar 0
+}
+
+// cforge install nombre[@versión] sin CFORGE_REGISTRO: del índice firmado.
+funcion agregar_firmado(texto, alias) {
+    sea proyecto = proyecto_requerido()
+    sea tmp = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-pkg-spec-", str_desde_entero(sys_proceso_id())))
+    sea args = vec_nuevo()
+    vec_agregar(args, "install")
+    vec_agregar(args, texto)
+    vec_agregar(args, "--spec-salida")
+    vec_agregar(args, tmp)
+    si (ejecutar_pkg(args) != 0) { sys_salir(1) }
+    sea spec = recortar(archivo_leer(tmp))
+    sys_borrar(str_c(tmp))
+    sea p = pkg_partes(spec)
+    si (alias == 0) { alias = vec_obtener(p, 0) }
+    si (componente_seguro(alias, 0) == 0) { rt_panico(str_concatenar("alias inválido (--como): ", alias)) }
+    toml_fijar(unir_ruta(proyecto, "cforge.toml"), "dependencias", alias, spec)
+    mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", alias), " = "), spec))
+    retornar orden_install()
 }
 
 funcion paquete_registrado(paquetes, alias) {
@@ -966,6 +1059,8 @@ funcion orden_add(texto, alias) {
     sea proyecto = proyecto_requerido()
     // sin '/': un nombre del registro (CFORGE_REGISTRO)
     si (posicion_de(texto, 47) < 0) {
+        sea reg = sys_variable_entorno("CFORGE_REGISTRO")
+        si (reg == 0 o str_largo(reg) == 0) { retornar agregar_firmado(texto, alias) }
         sea nombre = texto
         si (posicion_de(texto, 64) >= 0) { nombre = str_rebanar(texto, 0, posicion_de(texto, 64)) }
         texto = resolver_en_registro(texto)

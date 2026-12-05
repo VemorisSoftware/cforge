@@ -1,0 +1,411 @@
+// herramientas/pkg/pkg.cfv — paquetes firmados del registro (formato 2).
+// La CLI lo lleva incrustado: cforge pkg <orden> lo ejecuta.
+//
+//   cforge pkg keygen [clave.pem]                  identidad Ed25519 del publicador
+//   cforge pkg build [carpeta] [-o archivo]        <nombre>-<versión>.tar.gz reproducible
+//   cforge pkg sign archivo.tar.gz clave.pem nombre versión [--url https://...]
+//   cforge pkg verify nombre[@versión] [--indice X]
+//   cforge pkg install nombre[@versión] [--indice X]
+//
+// Índice (formato 2): CFORGE_INDICE (ruta local o URL https), por defecto
+// https://pkg.c-forge.org/index.json.
+//
+// Lo que firma el publicador (y verifica el cliente):
+//   "cforge-pkg/2\n" + nombre + "\n" + versión + "\n" + sha256 del .tar.gz + "\n"
+// key_id = primeros 16 hex del SHA-256 de la clave pública (32 bytes).
+//
+// Antes de extraer, install exige: formato 2, URL https, publicador "active"
+// que autoriza ese key_id con esa clave, nada revocado, archivo de hasta
+// 32 MiB, SHA-256 exacto y firma Ed25519 válida. Al extraer: solo archivos
+// regulares con rutas internas seguras, y el cforge.toml del paquete debe
+// declarar el mismo nombre y versión. Nada del paquete se ejecuta.
+
+importar "base64"
+importar "json"
+importar "archivador"
+importar "red"
+
+sea MAX_ARCHIVO = 33554432        // 32 MiB comprimido
+sea MAX_EXTRAIDO = 134217728      // 128 MiB extraído
+sea PKCS8_ED25519 = "302e020100300506032b657004220420"
+sea INDICE_DEFECTO = "https://pkg.c-forge.org/index.json"
+
+funcion fallar(m) {
+    mostrar("✗ " + m)
+    salir(1)
+}
+
+funcion entorno(n, d) {
+    sea v = variable_entorno(n)
+    si (v == nulo o v == "") { retornar d }
+    retornar v
+}
+
+// ── utilidades ──────────────────────────────────────────────────────────
+
+funcion es_hex(t, largo) {
+    si (tipo_de(t) != "texto" o longitud(t) != largo) { retornar falso }
+    para c en texto_codigos(t) {
+        si ((c >= 48 y c <= 57) == falso y (c >= 97 y c <= 102) == falso) { retornar falso }
+    }
+    retornar verdadero
+}
+
+funcion nombre_valido(n) {
+    si (tipo_de(n) != "texto" o longitud(n) == 0 o longitud(n) > 64) { retornar falso }
+    para c en texto_codigos(n) {
+        si ((c >= 97 y c <= 122) == falso y (c >= 48 y c <= 57) == falso y c != 45 y c != 95) { retornar falso }
+    }
+    retornar verdadero
+}
+
+// [mayor, menor, parche] o nulo
+funcion semver(v) {
+    si (tipo_de(v) != "texto") { retornar nulo }
+    sea p = texto_dividir(v, ".")
+    si (longitud(p) != 3) { retornar nulo }
+    sea r = []
+    para x en p {
+        si (longitud(x) == 0 o longitud(x) > 9) { retornar nulo }
+        para c en texto_codigos(x) { si (c < 48 o c > 57) { retornar nulo } }
+        r.agregar(a_numero(x))
+    }
+    retornar r
+}
+
+funcion semver_mayor(a, b) {
+    sea i = 0
+    mientras (i < 3) {
+        si (a[i] != b[i]) { retornar a[i] > b[i] }
+        i = i + 1
+    }
+    retornar falso
+}
+
+funcion mensaje_firmado(nombre, version, hash) {
+    retornar "cforge-pkg/2\n" + nombre + "\n" + version + "\n" + hash + "\n"
+}
+
+funcion key_id_de(publica) { retornar subtexto(sha256(publica), 0, 16) }
+
+// cforge.toml mínimo: [seccion] clave = "valor"
+funcion toml_valor(texto, seccion, clave) {
+    sea actual = ""
+    para linea en texto_dividir(texto, "\n") {
+        sea l = texto_recortar(linea)
+        si (texto_empieza_con(l, "[")) {
+            actual = texto_recortar(texto_reemplazar(texto_reemplazar(l, "[", ""), "]", ""))
+        } sino {
+            sea i = texto_indice(l, "=")
+            si (actual == seccion y i > 0 y texto_recortar(subtexto(l, 0, i)) == clave) {
+                sea v = texto_recortar(subtexto(l, i + 1, longitud(l)))
+                si (longitud(v) >= 2 y texto_empieza_con(v, "\"") y texto_termina_con(v, "\"")) { retornar subtexto(v, 1, longitud(v) - 1) }
+                retornar v
+            }
+        }
+    }
+    retornar nulo
+}
+
+funcion separar(texto) {
+    sea i = texto_indice(texto, "@")
+    si (i < 0) { retornar [texto, nulo] }
+    retornar [subtexto(texto, 0, i), subtexto(texto, i + 1, longitud(texto))]
+}
+
+funcion opcion(args, nombre) {
+    sea i = 0
+    mientras (i < longitud(args)) {
+        si (args[i] == nombre y i + 1 < longitud(args)) { retornar args[i + 1] }
+        i = i + 1
+    }
+    retornar nulo
+}
+
+funcion posicionales(args) {
+    sea r = []
+    sea i = 0
+    mientras (i < longitud(args)) {
+        si (texto_empieza_con(args[i], "-") y longitud(args[i]) > 1) { i = i + 2 } sino {
+            r.agregar(args[i])
+            i = i + 1
+        }
+    }
+    retornar r
+}
+
+// ── claves ──────────────────────────────────────────────────────────────
+
+funcion pem_escribir(semilla) {
+    sea b64 = base64_codificar(bytes_de_hex(PKCS8_ED25519) + semilla)
+    retornar "-----BEGIN PRIVATE KEY-----\n" + b64 + "\n-----END PRIVATE KEY-----\n"
+}
+
+funcion pem_leer(ruta) {
+    si (existe_archivo(ruta) == falso) { fallar("no existe la clave " + ruta) }
+    sea t = leer_archivo(ruta)
+    sea cuerpo = ""
+    para l en texto_dividir(t, "\n") {
+        sea x = texto_recortar(l)
+        si (longitud(x) > 0 y texto_empieza_con(x, "-----") == falso) { cuerpo = cuerpo + x }
+    }
+    sea der = base64_decodificar(cuerpo)
+    si (longitud(der) != 48 o hex_de_bytes(subtexto(der, 0, 16)) != PKCS8_ED25519) {
+        fallar(ruta + " no es una clave privada Ed25519 (PKCS#8)")
+    }
+    retornar subtexto(der, 16, 48)
+}
+
+funcion orden_keygen(args) {
+    sea p = posicionales(args)
+    sea ruta = "cforge-clave.pem"
+    si (longitud(p) > 0) { ruta = p[0] }
+    si (existe_archivo(ruta)) { fallar(ruta + " ya existe (no se sobrescribe una clave)") }
+    sea semilla = bytes_aleatorios(32)
+    escribir_archivo(ruta, pem_escribir(semilla))
+    sea publica = ed25519_publica(semilla)
+    mostrar("✓ clave privada: " + ruta + " (guárdala; nunca se publica)")
+    mostrar("  key_id:        " + key_id_de(publica))
+    mostrar("  clave pública: " + hex_de_bytes(publica))
+}
+
+// ── build ───────────────────────────────────────────────────────────────
+
+funcion recolectar(raiz, rel, salida) {
+    sea dir = raiz
+    si (rel != "") { dir = raiz + "/" + rel }
+    sea nombres = listar_carpeta(dir)
+    si (nombres == nulo o nombres == 0) { retornar salida }
+    para n en ordenar(nombres) {
+        si (texto_empieza_con(n, ".") == falso) {
+            sea r = n
+            si (rel != "") { r = rel + "/" + n }
+            si (es_carpeta(raiz + "/" + r)) { recolectar(raiz, r, salida) } sino { salida.agregar(r) }
+        }
+    }
+    retornar salida
+}
+
+funcion orden_build(args) {
+    sea p = posicionales(args)
+    sea dir = "."
+    si (longitud(p) > 0) { dir = p[0] }
+    si (existe_archivo(dir + "/cforge.toml") == falso) { fallar("no hay cforge.toml en " + dir) }
+    sea toml = leer_archivo(dir + "/cforge.toml")
+    sea nombre = toml_valor(toml, "paquete", "nombre")
+    sea version = toml_valor(toml, "paquete", "version")
+    si (nombre_valido(nombre) == falso) { fallar("cforge.toml: [paquete] nombre debe ser a-z, 0-9, '-' o '_'") }
+    si (semver(version) == nulo) { fallar("cforge.toml: [paquete] version debe ser X.Y.Z") }
+    sea salida = opcion(args, "-o")
+    si (salida == nulo) { salida = nombre + "-" + version + ".tar.gz" }
+    sea archivos = recolectar(dir, "", [])
+    sea entradas = []
+    sea total = 0
+    para a en archivos {
+        // el propio archivo de salida (o paquetes construidos antes) no se incluye
+        si (texto_termina_con(a, ".tar.gz") == falso y texto_termina_con(a, ".firma.json") == falso) {
+            sea datos = leer_archivo(dir + "/" + a)
+            total = total + longitud(datos)
+            entradas.agregar({"nombre": a, "datos": datos, "fecha_ms": 0})
+        }
+    }
+    si (total > MAX_EXTRAIDO) { fallar("el paquete supera 128 MiB") }
+    sea gz = gzip_comprimir(archivador_tar(entradas), 9)
+    si (longitud(gz) > MAX_ARCHIVO) { fallar("el .tar.gz supera 32 MiB") }
+    escribir_archivo(salida, gz)
+    mostrar("✓ " + salida + " (" + longitud(entradas) + " archivos, " + longitud(gz) + " bytes)")
+    mostrar("  sha256: " + sha256(gz))
+}
+
+// ── sign ────────────────────────────────────────────────────────────────
+
+funcion orden_sign(args) {
+    sea p = posicionales(args)
+    si (longitud(p) < 4) { fallar("uso: cforge pkg sign archivo.tar.gz clave.pem nombre versión [--url https://...]") }
+    sea archivo = p[0]
+    sea nombre = p[2]
+    sea version = p[3]
+    si (nombre_valido(nombre) == falso) { fallar("nombre inválido: " + nombre) }
+    si (semver(version) == nulo) { fallar("versión inválida (X.Y.Z): " + version) }
+    si (existe_archivo(archivo) == falso) { fallar("no existe " + archivo) }
+    sea semilla = pem_leer(p[1])
+    sea datos = leer_archivo(archivo)
+    sea hash = sha256(datos)
+    sea publica = ed25519_publica(semilla)
+    sea firma = ed25519_firmar(semilla, mensaje_firmado(nombre, version, hash))
+    sea url = opcion(args, "--url")
+    si (url == nulo) { url = "https://REEMPLAZAR/" + nombre + "-" + version + ".tar.gz" }
+    si (texto_empieza_con(url, "https://") == falso) { fallar("--url debe ser https://") }
+    sea entrada = {"url": url, "sha256": hash, "key_id": key_id_de(publica), "clave_publica": hex_de_bytes(publica), "firma": hex_de_bytes(firma)}
+    escribir_archivo(archivo + ".firma.json", json_bonito(entrada) + "\n")
+    mostrar("✓ firmado " + nombre + " " + version + " (key_id " + key_id_de(publica) + ")")
+    mostrar("  entrada para registry/index.json → packages." + nombre + ".versiones.\"" + version + "\":")
+    mostrar(json_bonito(entrada))
+}
+
+// ── índice y verificación ───────────────────────────────────────────────
+
+funcion descargar(url) {
+    si (texto_empieza_con(url, "https://") == falso) { fallar("solo se aceptan URLs https: " + url) }
+    sea r = nulo
+    intentar { r = http_solicitud("GET", url, {"redirecciones": 5}) } capturar (e) { fallar("no se pudo descargar " + url + ": " + e) }
+    si (r["estado"] != 200) { fallar("la descarga de " + url + " respondió " + r["estado"]) }
+    retornar r["cuerpo"]
+}
+
+funcion cargar_indice(args) {
+    sea origen = opcion(args, "--indice")
+    si (origen == nulo) { origen = entorno("CFORGE_INDICE", INDICE_DEFECTO) }
+    sea texto = nulo
+    si (texto_empieza_con(origen, "https://") o texto_empieza_con(origen, "http://")) { texto = descargar(origen) } sino {
+        si (existe_archivo(origen) == falso) { fallar("no existe el índice " + origen) }
+        texto = leer_archivo(origen)
+    }
+    sea d = nulo
+    intentar { d = json_parsear(texto) } capturar (e) { fallar("el índice no es JSON válido") }
+    si (tipo_de(d) != "mapa" o d["format"] != 2) { fallar("el índice no es formato 2") }
+    retornar d
+}
+
+funcion revocado(indice, nombre, version, key_id) {
+    para r en indice["revocations"] ?? [] {
+        si (tipo_de(r) == "mapa") {
+            si (tiene_clave(r, "key_id") y r["key_id"] == key_id) { retornar "la clave " + key_id + " está revocada" }
+            si (tiene_clave(r, "paquete") y r["paquete"] == nombre y (tiene_clave(r, "version") == falso o r["version"] == version)) { retornar nombre + " " + version + " está revocado" }
+        }
+    }
+    retornar nulo
+}
+
+// Revisa la entrada del índice (sin descargar). Devuelve [paquete, versión, entrada].
+funcion elegir(indice, texto) {
+    sea partes = separar(texto)
+    sea nombre = partes[0]
+    si (nombre_valido(nombre) == falso) { fallar("nombre de paquete inválido: " + nombre) }
+    sea paquetes = indice["packages"] ?? {}
+    si (tipo_de(paquetes) != "mapa" o tiene_clave(paquetes, nombre) == falso) { fallar("el registro no tiene el paquete " + nombre) }
+    sea p = paquetes[nombre]
+    sea versiones = p["versiones"] ?? {}
+    sea version = partes[1]
+    si (version == nulo) {
+        sea mejor = nulo
+        para v en claves(versiones) {
+            sea n = semver(v)
+            si (n != nulo y revocado(indice, nombre, v, (versiones[v] ?? {})["key_id"]) == nulo y (mejor == nulo o semver_mayor(n, semver(mejor)))) { mejor = v }
+        }
+        si (mejor == nulo) { fallar(nombre + " no tiene versiones instalables") }
+        version = mejor
+    }
+    si (semver(version) == nulo) { fallar("versión inválida (X.Y.Z): " + version) }
+    si (tiene_clave(versiones, version) == falso) { fallar(nombre + " no tiene la versión " + version) }
+    sea v = versiones[version]
+    para campo en ["url", "sha256", "key_id", "clave_publica", "firma"] {
+        si (tipo_de(v) != "mapa" o tiene_clave(v, campo) == falso o tipo_de(v[campo]) != "texto") { fallar(nombre + " " + version + ": falta el campo " + campo) }
+    }
+    si (texto_empieza_con(v["url"], "https://") == falso) { fallar(nombre + " " + version + ": la url no es https") }
+    si (es_hex(v["sha256"], 64) == falso) { fallar(nombre + " " + version + ": sha256 inválido") }
+    si (es_hex(v["key_id"], 16) == falso o es_hex(v["clave_publica"], 64) == falso o es_hex(v["firma"], 128) == falso) { fallar(nombre + " " + version + ": key_id, clave o firma con formato inválido") }
+    sea publica = bytes_de_hex(v["clave_publica"])
+    si (key_id_de(publica) != v["key_id"]) { fallar(nombre + " " + version + ": el key_id no corresponde a la clave pública") }
+    sea autor = p["publisher"]
+    sea pubs = indice["publishers"] ?? {}
+    si (tipo_de(autor) != "texto" o tiene_clave(pubs, autor) == falso) { fallar(nombre + ": publicador desconocido") }
+    sea pub = pubs[autor]
+    si (pub["estado"] != "active") { fallar(nombre + ": el publicador " + autor + " no está activo") }
+    sea autorizadas = pub["claves"] ?? {}
+    si (tiene_clave(autorizadas, v["key_id"]) == falso o autorizadas[v["key_id"]] != v["clave_publica"]) { fallar(nombre + ": la clave " + v["key_id"] + " no está autorizada por " + autor) }
+    sea r = revocado(indice, nombre, version, v["key_id"])
+    si (r != nulo) { fallar(r) }
+    retornar [nombre, version, v]
+}
+
+// Descarga y verifica: devuelve el .tar.gz ya comprobado.
+funcion obtener_verificado(nombre, version, v) {
+    sea datos = descargar(v["url"])
+    si (longitud(datos) > MAX_ARCHIVO) { fallar(nombre + ": el archivo supera 32 MiB") }
+    sea hash = sha256(datos)
+    si (hash != v["sha256"]) { fallar(nombre + " " + version + ": SHA-256 distinto (esperado " + v["sha256"] + ", recibido " + hash + ")") }
+    mostrar("  ✓ sha256 " + hash)
+    si (ed25519_verificar(bytes_de_hex(v["clave_publica"]), mensaje_firmado(nombre, version, hash), bytes_de_hex(v["firma"])) == falso) {
+        fallar(nombre + " " + version + ": la firma Ed25519 no es válida")
+    }
+    mostrar("  ✓ firma Ed25519 válida (key_id " + v["key_id"] + ")")
+    retornar datos
+}
+
+funcion carpeta_destino(nombre, version) {
+    sea home = variable_entorno("CFORGE_HOME")
+    si (home == nulo o home == "") { home = entorno("HOME", entorno("USERPROFILE", ".")) + "/.cforge" }
+    retornar home + "/paquetes/registro/" + nombre + "/" + version
+}
+
+funcion extraer(nombre, version, gz, destino) {
+    sea tar = nulo
+    intentar { tar = gzip_descomprimir(gz, MAX_EXTRAIDO) } capturar (e) { fallar(nombre + ": el .tar.gz no se pudo descomprimir: " + e) }
+    sea entradas = nulo
+    intentar { entradas = archivador_leer_tar(tar, {"max_total": MAX_EXTRAIDO}) } capturar (e) { fallar(nombre + ": " + e) }
+    sea toml = nulo
+    para e en entradas {
+        si (e["nombre"] == "cforge.toml") { toml = e["datos"] }
+        si (texto_empieza_con(e["nombre"], ".cforge-")) { fallar(nombre + ": nombre de archivo reservado " + e["nombre"]) }
+    }
+    si (toml == nulo) { fallar(nombre + ": el paquete no trae cforge.toml") }
+    si (toml_valor(toml, "paquete", "nombre") != nombre o toml_valor(toml, "paquete", "version") != version) {
+        fallar(nombre + ": su cforge.toml no declara " + nombre + " " + version)
+    }
+    crear_carpeta(destino)
+    para e en entradas {
+        si (e["es_carpeta"]) { crear_carpeta(destino + "/" + e["nombre"]) } sino {
+            sea partes = texto_dividir(e["nombre"], "/")
+            si (longitud(partes) > 1) {
+                quitar_ultimo(partes)
+                crear_carpeta(destino + "/" + unir(partes, "/"))
+            }
+            escribir_archivo(destino + "/" + e["nombre"], e["datos"])
+        }
+    }
+    // la marca va al final: sin ella la carpeta no cuenta como instalada
+    escribir_archivo(destino + "/.cforge-registro", "sha256:" + sha256(gz) + "\n")
+}
+
+funcion orden_verify(args) {
+    sea p = posicionales(args)
+    si (longitud(p) < 1) { fallar("uso: cforge pkg verify nombre[@versión]") }
+    sea indice = cargar_indice(args)
+    sea e = elegir(indice, p[0])
+    mostrar("▸ " + e[0] + " " + e[1] + " ← " + e[2]["url"])
+    obtener_verificado(e[0], e[1], e[2])
+    mostrar("✓ " + e[0] + " " + e[1] + " verificado")
+}
+
+funcion orden_install(args) {
+    sea p = posicionales(args)
+    si (longitud(p) < 1) { fallar("uso: cforge pkg install nombre[@versión]") }
+    sea indice = cargar_indice(args)
+    sea e = elegir(indice, p[0])
+    sea destino = carpeta_destino(e[0], e[1])
+    si (existe_archivo(destino + "/.cforge-registro") == falso) {
+        mostrar("⬇ " + e[0] + " " + e[1] + " ← " + e[2]["url"])
+        extraer(e[0], e[1], obtener_verificado(e[0], e[1], e[2]), destino)
+    }
+    sea salida = opcion(args, "--spec-salida")
+    si (salida != nulo) { escribir_archivo(salida, "pkg:" + e[0] + "@" + e[1]) }
+    mostrar("✓ " + e[0] + " " + e[1] + " instalado y verificado")
+}
+
+sea args = argumentos()
+si (longitud(args) == 0) { fallar("uso: cforge pkg keygen | build | sign | verify | install") }
+sea orden = args[0]
+sea resto = []
+sea ia = 1
+mientras (ia < longitud(args)) {
+    resto.agregar(args[ia])
+    ia = ia + 1
+}
+si (orden == "keygen") { orden_keygen(resto) } sino {
+si (orden == "build") { orden_build(resto) } sino {
+si (orden == "sign") { orden_sign(resto) } sino {
+si (orden == "verify") { orden_verify(resto) } sino {
+si (orden == "install") { orden_install(resto) } sino {
+fallar("orden desconocida: pkg " + orden + " (keygen, build, sign, verify, install)")
+}}}}}
