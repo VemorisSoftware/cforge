@@ -1416,7 +1416,7 @@ funcion leer(mensaje) {
     sea leidos = 0
     sea seguir = 1
     mientras (seguir) {
-        sea n = sys_leer(0, b, 1)
+        sea n = leer_esperando(0, b, 1)
         si (n <= 0) {
             seguir = 0
         } sino {
@@ -2076,7 +2076,7 @@ funcion net_enviar(sock, datos) {
     sea s = dyn_a_str(datos)
     sea hecho = 0
     mientras (hecho < str_largo(s)) {
-        sea n = sys_red_escribir(fd, str_datos(s) + hecho, str_largo(s) - hecho)
+        sea n = red_escribir_esperando(fd, str_datos(s) + hecho, str_largo(s) - hecho)
         si (n <= 0) { dyn_error("net_enviar: la conexión se cerró") }
         hecho = hecho + n
     }
@@ -2089,7 +2089,7 @@ funcion net_recibir(sock, max) {
     sea limite = 65536
     si (max != 0) { limite = dyn_entero_arg(max) }
     sea r = str_nuevo(limite)
-    sea n = sys_red_leer(dyn_entero_arg(sock), str_datos(r), limite)
+    sea n = red_leer_esperando(dyn_entero_arg(sock), str_datos(r), limite)
     si (n > 0) { __guardar64(r, n) }
     retornar dyn_texto(r)
 }
@@ -2101,7 +2101,7 @@ funcion net_recibir_todo(sock) {
     sea seguir = 1
     mientras (seguir) {
         str_asegurar(r, str_largo(r) + 65536)
-        sea n = sys_red_leer(fd, str_datos(r) + str_largo(r), 65536)
+        sea n = red_leer_esperando(fd, str_datos(r) + str_largo(r), 65536)
         si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
     }
     retornar dyn_texto(r)
@@ -2117,7 +2117,7 @@ funcion net_enviar_recibir(sock, datos) {
     sea primero = 1
     mientras (seguir) {
         str_asegurar(r, str_largo(r) + 65536)
-        sea n = sys_red_leer(fd, str_datos(r) + str_largo(r), 65536)
+        sea n = red_leer_esperando(fd, str_datos(r) + str_largo(r), 65536)
         si (n <= 0) {
             seguir = 0
         } sino {
@@ -2441,8 +2441,12 @@ funcion recolector_ahora() {
     sea pausado = __cargar64(gc + 65528)
     __guardar64(gc + 65528, 0)
     __guardar64(gc + 64200, 1)                                   // completa (mayor)
+    // con hilos, con el cerrojo de la memoria (como al reservar)
+    sea con_hilos = __cargar64(__globales() + 272) != 0
+    si (con_hilos) { mem_cerrar() }
     gc_recolectar(gc)
     gc_barrer_todo(gc)
+    si (con_hilos) { mem_abrir() }
     __guardar64(gc + 65528, pausado)
     retornar 0
 }
@@ -2457,7 +2461,10 @@ funcion char_de(n) {
 funcion tiempo_actual() { retornar dyn_desde_f64(__f64_div(__f64_desde_entero(sys_reloj_ns()), __f64_desde_entero(1000000000))) }
 
 funcion hilo_dormir(ms) {
-    sys_dormir_ms(dyn_entero_arg(ms))
+    sea n = dyn_entero_arg(ms)
+    gc_seguro_entrar()
+    sys_dormir_ms(n)
+    gc_seguro_salir()
     retornar 0
 }
 
@@ -2470,8 +2477,40 @@ funcion futex_esperar(direccion, valor, ms) { retornar futex_esperar_op(direccio
 // op 128: FUTEX_WAIT_PRIVATE · op 0: FUTEX_WAIT (el kernel despierta el tid
 // de CLONE_CHILD_CLEARTID con un FUTEX_WAKE compartido).
 funcion futex_esperar_op(direccion, valor, ms, op) {
+    gc_seguro_entrar()
     sys_futex_esperar(direccion, valor, ms, op)
+    gc_seguro_salir()
     retornar 0
+}
+
+// Esperas del sistema que pueden durar (red, entrada): mientras tanto el
+// hilo cuenta como detenido para el recolector (gc_seguro_entrar).
+funcion red_leer_esperando(fd, buf, n) {
+    gc_seguro_entrar()
+    sea r = sys_red_leer(fd, buf, n)
+    gc_seguro_salir()
+    retornar r
+}
+
+funcion red_escribir_esperando(fd, buf, n) {
+    gc_seguro_entrar()
+    sea r = sys_red_escribir(fd, buf, n)
+    gc_seguro_salir()
+    retornar r
+}
+
+funcion red_aceptar_esperando(fd, dir, largo) {
+    gc_seguro_entrar()
+    sea r = sys_red_aceptar(fd, dir, largo)
+    gc_seguro_salir()
+    retornar r
+}
+
+funcion leer_esperando(fd, buf, n) {
+    gc_seguro_entrar()
+    sea r = sys_leer(fd, buf, n)
+    gc_seguro_salir()
+    retornar r
 }
 
 funcion futex_despertar(direccion) {
@@ -2491,45 +2530,93 @@ funcion cerrojo_soltar(direccion) {
 }
 
 // Hilo nuevo con pila propia de 8 MiB alineada; su registro (en la base de
-// la pila): [hilo vivo][manejadores de intentar][tid].
+// la pila): [hilo vivo][manejadores de intentar][tid][entrada en macOS y
+// Windows: tarea y función][estado][pila][tarea][generación] (estado y pila: ver gc_parar_mundo). La pila de un hilo que
+// ya terminó (tid 0) se vuelve a usar; el valor del hilo es base +
+// generación, así esperar a uno viejo no espera al nuevo.
 // La función de entrada es tarea_ejecutar(t) (runtime/lenguaje.cfv).
 funcion dyn_hilo_lanzar(t) {
     sea tam = 8388608
-    sea zona = sys_mapear(tam * 2)
-    si (zona < 0) { dyn_error("no se pudo reservar la pila del hilo") }
-    sea base = __y_bits(zona + tam - 1, 0 - tam)
+    sea base = dyn_hilo_reusar()
+    si (base == 0) {
+        sea zona = sys_mapear(tam * 2)
+        si (zona < 0) { dyn_error("no se pudo reservar la pila del hilo") }
+        base = __y_bits(zona + tam - 1, 0 - tam)
+        __guardar64(base + 80, 0)
+    }
+    sea gen = __y_bits(__cargar64(base + 80) + 1, 4194303)
+    __guardar64(base + 80, gen)
     __guardar64(base, 1)
     __guardar64(base + 8, 0)
+    // empieza "en espera" (pila vacía) y con la tarea a la vista del
+    // recolector hasta que el hilo la tenga en su pila
+    __guardar64(base + 56, 1)
+    __guardar64(base + 64, base + tam)
+    __guardar64(base + 72, t)
+    __barrera()
     __guardar64(base + 16, 1)
-    dyn_anotar_hilo(base)
+    si (__y_bits(__cargar64(base), 2) == 0) { dyn_anotar_hilo(base) }
+    __guardar64(base, 3)                                       // anotada
     si (sys_hilo_crear(base, tam, t) < 0) { dyn_error("no se pudo crear el hilo") }
-    retornar dyn_entero(base)
+    retornar dyn_entero(base + gen)
+}
+
+// Una pila de un hilo terminado (tid 0), tomada con el cerrojo de la lista.
+funcion dyn_hilo_reusar() {
+    sea bases = __cargar64(__globales() + 272)
+    si (bases == 0) { retornar 0 }
+    sea cerrojo = __globales() + 280
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()
+        sys_ceder()
+    }
+    sea r = 0
+    sea i = 0
+    mientras (i < vec_largo(bases) y r == 0) {
+        sea b = vec_obtener(bases, i)
+        si (__y_bits(__cargar64(b + 16), 4294967295) == 0) {
+            r = b
+            __guardar64(b + 56, 1)
+            __guardar64(b + 64, b + 8388608)
+            __guardar64(b + 16, 1)                             // ocupada
+        }
+        i = i + 1
+    }
+    __intercambiar(cerrojo, 0)
+    retornar r
 }
 
 funcion dyn_hilo_inicio(t) {
+    gc_seguro_salir()
     tarea_ejecutar(t)
+    sea base = dyn_registro_hilo()
+    si (base != 0) { __guardar64(base + 72, 0) }               // la tarea ya no es raíz
+    gc_seguro_entrar()                                         // termina: ya no toca la memoria
     retornar 0
 }
 
 // Espera a que el hilo termine (CLONE_CHILD_CLEARTID pone el tid en 0).
 // Devuelve verdadero si terminó, falso si venció el plazo (ms, o nulo).
+// Si la pila ya es de otro hilo (otra generación), el de esta terminó.
 funcion dyn_hilo_esperar(base_v, limite) {
-    sea base = dyn_entero_arg(base_v)
+    sea v = dyn_entero_arg(base_v)
+    sea base = __y_bits(v, 0 - 8388608)
+    sea gen = __y_bits(v, 8388607)
     sea ms = 0 - 1
     si (__y_bits(limite, 1) == 1) { ms = dyn_entero_arg(limite) }
     sea inicio = sys_reloj_ns() / 1000000
     // El futex se espera con el mismo valor que se comprobó: si se volviera
     // a leer, el hilo podría terminar entre las dos lecturas y la espera
-    // con 0 no despertaría nunca.
+    // con 0 no despertaría nunca. Se espera de a 50 ms para ver la generación.
     sea tid = __y_bits(__cargar64(base + 16), 4294967295)
-    mientras (tid != 0) {
+    mientras (tid != 0 y __cargar64(base + 80) == gen) {
+        sea trozo = 50
         si (ms >= 0) {
             sea resta = ms - (sys_reloj_ns() / 1000000 - inicio)
             si (resta <= 0) { retornar 2 }
-            futex_esperar_op(base + 16, tid, resta, 0)
-        } sino {
-            futex_esperar_op(base + 16, tid, 0 - 1, 0)
+            si (resta < trozo) { trozo = resta }
         }
+        futex_esperar_op(base + 16, tid, trozo, 0)
         tid = __y_bits(__cargar64(base + 16), 4294967295)
     }
     retornar 4
@@ -2755,7 +2842,7 @@ funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras) {
 funcion http_rechazar(cliente, estado) {
     sea r = str_concatenar("HTTP/1.1 ", estado)
     str_agregar(r, "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-    sys_red_escribir(cliente, str_datos(r), str_largo(r))
+    red_escribir_esperando(cliente, str_datos(r), str_largo(r))
     sys_red_cerrar(cliente)
     retornar 0
 }
@@ -2825,7 +2912,7 @@ funcion servidor_http_intentar(id) {
     sea dir = mem_reservar(16)
     sea largo_dir = mem_reservar(8)
     __guardar64(largo_dir, 16)
-    sea cliente = sys_red_aceptar(__cargar64(srv), dir, largo_dir)
+    sea cliente = red_aceptar_esperando(__cargar64(srv), dir, largo_dir)
     si (cliente < 0) { dyn_error("servidor_http_solicitud: accept fallo") }
     sea ip = str_nuevo(16)
     sea k = 0
@@ -2851,7 +2938,7 @@ funcion servidor_http_intentar(id) {
         sea pedir = 4096
         si (fin_cabeceras >= 0 y esperado - (str_largo(crudo) - fin_cabeceras - 4) < pedir) { pedir = esperado - (str_largo(crudo) - fin_cabeceras - 4) }
         sea n = 0
-        si (pedir > 0) { n = sys_red_leer(cliente, buf, pedir) }
+        si (pedir > 0) { n = red_leer_esperando(cliente, buf, pedir) }
         si (n <= 0) {
             seguir = 0
             si (fin_cabeceras < 0) {
@@ -3034,7 +3121,7 @@ funcion servidor_http_responder_con(id, estado, cuerpo, tipo, cabeceras) {
     str_agregar(r, c)
     sea enviado = 0
     mientras (enviado < str_largo(r)) {
-        sea n = sys_red_escribir(cliente, str_datos(r) + enviado, str_largo(r) - enviado)
+        sea n = red_escribir_esperando(cliente, str_datos(r) + enviado, str_largo(r) - enviado)
         si (n <= 0) { enviado = str_largo(r) } sino { enviado = enviado + n }
     }
     sys_red_cerrar(cliente)
@@ -3466,7 +3553,7 @@ funcion net_recibir_exacto(sock, n) {
     si (total < 0) { dyn_error("net_recibir_exacto: largo negativo") }
     sea r = str_nuevo(total + 1)
     mientras (str_largo(r) < total) {
-        sea k = sys_red_leer(fd, str_datos(r) + str_largo(r), total - str_largo(r))
+        sea k = red_leer_esperando(fd, str_datos(r) + str_largo(r), total - str_largo(r))
         si (k <= 0) { retornar dyn_texto(r) }
         __guardar64(r, str_largo(r) + k)
     }
@@ -3492,7 +3579,7 @@ funcion net_recibir_en(sock, buf, n) {
     __guardar64(r, 0)
     str_asegurar(r, total + 1)
     mientras (str_largo(r) < total) {
-        sea k = sys_red_leer(fd, str_datos(r) + str_largo(r), total - str_largo(r))
+        sea k = red_leer_esperando(fd, str_datos(r) + str_largo(r), total - str_largo(r))
         si (k <= 0) {
             __guardar8(str_datos(r) + str_largo(r), 0)
             retornar dyn_entero(str_largo(r))

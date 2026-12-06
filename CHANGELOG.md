@@ -2,6 +2,28 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.10.0 — 2026-12-06
+
+Recolector con varios hilos.
+
+- Con hilos de `hilo()`/`tarea()` el recolector ya funciona (antes se
+  apagaba mientras hubiera hilos y la memoria crecía sin parar). Detiene a
+  todos los hilos de forma cooperativa: cada uno se detiene en un punto
+  seguro (al reservar memoria o al esperar un cerrojo) o cuenta como
+  detenido mientras espera al sistema (`dormir`, `esperar`, futex, red,
+  entrada). Se recorre la pila y los registros de cada hilo.
+- Medido (Linux x64, 4 hilos reservando textos, listas y mapas):
+  memoria máxima de 597 888 KB a 13 660 KB; en una prueba de 40 s
+  (4 hilos × 30 000 vueltas) la memoria queda fija en ~12 MB.
+- Las pilas de los hilos terminados se reusan.
+- Nueva prueba `tests/cfv/60_recolector_hilos.cfv` (también en ARM64 y
+  RISC-V).
+- Límites honestos: la recolección detiene a todos los hilos (no es
+  concurrente); un hilo en un ciclo largo que no reserva ni espera la
+  retrasa: tras 100 ms se deja para después. Con hilos solo hay
+  recolecciones completas (sin generaciones). Las bibliotecas
+  (`.so`/`.dll`/`.dylib`) siguen con un cerrojo global (6.11).
+
 ## 6.9.2 — 2026-12-06
 
 Recolector más robusto.
