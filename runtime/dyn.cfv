@@ -2344,18 +2344,19 @@ funcion dyn_cat_nuevo(cap) {
 }
 
 // Texto nuevo de `largo` bytes en un solo bloque sin punteros: caja (16) +
-// str (32, bandera 3: búfer propio del bloque, no se libera aparte y se copia
-// al cambiar) + datos. Una reserva en vez de tres; quien llama llena los datos.
+// str (24, sin la palabra "propio": los bytes en s + 24 indican propio = 3,
+// búfer del bloque que no se libera aparte y se copia al cambiar) + datos en
+// c + 40. Una reserva en vez de tres; quien llama llena los datos. Con 40
+// bytes de cabecera, un texto de hasta 15 bytes cabe en un bloque de 64.
 funcion dyn_texto_junto(largo) {
-    sea c = __reservar_datos_rapido(49 + largo)
-    si (c == 0) { c = mem_reservar_datos(49 + largo) }
+    sea c = __reservar_datos_rapido(41 + largo)
+    si (c == 0) { c = mem_reservar_datos(41 + largo) }
     __guardar64(c, 1)
     __guardar64(c + 8, c + 16)
     __guardar64(c + 16, largo)
     __guardar64(c + 24, largo)
-    __guardar64(c + 32, c + 48)
-    __guardar64(c + 40, 3)
-    __guardar8(c + 48 + largo, 0)
+    __guardar64(c + 32, c + 40)
+    __guardar8(c + 40 + largo, 0)
     retornar c
 }
 
@@ -2364,7 +2365,7 @@ funcion dyn_texto_junto(largo) {
 // registros); si no se puede, dyn_texto_sumar.
 funcion dyn_texto_mas(a, b) {
     sea sa = dyn_dato(a)
-    si (__cargar64(sa + 24) == 2 y dyn_tipo(b) == 1 y mem_global(34) == 0) {
+    si (str_propio(sa) == 2 y dyn_tipo(b) == 1 y mem_global(34) == 0) {
         sea sb = __cargar64(b + 8)
         sea la = __cargar64(sa)
         sea lb = __cargar64(sb)
@@ -2397,7 +2398,7 @@ funcion dyn_texto_mas(a, b) {
 funcion dyn_texto_sumar(a, b) {
     // texto + entero chico (sin búfer compartido): de una vez, sin el texto
     // intermedio del número
-    si (__y_bits(b, 1) == 1 y __cargar64(dyn_dato(a) + 24) != 2) {
+    si (__y_bits(b, 1) == 1 y str_propio(dyn_dato(a)) != 2) {
         sea sa0 = dyn_dato(a)
         sea la0 = __cargar64(sa0)
         sea k = dyn_valor_entero(b)
@@ -2405,20 +2406,19 @@ funcion dyn_texto_sumar(a, b) {
         si (la0 + lb0 < 32 o mem_global(34) != 0) {
             // dyn_texto_junto en línea: caja + str + bytes en un bloque
             sea t0 = la0 + lb0
-            sea c0 = __reservar_datos_rapido(49 + t0)
-            si (c0 == 0) { c0 = mem_reservar_datos(49 + t0) }
+            sea c0 = __reservar_datos_rapido(41 + t0)
+            si (c0 == 0) { c0 = mem_reservar_datos(41 + t0) }
             __guardar64(c0, 1)
             __guardar64(c0 + 8, c0 + 16)
             __guardar64(c0 + 16, t0)
             __guardar64(c0 + 24, t0)
-            __guardar64(c0 + 32, c0 + 48)
-            __guardar64(c0 + 40, 3)
-            __guardar8(c0 + 48 + t0, 0)
+            __guardar64(c0 + 32, c0 + 40)
+            __guardar8(c0 + 40 + t0, 0)
             si (la0 >= 8 y la0 <= 16) {
-                __guardar64(c0 + 48, __cargar64(__cargar64(sa0 + 16)))
-                __guardar64(c0 + 40 + la0, __cargar64(__cargar64(sa0 + 16) + la0 - 8))
-            } sino { mem_copiar(c0 + 48, __cargar64(sa0 + 16), la0) }
-            str_escribir_entero(c0 + 48 + la0, k, lb0)
+                __guardar64(c0 + 40, __cargar64(__cargar64(sa0 + 16)))
+                __guardar64(c0 + 32 + la0, __cargar64(__cargar64(sa0 + 16) + la0 - 8))
+            } sino { mem_copiar(c0 + 40, __cargar64(sa0 + 16), la0) }
+            str_escribir_entero(c0 + 40 + la0, k, lb0)
             retornar c0
         }
     }
@@ -2436,7 +2436,7 @@ funcion dyn_texto_sumar(a, b) {
     sea total = la + lb
     si (mem_global(34) == 0) {
         // Agregar en el sitio: búfer compartido, nadie más allá de a, cabe.
-        si (__cargar64(sa + 24) == 2) {
+        si (str_propio(sa) == 2) {
             sea cap = __cargar64(sa + 8)
             sea datos = __cargar64(sa + 16)
             sea usado = dyn_cat_usado_dir(datos, cap)
@@ -2469,8 +2469,8 @@ funcion dyn_texto_sumar(a, b) {
     }
     si (total <= 4000) {
         sea cj = dyn_texto_junto(total)
-        mem_copiar(cj + 48, __cargar64(sa + 16), la)
-        mem_copiar(cj + 48 + la, __cargar64(sb + 16), lb)
+        mem_copiar(cj + 40, __cargar64(sa + 16), la)
+        mem_copiar(cj + 40 + la, __cargar64(sb + 16), lb)
         retornar cj
     }
     sea r = str_nuevo(total)
