@@ -121,16 +121,39 @@ funcion forma_clave(gc, clave) {
     retornar s
 }
 
+// Cerrojo de las formas. En CPU que reordenan (ARM, RISC-V) la barrera
+// antes de soltarlo deja visibles las formas creadas a quien lo tome.
+funcion forma_cerrar(gc) {
+    mientras (__intercambiar(gc + 64280, 1) != 0) { sys_ceder() }
+    retornar 0
+}
+
+funcion forma_abrir(gc) {
+    __barrera()
+    __guardar64(gc + 64280, 0)
+    retornar 0
+}
+
 funcion forma_raiz(gc) {
-    sea f = forma_reservar(gc, 304)
-    si (f == 0) { retornar 0 }
-    __guardar64(f, 0)
-    __guardar64(f + 8, forma_vec(gc, 0))
-    __guardar64(f + 16, forma_vec(gc, 0))
-    __guardar64(f + 24, forma_reservar(gc, 16 * 8))
-    __guardar64(f + 32, 16)
-    __guardar64(f + 40, 0)
-    __guardar64(gc + 64248, f)
+    forma_cerrar(gc)
+    sea f = __cargar64(gc + 64248)
+    si (f == 0) {
+        f = forma_reservar(gc, 304)
+        sea cv = forma_vec(gc, 0)
+        sea hv = forma_vec(gc, 0)
+        sea rr = forma_reservar(gc, 16 * 8)
+        si (f != 0 y cv != 0 y hv != 0 y rr != 0) {
+            __guardar64(f, 0)
+            __guardar64(f + 8, cv)
+            __guardar64(f + 16, hv)
+            __guardar64(f + 24, rr)
+            __guardar64(f + 32, 16)
+            __guardar64(f + 40, 0)
+            __barrera()                                         // contenido antes que el puntero
+            __guardar64(gc + 64248, f)
+        } sino { f = 0 }
+    }
+    forma_abrir(gc)
     retornar f
 }
 
@@ -147,8 +170,13 @@ funcion forma_buscar_hija(f, clave) {
     sea k = __cargar64(f + 40)
     sea i = 0
     mientras (i < k) {
+        // un par a medio publicar (CPU que reordenan) se salta: quien lo
+        // necesite lo vuelve a buscar con el cerrojo tomado
         sea x = __cargar64(f + 48 + i * 16)
-        si (x == clave o str_igual(x, clave)) { retornar __cargar64(f + 56 + i * 16) }
+        sea h = __cargar64(f + 56 + i * 16)
+        si (x != 0 y h != 0) {
+            si (x == clave o str_igual(x, clave)) { retornar h }
+        }
         i = i + 1
     }
     retornar 0
@@ -193,8 +221,7 @@ funcion map_transicionar(m, clave, h) {
     si (hija == 0) {
         si (__cargar64(f) >= 16 o __cargar64(f + 40) >= 16) { retornar 0 }
         sea gc = __cargar64(__globales() + 144)
-        sea cerrojo = gc + 64280
-        mientras (__intercambiar(cerrojo, 1) != 0) { sys_ceder() }
+        forma_cerrar(gc)
         hija = forma_buscar_hija(f, clave)
         si (hija == 0 y __cargar64(f + 40) < 16 y __cargar64(gc + 64272) < 50000) {
             hija = forma_crear_hija(gc, f, clave, h)
@@ -202,11 +229,12 @@ funcion map_transicionar(m, clave, h) {
                 sea k = __cargar64(f + 40)
                 __guardar64(f + 48 + k * 16, __cargar64(__cargar64(hija + 8) + 24 + (__cargar64(hija) - 1) * 8))
                 __guardar64(f + 56 + k * 16, hija)
-                __guardar64(f + 40, k + 1)                         // publicada después del par
+                __barrera()                                     // la forma y el par antes que el contador
+                __guardar64(f + 40, k + 1)
                 __guardar64(gc + 64272, __cargar64(gc + 64272) + 1)
             }
         }
-        __guardar64(cerrojo, 0)
+        forma_abrir(gc)
         si (hija == 0) { retornar 0 }
     }
     forma_aplicar(m, hija)
