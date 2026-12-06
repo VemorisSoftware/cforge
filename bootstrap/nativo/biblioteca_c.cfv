@@ -90,22 +90,25 @@ funcion emitir_envolturas(c, principal) {
         __guardar64(c + 624, __cargar64(mem_global(41)))
         __guardar64(c + 632, __cargar64(mem_global(41) + 8))
     }
-    si (so == 0 y (es_arm64(c) == 0 o es_macos(c) == 0)) { rt_panico("--lib: destinos linux-x64 (.so), macos-arm64, ios-arm64 o ios-sim-arm64") }
+    si (so == 0 y (es_arm64(c) == 0 o es_macos(c) == 0)) { rt_panico("--lib: destinos linux-x64 (.so), windows (.dll), macos-arm64 (.dylib o .a), ios-arm64 o ios-sim-arm64") }
+    sea tipo = tipo_compartida(c)
     sea exportadas = exportaciones(c)
     sea simbolos = vec_nuevo()
     sea i = 0
     mientras (i < vec_largo(exportadas)) {
         sea e = vec_obtener(exportadas, i)
-        si (so) { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e1(c, 144) } } sino { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e32(c, 3573751839) } }   // nop
+        si (es_arm64(c)) { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e32(c, 3573751839) } } sino { mientras (str_largo(ctx_codigo(c)) % 16 != 0) { e1(c, 144) } }   // nop
         sea s = mem_reservar(16)
-        si (so) { __guardar64(s, __cargar64(e)) } sino { __guardar64(s, str_concatenar("_", __cargar64(e))) }
+        si (tipo == 1 o tipo == 2) { __guardar64(s, __cargar64(e)) } sino { __guardar64(s, str_concatenar("_", __cargar64(e))) }
         __guardar64(s + 8, posicion_codigo(c))
         vec_agregar(simbolos, s)
         si (so) {
             sea g = indice_global(c, "__cforge_error")
-            si (g < 0) { rt_panico("--lib .so: falta __cforge_error") }
+            si (g < 0) { rt_panico("--lib: falta __cforge_error") }
             sea es_error = termina_en(__cargar64(e), "_error") y vec_largo(__cargar64(e + 8)) == 0
-            x64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error)
+            si (tipo == 1) { x64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
+            si (tipo == 2) { x64_envoltura_win(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
+            si (tipo == 3) { a64_envoltura_dylib(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
         } sino { a64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c)) }
         i = i + 1
     }
@@ -151,8 +154,23 @@ funcion cabecera_c(exportadas) {
     retornar h
 }
 
-// Biblioteca compartida ELF de Linux x86-64 (global 40 del compilador = 3).
-funcion es_biblioteca_compartida(c) { retornar mem_global(40) == 3 y es_windows(c) == 0 y es_macos(c) == 0 y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0 }
+// Biblioteca compartida (global 40 del compilador = 3): 1 .so de Linux
+// x86-64 · 2 .dll de Windows x64 · 3 .dylib de macOS ARM64 · 0 ninguna.
+funcion tipo_compartida(c) {
+    si (mem_global(40) != 3 o es_riscv(c) o es_wasm(c)) { retornar 0 }
+    si (es_windows(c)) {
+        si (es_arm64(c)) { retornar 0 }
+        retornar 2
+    }
+    si (es_macos(c)) {
+        si (es_arm64(c) y es_ios(c) == 0) { retornar 3 }
+        retornar 0
+    }
+    si (es_arm64(c)) { retornar 0 }
+    retornar 1
+}
+
+funcion es_biblioteca_compartida(c) { retornar tipo_compartida(c) != 0 }
 
 // Dirección de carga de la .so (el código usa direcciones absolutas de 32
 // bits): 0x20000000 + 16 MiB · (hash del nombre % 64), salvo CFORGE_BASE_SO.
