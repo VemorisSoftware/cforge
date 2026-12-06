@@ -1,0 +1,39 @@
+// tests/cfv/58_textos_bytes.cfv — textos de un solo bloque (cabecera de 40
+// bytes) modificados con bytes_fijar / bytes_crecer sobreviven al recolector,
+// y un literal no se puede modificar.
+
+funcion basura() {
+    para i en rango(0, 4) {
+        sea b = []
+        para k en rango(0, 60000) { b.agregar("x" + k) }
+        recolector_ahora()
+    }
+}
+
+sea t = "abc" + (tiempo_ms() * 0 + 1234)
+sea alias = t
+bytes_fijar(t, 0, 90)
+sea g = "ab" + (tiempo_ms() * 0 + 1)
+bytes_crecer(g, 100)
+bytes_fijar(g, 50, 66)
+sea cortos = []
+para i en rango(0, 1000) { cortos.agregar("elemento-" + (100000 + i)) }
+basura()
+afirmar(t == "Zbc1234", "bytes_fijar en el sitio: " + t)
+afirmar(alias == "Zbc1234", "alias ve el cambio")
+afirmar(longitud(g) == 103 y byte_en(g, 50) == 66 y subcadena(g, 0, 3) == "ab1", "bytes_crecer sobrevive al recolector")
+afirmar(cortos[0] == "elemento-100000" y cortos[999] == "elemento-100999", "textos cortos")
+sea total = 0
+para c en cortos { total = total + longitud(c) }
+afirmar(total == 15000, "largos")
+afirmar(texto_unir(["ab", "cde", ""], "-") == "ab-cde-", "unir")
+afirmar(texto_dividir("a,bb,,c", ",") == ["a", "bb", "", "c"] o ("" + texto_dividir("a,bb,,c", ",")) == "[a, bb, , c]", "dividir")
+
+sea fallo = ""
+intentar { bytes_fijar("literal", 0, 65) } capturar (e) { fallo = "" + e }
+afirmar(texto_contiene(fallo, "literal no se puede modificar"), "literal protegido: " + fallo)
+fallo = ""
+intentar { bytes_crecer("x", 3) } capturar (e) { fallo = "" + e }
+afirmar(texto_contiene(fallo, "literal no se puede modificar"), "literal protegido al crecer")
+afirmar("literal" == "literal", "el literal no cambió")
+mostrar("[OK] textos de un bloque: bytes_fijar, bytes_crecer, recolector y literales protegidos")

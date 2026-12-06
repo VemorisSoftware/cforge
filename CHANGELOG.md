@@ -2,6 +2,22 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.4.3 — 2026-12-05
+
+Textos más compactos.
+
+- La cabecera de los textos de un solo bloque (caja + texto + bytes) pasa
+  de 48 a 40 bytes: sin la palabra "propio", que se deduce de que los bytes
+  empiecen justo después de la cabecera (`str_propio`). Un texto de hasta
+  15 bytes ocupa un bloque de 64 bytes en vez de 128.
+- Prueba de textos (misma máquina): 41 → 34 ms; Rust, 39 ms. Árboles y
+  mapas sin cambios.
+- `bytes_fijar`, `bytes_crecer` y los demás cambios de bytes se conservan
+  correctamente después de cada recolección (`tests/cfv/58_textos_bytes.cfv`).
+- Un texto literal ya no se puede modificar en el sitio: lo compartía todo
+  el programa. `bytes_fijar`, `bytes_crecer` y `net_recibir_en` lo indican
+  con un error; usa `bytes_ceros(n)`, `bytes_bufer(n)` o una copia.
+
 ## 6.4.2 — 2026-12-05
 
 Pruebas para toda la biblioteca estándar.

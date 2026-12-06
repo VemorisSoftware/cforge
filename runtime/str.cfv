@@ -1,9 +1,18 @@
 // runtime/str.cfv — textos dinámicos.
 //
-// Un texto es un puntero a 32 bytes: [largo][capacidad][datos][propio].
-// "propio" vale 1 si los datos son del montículo y 0 si son estáticos (los
-// literales del programa). Los datos siempre terminan en un byte 0 extra para
-// pasarlos al sistema operativo sin copiar.
+// Un texto es un puntero a [largo][capacidad][datos][propio]. "propio" vale
+// 1 si los datos son del montículo, 0 si son estáticos (los literales del
+// programa) y 2 si son un búfer compartido. Los textos "juntos" (cabecera y
+// bytes en un solo bloque, los más comunes) no tienen la cuarta palabra:
+// sus bytes empiezan en s + 24, y eso mismo indica propio = 3 (ver
+// str_propio). Los datos siempre terminan en un byte 0 extra para pasarlos
+// al sistema operativo sin copiar.
+
+funcion str_propio(s) {
+    sea d = __cargar64(s + 16)
+    si (d == s + 24) { retornar 3 }
+    retornar __cargar64(s + 24)
+}
 
 funcion str_nuevo(capacidad) {
     si (capacidad < 15) { capacidad = 15 }
@@ -28,16 +37,25 @@ funcion str_byte(s, i) {
 // Garantiza espacio para al menos `minimo` bytes (más el 0 final).
 funcion str_asegurar(s, minimo) {
     sea capacidad = __cargar64(s + 8)
-    si (minimo <= capacidad y __cargar64(s + 24) == 1) { retornar 0 }
+    sea propio = str_propio(s)
+    // propio (1) o junto (3): los bytes son de este texto; si cabe, en el sitio
+    si (minimo <= capacidad y (propio == 1 o propio == 3)) { retornar 0 }
     sea nueva = capacidad * 2
     // un búfer compartido se copia al tamaño justo (su capacidad es de otro)
-    si (__cargar64(s + 24) == 2) { nueva = minimo }
+    si (str_propio(s) == 2) { nueva = minimo }
     si (nueva < minimo) { nueva = minimo }
     si (nueva < 15) { nueva = 15 }
     sea datos = mem_reservar_datos(nueva + 1)
     mem_copiar(datos, __cargar64(s + 16), __cargar64(s))
     __guardar8(datos + __cargar64(s), 0)
-    si (__cargar64(s + 24) == 1) { mem_liberar(__cargar64(s + 16)) }
+    si (propio == 1) { mem_liberar(__cargar64(s + 16)) }
+    si (propio == 3) {
+        // El bloque junto (caja en s - 16, cabecera en s - 24) era "sin
+        // punteros"; ahora guarda uno a los datos nuevos: el recolector debe
+        // recorrerlo o liberaría esos datos. La cuarta palabra pisa los bytes
+        // viejos, que ya nadie usa (se copiaron arriba y nada apunta adentro).
+        __guardar64(s - 24, __y_bits(__cargar64(s - 24), 0 - 1 - 32))
+    }
     __guardar64(s + 8, nueva)
     __guardar64(s + 16, datos)
     gc_anotar(s + 16, datos)
@@ -232,11 +250,11 @@ funcion str_desde_c(puntero) {
 
 // Puntero a bytes terminados en 0, válido mientras el texto no cambie.
 funcion str_c(s) {
-    si (__cargar64(s + 24) == 0) {
+    si (str_propio(s) == 0) {
         // Los literales ya terminan en 0.
         retornar __cargar64(s + 16)
     }
-    si (__cargar64(s + 24) == 2 y __cargar8(__cargar64(s + 16) + __cargar64(s)) != 0) {
+    si (str_propio(s) == 2 y __cargar8(__cargar64(s + 16) + __cargar64(s)) != 0) {
         // Búfer compartido con bytes de otro texto después de este: copia
         // propia (str_asegurar copia siempre los compartidos).
         str_asegurar(s, __cargar64(s))
@@ -245,7 +263,7 @@ funcion str_c(s) {
 }
 
 funcion str_liberar(s) {
-    si (__cargar64(s + 24) == 1) { mem_liberar(__cargar64(s + 16)) }
+    si (str_propio(s) == 1) { mem_liberar(__cargar64(s + 16)) }
     mem_liberar(s)
     retornar 0
 }
