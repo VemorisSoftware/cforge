@@ -24,6 +24,12 @@ Objetos en un solo bloque.
 - Recolector: con hilos activos, todas las recolecciones son completas (las
   menores dependen de anotaciones que los hilos comparten). Sin hilos, las
   pausas cortas de la 6.2 no cambian.
+- Hilos en ARM (Apple Silicon, Windows ARM64, Linux ARM64) y RISC-V: los
+  cerrojos del asignador, de los mutex/canales y del registro de hilos se
+  sueltan con un intercambio (semántica de liberación). Verificado con 160
+  corridas seguidas en Apple Silicon.
+- CI de macOS: una prueba que falla muestra su código de salida y, si
+  terminó por una señal, la traza de lldb.
 - `tests/cfv/59_mapas_forma.cfv`: valores nuevos en objetos viejos (barrera
   del recolector), 6.ª clave, quitar y claves dinámicas en compactos.
 
