@@ -11,11 +11,11 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.10.0
+VERSION  := 6.10.1
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := estable
-VERSION_ESTABLE := 6.10.0
+VERSION_ESTABLE := 6.10.1
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 
@@ -324,7 +324,7 @@ wasm-check: build
 	@if ! command -v node >/dev/null 2>&1; then echo "  - wasm: sin Node.js, se omite"; exit 0; fi; \
 	set -e; dir=$$(mktemp -d /tmp/cforge-wasm.XXXXXX); n=0; \
 	for file in tests/cfv/*.cfv; do \
-		case "$$file" in *24_extern_c*) continue ;; esac; \
+		case "$$file" in *24_extern_c*|*61_servidor_hilos*) continue ;; esac; \
 		CFORGE_STDLIB=./stdlib ./$(TARGET) build "$$file" --target wasm --release -o $$dir/p >/dev/null; \
 		node tests/wasm/validar.mjs $$dir/p.wasm || { echo "  ✗ $$file: módulo .wasm inválido"; exit 1; }; \
 		(cd tests/cfv && node $$dir/p.mjs) | grep -q '^\[OK\]' || { echo "  ✗ $$file en WebAssembly"; exit 1; }; \

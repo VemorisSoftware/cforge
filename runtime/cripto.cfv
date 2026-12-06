@@ -2033,7 +2033,11 @@ funcion argon2id_crudo(clave, sal, t_coste, m_coste, lanes, largo, secreto, extr
     agregar_le32(h, str_largo(secreto)) str_agregar(h, secreto)
     agregar_le32(h, str_largo(extra)) str_agregar(h, extra)
     sea h0 = blake2b_crudo(h, 64, "")
-    sea memoria = mem_reservar(m * 1024)
+    // La matriz (m KiB, sin punteros) va fuera del montón: no cuenta para el
+    // recolector y se devuelve al sistema al terminar (con varios hilos
+    // hasheando a la vez, el montón no crece por ella).
+    sea memoria = sys_mapear(m * 1024)
+    si (memoria < 0) { dyn_error("argon2id: sin memoria") }
     sea l = 0
     mientras (l < lanes) {
         sea k = 0
@@ -2115,6 +2119,8 @@ funcion argon2id_crudo(clave, sal, t_coste, m_coste, lanes, largo, secreto, extr
                     si (pasada != 0 y s != 3) { inicio = (s + 1) * seg }
                     sea ref = carril * q + (inicio + zz) % q
                     argon2_g(memoria + j * 1024, memoria + previo * 1024, memoria + ref * 1024, pasada > 0)
+                    // ciclo largo sin reservar: con hilos, deja recolectar
+                    si (__y_bits(i, 255) == 0) { gc_punto_seguro() }
                     i = i + 1
                 }
                 l = l + 1
@@ -2141,8 +2147,8 @@ funcion argon2id_crudo(clave, sal, t_coste, m_coste, lanes, largo, secreto, extr
         agregar_le64(bytes, __cargar64(final + k * 8))
         k = k + 1
     }
-    mem_llenar(memoria, 0, m * 1024)
-    cr_liberar(memoria)
+    mem_borrar_seguro(memoria, m * 1024)
+    sys_desmapear(memoria, m * 1024)
     retornar argon2_h(largo, bytes)
 }
 
