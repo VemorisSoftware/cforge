@@ -2,6 +2,28 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.7.0 — 2026-12-06
+
+Campos optimizados por el compilador.
+
+- Una `estructura` sin constructor ni valores por defecto (de 1 a 4 campos)
+  se arma de una vez: la primera instancia anota su forma en una celda de la
+  clase y las siguientes salen como objeto compacto sin pasar por el mapa
+  (`dyn_estructura_n`).
+- Modo turbo para estructuras (x86-64): `x.campo` (también encadenado) y
+  `Clase(a, b)` ya no sacan a la función del modo turbo. La lectura compara
+  la forma con la celda del sitio y lee el valor en línea; el objeto se
+  reserva en línea (bloque y caja) con la forma de la clase.
+- Frente a la 6.6.0, en la misma máquina: árbol binario con `estructura`,
+  1,02 → 0,24 s; crear 2 millones de estructuras, 314 → 70 ms (listas,
+  62 ms); leer `o.izq` 20 millones de veces, 320 → 262 ms (listas, 225 ms);
+  crear 1 millón de estructuras en un ciclo, 167 → 54 ms (listas, 83 ms).
+- Límite honesto: un árbol con `estructura` todavía tarda unas 2 veces lo
+  que en Rust (con listas, menos que Rust): cada objeto son dos bloques
+  (caja y valores). Fuera de funciones turbo, leer un campo cuesta 1,7
+  veces lo que leer de una lista, y las clases con constructor siguen
+  creándose 1,5 veces más lento que una lista.
+
 ## 6.6.0 — 2026-12-06
 
 Objetos en un solo bloque.

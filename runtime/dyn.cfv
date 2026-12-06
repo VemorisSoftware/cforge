@@ -902,6 +902,122 @@ funcion dyn_indice_opcional(c, k) {
     retornar dyn_indice(c, k)
 }
 
+// Estructura sin constructor ni valores por defecto (código del compilador).
+// celda: [forma | 1][caja "__clase"][caja del nombre][n][cajas de los n
+// campos]. Con la forma ya anotada (la de la primera instancia), el bloque
+// compacto se arma de una vez; si no, por el camino de siempre.
+funcion dyn_estructura_bloque(celda) {
+    sea f = __cargar64(celda)
+    si (f == 0) { retornar 0 }
+    sea m = mem_reservar(56)
+    __guardar64(m, __cargar64(celda + 24) + 1)
+    __guardar64(m + 8, f)
+    __guardar64(m + 16, __cargar64(celda + 16))
+    __guardar64(m + 24, 0)
+    __guardar64(m + 32, 0)
+    __guardar64(m + 40, 0)
+    __guardar64(m + 48, 0)
+    retornar m
+}
+
+funcion dyn_estructura_lenta(celda) {
+    sea o = dyn_mapa_nuevo()
+    dyn_fijar_indice(o, __cargar64(celda + 8), __cargar64(celda + 16))
+    retornar o
+}
+
+funcion dyn_estructura_fin(celda, o) {
+    sea m = __cargar64(o + 8)
+    sea f8 = __cargar64(m + 8)
+    si (__y_bits(f8, 1) == 1 y __cargar64(m) == __cargar64(celda + 24) + 1) { __guardar64(celda, f8) }
+    retornar o
+}
+
+funcion dyn_estructura_1(a, celda) {
+    sea m = dyn_estructura_bloque(celda)
+    si (m != 0) {
+        __guardar64(m + 24, a)
+        retornar dyn_caja(3, m)
+    }
+    sea o = dyn_estructura_lenta(celda)
+    dyn_fijar_indice(o, __cargar64(celda + 32), a)
+    retornar dyn_estructura_fin(celda, o)
+}
+
+funcion dyn_estructura_2(a, b, celda) {
+    sea m = dyn_estructura_bloque(celda)
+    si (m != 0) {
+        __guardar64(m + 24, a)
+        __guardar64(m + 32, b)
+        retornar dyn_caja(3, m)
+    }
+    sea o = dyn_estructura_lenta(celda)
+    dyn_fijar_indice(o, __cargar64(celda + 32), a)
+    dyn_fijar_indice(o, __cargar64(celda + 40), b)
+    retornar dyn_estructura_fin(celda, o)
+}
+
+funcion dyn_estructura_3(a, b, x, celda) {
+    sea m = dyn_estructura_bloque(celda)
+    si (m != 0) {
+        __guardar64(m + 24, a)
+        __guardar64(m + 32, b)
+        __guardar64(m + 40, x)
+        retornar dyn_caja(3, m)
+    }
+    sea o = dyn_estructura_lenta(celda)
+    dyn_fijar_indice(o, __cargar64(celda + 32), a)
+    dyn_fijar_indice(o, __cargar64(celda + 40), b)
+    dyn_fijar_indice(o, __cargar64(celda + 48), x)
+    retornar dyn_estructura_fin(celda, o)
+}
+
+funcion dyn_estructura_4(a, b, x, y, celda) {
+    sea m = dyn_estructura_bloque(celda)
+    si (m != 0) {
+        __guardar64(m + 24, a)
+        __guardar64(m + 32, b)
+        __guardar64(m + 40, x)
+        __guardar64(m + 48, y)
+        retornar dyn_caja(3, m)
+    }
+    sea o = dyn_estructura_lenta(celda)
+    dyn_fijar_indice(o, __cargar64(celda + 32), a)
+    dyn_fijar_indice(o, __cargar64(celda + 40), b)
+    dyn_fijar_indice(o, __cargar64(celda + 48), x)
+    dyn_fijar_indice(o, __cargar64(celda + 56), y)
+    retornar dyn_estructura_fin(celda, o)
+}
+
+// valor.campo con la celda de caché del sitio (código x64 en línea): en un
+// objeto compacto anota [forma | 1][desplazamiento] la primera vez (la
+// celda no cambia después: primero el desplazamiento, después la forma).
+funcion dyn_campo_cache(c, k, celda) {
+    si (__y_bits(c, 1) == 0 y c >= 8 y __y_bits(k, 1) == 0 y k >= 8) {
+        si (__cargar64(c) == 3) {
+            sea m = __cargar64(c + 8)
+            sea f8 = __cargar64(m + 8)
+            si (__y_bits(f8, 1) == 1) {
+                sea kc = __cargar64(k + 8)
+                sea nc = __cargar64(m)
+                sea cc = __cargar64(__cargar64(f8 - 1 + 8) + 16)
+                sea ic = 0
+                mientras (ic < nc) {
+                    si (__cargar64(cc + ic * 8) == kc) {
+                        si (__cargar64(celda) == 0) {
+                            __guardar64(celda + 8, 16 + ic * 8)
+                            __guardar64(celda, f8)
+                        }
+                        retornar __cargar64(m + 16 + ic * 8)
+                    }
+                    ic = ic + 1
+                }
+            }
+        }
+    }
+    retornar dyn_campo(c, k)
+}
+
 // valor.campo: campo de un mapa/instancia; .longitud de listas y textos.
 funcion dyn_campo(c, k) {
     // camino directo: mapa con forma y la clave es el mismo literal
