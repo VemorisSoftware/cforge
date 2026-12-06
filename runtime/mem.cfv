@@ -350,7 +350,10 @@ funcion mem_llenar(destino, byte, bytes) {
 // un intercambio atómico (xchg); mientras está ocupado se cede la CPU.
 funcion mem_cerrar() {
     sea cerrojo = __globales() + 200
-    mientras (__intercambiar(cerrojo, 1) != 0) { sys_ceder() }
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()                                      // quien lo tiene puede estar recolectando
+        sys_ceder()
+    }
     retornar 0
 }
 
@@ -1011,6 +1014,9 @@ funcion gc_recolectar(gc) {
 // que puede ser viejo. Solo importa si valor es un puntero a un bloque.
 funcion gc_anotar(dir, valor) {
     si (__y_bits(valor, 15) != 8) { retornar 0 }
+    // con hilos solo hay recolecciones completas (ver gc_toca_menor), que
+    // no usan las anotaciones (y anotar desde varios hilos no es seguro)
+    si (__cargar64(__globales() + 272) != 0) { retornar 0 }
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0) { retornar 0 }
     sea n = __cargar64(gc + 64136)
@@ -1303,9 +1309,16 @@ funcion gc_verificar_menor(gc) {
 }
 
 funcion gc_recolectar_ya(gc) {
-    si (gc_hay_hilos()) {
-        __guardar64(gc + 48, mem_global(14) * 2)
-        retornar 0
+    // Con hilos: se detiene a los demás (gc_parar_mundo) y se recorre la
+    // pila de cada uno. Si alguno no llega a un punto seguro a tiempo (un
+    // ciclo largo que no reserva ni espera), se deja para más adelante.
+    sea hilos = gc_hay_hilos()
+    si (hilos) {
+        si (gc_parar_mundo(gc) == 0) {
+            __guardar64(gc + 48, mem_global(14) + __desplazar_der(mem_global(14), 1))
+            __guardar64(gc + 64296, __cargar64(gc + 64296) + 1)
+            retornar 0
+        }
     }
     // lo pendiente de la vez anterior: sin generaciones hay que terminarlo
     // (el barrido borra las marcas); con generaciones no hace falta: lo que
@@ -1326,7 +1339,7 @@ funcion gc_recolectar_ya(gc) {
     // Raíces: casillas globales y variables de nivel superior; pila del
     // lenguaje (incluye los marcos de esta misma llamada).
     gc_escanear(gc, __globales(), __cargar64(gc + 56))
-    gc_escanear(gc, __pila(), mem_global(63))
+    si (hilos) { gc_escanear_hilos(gc) } sino { gc_escanear(gc, __pila(), mem_global(63)) }
     si (menor) {
         gc_escanear_anotadas(gc)
         gc_escanear_pendientes(gc)
@@ -1343,7 +1356,7 @@ funcion gc_recolectar_ya(gc) {
     // lo que la pila apunta ahora puede estar a medio armar (una función que
     // reserva varias partes y las guarda sin anotar): la próxima menor lo
     // vuelve a recorrer
-    si (__cargar64(gc + 64152) != 0) { gc_anotar_pila(gc) }
+    si (__cargar64(gc + 64152) != 0 y hilos == 0) { gc_anotar_pila(gc) }
     sea antes = mem_global(14)
     // Barrido perezoso: listas libres vacías; se llenan de a trozos.
     sea k = 0
@@ -1409,6 +1422,165 @@ funcion gc_recolectar_ya(gc) {
         umbral = mem_global(14) + joven
     }
     __guardar64(gc + 48, umbral)
+    si (hilos) { gc_seguir_mundo(gc) }
+    retornar 0
+}
+
+// ── Recolección con varios hilos ──────────────────────────────────────────
+// Se detiene el mundo de forma cooperativa. Quien recolecta (con el
+// cerrojo de la memoria) pone la parada (gc + 64208) y espera a que cada
+// hilo vivo esté detenido en un punto seguro (estado 2: al reservar o al
+// esperar un cerrojo) o dentro de una espera del sistema (estado 1: futex,
+// dormir, red, entrada); cada uno dejó la dirección de su pila (desde ahí
+// hasta el tope se recorre). Registro de cada hilo de tarea(): en la base
+// de su pila, [vivo][manejadores][tid][…][…][…][…][estado][pila][tarea]
+// [generación][registros: 12]; el del principal, gc + 64216 (estado),
+// gc + 64288 (pila) y gc + 64304 (registros). Los valores vivos de
+// un hilo están siempre en su pila al llamar al runtime (el código turbo
+// los saca de los registros antes de llamar algo que reserva).
+
+// Registro del hilo actual (base alineada de su pila de 8 MiB) o 0 si es el
+// hilo principal. Las bases de los hilos creados por tarea() se anotan en la
+// global 34; así no se lee memoria que podría no estar asignada.
+funcion dyn_registro_hilo() {
+    sea bases = __cargar64(__globales() + 272)
+    si (bases == 0) { retornar 0 }
+    sea base = __y_bits(__pila(), 0 - 8388608)
+    sea i = 0
+    mientras (i < vec_largo(bases)) {
+        si (vec_obtener(bases, i) == base) { retornar base }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion gc_estado_de(gc, base) {
+    si (base == 0) { retornar gc + 64216 }
+    retornar base + 56
+}
+
+// Registros guardados del hilo (op_guardar_registros: hasta 12 palabras).
+funcion gc_registros_de(gc, base) {
+    si (base == 0) { retornar gc + 64304 }
+    retornar base + 88
+}
+
+funcion gc_pila_de(gc, base) {
+    si (base == 0) { retornar gc + 64288 }
+    retornar base + 64
+}
+
+// Punto seguro: si alguien pidió parar, se detiene aquí hasta que termine.
+funcion gc_punto_seguro() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    si (__cargar64(gc + 64208) == 0) { retornar 0 }
+    sea base = dyn_registro_hilo()
+    __guardar_registros(gc_registros_de(gc, base))
+    __guardar64(gc_pila_de(gc, base), __pila())
+    sea e = gc_estado_de(gc, base)
+    mientras (1) {
+        __intercambiar(e, 2)
+        mientras (__cargar64(gc + 64208) != 0) { sys_ceder() }
+        __intercambiar(e, 0)
+        // si volvió a pedirse justo ahora, quien recolecta pudo verlo en 2:
+        // se vuelve a detener antes de tocar nada
+        si (__cargar64(gc + 64208) == 0) { retornar 0 }
+    }
+    retornar 0
+}
+
+// Espera del sistema: mientras dura, el hilo cuenta como detenido (solo
+// la llamada al sistema va entre gc_seguro_entrar y gc_seguro_salir).
+funcion gc_seguro_entrar() {
+    si (__cargar64(__globales() + 272) == 0) { retornar 0 }
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    sea base = dyn_registro_hilo()
+    __guardar_registros(gc_registros_de(gc, base))
+    // 1 KiB más abajo: la espera que sigue (sys_futex_esperar, sys_dormir_ms)
+    // corre en marcos hermanos de este y puede tener ahí un bloque propio
+    // (el timespec) que libera al volver
+    __guardar64(gc_pila_de(gc, base), __pila() - 1024)
+    __intercambiar(gc_estado_de(gc, base), 1)
+    retornar 0
+}
+
+funcion gc_seguro_salir() {
+    si (__cargar64(__globales() + 272) == 0) { retornar 0 }
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    sea e = gc_estado_de(gc, dyn_registro_hilo())
+    mientras (1) {
+        __intercambiar(e, 0)
+        si (__cargar64(gc + 64208) == 0) { retornar 0 }
+        // recolectando: se vuelve a la espera (la pila anotada sigue valiendo)
+        __intercambiar(e, 1)
+        mientras (__cargar64(gc + 64208) != 0) { sys_ceder() }
+    }
+    retornar 0
+}
+
+// Pide la parada y espera a todos (máximo ~100 ms): 1 si están todos.
+funcion gc_parar_mundo(gc) {
+    __intercambiar(gc + 64208, 1)
+    sea mi = dyn_registro_hilo()
+    sea inicio = sys_reloj_gc(gc + 65488)
+    si (mi != 0) {
+        si (gc_esperar_parado(gc, gc + 64216, 0, inicio) == 0) { retornar gc_seguir_mundo(gc) }
+    }
+    sea bases = mem_global(34)
+    sea i = 0
+    mientras (i < __cargar64(bases)) {
+        sea base = __cargar64(__cargar64(bases + 16) + i * 8)
+        si (base != mi) {
+            si (gc_esperar_parado(gc, base + 56, base + 16, inicio) == 0) { retornar gc_seguir_mundo(gc) }
+        }
+        i = i + 1
+    }
+    retornar 1
+}
+
+// Espera a que el estado deje de ser 0 (o el hilo termine: tid 0).
+funcion gc_esperar_parado(gc, estado, tid, inicio) {
+    mientras (__cargar64(estado) == 0) {
+        si (tid != 0 y __y_bits(__cargar64(tid), 4294967295) == 0) { retornar 1 }
+        si (sys_reloj_gc(gc + 65488) - inicio > 100000000) { retornar 0 }
+        sys_ceder()
+    }
+    retornar 1
+}
+
+funcion gc_seguir_mundo(gc) {
+    __barrera()
+    __intercambiar(gc + 64208, 0)
+    retornar 0
+}
+
+// Raíces de los hilos: la pila de quien recolecta, la de cada hilo detenido
+// (desde la dirección que anotó) y los registros de los hilos de tarea().
+funcion gc_escanear_hilos(gc) {
+    sea mi = dyn_registro_hilo()
+    // los registros de quien recolecta también (los de sus llamadores)
+    __guardar_registros(gc_registros_de(gc, mi))
+    gc_escanear(gc, gc + 64304, gc + 64400)
+    si (mi == 0) {
+        gc_escanear(gc, __pila(), mem_global(63))
+    } sino {
+        gc_escanear(gc, __pila(), mi + 8388608)
+        gc_escanear(gc, __cargar64(gc + 64288), mem_global(63))
+    }
+    sea bases = mem_global(34)
+    sea i = 0
+    mientras (i < __cargar64(bases)) {
+        sea base = __cargar64(__cargar64(bases + 16) + i * 8)
+        gc_escanear(gc, base, base + 184)
+        si (base != mi y __y_bits(__cargar64(base + 16), 4294967295) != 0) {
+            sea desde = __cargar64(base + 64)
+            si (desde >= base + 184 y desde <= base + 8388608) { gc_escanear(gc, desde, base + 8388608) }
+        }
+        i = i + 1
+    }
     retornar 0
 }
 
