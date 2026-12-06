@@ -2,6 +2,21 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.10.1 — 2026-12-06
+
+Servidor web con varios hilos.
+
+- `servidor_http_compartir(id)` (y `web_compartir` en `web`): otro
+  servidor sobre el mismo puerto, uno por hilo; el sistema reparte las
+  conexiones. Nueva prueba `tests/cfv/61_servidor_hilos.cfv`.
+- Argon2id guarda su matriz fuera del montón y la devuelve al sistema al
+  terminar; además deja recolectar durante el cálculo. Con 8 hilos
+  verificando contraseñas a la vez la memoria pasaba de ~5 MB a ~159 MB y
+  no bajaba; ahora queda en ~5 MB.
+- Encontrado con la prueba de la plataforma de informes (50 usuarios
+  durante 10 minutos detrás de HTTPS): la memoria del servidor bajó de
+  793 MB a 22 MB.
+
 ## 6.10.0 — 2026-12-06
 
 Recolector con varios hilos.

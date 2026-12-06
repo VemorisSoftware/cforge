@@ -1,0 +1,37 @@
+// Servidor HTTP con varios hilos: servidor_http_compartir da a cada hilo su
+// propio servidor sobre el mismo puerto y el sistema reparte las conexiones.
+
+sea puerto = 39000 + aleatorio_entero(0, 2000)
+sea srv = servidor_http_escuchar_en("127.0.0.1", puerto)
+sea ids = [srv]
+para i en rango(1, 4) { ids.agregar(servidor_http_compartir(srv)) }
+afirmar(longitud(ids) == 4 y ids[1] != srv, "servidores compartidos")
+
+funcion atender(id, n, cuantas) {
+    sea hechas = 0
+    mientras (hechas < cuantas) {
+        sea req = servidor_http_solicitud(id)
+        // trabajo con memoria en cada pedido (el recolector corre con hilos)
+        sea l = []
+        para k en rango(0, 300) { l.agregar("x" + k) }
+        servidor_http_responder(id, 200, "hilo " + n + " " + req["ruta"] + " " + longitud(l), "text/plain")
+        hechas = hechas + 1
+    }
+    retornar hechas
+}
+
+funcion lanzar(id, n) { retornar hilo(funcion() { retornar atender(id, n, 25) }) }
+
+sea tareas = []
+para i en rango(0, 4) { tareas.agregar(lanzar(ids[i], i)) }
+sea ok = 0
+para i en rango(0, 100) {
+    sea r = http_get("http://127.0.0.1:" + puerto + "/p" + i)
+    si (texto_termina_con(r, " /p" + i + " 300")) { ok = ok + 1 }
+}
+sea total = 0
+para t en tareas { total = total + esperar(t) }
+afirmar(ok == 100, "respuestas correctas: " + ok)
+afirmar(total == 100, "pedidos atendidos")
+servidor_http_cerrar(srv)
+mostrar("[OK] servidor HTTP con varios hilos")
