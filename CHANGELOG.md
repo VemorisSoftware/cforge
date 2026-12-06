@@ -21,6 +21,9 @@ Objetos en un solo bloque.
   veces más lentas que las listas.
 - gdb y lldb (también en la extensión de VS Code) muestran los objetos
   compactos.
+- Recolector: con hilos activos, todas las recolecciones son completas (las
+  menores dependen de anotaciones que los hilos comparten). Sin hilos, las
+  pausas cortas de la 6.2 no cambian.
 - `tests/cfv/59_mapas_forma.cfv`: valores nuevos en objetos viejos (barrera
   del recolector), 6.ª clave, quitar y claves dinámicas en compactos.
 
