@@ -2,6 +2,23 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.9.1 — 2026-12-06
+
+`.dll` reubicable (ASLR).
+
+- El código de la `.dll` es independiente de la posición: cada dirección
+  de datos, globales, código o IAT se escribe relativa a `rip` (antes,
+  absoluta de 32 bits). La `.dll` trae `.reloc` (`DIR64` para los punteros
+  de los datos), `DYNAMIC_BASE | HIGH_ENTROPY_VA` y una dirección preferida
+  por encima de 4 GiB.
+- Probado en Windows: con la dirección preferida ocupada a propósito,
+  Windows la carga en otra y todo funciona (también con el recolector en
+  modo estrés). En Linux, la prueba de interoperabilidad compila el mismo
+  código relativo a `rip` en una `.so` cargada por encima de 4 GiB.
+- Si queda una dirección absoluta en código relativo a `rip`, el
+  compilador se detiene con un error (no genera una `.dll` rota).
+- Límite honesto: la `.so` de Linux sigue en una dirección fija.
+
 ## 6.9.0 — 2026-12-06
 
 Bibliotecas `.dll` y `.dylib`.
