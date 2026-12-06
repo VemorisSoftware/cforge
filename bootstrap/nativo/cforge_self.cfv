@@ -1464,7 +1464,7 @@ funcion buscar_clase(c, nombre) {
 // devuelve la posición de su '}' final.
 funcion registrar_clase(c, i) {
     sea tokens = __cargar64(c)
-    sea k = mem_reservar(72)
+    sea k = mem_reservar(88)
     __guardar64(k, lexema_en(tokens, i + 1))
     __guardar64(k + 8, 0)
     __guardar64(k + 16, vec_nuevo())
@@ -1474,6 +1474,8 @@ funcion registrar_clase(c, i) {
     __guardar64(k + 48, str_igual(lexema_en(tokens, i), "estructura"))
     __guardar64(k + 56, vec_nuevo())
     __guardar64(k + 64, 0)
+    __guardar64(k + 72, 0)                                      // algún campo con valor por defecto
+    __guardar64(k + 80, 0 - 1)                                  // celda de instancias (clase_celda)
     si (buscar_clase(c, __cargar64(k)) != 0) {
         rt_panico(str_concatenar("clase definida dos veces: ", __cargar64(k)))
     }
@@ -1495,6 +1497,8 @@ funcion registrar_clase(c, i) {
         si (__cargar64(t) == 5) { rt_panico(str_concatenar("falta '}' en la clase ", __cargar64(k))) }
         si (__cargar64(t) == 4 y str_igual(lex, "{")) { nivel = nivel + 1 }
         si (__cargar64(t) == 4 y str_igual(lex, "}")) { nivel = nivel - 1 }
+        // "campo = valor" (a este nivel): hay valores por defecto
+        si (nivel == 1 y __cargar64(t) == 4 y str_igual(lex, "=")) { __guardar64(k + 72, 1) }
         si (nivel == 1 y __cargar64(t) == 1) {
             sea siguiente = vec_obtener(tokens, j + 1)
             si ((str_igual(lex, "funcion") o str_igual(lex, "metodo")) y __cargar64(siguiente) == 1) {
@@ -1520,6 +1524,46 @@ funcion registrar_clase(c, i) {
     }
     vec_agregar(__cargar64(c + 160), k)
     retornar j - 1
+}
+
+// ¿Una estructura que se arma por posición? (sin padre, sin constructor ni
+// valores por defecto, de 1 a 4 campos: con "__clase", un objeto compacto)
+funcion clase_directa(c, k) {
+    si (k == 0 o __cargar64(k + 48) == 0 o __cargar64(k + 8) != 0 o __cargar64(k + 72) != 0) { retornar 0 }
+    si (metodo_en_cadena(c, k, "constructor") != 0) { retornar 0 }
+    sea n = vec_largo(__cargar64(k + 24))
+    retornar n >= 1 y n <= 4
+}
+
+// Celda de las instancias de la clase k (ver dyn_estructura_bloque):
+// [forma | 1][caja "__clase"][caja del nombre][n][cajas de los campos].
+funcion clase_celda(c, k) {
+    si (__cargar64(k + 80) >= 0) { retornar __cargar64(k + 80) }
+    sea campos = __cargar64(k + 24)
+    sea n = vec_largo(campos)
+    sea cajas = vec_nuevo()
+    vec_agregar(cajas, literal_caja(c, comillas("__clase")))
+    vec_agregar(cajas, literal_caja(c, comillas(__cargar64(k))))
+    sea i = 0
+    mientras (i < n) {
+        vec_agregar(cajas, literal_caja(c, comillas(vec_obtener(campos, i))))
+        i = i + 1
+    }
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 16 != 0) { str_agregar_byte(datos, 0) }
+    sea celda = str_largo(datos)
+    bytes_le(datos, 0, 8)
+    dato_puntero(c, vec_obtener(cajas, 0))
+    dato_puntero(c, vec_obtener(cajas, 1))
+    bytes_le(datos, n, 8)
+    i = 0
+    mientras (i < n) {
+        dato_puntero(c, vec_obtener(cajas, 2 + i))
+        i = i + 1
+    }
+    vec_liberar(cajas)
+    __guardar64(k + 80, celda)
+    retornar celda
 }
 
 // Método con ese nombre en la clase o en sus ancestros (0 si no existe).
@@ -3108,10 +3152,54 @@ funcion sufijo_punto(c) {
     si (ver(c, "(")) {
         llamada_metodo(c, nombre)
     } sino {
-        cargar_caja(c, nombre)
-        empujar(c)
-        llamar_runtime(c, "dyn_campo", 2)
+        si (dinamico(c) y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
+            e1(c, 88)                                           // pop rax (el valor)
+            x64_campo_cache(c, nombre)
+        } sino {
+            cargar_caja(c, nombre)
+            empujar(c)
+            llamar_runtime(c, "dyn_campo", 2)
+        }
     }
+    retornar 0
+}
+
+// rax ← rax.campo con caché por sitio: una celda de datos [forma | 1][desp]
+// que dyn_campo_cache llena la primera vez que ve un objeto compacto; si la
+// forma del objeto es la de la celda, el valor está en [mapa + desp].
+funcion x64_campo_cache(c, nombre) {
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea celda = str_largo(datos)
+    bytes_le(datos, 0, 8)
+    bytes_le(datos, 0, 8)
+    sea lento = nueva_etiqueta(c)
+    sea fin = nueva_etiqueta(c)
+    e2(c, 168, 1)                                              // test al, 1
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // entero
+    e4(c, 72, 131, 248, 8)                                     // cmp rax, 8
+    e2(c, 15, 130)  nuevo_arreglo(c, 0, lento)                 // nulo o booleano
+    e4(c, 72, 131, 56, 3)                                      // cmp qword [rax], 3
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // no es mapa
+    e4(c, 72, 139, 80, 8)                                      // mov rdx, [rax + 8] (mapa)
+    e4(c, 72, 139, 74, 8)                                      // mov rcx, [rdx + 8] (forma | 1)
+    e1(c, 80)                                                  // push rax
+    op_direccion(c, 1, celda)                                  // rax ← celda
+    e3(c, 73, 137, 192)                                        // mov r8, rax
+    e1(c, 88)                                                  // pop rax
+    e3(c, 73, 59, 8)                                           // cmp rcx, [r8]
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // otra forma (o celda vacía)
+    e4(c, 73, 139, 72, 8)                                      // mov rcx, [r8 + 8]
+    e4(c, 72, 139, 4, 10)                                      // mov rax, [rdx + rcx]
+    e1(c, 233)  nuevo_arreglo(c, 0, fin)
+    definir_etiqueta(c, lento)
+    e1(c, 80)                                                  // push rax (valor)
+    cargar_caja(c, nombre)
+    e1(c, 80)                                                  // push rax (clave)
+    op_direccion(c, 1, celda)
+    e1(c, 80)                                                  // push rax (celda)
+    llamar_runtime(c, "dyn_campo_cache", 3)
+    definir_etiqueta(c, fin)
     retornar 0
 }
 
@@ -5717,6 +5805,7 @@ funcion emitir_registro_clase(c, k) {
 
 // Inicializador de un campo: esto["campo"] = valor (o nulo).
 funcion inicializador_campo(c, k, nombre, con_valor) {
+    si (con_valor) { __guardar64(k + 72, 1) }
     sea etiqueta = nueva_etiqueta(c)
     vec_agregar(__cargar64(k + 56), etiqueta)
     sea estado = abrir_funcion(c, etiqueta, un_nombre("esto"))
@@ -5828,41 +5917,62 @@ funcion definicion_clase(c) {
     }
     estado = abrir_funcion(c, __cargar64(k + 32), ocultos)
     sea objeto = declarar_local(c, str_nuevo(0))
-    llamar_runtime(c, "dyn_mapa_nuevo", 0)
-    guardar_local(c, objeto)
-    cargar_local(c, objeto)
-    empujar(c)
-    cargar_caja(c, "__clase")
-    empujar(c)
-    cargar_caja(c, nombre)
-    empujar(c)
-    fijar_indice_rapido(c)
-    cargar_local(c, objeto)
-    empujar(c)
-    llamar_etiqueta(c, __cargar64(k + 40), 1)
-    sea ctor = metodo_en_cadena(c, k, "constructor")
-    si (ctor != 0) {
-        cargar_local(c, objeto)
-        empujar(c)
+    // Estructura por posición: dyn_estructura_n arma el objeto compacto con
+    // la forma anotada en la celda de la clase (la misma que usa turbo).
+    si (es_wasm(c) == 0 y clase_directa(c, k) y n == vec_largo(__cargar64(k + 24)) y vec_largo(__cargar64(k + 56)) == n) {
         i = 0
         mientras (i < n) {
             cargar_local(c, 16 + (n - 1 - i) * 8)
             empujar(c)
             i = i + 1
         }
-        llamar_etiqueta(c, __cargar64(ctor + 8), n + 1)
+        op_direccion(c, 1, clase_celda(c, k))
+        empujar(c)
+        llamar_runtime(c, str_concatenar("dyn_estructura_", str_desde_entero(n)), n + 1)
+        guardar_local(c, objeto)
     } sino {
-        sea campos = __cargar64(k + 24)
-        i = 0
-        mientras (i < n y i < vec_largo(campos)) {
+        llamar_runtime(c, "dyn_mapa_nuevo", 0)
+        guardar_local(c, objeto)
+        cargar_local(c, objeto)
+        empujar(c)
+        cargar_caja(c, "__clase")
+        empujar(c)
+        cargar_caja(c, nombre)
+        empujar(c)
+        fijar_indice_rapido(c)
+        sea ctor = metodo_en_cadena(c, k, "constructor")
+        // Sin constructor, sin herencia, sin valores por defecto y con todos los
+        // campos por posición, los inicializadores (nulo) se pisarían enseguida:
+        // se asignan directo, en el mismo orden (mismas claves, misma forma).
+        sea directo = ctor == 0 y __cargar64(k + 8) == 0 y __cargar64(k + 72) == 0 y n == vec_largo(__cargar64(k + 24)) y vec_largo(__cargar64(k + 56)) == n
+        si (directo == 0) {
             cargar_local(c, objeto)
             empujar(c)
-            cargar_caja(c, vec_obtener(campos, i))
+            llamar_etiqueta(c, __cargar64(k + 40), 1)
+        }
+        si (ctor != 0) {
+            cargar_local(c, objeto)
             empujar(c)
-            cargar_local(c, 16 + (n - 1 - i) * 8)
-            empujar(c)
-            fijar_indice_rapido(c)
-            i = i + 1
+            i = 0
+            mientras (i < n) {
+                cargar_local(c, 16 + (n - 1 - i) * 8)
+                empujar(c)
+                i = i + 1
+            }
+            llamar_etiqueta(c, __cargar64(ctor + 8), n + 1)
+        } sino {
+            sea campos = __cargar64(k + 24)
+            i = 0
+            mientras (i < n y i < vec_largo(campos)) {
+                cargar_local(c, objeto)
+                empujar(c)
+                cargar_caja(c, vec_obtener(campos, i))
+                empujar(c)
+                cargar_local(c, 16 + (n - 1 - i) * 8)
+                empujar(c)
+                fijar_indice_rapido(c)
+                i = i + 1
+            }
         }
     }
     cargar_local(c, objeto)
@@ -8168,8 +8278,27 @@ funcion tb_primario(p) {
             }
             si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
             si (vec_largo(args) > 12 o (vec_largo(args) > 6 y __cargar64(p + 56) != 0)) { retornar tb_fallar(p) }
+            // Clase(a, …) de una estructura por posición (x86-64)
+            sea k = buscar_clase(c, nombre)
+            si (k != 0) {
+                si (__cargar64(p + 56) != 0 o es_arm64(c) o clase_directa(c, k) == 0 o vec_largo(args) != vec_largo(__cargar64(k + 24))) { retornar tb_fallar(p) }
+                retornar tb_nodo(6, str_concatenar("  objeto ", nombre), args, 0)
+            }
             vec_agregar(__cargar64(p + 16), nombre)
             retornar tb_nodo(6, nombre, args, 0)
+        }
+        // x.campo(.campo…) (x86-64): leer campos de un objeto
+        si (ver(c, ".") y __cargar64(p + 56) == 0 y es_arm64(c) == 0) {
+            sea e = tb_nodo(2, nombre, 0, 0)
+            mientras (ver(c, ".") y tok_tipo_en(c, 1) == 1) {
+                avanzar(c)
+                sea campo = __cargar64(avanzar(c) + 8)
+                sea uno = vec_nuevo()
+                vec_agregar(uno, e)
+                e = tb_nodo(6, str_concatenar("  campo ", campo), uno, 0)
+            }
+            si (ver(c, ".") o ver(c, "[") o ver(c, "(")) { retornar tb_fallar(p) }
+            retornar e
         }
         si (ver(c, ".") o ver(c, "[")) { retornar tb_fallar(p) }
         retornar tb_nodo(2, nombre, 0, 0)
@@ -8475,7 +8604,35 @@ funcion tbv_es(nombre) { retornar str_largo(nombre) > 0 y str_byte(nombre, 0) ==
 
 funcion tbv_seudo(e, nombre) { retornar __cargar64(e) == 6 y str_igual(__cargar64(e + 8), nombre) }
 
-funcion tbv_es_seudo(e) { retornar tbv_seudo(e, "  nulo") o tbv_seudo(e, "  lista") o tbv_seudo(e, "  indice") }
+funcion tbv_es_seudo(e) { retornar tbv_seudo(e, "  nulo") o tbv_seudo(e, "  lista") o tbv_seudo(e, "  indice") o tbv_es_campo(e) o tbv_es_objeto(e) }
+
+// ¿El texto s empieza con pre?
+funcion tb_prefijo(s, pre) {
+    sea n = str_largo(pre)
+    si (str_largo(s) < n) { retornar 0 }
+    sea i = 0
+    mientras (i < n) {
+        si (str_byte(s, i) != str_byte(pre, i)) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
+// s sin sus primeros n bytes
+funcion tb_sin_prefijo(s, n) {
+    sea r = str_nuevo(0)
+    sea i = n
+    mientras (i < str_largo(s)) {
+        str_agregar_byte(r, str_byte(s, i))
+        i = i + 1
+    }
+    retornar r
+}
+
+// x.campo: "  campo nombre" con el objeto como argumento · Clase(a, …) de
+// una estructura por posición: "  objeto Clase" con los valores.
+funcion tbv_es_campo(e) { retornar __cargar64(e) == 6 y tb_prefijo(__cargar64(e + 8), "  campo ") }
+funcion tbv_es_objeto(e) { retornar __cargar64(e) == 6 y tb_prefijo(__cargar64(e + 8), "  objeto ") }
 
 funcion tbv_marcar(v, nombre) {
     si (tb_declarada(v, nombre)) { retornar 0 }
@@ -8524,6 +8681,8 @@ funcion tbv_expr(e, v, tabla) {
         sea args = __cargar64(e + 16)
         sea otra = 0
         si (tabla != 0 y tbv_es_seudo(e) == 0) { otra = tb_buscar(tabla, __cargar64(e + 8)) }
+        // x.campo: x es un valor
+        si (tbv_es_campo(e) y tbv_marcar_expr(vec_obtener(args, 0), v)) { cambio = 1 }
         sea j = 0
         mientras (j < vec_largo(args)) {
             si (otra != 0 y tb_bit(__cargar64(otra + 200), j) y tbv_marcar_expr(vec_obtener(args, j), v)) { cambio = 1 }
@@ -8671,7 +8830,7 @@ funcion tbv_hay(p) { retornar (__cargar64(p + 64) != 0 y vec_largo(__cargar64(p 
 funcion tbv_reserva_expr(e, propio) {
     sea t = __cargar64(e)
     si (t == 6) {
-        si (tbv_seudo(e, "  lista")) { retornar 1 }
+        si (tbv_seudo(e, "  lista") o tbv_es_objeto(e) o tbv_es_campo(e)) { retornar 1 }
         si (tbv_es_seudo(e) == 0 y str_igual(__cargar64(e + 8), propio) == 0) { retornar 1 }
         sea args = __cargar64(e + 16)
         sea j = 0
@@ -9064,7 +9223,7 @@ funcion tb_necesita(e) {
     si (t == 6 y tbv_seudo(e, "  indice")) { retornar tb_necesita(vec_obtener(__cargar64(e + 16), 1)) + 1 }
     si (t == 6) {
         sea args = __cargar64(e + 16)
-        sea lista = tbv_seudo(e, "  lista")
+        sea lista = tbv_seudo(e, "  lista") o tbv_es_objeto(e)
         sea m = 1
         sea i = 0
         mientras (i < vec_largo(args)) {
@@ -10746,7 +10905,61 @@ funcion tbv_gen(g, e, d) {
         tc_mem(c, 1, 139, 0 - 1, r, r, 16)
         retornar tb_elemento(c, 0, 8, r, r, ri)
     }
+    // x.campo: con la celda del sitio [forma | 1][desplazamiento] en línea
+    // (objeto compacto de la misma forma); si no, dyn_campo_cache la anota
+    si (tbv_es_campo(e)) {
+        sea nombre = tb_sin_prefijo(__cargar64(e + 8), 8)
+        tb_expr(g, vec_obtener(args, 0), d)                         // el objeto en r
+        sea datos = ctx_datos(c)
+        mientras (str_largo(datos) % 16 != 0) { str_agregar_byte(datos, 0) }
+        sea celda = str_largo(datos)
+        bytes_le(datos, 0, 8)
+        bytes_le(datos, 0, 8)
+        sea lento = nueva_etiqueta(c)
+        sea fin = nueva_etiqueta(c)
+        tc_mem(c, 1, 141, 0 - 1, 0, r, 0 - 8)                       // lea rax, [r - 8]
+        e2(c, 168, 15)                                              // test al, 15: caja
+        tb_jcc(c, 5, lento)
+        tc_mem(c, 1, 131, 0 - 1, 7, r, 0)                           // cmp qword [r], 3
+        e1(c, 3)
+        tb_jcc(c, 5, lento)
+        tc_mem(c, 1, 139, 0 - 1, 0, r, 8)                           // mov rax, [r + 8] (mapa)
+        e4(c, 72, 139, 80, 8)                                       // mov rdx, [rax + 8] (forma | 1)
+        e4(c, 72, 59, 20, 37)  nuevo_arreglo(c, 1, celda)           // cmp rdx, [celda]
+        tb_jcc(c, 5, lento)
+        e4(c, 72, 139, 20, 37)  nuevo_arreglo(c, 1, celda + 8)      // mov rdx, [celda + 8]
+        sea rex = 72
+        si (r >= 8) { rex = 76 }
+        e4(c, rex, 139, 4 + __y_bits(r, 7) * 8, 16)                 // mov r, [rax + rdx]
+        e1(c, 233)  nuevo_arreglo(c, 0, fin)
+        definir_etiqueta(c, lento)
+        sea jc = 0
+        mientras (jc < d) {
+            tb_empujar(c, tb_trabajo(jc))
+            jc = jc + 1
+        }
+        tb_empujar(c, r)                                            // valor
+        x64_direccion(c, 1, literal_caja(c, comillas(nombre)))
+        e1(c, 80)                                                   // push rax (clave)
+        x64_direccion(c, 1, celda)
+        e1(c, 80)                                                   // push rax (celda)
+        llamar_runtime(c, "dyn_campo_cache", 3)
+        si (__cargar64(g + 344) != 0) {
+            tb_empujar(c, 0)
+            tbf_constantes(g)
+            tb_sacar(c, 0)
+        }
+        jc = d - 1
+        mientras (jc >= 0) {
+            tb_sacar(c, tb_trabajo(jc))
+            jc = jc - 1
+        }
+        tb_mov(c, r, 0)
+        definir_etiqueta(c, fin)
+        retornar 0
+    }
     // [a, b, …]: los enteros van con etiqueta; la lista, de dyn_lista_k
+    // (Clase(a, …): el objeto, de dyn_estructura_k con la celda de la clase)
     sea regs = vec_nuevo()
     sea fl = __cargar64(g + 336)
     sea tabla = tb_tabla(c)
@@ -10780,7 +10993,45 @@ funcion tbv_gen(g, e, d) {
         } sino { tb_empujar(c, vec_obtener(regs, j)) }
         j = j + 1
     }
-    x64_lista_literal(c, vec_largo(regs))
+    si (tbv_es_objeto(e)) {
+        // con la forma de la clase ya anotada: el bloque compacto
+        // [vivos][forma | 1][clase][v…] y su caja, en línea (los registros
+        // de trabajo ya están en la pila: se pueden usar)
+        sea k = buscar_clase(c, tb_sin_prefijo(__cargar64(e + 8), 9))
+        sea celda = clase_celda(c, k)
+        sea nk = vec_largo(regs)
+        sea lento = nueva_etiqueta(c)
+        sea listo = nueva_etiqueta(c)
+        e4(c, 72, 139, 52, 37)  nuevo_arreglo(c, 1, celda)         // mov rsi, [celda]
+        e3(c, 72, 133, 246)                                         // test rsi, rsi
+        tb_jcc(c, 4, lento)
+        x64_reservar_fijo_a(c, 0, 1, 56, lento)
+        e4(c, 72, 199, 0, nk + 1)  e3(c, 0, 0, 0)                   // mov qword [rax], n + 1
+        e4(c, 72, 137, 112, 8)                                      // mov [rax + 8], rsi
+        e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 16)    // mov rcx, [celda + 16]
+        e4(c, 72, 137, 72, 16)                                      // mov [rax + 16], rcx
+        sea jv = 0
+        mientras (jv < 4) {
+            si (jv < nk) {
+                e5(c, 72, 139, 76, 36, 8 * (nk - 1 - jv))           // mov rcx, [rsp + d]
+                e4(c, 72, 137, 72, 24 + 8 * jv)                     // mov [rax + 24 + 8j], rcx
+            } sino {
+                e4(c, 72, 199, 64, 24 + 8 * jv)  e32(c, 0)
+            }
+            jv = jv + 1
+        }
+        e3(c, 72, 137, 198)                                         // mov rsi, rax (bloque)
+        x64_reservar_fijo_a(c, 0, 1, 16, lento)
+        e3(c, 72, 199, 0)  e32(c, 3)                                // mov qword [rax], 3
+        e4(c, 72, 137, 112, 8)                                      // mov [rax + 8], rsi
+        e4(c, 72, 131, 196, 8 * nk)                                 // add rsp, 8n
+        e1(c, 233)  nuevo_arreglo(c, 0, listo)
+        definir_etiqueta(c, lento)
+        x64_direccion(c, 1, celda)
+        e1(c, 80)                                                   // push rax (celda)
+        llamar_runtime(c, str_concatenar("dyn_estructura_", str_desde_entero(nk)), nk + 1)
+        definir_etiqueta(c, listo)
+    } sino { x64_lista_literal(c, vec_largo(regs)) }
     si (__cargar64(g + 344) != 0) {
         tb_empujar(c, 0)
         tbf_constantes(g)
@@ -12306,6 +12557,10 @@ funcion tb_tipo(e, fl, tabla) {
     }
     si (t == 6 y tbv_es_seudo(e)) {
         sea args = __cargar64(e + 16)
+        si (tbv_es_campo(e)) {
+            si (tb_tipo(vec_obtener(args, 0), fl, tabla) != 5) { retornar 0 - 1 }
+            retornar 5
+        }
         si (tbv_seudo(e, "  indice")) {
             si (tb_tipo(vec_obtener(args, 1), fl, tabla) != 1) { retornar 0 - 1 }
             retornar 5
