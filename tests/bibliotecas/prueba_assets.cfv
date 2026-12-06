@@ -1,0 +1,64 @@
+// tests/bibliotecas/prueba_assets.cfv — stdlib/assets
+importar "assets"
+
+funcion igual(a, b, que) { afirmar(("" + a) == ("" + b), que + ": [" + a + "] != [" + b + "]") }
+
+sea dir = "/tmp/cforge_assets_" + tiempo_ms()
+crear_carpeta(dir)
+escribir_archivo(dir + "/nivel.json", "{\"nombre\": \"bosque\", \"enemigos\": 3}")
+escribir_archivo(dir + "/heroe.png", "PNGDATA")
+
+sea eventos = []
+assets_on_progreso(funcion(c, t, id) { eventos.agregar(id) })
+sea completo = [falso]
+assets_on_completo(funcion() { completo[0] = verdadero })
+
+asset_registrar("nivel", "json", dir + "/nivel.json", "nivel1")
+asset_registrar("heroe", "imagen", dir + "/heroe.png", "nivel1")
+asset_registrar("heroe", "imagen", dir + "/heroe.png", "nivel1")    // repetido: no cuenta doble
+igual(cache_estado()["total"], 2, "registro sin duplicados")
+igual(assets_progreso(), 0, "progreso inicial")
+
+assets_cargar_grupo("nivel1")
+igual(eventos, ["heroe", "nivel"], "eventos de progreso")
+afirmar(completo[0] y assets_listos(), "carga completa")
+igual(asset_obtener("nivel")["contenido"]["enemigos"], 3, "json parseado")
+igual(A("heroe")["contenido"], "PNGDATA", "archivo leído")
+igual(_assets["heroe"]["tamano_bytes"], 7, "tamaño")
+
+// Archivo inexistente: error y sin cargar
+asset_registrar("falta", "audio", dir + "/no.ogg", "extra")
+sea a = asset_cargar("falta")
+afirmar(a["cargado"] == falso y texto_contiene(a["error"], "no existe"), "archivo inexistente")
+igual(asset_cargar("nadie")["error"], "Asset no encontrado: nadie", "id inexistente")
+igual(assets_progreso(), 2 / 3, "progreso con un error")
+
+// Descargar dos veces no deja el contador negativo
+assets_descargar_grupo("nivel1")
+assets_descargar_grupo("nivel1")
+igual(cache_estado()["cargados"], 0, "descargar grupo")
+
+// Atlas, fuentes, shaders y paquetes
+sea atlas = atlas_crear("sprites", dir + "/heroe.png", 32, 16)
+atlas_generar_grid(atlas, 2, 2, ["quieto", "corre"])
+igual(atlas_frame(atlas, "corre")["x"], 32, "atlas grid x")
+igual(atlas_frame(atlas, "frame_3")["y"], 16, "atlas grid y")
+igual(atlas_frame(atlas, "no"), nulo, "atlas frame inexistente")
+fuente_registrar("ui", dir + "/ui.ttf", [12, 24])
+afirmar(tiene_clave(_assets, "ui_24"), "fuente por tamaño")
+shader_registrar("agua", "a.vert", "a.frag")
+afirmar(tiene_clave(_assets, "agua_frag"), "shader")
+sea pack = assets_pack_crear("dlc")
+assets_pack_agregar(pack, "dlc_nivel", "json", dir + "/nivel.json", nulo)
+sea p2 = assets_pack_importar_json(assets_pack_exportar_json(pack))
+igual(p2["assets"][0]["grupo"], "default", "paquete JSON")
+asset_cargar_lazy("nivel", 1)
+asset_cargar_lazy("dlc_nivel", 5)
+assets_procesar_cola(1)
+afirmar(_assets["dlc_nivel"]["cargado"] y _assets["nivel"]["cargado"] == falso, "cola por prioridad")
+assets_procesar_cola(5)
+afirmar(_assets["nivel"]["cargado"], "cola vaciada")
+
+eliminar_archivo(dir + "/nivel.json")
+eliminar_archivo(dir + "/heroe.png")
+mostrar("[OK] assets: carga real, JSON, errores, progreso, atlas y cola por prioridad")

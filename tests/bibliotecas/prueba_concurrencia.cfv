@@ -1,0 +1,48 @@
+// tests/bibliotecas/prueba_concurrencia.cfv — stdlib/concurrencia
+importar "concurrencia"
+
+funcion igual(a, b, que) { afirmar(("" + a) == ("" + b), que + ": [" + a + "] != [" + b + "]") }
+
+sea ch = canal_crear()
+canal_poner(ch, 1)
+canal_poner(ch, 2)
+canal_poner(ch, 3)
+igual(canal_intentar_recibir(ch), 1, "intentar recibir")
+igual(canal_tomar(ch), 2, "tomar")
+igual(canal_drenar(ch), [3], "drenar")
+igual(canal_intentar_recibir(ch), nulo, "canal vacío")
+
+// Mutex: también se libera si la función falla
+sea m = mutex_crear()
+igual(con_mutex(m, funcion() { retornar "dentro" }), "dentro", "con_mutex")
+sea fallo = falso
+intentar { con_mutex(m, funcion() { lanzar "falla" }) } capturar (e) { fallo = verdadero }
+afirmar(fallo, "con_mutex propaga el error")
+igual(con_mutex(m, funcion() { retornar 2 }), 2, "mutex liberado tras error")
+
+// Hilos reales que entregan resultados por un canal
+sea res = canal_crear()
+sea tareas = []
+para i en rango(0, 4) {
+    sea id = i
+    tareas.agregar(hilo(funcion() {
+        sea s = 0
+        para k en rango(0, 1000) { s = s + 1 }
+        canal_poner(res, s + id)
+    }))
+}
+para t en tareas { esperar(t) }
+sea total = 0
+para v en canal_drenar(res) { total = total + v }
+igual(total, 4006, "hilos y canal")
+
+sea r = medir_tiempo(funcion() { dormir(20) retornar 5 })
+afirmar(r["resultado"] == 5 y r["duracion_ms"] >= 15, "medir_tiempo y dormir")
+sea n = [0]
+igual(reintentar(funcion() { n[0] = n[0] + 1  si (n[0] < 3) { lanzar "no" } retornar n[0] }, 5, 1), 3, "reintentar")
+sea msg = ""
+intentar { reintentar(funcion() { lanzar "siempre" }, 2, 1) } capturar (e) { msg = "" + e }
+igual(msg, "Fallo despues de 2 intentos: siempre", "reintentar agota")
+igual(con_timeout(funcion() { retornar 1 }, 1000), 1, "con_timeout")
+igual(despues_de(5, funcion() { retornar "ok" }), "ok", "despues_de")
+mostrar("[OK] concurrencia: canales, mutex, hilos, reintentos y tiempos")

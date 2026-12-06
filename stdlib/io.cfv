@@ -4,6 +4,9 @@
 // Uso: importar "stdlib/io.cfv"
 // Requiere: texto_repetir, texto_dividir, texto_recortar, lista_unir, piso, a_texto
 
+importar "csv"
+importar "json"
+
 // ── Salida con formato ────────────────────────────────────────────────────
 
 // Mostrar lista de valores con separador — como Python print(*vals, sep=...)
@@ -39,17 +42,20 @@ funcion io_tabla(filas: lista): nulo {
 
 // Barra de progreso — como tqdm en Python
 funcion io_barra_progreso(actual: numero, total: numero, ancho: numero): texto {
-    sea pct: numero = piso(actual * 100 / total)
-    sea lleno: numero = piso(actual * ancho / total)
+    sea fraccion: numero = 1
+    si (total > 0) { fraccion = actual / total }
+    si (fraccion < 0) { fraccion = 0 }
+    si (fraccion > 1) { fraccion = 1 }
+    sea lleno: numero = piso(fraccion * ancho)
     sea barra: texto = texto_repetir("#", lleno) + texto_repetir(".", ancho - lleno)
-    retornar "[" + barra + "] " + a_texto(pct) + "%"
+    retornar "[" + barra + "] " + a_texto(piso(fraccion * 100)) + "%"
 }
 
 // ── Archivos ──────────────────────────────────────────────────────────────
 
 // Leer archivo como lista de líneas — como Java Files.readAllLines / Python readlines()
 funcion io_leer_lineas(ruta: texto): lista {
-    sea contenido: texto = leer_archivo(ruta)
+    sea contenido: texto = texto_reemplazar(leer_archivo(ruta), "\r\n", "\n")
     retornar texto_dividir(contenido, "\n")
 }
 
@@ -68,49 +74,21 @@ funcion io_agregar_a_archivo(ruta: texto, texto_nuevo: texto): nulo {
     escribir_archivo(ruta, contenido + texto_nuevo)
 }
 
-// Leer CSV como lista de listas de texto
+// Leer CSV (RFC 4180: comillas, comas y saltos de línea dentro de campos)
 funcion io_leer_csv(ruta: texto): lista {
-    sea lineas: lista = io_leer_lineas(ruta)
     sea resultado: lista = []
-    para linea en lineas {
-        sea recortada: texto = texto_recortar(linea)
-        si (longitud(recortada) > 0) {
-            agregar(resultado, texto_dividir(recortada, ","))
-        }
+    para fila en csv_leer(leer_archivo(ruta), ",") {
+        si (longitud(fila) > 1 o (longitud(fila) == 1 y longitud(texto_recortar(a_texto(fila[0]))) > 0)) { agregar(resultado, fila) }
     }
     retornar resultado
 }
 
-// Escribir CSV desde lista de listas
+// Escribir CSV desde lista de listas (cita los campos que lo necesitan)
 funcion io_escribir_csv(ruta: texto, filas: lista): nulo {
-    sea lineas: lista = []
-    para fila en filas {
-        sea partes: lista = []
-        para campo en fila {
-            agregar(partes, a_texto(campo))
-        }
-        agregar(lineas, lista_unir(partes, ","))
-    }
-    io_escribir_lineas(ruta, lineas)
+    escribir_archivo(ruta, csv_escribir(filas, ","))
 }
 
-// Leer JSON simple (mapa plano clave:valor de texto)
-// No soporta anidado — usa leer_archivo + parse manual para estructuras complejas
+// Leer un archivo JSON (cualquier estructura)
 funcion io_leer_json_simple(ruta: texto): cualquiera {
-    sea contenido: texto = leer_archivo(ruta)
-    // Formato esperado: { "clave": "valor", ... }
-    sea resultado: cualquiera = {}
-    sea partes: lista = texto_dividir(contenido, "\"")
-    sea i: numero = 1
-    mientras (i + 2 < longitud(partes)) {
-        sea clave: texto = texto_recortar(partes[i])
-        sea sep: texto = texto_recortar(partes[i + 1])
-        si (texto_contiene(sep, ":")) {
-            sea valor: texto = texto_recortar(partes[i + 2])
-            sea r: cualquiera = resultado
-            r[clave] = valor
-        }
-        i = i + 4
-    }
-    retornar resultado
+    retornar json_parsear(leer_archivo(ruta))
 }

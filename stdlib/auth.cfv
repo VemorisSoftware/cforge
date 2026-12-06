@@ -7,36 +7,40 @@ importar "numero"
 
 importar "crypto"
 importar "fecha"
+importar "clave"
+importar "red"
 
-// ── JWT HS256 ──────────────────────────────────────────────────────────────────
+// ── JWT HS256 (RFC 7519) ───────────────────────────────────────────────────────
+// Interoperable con PyJWT, jsonwebtoken (Node) y jwt.io: base64url sin relleno
+// sobre los bytes UTF-8 y firma HMAC-SHA256 en bytes. Solo acepta alg HS256.
+
+sea _JWT_CABECERA = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"   // {"alg":"HS256","typ":"JWT"}
 
 /// @doc Crear token JWT con payload y secreto
 funcion jwt_crear(payload, secreto, expiracion_seg) {
-    sea header = json_texto({"alg": "HS256", "typ": "JWT"})
-    sea header_b64 = base64_url(header)
-    sea exp = tiempo_segundos() + (expiracion_seg ?? 3600)
+    sea ahora = tiempo_segundos()
     sea p2 = {}
     para k en mapa_claves(payload) { p2[k] = payload[k] }
-    p2["exp"] = exp
-    p2["iat"] = tiempo_segundos()
-    sea payload_b64 = base64_url(json_texto(p2))
-    sea firma_entrada = header_b64 + "." + payload_b64
-    sea firma = hmac_sha256(secreto, firma_entrada)
-    retornar firma_entrada + "." + base64_url(firma)
+    p2["exp"] = ahora + (expiracion_seg ?? 3600)
+    p2["iat"] = ahora
+    sea entrada = _JWT_CABECERA + "." + base64_url(json_texto(p2))
+    retornar entrada + "." + base64_url(hmac_sha256_bytes("" + secreto, entrada))
 }
 
 /// @doc Verificar y decodificar token JWT
 funcion jwt_verificar(token, secreto) {
+    si (tipo_de(token) != "texto") { lanzar "JWT inválido: formato incorrecto" }
     sea partes = texto_dividir(token, ".")
-    si (longitud(partes) != 3) { lanzar "JWT inválido: formato incorrecto" }
-    sea header_b64 = partes[0]
-    sea payload_b64 = partes[1]
-    sea firma_recibida = partes[2]
-    sea firma_esperada = base64_url(hmac_sha256(secreto, header_b64 + "." + payload_b64))
-    si (firma_recibida != firma_esperada) { lanzar "JWT inválido: firma incorrecta" }
-    sea payload_str = base64_url_decode(payload_b64)
-    sea payload = json_parsear(payload_str)
-    si (tiene_clave(payload, "exp") y payload["exp"] < tiempo_segundos()) {
+    si (longitud(partes) != 3 o longitud(partes[0]) == 0 o longitud(partes[1]) == 0) { lanzar "JWT inválido: formato incorrecto" }
+    sea cabecera = nulo
+    intentar { cabecera = json_parsear(base64_url_decode(partes[0])) } capturar (e) { lanzar "JWT inválido: cabecera" }
+    si (tipo_de(cabecera) != "mapa" o cabecera["alg"] != "HS256") { lanzar "JWT inválido: algoritmo no permitido" }
+    sea esperada = base64_url(hmac_sha256_bytes("" + secreto, partes[0] + "." + partes[1]))
+    si (comparar_seguro(esperada, partes[2]) == falso) { lanzar "JWT inválido: firma incorrecta" }
+    sea payload = nulo
+    intentar { payload = json_parsear(base64_url_decode(partes[1])) } capturar (e) { lanzar "JWT inválido: payload" }
+    si (tipo_de(payload) != "mapa") { lanzar "JWT inválido: payload" }
+    si (tiene_clave(payload, "exp") y (tipo_de(payload["exp"]) != "numero" o payload["exp"] < tiempo_segundos())) {
         lanzar "JWT expirado"
     }
     retornar payload
@@ -49,50 +53,17 @@ funcion jwt_decodificar(token) {
     retornar json_parsear(base64_url_decode(partes[1]))
 }
 
-// ── Base64 URL (RFC 4648) ──────────────────────────────────────────────────────
+// ── Base64 URL (RFC 4648 §5, sin relleno, sobre bytes) ────────────────────────
 
 funcion base64_url(s) {
-    sea chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    sea resultado = ""
-    sea i = 0
-    mientras (i < longitud(s)) {
-        sea b0 = codigo_char(s[i])
-        sea b1 = i + 1 < longitud(s) ? codigo_char(s[i+1]) : 0
-        sea b2 = i + 2 < longitud(s) ? codigo_char(s[i+2]) : 0
-        resultado = resultado + chars[piso(b0 / 4)]
-        resultado = resultado + chars[((b0 % 4) * 16) + piso(b1 / 16)]
-        resultado = resultado + (i + 1 < longitud(s) ? chars[((b1 % 16) * 4) + piso(b2 / 64)] : "=")
-        resultado = resultado + (i + 2 < longitud(s) ? chars[b2 % 64] : "=")
-        i = i + 3
-    }
-    // URL-safe: replace + → - and / → _ and remove =
-    resultado = texto_reemplazar(resultado, "+", "-")
-    resultado = texto_reemplazar(resultado, "/", "_")
-    resultado = texto_reemplazar(resultado, "=", "")
-    retornar resultado
+    retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(base64_codificar("" + s), "=", ""), "+", "-"), "/", "_")
 }
 
 funcion base64_url_decode(s) {
-    // Add padding back
-    sea pad = longitud(s) % 4
-    si (pad == 2) { s = s + "==" }
-    si (pad == 3) { s = s + "=" }
-    s = texto_reemplazar(s, "-", "+")
-    s = texto_reemplazar(s, "_", "/")
-    sea chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    sea resultado = ""
-    sea i = 0
-    mientras (i < longitud(s)) {
-        sea c0 = texto_buscar(chars, s[i])
-        sea c1 = i+1 < longitud(s) ? texto_buscar(chars, s[i+1]) : 0
-        sea c2 = i+2 < longitud(s) ? texto_buscar(chars, s[i+2]) : 0
-        sea c3 = i+3 < longitud(s) ? texto_buscar(chars, s[i+3]) : 0
-        resultado = resultado + char_de(c0 * 4 + piso(c1 / 16))
-        si (s[i+2] != "=") { resultado = resultado + char_de((c1 % 16) * 16 + piso(c2 / 4)) }
-        si (i+3 < longitud(s) y s[i+3] != "=") { resultado = resultado + char_de((c2 % 4) * 64 + c3) }
-        i = i + 4
-    }
-    retornar resultado
+    sea t = texto_reemplazar(texto_reemplazar(s, "-", "+"), "_", "/")
+    si (longitud(t) % 4 == 1) { lanzar "base64url inválido" }
+    mientras (longitud(t) % 4 != 0) { t = t + "=" }
+    retornar base64_decodificar(t)
 }
 
 // ── Sesiones ───────────────────────────────────────────────────────────────────
@@ -101,7 +72,7 @@ sea _sesiones = {}
 
 /// @doc Crear nueva sesión de usuario
 funcion sesion_crear(usuario_id, datos) {
-    sea token = sha256(a_texto(usuario_id) + a_texto(tiempo_ms()) + a_texto(aleatorio()))
+    sea token = hex_de_bytes(bytes_aleatorios(32))
     _sesiones[token] = {
         "usuario_id": usuario_id,
         "datos": datos ?? {},
@@ -191,43 +162,44 @@ funcion rbac_roles_usuario(usuario_id) {
 
 // ── Hash de contraseñas ────────────────────────────────────────────────────────
 
-/// @doc Hash seguro de contraseña (PBKDF2-like con SHA256)
+/// @doc Hash de contraseña con Argon2id (parámetros de OWASP), formato PHC
 funcion password_hash(password) {
-    sea salt = sha256(a_texto(tiempo_ms()) + a_texto(aleatorio()))
-    sea hash = sha256(salt + password)
-    retornar salt + ":" + hash
+    retornar clave_hash("" + password, nulo)
 }
 
-/// @doc Verificar contraseña contra hash
+/// @doc Verificar contraseña contra hash (Argon2id, bcrypt, scrypt o PBKDF2;
+/// también el formato antiguo "sal:sha256" de esta biblioteca)
 funcion password_verificar(password, hash_guardado) {
+    si (tipo_de(hash_guardado) != "texto") { retornar falso }
     sea partes = texto_dividir(hash_guardado, ":")
-    si (longitud(partes) != 2) { retornar falso }
-    sea salt = partes[0]
-    sea hash_esperado = partes[1]
-    sea hash_calculado = sha256(salt + password)
-    retornar hash_calculado == hash_esperado
+    si (longitud(partes) == 2 y longitud(partes[0]) == 64 y longitud(partes[1]) == 64) {
+        retornar comparar_seguro(sha256(partes[0] + password), partes[1])
+    }
+    retornar clave_verificar("" + password, hash_guardado)
 }
 
 // ── OAuth2 simplificado ───────────────────────────────────────────────────────
 
-/// @doc Generar URL de autorización OAuth2
+/// @doc Generar URL de autorización OAuth2 (state aleatorio; consérvalo y
+/// compáralo en el callback)
 funcion oauth2_auth_url(config) {
-    sea base = config["auth_url"]
     sea params = "response_type=code"
-        + "&client_id=" + config["client_id"]
-        + "&redirect_uri=" + config["redirect_uri"]
-        + "&scope=" + texto_reemplazar(config["scope"] ?? "openid profile email", " ", "%20")
-        + "&state=" + sha256(a_texto(tiempo_ms()))
-    retornar base + "?" + params
+        + "&client_id=" + url_codificar(config["client_id"])
+        + "&redirect_uri=" + url_codificar(config["redirect_uri"])
+        + "&scope=" + url_codificar(config["scope"] ?? "openid profile email")
+        + "&state=" + (config["state"] ?? hex_de_bytes(bytes_aleatorios(32)))
+    retornar config["auth_url"] + "?" + params
+}
+
+funcion _oauth2_formulario(campos) {
+    sea r = []
+    para k en mapa_claves(campos) { r.agregar(k + "=" + url_codificar("" + campos[k])) }
+    retornar unir(r, "&")
 }
 
 /// @doc Intercambiar código por tokens OAuth2
 funcion oauth2_intercambiar(config, codigo) {
-    sea body = "grant_type=authorization_code"
-        + "&code=" + codigo
-        + "&redirect_uri=" + config["redirect_uri"]
-        + "&client_id=" + config["client_id"]
-        + "&client_secret=" + config["client_secret"]
+    sea body = _oauth2_formulario({"grant_type": "authorization_code", "code": codigo, "redirect_uri": config["redirect_uri"], "client_id": config["client_id"], "client_secret": config["client_secret"]})
     sea respuesta = http_solicitud("POST", config["token_url"], {
         "cuerpo": body, "tipo": "application/x-www-form-urlencoded"
     })
@@ -236,10 +208,7 @@ funcion oauth2_intercambiar(config, codigo) {
 
 /// @doc Refrescar token de acceso
 funcion oauth2_refrescar(config, refresh_token) {
-    sea body = "grant_type=refresh_token"
-        + "&refresh_token=" + refresh_token
-        + "&client_id=" + config["client_id"]
-        + "&client_secret=" + config["client_secret"]
+    sea body = _oauth2_formulario({"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": config["client_id"], "client_secret": config["client_secret"]})
     sea respuesta = http_solicitud("POST", config["token_url"], {
         "cuerpo": body, "tipo": "application/x-www-form-urlencoded"
     })
@@ -266,8 +235,9 @@ funcion rate_limit(clave, max_solicitudes, ventana_seg) {
         sea reset_en = bucket["inicio"] + ventana_seg - ahora
         retornar {"permitido": falso, "restantes": 0, "reset_en": reset_en}
     }
-    _rate_buckets[bucket_key]["conteo"] = bucket["conteo"] + 1
-    retornar {"permitido": verdadero, "restantes": max_solicitudes - bucket["conteo"] - 1}
+    sea conteo = bucket["conteo"] + 1
+    bucket["conteo"] = conteo
+    retornar {"permitido": verdadero, "restantes": max_solicitudes - conteo}
 }
 
 /// @doc Middleware de rate limit — lanza error si excede límite
@@ -282,25 +252,15 @@ funcion rate_limit_requerir(clave, max_solicitudes, ventana_seg) {
 
 /// @doc Generar token aleatorio seguro (hex)
 funcion generar_token(longitud_bytes) {
-    sea bytes = longitud_bytes ?? 32
-    sea resultado = ""
-    sea i = 0
-    mientras (i < bytes) {
-        sea b = piso(aleatorio() * 256)
-        sea hex = numero_a_base(b, 16)
-        si (longitud(hex) < 2) { hex = "0" + hex }
-        resultado = resultado + hex
-        i = i + 1
-    }
-    retornar resultado
+    retornar hex_de_bytes(bytes_aleatorios(longitud_bytes ?? 32))
 }
 
-/// @doc Sanitizar input para prevenir inyecciones
+/// @doc Sanitizar input para prevenir inyecciones (escape HTML)
 funcion sanitizar_input(s) {
+    s = texto_reemplazar("" + s, "&", "&amp;")
     s = texto_reemplazar(s, "<", "&lt;")
     s = texto_reemplazar(s, ">", "&gt;")
     s = texto_reemplazar(s, "\"", "&quot;")
     s = texto_reemplazar(s, "'", "&#x27;")
-    s = texto_reemplazar(s, "&", "&amp;")
     retornar s
 }
