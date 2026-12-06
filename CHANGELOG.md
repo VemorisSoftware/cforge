@@ -2,6 +2,14 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.9.2 — 2026-12-06
+
+Recolector más robusto.
+
+- Las anotaciones de la barrera de escritura se recorren por tramos, dentro
+  de una misma región de memoria (arena o bloque grande).
+- Encontrado por Fuzz Lab sobre la 6.9.0.
+
 ## 6.9.1 — 2026-12-06
 
 `.dll` reubicable (ASLR).

@@ -1126,6 +1126,20 @@ funcion gc_borrar_marcas(gc) {
 
 // ¿dir está en memoria del montón que se puede leer? (arenas o un bloque
 // grande registrado: una casilla anotada pudo quedar en uno ya devuelto)
+// Fin de la región (arena o bloque grande) que contiene dir; 0 si ninguna.
+funcion gc_fin_region(gc, dir) {
+    sea r = gc_arena_de(gc, dir)
+    si (r != 0) { retornar __cargar64(r) + 67108864 }
+    sea t = __cargar64(gc + 8)
+    sea j = 0
+    mientras (j < __cargar64(gc + 16)) {
+        sea b = __cargar64(t + j * 16)
+        si (dir >= b y dir < b - __cargar64(b)) { retornar b - __cargar64(b) }
+        j = j + 1
+    }
+    retornar 0
+}
+
 funcion gc_dir_valida(gc, dir) {
     si (gc_arena_de(gc, dir) != 0) { retornar 1 }
     sea t = __cargar64(gc + 8)
@@ -1220,7 +1234,20 @@ funcion gc_escanear_anotadas(gc) {
     mientras (i < n) {
         sea desde = __cargar64(a + i * 16)
         sea hasta = __cargar64(a + i * 16 + 8)
-        si (gc_dir_valida(gc, desde) y gc_dir_valida(gc, hasta - 8)) { gc_escanear(gc, desde, hasta) }
+        // Un rango se recorre por tramos dentro de una misma región (arena o
+        // bloque grande): sus dos puntas pueden haber quedado en regiones
+        // distintas (un bloque grande liberado y otro mapeado en su lugar) y
+        // lo del medio, sin mapear.
+        mientras (desde < hasta) {
+            sea fin = gc_fin_region(gc, desde)
+            si (fin == 0) {
+                desde = __o_bits(desde, 4095) + 1                 // las regiones empiezan en página
+            } sino {
+                si (fin > hasta) { fin = hasta }
+                gc_escanear(gc, desde, fin)
+                desde = fin
+            }
+        }
         i = i + 1
     }
     retornar 0
