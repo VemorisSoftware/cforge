@@ -1,0 +1,70 @@
+// tests/bibliotecas/prueba_nlp.cfv — stdlib/nlp
+importar "nlp"
+
+funcion igual(a, b, que) { afirmar(("" + a) == ("" + b), que + ": [" + a + "] != [" + b + "]") }
+funcion cerca(a, b, que) { afirmar(absoluto(a - b) < 0.0001, que + ": " + a + " != " + b) }
+
+// Tokenización (también ¡ ¿ y comillas del español)
+igual(nlp_tokenizar("¡Hola, Mundo! ¿Qué tal? (bien) «sí»"), ["hola", "mundo", "qué", "tal", "bien", "sí"], "nlp_tokenizar")
+igual(nlp_tokenizar_oraciones("Uno. Dos dos. Tres"), ["Uno", "Dos dos", "Tres"], "nlp_tokenizar_oraciones")
+igual(nlp_ngrams(["a", "b", "c"], 2), ["a b", "b c"], "nlp_ngrams")
+igual(nlp_ngrams(["a"], 2), [], "nlp_ngrams corto")
+
+// Vocabulario
+sea v = nlp_vocab_construir(["el gato come", "el perro come"], 2)
+igual(v["size"], 6, "vocabulario: tamaño con min_freq")
+igual(nlp_encodificar(v, ["el", "come", "zorro"]), [5, 4, 1], "nlp_encodificar")
+igual(nlp_decodificar(v, [5, 4, 1, 99, -1]), ["el", "come", "<UNK>", "<UNK>", "<UNK>"], "nlp_decodificar")
+sea v2 = nlp_vocabulario_crear()
+igual(nlp_vocab_agregar(v2, "hola"), 4, "nlp_vocab_agregar")
+igual(nlp_vocab_agregar(v2, "hola"), 4, "nlp_vocab_agregar repetido")
+igual(v2["frecuencias"]["hola"], 2, "frecuencias")
+
+// Stopwords
+igual(nlp_eliminar_stopwords(["el", "gato", "y", "la", "luna"], "es"), ["gato", "luna"], "stopwords es")
+igual(nlp_eliminar_stopwords(["the", "cat"], "en"), ["cat"], "stopwords en")
+
+// TF-IDF y similitud
+sea tf = nlp_tf(["a", "a", "b", "c"])
+igual([tf["a"], tf["b"]], [0.5, 0.25], "nlp_tf")
+sea idf = nlp_idf([["a", "b"], ["a"]])
+cerca(idf["a"], 1, "idf a")
+cerca(idf["b"], logaritmo(1.5) + 1, "idf b")
+sea vb = nlp_vocab_construir(["a b"], 1)
+sea vec = nlp_tfidf_vector(["a", "a", "b"], idf, vb)
+igual(longitud(vec), vb["size"], "tfidf: largo")
+cerca(vec[vb["token_a_id"]["a"]], 2 / 3, "tfidf a")
+igual(nlp_similitud_coseno([1, 0], [1, 0]), 1, "coseno igual")
+igual(nlp_similitud_coseno([1, 0], [0, 1]), 0, "coseno ortogonal")
+igual(nlp_similitud_coseno([0, 0], [1, 1]), 0, "coseno vector nulo")
+cerca(nlp_similitud_jaccard(["a", "b"], ["b", "c"]), 1 / 3, "jaccard")
+igual(nlp_similitud_jaccard([], []), 0, "jaccard vacío")
+
+// Levenshtein por caracteres
+igual(nlp_distancia_levenshtein("kitten", "sitting"), 3, "levenshtein")
+igual(nlp_distancia_levenshtein("año", "ano"), 1, "levenshtein con ñ")
+igual(nlp_distancia_levenshtein("", "abc"), 3, "levenshtein vacío")
+igual(nlp_distancia_levenshtein("canción", "canción"), 0, "levenshtein igual")
+
+// Sentimiento (con negación a distancia)
+igual(nlp_sentimiento("El servicio es excelente y rápido", "es")["sentimiento"], "positivo", "sentimiento positivo")
+igual(nlp_sentimiento("No es bueno, es terrible", "es")["sentimiento"], "negativo", "negación a distancia")
+igual(nlp_sentimiento("nunca fue tan malo", "es")["sentimiento"], "positivo", "negación de lo negativo")
+igual(nlp_sentimiento("la mesa es café", "es")["sentimiento"], "neutro", "neutro")
+
+// Stem
+igual(nlp_stem("rápidamente"), "rápida", "stem -mente")
+igual(nlp_stem("sol"), "sol", "stem corto")
+
+// Extracción
+igual(nlp_extraer_numeros("tengo 3 gatos, 2.5 kilos y 10."), [3, 2.5, 10], "extraer números")
+igual(nlp_extraer_emails("escribe a ana@ejemplo.com, o (luis@x.cl). No: a@b, @x.cl"), ["ana@ejemplo.com", "luis@x.cl"], "extraer emails")
+igual(nlp_contar_palabras("Sol, sol y luna")["sol"], 2, "contar palabras")
+sea top = nlp_palabras_frecuentes("a b a c a b", 2)
+igual([top[0]["palabra"], top[0]["freq"], top[1]["palabra"]], ["a", 3, "b"], "palabras frecuentes")
+
+// Resumen
+igual(nlp_resumir("El gato duerme. El gato come mucho. Llueve. El perro ladra", 2), "El gato duerme. El gato come mucho.", "resumir")
+igual(nlp_resumir("Corto.", 3), "Corto.", "resumir corto")
+
+mostrar("[OK] nlp: tokenización, vocabulario, TF-IDF, similitud, Levenshtein UTF-8, sentimiento y extracción")

@@ -2,6 +2,7 @@
 // C-Forge Standard Library v3.0
 
 importar "algoritmos"
+importar "csv"
 
 importar "fecha"
 
@@ -24,7 +25,7 @@ funcion audit_log(accion, usuario_id, recurso, datos, resultado) {
     sea entrada = {
         "id": _audit_id_generar(),
         "timestamp": tiempo_ms(),
-        "fecha": fecha_ahora()["iso"],
+        "fecha": fecha_formato(fecha_ahora(), "YYYY-MM-DDTHH:mm:SS"),
         "accion": accion,
         "usuario_id": usuario_id,
         "recurso": recurso,
@@ -35,16 +36,18 @@ funcion audit_log(accion, usuario_id, recurso, datos, resultado) {
     }
     agregar(_audit_log, entrada)
     // Rotar si excede máximo
-    si (longitud(_audit_log) > _audit_config["max_entradas"]) {
+    mientras (longitud(_audit_log) > _audit_config["max_entradas"]) {
         eliminar(_audit_log, 0)
     }
     retornar entrada["id"]
 }
 
+sea _audit_contador = [0]
+
+// Identificador único: tiempo, contador del proceso y 8 bytes aleatorios.
 funcion _audit_id_generar() {
-    sea t = tiempo_ms()
-    sea r = piso(aleatorio() * 999999)
-    retornar a_texto(t) + "-" + a_texto(r)
+    _audit_contador[0] = _audit_contador[0] + 1
+    retornar a_texto(tiempo_ms()) + "-" + a_texto(_audit_contador[0]) + "-" + hex_de_bytes(bytes_aleatorios(8))
 }
 
 /// @doc Registrar acceso a datos sensibles
@@ -140,12 +143,12 @@ funcion audit_consultar(filtros) {
 
 /// @doc Exportar audit log como CSV
 funcion audit_exportar_csv() {
-    sea header = "id,timestamp,fecha,accion,usuario_id,recurso,resultado\n"
-    sea rows = mapear(_audit_log, funcion(e) {
-        retornar e["id"] + "," + a_texto(e["timestamp"]) + "," + e["fecha"] + ","
-            + e["accion"] + "," + a_texto(e["usuario_id"]) + "," + e["recurso"] + "," + e["resultado"]
-    })
-    retornar header + texto_unir(rows, "\n")
+    sea filas = [["id", "timestamp", "fecha", "accion", "usuario_id", "recurso", "resultado"]]
+    para e en _audit_log {
+        agregar(filas, [e["id"], a_texto(e["timestamp"]), e["fecha"], a_texto(e["accion"]), a_texto(e["usuario_id"]), a_texto(e["recurso"]), a_texto(e["resultado"])])
+    }
+    // csv_escribir_seguro también neutraliza fórmulas (=, +, -, @) para Excel
+    retornar csv_escribir_seguro(filas, ",")
 }
 
 /// @doc Generar reporte de seguridad

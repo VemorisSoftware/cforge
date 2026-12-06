@@ -1,0 +1,41 @@
+// tests/bibliotecas/prueba_auditoria.cfv — stdlib/auditoria
+importar "auditoria"
+importar "csv"
+
+funcion igual(a, b, que) { afirmar(("" + a) == ("" + b), que + ": [" + a + "] != [" + b + "]") }
+
+sea id1 = audit_log("crear", 1, "doc", {"x": 1}, nulo)
+sea id2 = audit_log("crear", 1, "doc", nulo, nulo)
+afirmar(id1 != id2, "ids únicos")
+sea e = audit_consultar({"accion": "crear"})[0]
+igual([e["usuario_id"], e["recurso"], e["resultado"]], [1, "doc", "ok"], "audit_log")
+afirmar(longitud(e["fecha"]) == 19 y subcadena(e["fecha"], 10, 11) == "T", "fecha ISO 8601: " + e["fecha"])
+
+audit_autenticacion("ana", falso, "1.2.3.4", nulo)
+audit_autenticacion("ana", verdadero, "1.2.3.4", "totp")
+audit_acceso_datos(3, "clientes", "SELECT", {"pais": "CL"}, 12)
+audit_transaccion(2, "pago", 100, nulo, "a", "b", nulo)
+audit_exportacion_datos(3, "clientes", "csv", 12)
+audit_cambio_config(1, "=HYPERLINK(\"x\")", "a", "b")
+
+igual(longitud(audit_consultar({"usuario_id": "ana"})), 2, "consultar por usuario")
+igual(audit_consultar({"accion": "login_fallido"})[0]["datos"]["ip"], "1.2.3.4", "login fallido con ip")
+igual(audit_consultar({"accion": "transaccion_financiera"})[0]["datos"]["moneda"], "USD", "transacción: moneda por defecto")
+igual(audit_consultar({"accion": "acceso_datos"})[0]["datos"]["registros_afectados"], 12, "acceso a datos")
+igual(longitud(audit_consultar({"limite": 3})), 3, "límite")
+igual(longitud(audit_consultar({"resultado": "fallo"})), 1, "filtro por resultado")
+
+sea r = audit_reporte_seguridad(1)
+igual([r["total_eventos"], r["logins_fallidos"], r["transacciones"], r["exportaciones_datos"], r["cambios_configuracion"], r["alerta"]], [8, 1, 1, 1, 1, falso], "reporte de seguridad")
+
+// CSV válido y sin fórmulas ejecutables
+sea filas = csv_leer(audit_exportar_csv(), ",")
+igual(filas[0], ["id", "timestamp", "fecha", "accion", "usuario_id", "recurso", "resultado"], "CSV: cabecera")
+igual(longitud(filas[1]), 7, "CSV: columnas")
+afirmar(texto_contiene(audit_exportar_csv(), "\n=") == falso y texto_contiene(audit_exportar_csv(), ",=") == falso, "CSV: sin fórmulas")
+
+// Rotación
+auditoria_configurar({"max_entradas": 3})
+audit_log("x", 9, "r", nulo, nulo)
+igual(longitud(audit_consultar({"limite": 100})), 3, "rotación al máximo")
+mostrar("[OK] auditoria: eventos, consultas, reporte, CSV seguro y rotación")

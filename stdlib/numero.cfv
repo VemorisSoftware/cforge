@@ -13,16 +13,19 @@ sea NAN   = 0                        // Not a Number (C-Forge usa 0 como placeho
 /// @doc Formatear número con decimales fijos
 /// @ejemplo numero_decimales(3.14159, 2) → "3.14"
 funcion numero_decimales(n, decimales) {
-    sea factor = potencia(10, decimales)
-    sea redondeado = redondear(n * factor) / factor
-    sea s = numero_a_texto(redondeado)
-    // Asegurar cantidad correcta de decimales
-    sea partes = texto_dividir(s, ".")
-    sea entero = partes[0]
-    sea dec = longitud(partes) > 1 ? partes[1] : ""
-    mientras (longitud(dec) < decimales) { dec = dec + "0" }
-    si (decimales == 0) { retornar entero }
-    retornar entero + "." + dec
+    // aritmética entera: nunca notación científica (1234567.891 → "1234567.89")
+    sea d = decimales ?? 0
+    sea factor = potencia(10, d)
+    sea escalado = redondear(absoluto(n) * factor)
+    sea entero = a_texto(piso(escalado / factor))
+    sea s = entero
+    si (d > 0) {
+        sea frac = a_texto(escalado - piso(escalado / factor) * factor)
+        mientras (longitud(frac) < d) { frac = "0" + frac }
+        s = entero + "." + frac
+    }
+    si (n < 0 y escalado != 0) { retornar "-" + s }
+    retornar s
 }
 
 /// @doc Formatear con separadores de miles
@@ -30,7 +33,15 @@ funcion numero_decimales(n, decimales) {
 funcion numero_formato_miles(n, separador_miles, separador_decimal) {
     sea sep_m = separador_miles ?? ","
     sea sep_d = separador_decimal ?? "."
-    sea s = numero_a_texto(absoluto(n))
+    sea s = a_texto(absoluto(n))
+    // sin notación científica: hasta 10 decimales, sin ceros sobrantes
+    si (texto_contiene(s, "e")) {
+        // un double tiene ~15 cifras significativas
+        sea cifras = longitud(a_texto(piso(absoluto(n))))
+        s = numero_decimales(absoluto(n), maximo(0, minimo(10, 15 - cifras)))
+        mientras (texto_contiene(s, ".") y texto_termina_con(s, "0")) { s = subcadena(s, 0, longitud(s) - 1) }
+        si (texto_termina_con(s, ".")) { s = subcadena(s, 0, longitud(s) - 1) }
+    }
     sea partes = texto_dividir(s, ".")
     sea entero = partes[0]
     sea decimal = longitud(partes) > 1 ? partes[1] : ""
@@ -60,17 +71,19 @@ funcion numero_moneda(n, moneda) {
         "JPY": "¥", "MXN": "$", "COP": "$",
         "ARS": "$", "CLP": "$", "PEN": "S/"
     }
-    sea sym = simbolos[moneda ?? "USD"] ?? "$"
-    sea decimales = moneda == "JPY" ? 0 : 2
-    sea valor = numero_formato_miles(n, ",", ".")
+    sea codigo = moneda ?? "USD"
+    sea sym = simbolos[codigo] ?? "$"
+    // monedas que se muestran sin decimales
+    sea decimales = 2
+    si (codigo == "JPY" o codigo == "CLP") { decimales = 0 }
+    sea valor = numero_formato_miles(a_numero(numero_decimales(absoluto(n), decimales)), ",", ".")
     sea partes = texto_dividir(valor, ".")
     sea decimal_str = longitud(partes) > 1 ? partes[1] : ""
     mientras (longitud(decimal_str) < decimales) { decimal_str = decimal_str + "0" }
-    sea base = partes[0]
-    si (decimales == 0) {
-        retornar sym + base
-    }
-    retornar sym + base + "." + decimal_str
+    sea signo = ""
+    si (n < 0 y valor != "0") { signo = "-" }
+    si (decimales == 0) { retornar signo + sym + partes[0] }
+    retornar signo + sym + partes[0] + "." + decimal_str
 }
 
 /// @doc Formatear como porcentaje
@@ -88,6 +101,11 @@ funcion numero_cientifico(n, decimales) {
     sea exp = piso(log10_aprox(abs_n))
     sea mantisa = abs_n / potencia(10, exp)
     sea dec = decimales ?? 2
+    // el redondeo puede llevar la mantisa a 10 (9.99 → "10.0"): renormalizar
+    si (a_numero(numero_decimales(mantisa, dec)) >= 10) {
+        exp = exp + 1
+        mantisa = abs_n / potencia(10, exp)
+    }
     sea resultado = numero_decimales(mantisa, dec) + "e" + numero_a_texto(exp)
     si (negativo) { retornar "-" + resultado }
     retornar resultado
@@ -308,8 +326,10 @@ funcion mezclar(lista) {
 funcion numero_a_base(n, base) {
     si (n == 0) { retornar "0" }
     sea digitos = "0123456789abcdefghijklmnopqrstuvwxyz"
+    si (base < 2 o base > 36) { lanzar "numero_a_base: la base debe estar entre 2 y 36" }
     sea negativo = n < 0
-    sea abs_n = absoluto(n)
+    sea abs_n = piso(absoluto(n))
+    si (abs_n == 0) { retornar "0" }
     sea resultado = ""
     mientras (abs_n > 0) {
         sea rem = abs_n % base
@@ -321,8 +341,12 @@ funcion numero_a_base(n, base) {
 }
 
 /// @doc Número en binario
-funcion a_binario(n)   { retornar "0b" + numero_a_base(n, 2) }
+funcion _con_prefijo(n, prefijo, base) {
+    si (n < 0) { retornar "-" + prefijo + numero_a_base(absoluto(n), base) }
+    retornar prefijo + numero_a_base(n, base)
+}
+funcion a_binario(n)   { retornar _con_prefijo(n, "0b", 2) }
 /// @doc Número en octal
-funcion a_octal(n)     { retornar "0o" + numero_a_base(n, 8) }
+funcion a_octal(n)     { retornar _con_prefijo(n, "0o", 8) }
 /// @doc Número en hexadecimal
-funcion a_hex(n)       { retornar "0x" + numero_a_base(n, 16) }
+funcion a_hex(n)       { retornar _con_prefijo(n, "0x", 16) }

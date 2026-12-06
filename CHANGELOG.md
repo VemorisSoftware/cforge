@@ -2,6 +2,34 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.4.2 — 2026-12-05
+
+Pruebas para toda la biblioteca estándar.
+
+- Los 485 módulos de `stdlib/` tienen prueba automática (480 directa; 5 a
+  través de `cforge bindgen`, HTTPS o `mezcla`). Nuevas pruebas en
+  `tests/bibliotecas/`: `auth`, `nlp`, `io`, `auditoria`, `numero`,
+  `aleatorio`, `concurrencia`, `assets` y `sdl`, en modo normal y `--release`.
+- **Cifra corregida**: la 6.3.0 decía que 125 módulos no tenían prueba. El
+  conteo no consideraba las pruebas escritas en inglés (`import`); eran 14.
+- `auth`: JWT compatible con el estándar (RFC 7519; probado contra tokens de
+  Python en ambas direcciones), construido sobre `crypto` y `clave`;
+  contraseñas con Argon2id (los hashes anteriores se siguen verificando);
+  OAuth2 con parámetros codificados; `rate_limit` informa bien las
+  solicitudes restantes; `sanitizar_input` escapa `&` correctamente.
+- `nlp`: el vocabulario funciona (antes fallaba al crearlo); Levenshtein por
+  caracteres UTF-8; `¡` y `¿` se separan al tokenizar; extracción de correos
+  y números; negación a distancia en el sentimiento ("no es bueno").
+- `io`: CSV según RFC 4180 (comas, comillas y saltos de línea en campos),
+  líneas CRLF, JSON completo y barra de progreso acotada.
+- `auditoria`: funciona (antes fallaba al registrar el primer evento); fechas
+  ISO 8601, identificadores únicos, CSV seguro y rotación al máximo.
+- `numero`: formato sin notación científica (`1234567.89`), moneda negativa
+  `-$5.00`, CLP sin decimales, notación científica renormalizada y `-0xff`.
+- `assets`: carga los archivos de verdad (antes la simulaba), parsea JSON,
+  informa errores y no cuenta doble los registros repetidos.
+- `sdl`: `sdl_barra` con máximo 0.
+
 ## 6.4.1 — 2026-12-05
 
 Instalador sobrio.

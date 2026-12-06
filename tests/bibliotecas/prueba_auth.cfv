@@ -1,0 +1,99 @@
+// tests/bibliotecas/prueba_auth.cfv — stdlib/auth: JWT estándar (RFC 7519,
+// interoperable con PyJWT y jsonwebtoken), sesiones, RBAC, contraseñas,
+// OAuth2, rate limit y utilidades.
+importar "auth"
+
+funcion igual(a, b, que) { afirmar(("" + a) == ("" + b), que + ": [" + a + "] != [" + b + "]") }
+
+funcion falla(f, que) {
+    sea fallo = falso
+    intentar { f() } capturar (e) { fallo = verdadero }
+    afirmar(fallo, que + ": debía rechazarse")
+}
+
+// ── JWT ──
+// Token de referencia firmado con Python (hmac + base64url, sin relleno).
+sea PY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbmEiLCJub21icmUiOiLDkWFuZMO6IiwiZXhwIjo0MTAyNDQ0ODAwfQ.rpD4KHO-Oa_imR0a_FhfVG_xrwEZWkHU11rU4_AKiNc"
+sea p = jwt_verificar(PY, "secreto")
+igual(p["sub"], "ana", "JWT de Python: sub")
+igual(p["nombre"], "Ñandú", "JWT de Python: texto con tildes")
+igual(jwt_decodificar(PY)["exp"], 4102444800, "jwt_decodificar")
+
+sea t = jwt_crear({"sub": 7, "rol": "admin", "nombre": "José"}, "clave-larga", 60)
+igual(longitud(texto_dividir(t, ".")), 3, "jwt_crear: tres partes")
+afirmar(texto_contiene(t, "=") == falso y texto_contiene(t, "+") == falso y texto_contiene(t, "/") == falso, "jwt_crear: base64url sin relleno")
+igual(texto_dividir(t, ".")[0], "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "jwt_crear: cabecera estándar")
+igual(longitud(texto_dividir(t, ".")[2]), 43, "jwt_crear: firma de 32 bytes")
+sea v = jwt_verificar(t, "clave-larga")
+igual([v["sub"], v["rol"], v["nombre"]], [7, "admin", "José"], "jwt ida y vuelta")
+afirmar(v["exp"] - v["iat"] == 60, "jwt: exp = iat + 60")
+
+sea partes = texto_dividir(t, ".")
+falla(funcion() { jwt_verificar(t, "otra-clave") }, "jwt: clave distinta")
+falla(funcion() { jwt_verificar(partes[0] + "." + partes[1] + "." + partes[2] + "x", "clave-larga") }, "jwt: firma alterada")
+falla(funcion() { jwt_verificar(partes[0] + "." + base64_url("{\"sub\":1,\"rol\":\"admin\"}") + "." + partes[2], "clave-larga") }, "jwt: payload alterado")
+falla(funcion() { jwt_verificar("eyJhbGciOiAibm9uZSIsICJ0eXAiOiAiSldUIn0.eyJzdWIiOiJhbmEiLCJub21icmUiOiLDkWFuZMO6IiwiZXhwIjo0MTAyNDQ0ODAwfQ.", "secreto") }, "jwt: alg none")
+falla(funcion() { jwt_verificar(jwt_crear({"sub": 1}, "k", -10), "k") }, "jwt: expirado")
+falla(funcion() { jwt_verificar("a.b", "k") }, "jwt: formato")
+falla(funcion() { jwt_verificar("", "k") }, "jwt: vacío")
+
+// base64url sobre bytes (RFC 4648 §5), también con UTF-8.
+igual(base64_url("ñandú?>"), "w7FhbmTDuj8-", "base64_url con UTF-8")
+igual(base64_url_decode("w7FhbmTDuj8-"), "ñandú?>", "base64_url_decode con UTF-8")
+igual(base64_url_decode(base64_url("a")), "a", "base64_url: 1 byte")
+igual(base64_url_decode(base64_url("ab")), "ab", "base64_url: 2 bytes")
+
+// ── Sesiones ──
+sea s1 = sesion_crear(1, {"tema": "oscuro"})
+sea s2 = sesion_crear(1, nulo)
+afirmar(longitud(s1) == 64 y s1 != s2, "sesion_crear: 64 hex y distintas")
+igual(sesion_obtener(s1)["datos"]["tema"], "oscuro", "sesion_obtener")
+sesion_cerrar(s1)
+falla(funcion() { sesion_obtener(s1) }, "sesión cerrada")
+falla(funcion() { sesion_obtener("no-existe") }, "sesión inexistente")
+igual(sesion_limpiar(3600), 0, "sesion_limpiar")
+
+// ── RBAC ──
+rbac_definir_rol("editor", ["leer", "escribir"])
+rbac_definir_rol("super", ["*"])
+rbac_asignar_rol(5, "editor")
+rbac_asignar_rol(5, "editor")
+igual(rbac_roles_usuario(5), ["editor"], "rbac: sin duplicados")
+afirmar(rbac_tiene_permiso(5, "escribir") y rbac_tiene_permiso(5, "borrar") == falso, "rbac_tiene_permiso")
+rbac_asignar_rol("ana", "super")
+afirmar(rbac_tiene_permiso("ana", "borrar"), "rbac: comodín")
+falla(funcion() { rbac_requerir(5, "borrar") }, "rbac_requerir")
+afirmar(rbac_tiene_permiso(99, "leer") == falso, "rbac: usuario sin roles")
+
+// ── Contraseñas ──
+sea h = password_hash("Clave segura 123")
+afirmar(texto_empieza_con(h, "$argon2id$"), "password_hash: Argon2id")
+afirmar(h != password_hash("Clave segura 123"), "password_hash: sal aleatoria")
+afirmar(password_verificar("Clave segura 123", h), "password_verificar: correcta")
+afirmar(password_verificar("clave segura 123", h) == falso, "password_verificar: incorrecta")
+afirmar(password_verificar("x", "basura") == falso, "password_verificar: formato inválido")
+
+// ── OAuth2 ──
+sea cfg = {"auth_url": "https://id.ejemplo.com/auth", "client_id": "mi app", "redirect_uri": "https://app.ejemplo.com/cb?x=1&y=2", "scope": "openid email"}
+sea u1 = oauth2_auth_url(cfg)
+sea u2 = oauth2_auth_url(cfg)
+afirmar(texto_empieza_con(u1, "https://id.ejemplo.com/auth?response_type=code&client_id=mi%20app&"), "oauth2: client_id codificado")
+afirmar(texto_contiene(u1, "redirect_uri=https%3A%2F%2Fapp.ejemplo.com%2Fcb%3Fx%3D1%26y%3D2"), "oauth2: redirect_uri codificado")
+afirmar(texto_contiene(u1, "scope=openid%20email"), "oauth2: scope")
+sea st = texto_dividir(u1, "state=")[1]
+afirmar(longitud(st) == 64 y st != texto_dividir(u2, "state=")[1], "oauth2: state aleatorio")
+
+// ── Rate limit ──
+igual(rate_limit("ip1", 2, 60)["restantes"], 1, "rate_limit 1")
+igual(rate_limit("ip1", 2, 60)["restantes"], 0, "rate_limit 2")
+afirmar(rate_limit("ip1", 2, 60)["permitido"] == falso, "rate_limit: bloqueado")
+falla(funcion() { rate_limit_requerir("ip1", 2, 60) }, "rate_limit_requerir")
+afirmar(rate_limit("ip2", 2, 60)["permitido"], "rate_limit: otra clave")
+
+// ── Utilidades ──
+sea g = generar_token(16)
+afirmar(longitud(g) == 32 y g != generar_token(16), "generar_token")
+para c en texto_codigos(g) { afirmar((c >= 48 y c <= 57) o (c >= 97 y c <= 102), "generar_token: hex") }
+igual(sanitizar_input("<a href='x'>Tom & \"Jerry\"</a>"), "&lt;a href=&#x27;x&#x27;&gt;Tom &amp; &quot;Jerry&quot;&lt;/a&gt;", "sanitizar_input")
+
+mostrar("[OK] auth: JWT estándar, sesiones, RBAC, contraseñas, OAuth2 y rate limit")

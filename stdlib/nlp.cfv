@@ -10,7 +10,7 @@ funcion nlp_tokenizar(texto_entrada) {
     sea texto_lower = texto_minusculas(texto_entrada)
     sea limpio = texto_reemplazar(texto_reemplazar(texto_reemplazar(texto_lower, ".", " "), ",", " "), "!", " ")
     limpio = texto_reemplazar(texto_reemplazar(texto_reemplazar(limpio, "?", " "), ";", " "), ":", " ")
-    limpio = texto_reemplazar(texto_reemplazar(limpio, "(", " "), ")", " ")
+    para signo en ["(", ")", "¡", "¿", "\"", "«", "»", "\n", "\t", "\r", "[", "]", "{", "}"] { limpio = texto_reemplazar(limpio, signo, " ") }
     sea tokens = []
     para t en separar(limpio, " ") {
         sea t2 = texto_recortar(t)
@@ -44,7 +44,7 @@ funcion nlp_ngrams(tokens, n) {
 funcion nlp_vocabulario_crear() {
     retornar {
         "token_a_id": {"<PAD>": 0, "<UNK>": 1, "<BOS>": 2, "<EOS>": 3},
-        "id_a_token": {0: "<PAD>", 1: "<UNK>", 2: "<BOS>", 3: "<EOS>"},
+        "id_a_token": ["<PAD>", "<UNK>", "<BOS>", "<EOS>"],
         "frecuencias": {},
         "size": 4
     }
@@ -54,7 +54,7 @@ funcion nlp_vocab_agregar(vocab, token) {
     si (no tiene_clave(vocab["token_a_id"], token)) {
         sea id = vocab["size"]
         vocab["token_a_id"][token] = id
-        vocab["id_a_token"][id] = token
+        agregar(vocab["id_a_token"], token)
         vocab["size"] = id + 1
     }
     vocab["frecuencias"][token] = (vocab["frecuencias"][token] ?? 0) + 1
@@ -70,7 +70,7 @@ funcion nlp_vocab_construir(corpus, min_freq) {
             conteos[token] = (conteos[token] ?? 0) + 1
         }
     }
-    para token en mapa_claves(conteos) {
+    para token en ordenar(mapa_claves(conteos)) {
         si (conteos[token] >= mf) {
             nlp_vocab_agregar(vocab, token)
         }
@@ -86,7 +86,8 @@ funcion nlp_encodificar(vocab, tokens) {
 
 funcion nlp_decodificar(vocab, ids) {
     retornar lista_mapear(ids, funcion(id) {
-        retornar vocab["id_a_token"][id] ?? "<UNK>"
+        si (tipo_de(id) != "numero" o id < 0 o id >= longitud(vocab["id_a_token"])) { retornar "<UNK>" }
+        retornar vocab["id_a_token"][id]
     })
 }
 
@@ -161,7 +162,10 @@ funcion nlp_similitud_coseno(vec_a, vec_b) {
     retornar dot / (raiz(norm_a) * raiz(norm_b))
 }
 
-funcion nlp_distancia_levenshtein(a, b) {
+funcion nlp_distancia_levenshtein(a_texto_entrada, b_texto_entrada) {
+    // por caracteres (UTF-8), no por bytes
+    sea a = texto_codigos(a_texto_entrada)
+    sea b = texto_codigos(b_texto_entrada)
     sea la = longitud(a)
     sea lb = longitud(b)
     sea dp = []
@@ -212,17 +216,25 @@ funcion nlp_sentimiento(texto_entrada, idioma) {
     sea pos_words = _palabras_positivas_es
     sea neg_words = _palabras_negativas_es
     sea score = 0
-    sea negacion = falso
+    // una negación invierte la siguiente palabra con carga dentro de 3 palabras
+    // ("no es bueno", "nunca fue tan malo")
+    sea negacion = 0
     para token en tokens {
-        si (lista_contiene(["no", "sin", "nunca", "jamás", "tampoco"], token)) {
-            negacion = verdadero
+        si (lista_contiene(["no", "sin", "nunca", "jamás", "tampoco", "ni"], token)) {
+            negacion = 3
             continuar
         }
         sea es_pos = lista_contiene(pos_words, token)
         sea es_neg = lista_contiene(neg_words, token)
-        si (es_pos) { score = score + si(negacion, -1, 1) }
-        sino si (es_neg) { score = score + si(negacion, 1, -1) }
-        negacion = falso
+        si (es_pos) {
+            score = score + si(negacion > 0, -1, 1)
+            negacion = 0
+        } sino si (es_neg) {
+            score = score + si(negacion > 0, 1, -1)
+            negacion = 0
+        } sino si (negacion > 0) {
+            negacion = negacion - 1
+        }
     }
     retornar {
         "score": score,
@@ -251,8 +263,11 @@ funcion nlp_extraer_numeros(texto_entrada) {
     sea tokens = separar(texto_entrada, " ")
     sea numeros = []
     para t en tokens {
-        sea n = a_numero(t)
-        si (n != nulo) { agregar(numeros, n) }
+        sea limpio = texto_recortar(texto_reemplazar(texto_reemplazar(texto_reemplazar(t, ",", ""), ";", ""), "!", ""))
+        mientras (texto_termina_con(limpio, ".")) { limpio = texto_subcadena(limpio, 0, longitud(limpio) - 1) }
+        sea n = nulo
+        intentar { n = a_numero(limpio) } capturar (e) { n = nulo }
+        si (n != nulo y longitud(limpio) > 0) { agregar(numeros, n) }
     }
     retornar numeros
 }
@@ -261,8 +276,16 @@ funcion nlp_extraer_emails(texto_entrada) {
     sea tokens = separar(texto_entrada, " ")
     sea emails = []
     para t en tokens {
-        sea t_limpio = texto_reemplazar(texto_reemplazar(t, ",", ""), ".", "")
-        si (texto_contiene(t_limpio, "@") y texto_contiene(t_limpio, ".")) {
+        // solo se recorta la puntuación de los bordes: "ana@x.cl," → "ana@x.cl"
+        sea t_limpio = texto_recortar(t)
+        mientras (longitud(t_limpio) > 0 y lista_contiene([",", ".", ";", ":", ")", "!", "?", ">"], texto_subcadena(t_limpio, longitud(t_limpio) - 1, longitud(t_limpio)))) {
+            t_limpio = texto_subcadena(t_limpio, 0, longitud(t_limpio) - 1)
+        }
+        mientras (longitud(t_limpio) > 0 y lista_contiene(["(", "<"], texto_subcadena(t_limpio, 0, 1))) {
+            t_limpio = texto_subcadena(t_limpio, 1, longitud(t_limpio))
+        }
+        sea partes = texto_dividir(t_limpio, "@")
+        si (longitud(partes) == 2 y longitud(partes[0]) > 0 y texto_contiene(partes[1], ".") y texto_empieza_con(partes[1], ".") == falso y texto_termina_con(partes[1], ".") == falso) {
             agregar(emails, t_limpio)
         }
     }

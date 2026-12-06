@@ -13,8 +13,13 @@ sea _total = 0
 sea _on_progreso = nulo
 sea _on_completo = nulo
 
-/// @doc Registrar asset
+/// @doc Registrar asset (registrar de nuevo el mismo id lo reemplaza)
 funcion asset_registrar(id, tipo, ruta, grupo) {
+    si (tiene_clave(_assets, id)) {
+        si (_assets[id]["cargado"]) { _cargados = _cargados - 1 }
+    } sino {
+        _total = _total + 1
+    }
     _assets[id] = {
         "id": id,
         "tipo": tipo,    // "imagen", "audio", "json", "shader", "fuente", "video", "modelo3d"
@@ -25,7 +30,6 @@ funcion asset_registrar(id, tipo, ruta, grupo) {
         "error": nulo,
         "tamano_bytes": 0
     }
-    _total = _total + 1
 }
 
 /// @doc Registrar múltiples assets
@@ -35,16 +39,31 @@ funcion assets_registrar(lista) {
     }
 }
 
-/// @doc Simular carga de asset
+/// @doc Cargar asset: lee el archivo (los "json" se parsean). Si falla,
+/// queda sin cargar y con "error".
 funcion asset_cargar(id) {
     si (no tiene_clave(_assets, id)) {
         retornar {"error": "Asset no encontrado: " + id}
     }
     sea asset = _assets[id]
     si (asset["cargado"]) { retornar asset }
-    // En un entorno real, esto sería async
+    sea ruta = asset["ruta"]
+    si (tipo_de(ruta) != "texto" o existe_archivo(ruta) == falso) {
+        asset["error"] = "no existe el archivo: " + ruta
+        retornar asset
+    }
+    sea contenido = nulo
+    intentar {
+        contenido = leer_archivo(ruta)
+        si (asset["tipo"] == "json") { contenido = json_parsear(contenido) }
+    } capturar (e) {
+        asset["error"] = "no se pudo cargar " + ruta + ": " + e
+        retornar asset
+    }
     asset["cargado"] = verdadero
-    asset["datos"] = {"tipo": asset["tipo"], "ruta": asset["ruta"], "cargado_en": reloj_ms()}
+    asset["error"] = nulo
+    asset["datos"] = {"tipo": asset["tipo"], "ruta": ruta, "contenido": contenido, "cargado_en": reloj_ms()}
+    si (asset["tipo"] == "json") { asset["tamano_bytes"] = longitud(leer_archivo(ruta)) } sino { asset["tamano_bytes"] = longitud(contenido) }
     _cargados = _cargados + 1
     si (_on_progreso != nulo) {
         _on_progreso(_cargados, _total, id)
@@ -57,7 +76,7 @@ funcion asset_cargar(id) {
 
 /// @doc Cargar todos los assets de un grupo
 funcion assets_cargar_grupo(grupo) {
-    para id en mapa_claves(_assets) {
+    para id en ordenar(mapa_claves(_assets)) {
         si (_assets[id]["grupo"] == grupo) {
             asset_cargar(id)
         }
@@ -66,7 +85,7 @@ funcion assets_cargar_grupo(grupo) {
 
 /// @doc Cargar todos los assets
 funcion assets_cargar_todo() {
-    para id en mapa_claves(_assets) {
+    para id en ordenar(mapa_claves(_assets)) {
         asset_cargar(id)
     }
 }
@@ -84,9 +103,10 @@ funcion A(id) { retornar asset_obtener(id) }
 /// @doc Descargar grupo de assets (liberar memoria)
 funcion assets_descargar_grupo(grupo) {
     para id en mapa_claves(_assets) {
-        si (_assets[id]["grupo"] == grupo) {
+        si (_assets[id]["grupo"] == grupo y _assets[id]["cargado"]) {
             _assets[id]["cargado"] = falso
             _assets[id]["datos"] = nulo
+            _assets[id]["tamano_bytes"] = 0
             _cargados = _cargados - 1
         }
     }
