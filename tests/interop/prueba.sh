@@ -217,6 +217,7 @@ F
     if command -v python3 >/dev/null 2>&1; then
         printf '42 5.0 Hola Python desde C-Forge (1) True 6765\n0 división por cero\n' > py.esperado
         python3 prueba.py | diff -u py.esperado -
+        python3 comprobar.py libmate.so | grep -q '^OK$'
     fi
     cd ..
     echo "  ✓ C-Forge como biblioteca .so: C, Python (ctypes), errores y recolector"

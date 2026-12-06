@@ -6500,7 +6500,9 @@ funcion empaquetar(c) {
     si (str_largo(ctx_codigo(c)) + str_largo(ctx_datos(c)) > 1073741824) {
         rt_panico("programa demasiado grande: más de 1 GiB de código y datos")
     }
-    si (es_biblioteca_compartida(c)) { retornar empaquetar_so(c) }
+    si (tipo_compartida(c) == 1) { retornar empaquetar_so(c) }
+    si (tipo_compartida(c) == 2) { retornar empaquetar_pe(c) }
+    si (tipo_compartida(c) == 3) { retornar empaquetar_macho(c) }
     si (mem_global(40) != 0) {
         sea objeto = empaquetar_objeto(c, __cargar64(c + 320))
         si (mem_global(40) == 2) { retornar objeto }
@@ -6670,6 +6672,10 @@ funcion pe_recursos_icono(ico, rva) {
 
 funcion empaquetar_pe(c) {
     sea base = 4194304
+    // .dll (cforge build --lib -o x.dll): en su dirección preferida, con la
+    // tabla de exportaciones y sin entrada (no hay DllMain).
+    sea dll = tipo_compartida(c) == 2
+    si (dll) { base = __cargar64(c + 624) }
     // Windows ARM64 no carga imágenes por debajo de 4 GiB.
     si (es_arm64(c)) { base = 5368709120 }
     sea rva_seccion = 4096
@@ -6754,9 +6760,20 @@ funcion empaquetar_pe(c) {
     }
     bytes_le(datos, 0, 20)
     sea tam_descriptores = (vec_largo(dlls) + 1) * 20
+    sea rva_exportaciones = 0
+    sea tam_exportaciones = 0
+    si (dll) {
+        mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+        rva_exportaciones = rva_datos + str_largo(datos)
+        sea exportaciones_pe = pe_exportaciones(c, rva_seccion, rva_exportaciones)
+        str_agregar(datos, exportaciones_pe)
+        tam_exportaciones = str_largo(exportaciones_pe)
+        mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    }
     sea fin_datos = inicio_datos + str_largo(datos)
     sea inicio_globales = alinear(fin_datos, 16)
     sea tam_virtual = inicio_globales + 512 + vec_largo(__cargar64(c + 224)) * 8
+    si (dll) { tam_virtual = inicio_globales + pila_biblioteca(c) + 8388608 }
     aplicar_arreglos(c, base + rva_seccion, base + rva_datos, base + rva_seccion + inicio_globales, iat)
     sea tam_crudo = alinear(fin_datos, 512)
     sea tam_imagen = alinear(rva_seccion + tam_virtual, 4096)
@@ -6848,13 +6865,13 @@ funcion empaquetar_pe(c) {
     si (dbg) { bytes_le(pe, fin_crudo, 4) } sino { bytes_le(pe, 0, 4) }   // tabla de símbolos
     bytes_le(pe, nsimbolos, 4)
     bytes_le(pe, 240, 2)                                       // tamaño del opcional
-    si (arm) { bytes_le(pe, 34, 2) } sino { bytes_le(pe, 35, 2) }   // (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
+    si (arm) { bytes_le(pe, 34, 2) } sino { si (dll) { bytes_le(pe, 8227, 2) } sino { bytes_le(pe, 35, 2) } }   // (DLL |) (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
     // Encabezado opcional PE32+.
     bytes_le(pe, 523, 2)
     bytes_le(pe, 0, 2)
     bytes_le(pe, tam_crudo, 4)                                 // SizeOfCode
     bytes_le(pe, 0, 8)
-    bytes_le(pe, rva_seccion, 4)                               // AddressOfEntryPoint
+    si (dll) { bytes_le(pe, 0, 4) } sino { bytes_le(pe, rva_seccion, 4) }   // AddressOfEntryPoint
     bytes_le(pe, rva_seccion, 4)                               // BaseOfCode
     bytes_le(pe, base, 8)                                      // ImageBase
     bytes_le(pe, 4096, 4)
@@ -6881,6 +6898,10 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, 16, 4)
     i = 0
     mientras (i < 16) {
+        si (i == 0 y dll) {
+            bytes_le(pe, rva_exportaciones, 4)
+            bytes_le(pe, tam_exportaciones, 4)
+        } sino {
         si (i == 1) {
             bytes_le(pe, descriptores, 4)
             bytes_le(pe, tam_descriptores, 4)
@@ -6899,6 +6920,7 @@ funcion empaquetar_pe(c) {
                     } sino { bytes_le(pe, 0, 8) }
                 }
             }
+        }
         }
         i = i + 1
     }
@@ -6974,6 +6996,64 @@ funcion empaquetar_pe(c) {
         str_agregar(pe, nombres_largos)
     }
     retornar pe
+}
+
+// Directorio de exportaciones de una .dll (en rva): [directorio][funciones]
+// [nombres, en orden][ordinales][nombre de la .dll][nombres].
+funcion pe_exportaciones(c, rva_seccion, rva) {
+    sea simbolos = __cargar64(c + 320)
+    sea n = vec_largo(simbolos)
+    sea textos = vec_nuevo()
+    sea i = 0
+    mientras (i < n) {
+        vec_agregar(textos, __cargar64(vec_obtener(simbolos, i)))
+        i = i + 1
+    }
+    sea orden = orden_textos(textos)
+    sea funciones = rva + 40
+    sea nombres = funciones + 4 * n
+    sea ordinales = nombres + 4 * n
+    sea cadenas = ordinales + 2 * n
+    sea r = str_nuevo(256)
+    sea textos_rva = vec_nuevo()
+    sea cad = str_nuevo(256)
+    sea nombre_dll = cadenas
+    str_agregar(cad, __cargar64(c + 632))
+    str_agregar_byte(cad, 0)
+    i = 0
+    mientras (i < n) {
+        vec_agregar(textos_rva, cadenas + str_largo(cad))
+        str_agregar(cad, vec_obtener(textos, i))
+        str_agregar_byte(cad, 0)
+        i = i + 1
+    }
+    bytes_le(r, 0, 4)                                          // Characteristics
+    bytes_le(r, 0, 4)                                          // TimeDateStamp
+    bytes_le(r, 0, 4)                                          // versión
+    bytes_le(r, nombre_dll, 4)
+    bytes_le(r, 1, 4)                                          // Base (ordinal)
+    bytes_le(r, n, 4)
+    bytes_le(r, n, 4)
+    bytes_le(r, funciones, 4)
+    bytes_le(r, nombres, 4)
+    bytes_le(r, ordinales, 4)
+    i = 0
+    mientras (i < n) {
+        bytes_le(r, rva_seccion + __cargar64(vec_obtener(simbolos, i) + 8), 4)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < n) {
+        bytes_le(r, vec_obtener(textos_rva, vec_obtener(orden, i)), 4)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < n) {
+        bytes_le(r, vec_obtener(orden, i), 2)
+        i = i + 1
+    }
+    str_agregar(r, cad)
+    retornar r
 }
 
 // .reloc (IMAGE_REL_BASED_DIR64) de los punteros absolutos de los datos.
@@ -7105,11 +7185,22 @@ funcion empaquetar_macho(c) {
         base = 4294967296
         pagina = 16384
     }
+    // .dylib (cforge build --lib -o libx.dylib, ARM64): MH_DYLIB en la
+    // dirección 0 (dyld la desliza: los punteros de datos se reubican), sin
+    // __PAGEZERO, LC_MAIN ni LC_LOAD_DYLINKER; LC_ID_DYLIB con @rpath y las
+    // exportaciones en el trie de LC_DYLD_INFO_ONLY y en la tabla de símbolos.
+    sea dylib = tipo_compartida(c) == 3
+    sea id_dylib = 0
+    si (dylib) {
+        base = 0
+        id_dylib = str_concatenar("@rpath/", __cargar64(c + 632))
+    }
     sea codigo = ctx_codigo(c)
     sea datos = ctx_datos(c)
     sea dbg = dbg_activo(c)
     sea tam_comandos = 72 + 152 + 152 + 72 + 48 + 24 + 80 + 32 + 24 + 56 + 24
     si (arm) { tam_comandos = tam_comandos + 16 }
+    si (dylib) { tam_comandos = tam_comandos - 72 - 32 - 24 + 24 + alinear(str_largo(id_dylib) + 1, 8) }
     si (dbg) { tam_comandos = tam_comandos + 72 + 80 * 5 }       // segmento __DWARF
     sea inicio_codigo = alinear(32 + tam_comandos, 16)
     sea tam_texto = alinear(inicio_codigo + str_largo(codigo), pagina)
@@ -7130,7 +7221,7 @@ funcion empaquetar_macho(c) {
         str_agregar_byte(enlaces, 95)                          // "_" + nombre
         str_agregar(enlaces, __cargar64(vec_obtener(imps, i) + 8))
         str_agregar_byte(enlaces, 0)
-        str_agregar_byte(enlaces, 114)                         // SET_SEGMENT_AND_OFFSET_ULEB (segmento 2)
+        str_agregar_byte(enlaces, 114 - dylib)                 // SET_SEGMENT_AND_OFFSET_ULEB (__DATA: 2; en la .dylib, 1)
         uleb128(enlaces, desplazamiento)
         str_agregar_byte(enlaces, 144)                         // DO_BIND
         i = i + 1
@@ -7141,13 +7232,14 @@ funcion empaquetar_macho(c) {
     sea rebase = str_nuevo(64)
     si (arm) {
         str_agregar_byte(rebase, 17)                           // REBASE SET_TYPE_IMM POINTER
-        reubicaciones_macho(c, rebase)
+        reubicaciones_macho(c, rebase, 2 - dylib)
         str_agregar_byte(rebase, 0)                            // DONE
         mientras (str_largo(rebase) % 8 != 0) { str_agregar_byte(rebase, 0) }
     }
     sea tam_datos_archivo = alinear(str_largo(datos), pagina)
     sea inicio_globales = alinear(str_largo(datos), 16)
     sea tam_datos_memoria = alinear(inicio_globales + 512 + vec_largo(__cargar64(c + 224)) * 8, pagina)
+    si (dylib) { tam_datos_memoria = alinear(inicio_globales + pila_biblioteca(c) + 8388608, pagina) }
     aplicar_arreglos(c, base + inicio_codigo, va_datos, va_datos + inicio_globales, got)
     // -g: DWARF en un segmento __DWARF (lldb lo lee del ejecutable) y los
     // símbolos de las funciones en LC_SYMTAB.
@@ -7180,16 +7272,37 @@ funcion empaquetar_macho(c) {
             nsimbolos = nsimbolos + 1
             k = k + 1
         }
-        mientras (str_largo(nombres) % 8 != 0) { str_agregar_byte(nombres, 0) }
     }
+    // Exportaciones de la .dylib: N_SECT | N_EXT después de los locales.
+    sea nlocales = nsimbolos
+    sea trie = str_nuevo(16)
+    si (dylib) {
+        sea exportadas = __cargar64(c + 320)
+        sea k = 0
+        mientras (k < vec_largo(exportadas)) {
+            sea e = vec_obtener(exportadas, k)
+            bytes_le(simbolos, str_largo(nombres), 4)
+            str_agregar(nombres, __cargar64(e))
+            str_agregar_byte(nombres, 0)
+            str_agregar_byte(simbolos, 15)                     // N_SECT | N_EXT
+            str_agregar_byte(simbolos, 1)                      // __text
+            bytes_le(simbolos, 0, 2)
+            bytes_le(simbolos, base + inicio_codigo + __cargar64(e + 8), 8)
+            nsimbolos = nsimbolos + 1
+            k = k + 1
+        }
+        trie = trie_exportaciones(exportadas, inicio_codigo)
+    }
+    si (dbg o dylib) { mientras (str_largo(nombres) % 8 != 0) { str_agregar_byte(nombres, 0) } }
     sea va_dwarf = va_datos + tam_datos_memoria
     sea inicio_enlace = inicio_dwarf + tam_dwarf
     sea inicio_bind = inicio_enlace + str_largo(rebase)
-    sea inicio_simbolos = inicio_bind + str_largo(enlaces)
+    sea inicio_trie = inicio_bind + str_largo(enlaces)
+    sea inicio_simbolos = inicio_trie + str_largo(trie)
     sea tabla_cadenas = inicio_simbolos + str_largo(simbolos)
     sea tam_cadenas = 8
-    si (dbg) { tam_cadenas = str_largo(nombres) }
-    sea tam_enlace = str_largo(rebase) + str_largo(enlaces) + str_largo(simbolos) + tam_cadenas
+    si (dbg o dylib) { tam_cadenas = str_largo(nombres) }
+    sea tam_enlace = str_largo(rebase) + str_largo(enlaces) + str_largo(trie) + str_largo(simbolos) + tam_cadenas
     sea inicio_firma = alinear(tabla_cadenas + tam_cadenas, 16)
     sea tam_firma = 0
     si (arm) {
@@ -7206,15 +7319,16 @@ funcion empaquetar_macho(c) {
         bytes_le(m, 16777223, 4)                               // CPU_TYPE_X86_64
         bytes_le(m, 3, 4)
     }
-    bytes_le(m, 2, 4)                                          // MH_EXECUTE
+    si (dylib) { bytes_le(m, 6, 4) } sino { bytes_le(m, 2, 4) }   // MH_DYLIB / MH_EXECUTE
     sea ncomandos = 11
     si (arm) { ncomandos = 12 }
     si (dbg) { ncomandos = ncomandos + 1 }                     // __DWARF
+    si (dylib) { ncomandos = ncomandos - 2 }                   // sin __PAGEZERO ni dyld, LC_ID_DYLIB por LC_MAIN
     bytes_le(m, ncomandos, 4)
     bytes_le(m, tam_comandos, 4)
-    si (arm) { bytes_le(m, 2097285, 4) } sino { bytes_le(m, 133, 4) }   // NOUNDEFS | DYLDLINK | TWOLEVEL (| PIE)
+    si (dylib) { bytes_le(m, 1048709, 4) } sino { si (arm) { bytes_le(m, 2097285, 4) } sino { bytes_le(m, 133, 4) } }   // NOUNDEFS | DYLDLINK | TWOLEVEL (| PIE / NO_REEXPORTED_DYLIBS)
     bytes_le(m, 0, 4)
-    comando_segmento(m, "__PAGEZERO", 0, base, 0, 0, 0, 0, 0)
+    si (dylib == 0) { comando_segmento(m, "__PAGEZERO", 0, base, 0, 0, 0, 0, 0) }
     comando_segmento(m, "__TEXT", base, tam_texto, 0, tam_texto, 5, 5, 1)
     seccion_macho(m, "__text", "__TEXT", base + inicio_codigo, str_largo(codigo), inicio_codigo, 4, 2147484672)
     comando_segmento(m, "__DATA", va_datos, tam_datos_memoria, tam_texto, tam_datos_archivo, 3, 3, 1)
@@ -7241,7 +7355,11 @@ funcion empaquetar_macho(c) {
     }
     bytes_le(m, inicio_bind, 4)                                // bind
     bytes_le(m, str_largo(enlaces), 4)
-    bytes_le(m, 0, 24)                                         // weak, lazy, export
+    bytes_le(m, 0, 16)                                         // weak, lazy
+    si (dylib) {
+        bytes_le(m, inicio_trie, 4)                            // export
+        bytes_le(m, str_largo(trie), 4)
+    } sino { bytes_le(m, 0, 8) }
     bytes_le(m, 2, 4)                                          // LC_SYMTAB
     bytes_le(m, 24, 4)
     bytes_le(m, inicio_simbolos, 4)
@@ -7251,20 +7369,32 @@ funcion empaquetar_macho(c) {
     bytes_le(m, 11, 4)                                         // LC_DYSYMTAB
     bytes_le(m, 80, 4)
     bytes_le(m, 0, 4)                                          // ilocalsym
-    bytes_le(m, nsimbolos, 4)                                  // nlocalsym
-    bytes_le(m, nsimbolos, 4)                                  // iextdefsym
-    bytes_le(m, 0, 4)
+    bytes_le(m, nlocales, 4)                                   // nlocalsym
+    bytes_le(m, nlocales, 4)                                   // iextdefsym
+    bytes_le(m, nsimbolos - nlocales, 4)                       // nextdefsym
     bytes_le(m, nsimbolos, 4)                                  // iundefsym
     bytes_le(m, 0, 52)
-    bytes_le(m, 14, 4)                                         // LC_LOAD_DYLINKER
-    bytes_le(m, 32, 4)
-    bytes_le(m, 12, 4)
-    str_agregar(m, "/usr/lib/dyld")
-    bytes_le(m, 0, 7)
-    bytes_le(m, 2147483688, 4)                                 // LC_MAIN
-    bytes_le(m, 24, 4)
-    bytes_le(m, inicio_codigo, 8)                              // entryoff
-    bytes_le(m, 67108864, 8)                                   // pila: 64 MiB
+    si (dylib) {
+        sea tam_id = 24 + alinear(str_largo(id_dylib) + 1, 8)
+        bytes_le(m, 13, 4)                                     // LC_ID_DYLIB
+        bytes_le(m, tam_id, 4)
+        bytes_le(m, 24, 4)
+        bytes_le(m, 1, 4)
+        bytes_le(m, 65536, 4)                                  // 1.0.0
+        bytes_le(m, 65536, 4)
+        str_agregar(m, id_dylib)
+        bytes_le(m, 0, tam_id - 24 - str_largo(id_dylib))
+    } sino {
+        bytes_le(m, 14, 4)                                     // LC_LOAD_DYLINKER
+        bytes_le(m, 32, 4)
+        bytes_le(m, 12, 4)
+        str_agregar(m, "/usr/lib/dyld")
+        bytes_le(m, 0, 7)
+        bytes_le(m, 2147483688, 4)                             // LC_MAIN
+        bytes_le(m, 24, 4)
+        bytes_le(m, inicio_codigo, 8)                          // entryoff
+        bytes_le(m, 67108864, 8)                               // pila: 64 MiB
+    }
     bytes_le(m, 12, 4)                                         // LC_LOAD_DYLIB
     bytes_le(m, 56, 4)
     bytes_le(m, 24, 4)
@@ -7313,7 +7443,8 @@ funcion empaquetar_macho(c) {
     mientras (str_largo(m) < inicio_enlace) { str_agregar_byte(m, 0) }
     str_agregar(m, rebase)
     str_agregar(m, enlaces)
-    si (dbg) {
+    str_agregar(m, trie)
+    si (dbg o dylib) {
         str_agregar(m, simbolos)
         str_agregar(m, nombres)
     } sino { bytes_le(m, 0, 8) }                               // tabla de cadenas vacía
@@ -7324,6 +7455,52 @@ funcion empaquetar_macho(c) {
     retornar m
 }
 
+// Trie de exportaciones de dyld, plano: la raíz con una arista por
+// símbolo ("_nombre") hacia un nodo terminal [tamaño][banderas 0][dirección
+// desde el encabezado]. Los desplazamientos (ULEB128) se ajustan hasta que
+// no cambian.
+funcion trie_exportaciones(exportadas, inicio_codigo) {
+    sea n = vec_largo(exportadas)
+    si (n > 255) { rt_panico("--lib .dylib: más de 255 funciones exportadas") }
+    sea hijos = vec_nuevo()
+    sea i = 0
+    mientras (i < n) {
+        vec_agregar(hijos, 0)
+        i = i + 1
+    }
+    sea estable = 0
+    sea t = 0
+    mientras (estable == 0) {
+        t = str_nuevo(256)
+        str_agregar_byte(t, 0)                                 // raíz: no terminal
+        str_agregar_byte(t, n)
+        i = 0
+        mientras (i < n) {
+            str_agregar(t, __cargar64(vec_obtener(exportadas, i)))
+            str_agregar_byte(t, 0)
+            uleb128(t, vec_obtener(hijos, i))
+            i = i + 1
+        }
+        estable = 1
+        i = 0
+        mientras (i < n) {
+            si (vec_obtener(hijos, i) != str_largo(t)) { estable = 0 }
+            vec_fijar(hijos, i, str_largo(t))
+            sea nodo = str_nuevo(16)
+            uleb128(nodo, 0)
+            uleb128(nodo, inicio_codigo + __cargar64(vec_obtener(exportadas, i) + 8))
+            sea completo = str_nuevo(16)
+            uleb128(completo, str_largo(nodo))
+            str_agregar(completo, nodo)
+            str_agregar_byte(completo, 0)                      // sin hijos
+            str_agregar(t, completo)
+            i = i + 1
+        }
+    }
+    mientras (str_largo(t) % 8 != 0) { str_agregar_byte(t, 0) }
+    retornar t
+}
+
 funcion plataforma_macho(c) {
     si (__cargar64(c + 296) == 5) { retornar 2 }
     si (__cargar64(c + 296) == 6) { retornar 7 }
@@ -7332,30 +7509,30 @@ funcion plataforma_macho(c) {
 
 // Instrucciones de rebase de dyld para cada puntero absoluto de __DATA
 // (segmento 2): textos literales, punteros entre datos y a código.
-funcion reubicaciones_macho(c, r) {
+funcion reubicaciones_macho(c, r, segmento) {
     sea reubicaciones = __cargar64(c + 80)
     sea i = 0
     mientras (i < vec_largo(reubicaciones)) {
-        rebase_en(r, vec_obtener(reubicaciones, i))
+        rebase_en(r, vec_obtener(reubicaciones, i), segmento)
         i = i + 1
     }
     sea a_codigo = __cargar64(c + 176)
     i = 0
     mientras (i < vec_largo(a_codigo)) {
-        rebase_en(r, __cargar64(vec_obtener(a_codigo, i)))
+        rebase_en(r, __cargar64(vec_obtener(a_codigo, i)), segmento)
         i = i + 1
     }
     sea punteros = __cargar64(c + 112)
     i = 0
     mientras (i < vec_largo(punteros)) {
-        rebase_en(r, __cargar64(vec_obtener(punteros, i)))
+        rebase_en(r, __cargar64(vec_obtener(punteros, i)), segmento)
         i = i + 1
     }
     retornar 0
 }
 
-funcion rebase_en(r, desplazamiento) {
-    str_agregar_byte(r, 34)                                    // SET_SEGMENT_AND_OFFSET_ULEB (segmento 2)
+funcion rebase_en(r, desplazamiento, segmento) {
+    str_agregar_byte(r, 32 + segmento)                         // SET_SEGMENT_AND_OFFSET_ULEB (__DATA)
     uleb128(r, desplazamiento)
     str_agregar_byte(r, 81)                                    // DO_REBASE_IMM_TIMES 1
     retornar 0

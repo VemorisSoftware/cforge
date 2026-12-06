@@ -27,7 +27,7 @@ funcion cli_ayuda_cuerpo() {
     mostrar("                                   Compilar a un ejecutable nativo")
     mostrar("                                   T: linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, windows-arm64, macos, macos-arm64,")
     mostrar("                                      ios-arm64, ios-sim-arm64")
-    mostrar("  cforge build archivo.cfv --lib [-o libx.a | x.o] [--target T]")
+    mostrar("  cforge build archivo.cfv --lib [-o libx.so | x.dll | libx.dylib | libx.a | x.o] [--target T]")
     mostrar("                                   Biblioteca estática + cabecera C (.h) de las")
     mostrar("                                   funciones #[Exportar] (Xcode, Swift, C)")
     mostrar("  cforge build archivo.cfv --target windows --icono app.ico")
@@ -379,6 +379,8 @@ funcion compilar_archivo(ruta) {
         sea so = __cargar64(mem_global(41) + 8)
         si (empieza_con(so, "lib")) { so = str_rebanar(so, 3, str_largo(so)) }
         si (termina_en(so, ".so")) { so = str_rebanar(so, 0, str_largo(so) - 3) }
+        si (termina_en(so, ".dll")) { so = str_rebanar(so, 0, str_largo(so) - 4) }
+        si (termina_en(so, ".dylib")) { so = str_rebanar(so, 0, str_largo(so) - 6) }
         sea extra = str_concatenar("\nsea __cforge_error = nulo\n#[Exportar]\nfuncion ", so)
         str_agregar(extra, "_error(): texto {\n    si (__cforge_error == nulo) { retornar \"\" }\n    retornar \"\" + __cforge_error\n}\n")
         texto = str_concatenar(texto, extra)
@@ -1141,7 +1143,25 @@ funcion construir_biblioteca(ruta, salida) {
     si (termina_en(base, ".cfv")) { base = str_rebanar(base, 0, str_largo(base) - 4) }
     // Linux x86-64: biblioteca compartida .so (Python, Node, C, Rust, Go…).
     sea compartida = (salida != 0 y termina_en(salida, ".so")) o (salida == 0 y mem_global(33) == 0 y str_igual(sys_nombre_plataforma(), "Linux x86-64"))
-    si (salida != 0 y (termina_en(salida, ".dll") o termina_en(salida, ".dylib"))) { rt_panico("--lib: las bibliotecas .dll y .dylib todavía no; en Linux x86-64 usa -o libnombre.so") }
+    // Windows x64: .dll · macOS ARM64: .dylib (desde cualquier sistema).
+    sea dll = salida != 0 y termina_en(salida, ".dll")
+    sea dylib = salida != 0 y termina_en(salida, ".dylib")
+    si (dll) {
+        si (mem_global(33) == 0 o mem_global(33) == 4 o mem_global(33) == 8) { mem_fijar_global(33, 1) }
+        si (mem_global(33) != 1) { rt_panico("--lib -o x.dll: solo con --target windows (x64)") }
+    }
+    si (dylib) {
+        si (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 4 o mem_global(33) == 8 o mem_global(33) == 9) { mem_fijar_global(33, 3) }
+        si (mem_global(33) != 3) { rt_panico("--lib -o libx.dylib: solo con --target macos-arm64") }
+    }
+    si (dll o dylib) {
+        mem_fijar_global(40, 3)
+        sea info2 = mem_reservar(16)
+        __guardar64(info2 + 8, nombre_de(salida))
+        sea fija2 = sys_variable_entorno("CFORGE_BASE_SO")
+        si (fija2 != 0) { __guardar64(info2, entero_de_texto(fija2)) } sino { __guardar64(info2, base_biblioteca(nombre_de(salida))) }
+        mem_fijar_global(41, info2)
+    }
     si (compartida) {
         si (mem_global(33) != 0) { rt_panico("--lib -o lib.so: solo con --target linux-x64") }
         si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".so") }
@@ -1154,7 +1174,7 @@ funcion construir_biblioteca(ruta, salida) {
     }
     si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".a") }
     si (termina_en(salida, ".o")) { mem_fijar_global(40, 2) }
-    si (compartida == 0 y (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 2 o mem_global(33) == 4)) {
+    si (compartida == 0 y dll == 0 y dylib == 0 y (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 2 o mem_global(33) == 4)) {
         si (str_igual(sys_nombre_plataforma(), "macOS ARM64")) { mem_fijar_global(33, 3) } sino { rt_panico("--lib necesita --target macos-arm64, ios-arm64 o ios-sim-arm64") }
     }
     sea binario = compilar_archivo(ruta)
@@ -1162,12 +1182,36 @@ funcion construir_biblioteca(ruta, salida) {
     sea nombre_h = nombre_de(salida)
     si (termina_en(nombre_h, ".a") o termina_en(nombre_h, ".o")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 2) }
     si (termina_en(nombre_h, ".so")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 3) }
+    si (termina_en(nombre_h, ".dll")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 4) }
+    si (termina_en(nombre_h, ".dylib")) { nombre_h = str_rebanar(nombre_h, 0, str_largo(nombre_h) - 6) }
     si (empieza_con(nombre_h, "lib")) { nombre_h = str_rebanar(nombre_h, 3, str_largo(nombre_h)) }
     sea cabecera = unir_ruta(directorio_de(salida), str_concatenar(nombre_h, ".h"))
     archivo_escribir(cabecera, mem_global(41))
     sea m = str_concatenar("✓ ", salida)
     str_agregar(m, " + ")
     str_agregar(m, cabecera)
+    // .dll: también nombre.def (lib /def:nombre.def crea la .lib de MSVC).
+    si (dll) {
+        sea def = unir_ruta(directorio_de(salida), str_concatenar(nombre_h, ".def"))
+        sea texto_def = str_concatenar(str_concatenar("LIBRARY ", nombre_de(salida)), "\nEXPORTS\n")
+        sea lineas = lineas_de(mem_global(41))
+        sea i = 0
+        mientras (i < vec_largo(lineas)) {
+            sea l = vec_obtener(lineas, i)
+            sea abre = str_buscar_en(l, "(")
+            si (abre > 0 y termina_en(l, ");")) {
+                sea j = abre - 1
+                mientras (j > 0 y str_byte(l, j - 1) != 32 y str_byte(l, j - 1) != 42) { j = j - 1 }
+                str_agregar(texto_def, "    ")
+                str_agregar(texto_def, str_rebanar(l, j, abre))
+                str_agregar(texto_def, "\n")
+            }
+            i = i + 1
+        }
+        archivo_escribir(def, texto_def)
+        str_agregar(m, " + ")
+        str_agregar(m, def)
+    }
     mostrar(m)
     retornar 0
 }
