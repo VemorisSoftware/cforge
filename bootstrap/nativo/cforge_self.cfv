@@ -3231,15 +3231,15 @@ funcion x64_campo_cache(c, nombre) {
     si (conocido != 0) {
         // la estructura que declara el campo: desplazamiento fijo
         sea otra = nueva_etiqueta(c)
-        e4(c, 72, 59, 12, 37)  nuevo_arreglo(c, 1, __cargar64(conocido))   // cmp rcx, [forma de la clase]
+        x64_mem_abs(c, 72, 59, 1, 1, __cargar64(conocido))   // cmp rcx, [forma de la clase]
         e2(c, 15, 133)  nuevo_arreglo(c, 0, otra)
         e3(c, 72, 139, 130)  e32(c, __cargar64(conocido + 8))     // mov rax, [rdx + d]
         e1(c, 233)  nuevo_arreglo(c, 0, fin)
         definir_etiqueta(c, otra)
     }
-    e4(c, 72, 59, 12, 37)  nuevo_arreglo(c, 1, celda)         // cmp rcx, [celda]
+    x64_mem_abs(c, 72, 59, 1, 1, celda)         // cmp rcx, [celda]
     e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // otra forma (o celda vacía)
-    e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 8)     // mov rcx, [celda + 8]
+    x64_mem_abs(c, 72, 139, 1, 1, celda + 8)     // mov rcx, [celda + 8]
     e4(c, 72, 139, 4, 10)                                      // mov rax, [rdx + rcx]
     e1(c, 233)  nuevo_arreglo(c, 0, fin)
     definir_etiqueta(c, lento)
@@ -5165,15 +5165,15 @@ funcion x64_fijar_campo_cache(c) {
     e4(c, 72, 139, 74, 8)                                      // mov rcx, [rdx + 8]
     e3(c, 73, 137, 200)                                        // mov r8, rcx
     e4(c, 72, 131, 225, 253)                                   // and rcx, -3
-    e4(c, 72, 59, 12, 37)  nuevo_arreglo(c, 1, celda)         // cmp rcx, [celda]
+    x64_mem_abs(c, 72, 59, 1, 1, celda)         // cmp rcx, [celda]
     e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
     e4(c, 72, 139, 4, 36)                                      // mov rax, [rsp] (valor)
     e3(c, 73, 137, 193)                                        // mov r9, rax
     e4(c, 73, 131, 225, 15)                                    // and r9, 15
     e4(c, 73, 131, 249, 8)                                     // cmp r9, 8
     e2(c, 15, 132)  nuevo_arreglo(c, 0, lento)                 // puntero: anotar (dyn)
-    e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 8)     // mov rcx, [celda + 8]
-    e4(c, 76, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 16)    // mov r9, [celda + 16]
+    x64_mem_abs(c, 72, 139, 1, 1, celda + 8)     // mov rcx, [celda + 8]
+    x64_mem_abs(c, 76, 139, 1, 1, celda + 16)    // mov r9, [celda + 16]
     e3(c, 77, 133, 201)                                        // test r9, r9
     e2(c, 15, 132)  nuevo_arreglo(c, 0, sobre)
     // clave nueva: en un objeto chico solo caben 3 valores
@@ -6402,6 +6402,23 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
             si (destino < 0) { rt_panico("etiqueta sin definir") }
             parchear32(codigo, posicion, destino - (posicion + 4))
         }
+        // 61..65: como 1..5 pero relativa a rip (código independiente de la
+        // posición, x64_pic); ahí una dirección absoluta sería un error.
+        si (tipo >= 61 y tipo <= 65) {
+            sea k = tipo - 60
+            sea destino = 0
+            si (k == 1) { destino = va_datos + valor }
+            si (k == 2) { destino = va_globales + valor }
+            si (k == 3) { destino = va_datos + __cargar64(c + 192) }
+            si (k == 4) {
+                destino = vec_obtener(etiquetas, valor)
+                si (destino < 0) { rt_panico("etiqueta sin definir") }
+                destino = va_codigo + destino
+            }
+            si (k == 5) { destino = vec_obtener(iat, valor) }
+            parchear32(codigo, posicion, destino - (va_codigo + posicion + 4))
+        }
+        si (tipo >= 1 y tipo <= 5 y x64_pic(c)) { rt_panico("código independiente de la posición: queda una dirección absoluta") }
         si (tipo == 1) { parchear32(codigo, posicion, va_datos + valor) }
         si (tipo == 2) { parchear32(codigo, posicion, va_globales + valor) }
         si (tipo == 3) { parchear32(codigo, posicion, va_datos + __cargar64(c + 192)) }
@@ -6777,12 +6794,14 @@ funcion empaquetar_pe(c) {
     aplicar_arreglos(c, base + rva_seccion, base + rva_datos, base + rva_seccion + inicio_globales, iat)
     sea tam_crudo = alinear(fin_datos, 512)
     sea tam_imagen = alinear(rva_seccion + tam_virtual, 4096)
-    // ARM64: imagen reubicable (Windows lo exige): bloques .reloc con las
-    // direcciones absolutas de 64 bits que hay en los datos.
+    // ARM64 y .dll: imagen reubicable (ASLR): bloques .reloc con las
+    // direcciones absolutas de 64 bits que hay en los datos (el código de la
+    // .dll es relativo a rip, ver x64_pic).
     sea arm = es_arm64(c)
+    sea reubicable = arm o dll
     sea reloc = 0
     sea rva_reloc = tam_imagen
-    si (arm) {
+    si (reubicable) {
         reloc = pe_reubicaciones(c, rva_datos)
         tam_imagen = alinear(rva_reloc + str_largo(reloc), 4096)
     }
@@ -6806,7 +6825,7 @@ funcion empaquetar_pe(c) {
     sea nsimbolos = 0
     sea off_reloc = cab + tam_crudo
     sea fin_crudo = cab + tam_crudo
-    si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+    si (reubicable) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
     si (rsrc != 0) {
         off_rsrc = fin_crudo
         fin_crudo = fin_crudo + alinear(str_largo(rsrc), 512)
@@ -6817,7 +6836,7 @@ funcion empaquetar_pe(c) {
         cab = 1024
         off_reloc = cab + tam_crudo
         fin_crudo = off_reloc
-        si (arm) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
+        si (reubicable) { fin_crudo = fin_crudo + alinear(str_largo(reloc), 512) }
         si (rsrc != 0) {
             off_rsrc = fin_crudo
             fin_crudo = fin_crudo + alinear(str_largo(rsrc), 512)
@@ -6849,7 +6868,7 @@ funcion empaquetar_pe(c) {
         }
     }
     sea nsecciones = 1
-    si (arm) { nsecciones = 2 }
+    si (reubicable) { nsecciones = 2 }
     si (rsrc != 0) { nsecciones = nsecciones + 1 }
     si (dbg) { nsecciones = nsecciones + 5 }
     sea pe = str_nuevo(cab + tam_crudo)
@@ -6865,7 +6884,7 @@ funcion empaquetar_pe(c) {
     si (dbg) { bytes_le(pe, fin_crudo, 4) } sino { bytes_le(pe, 0, 4) }   // tabla de símbolos
     bytes_le(pe, nsimbolos, 4)
     bytes_le(pe, 240, 2)                                       // tamaño del opcional
-    si (arm) { bytes_le(pe, 34, 2) } sino { si (dll) { bytes_le(pe, 8227, 2) } sino { bytes_le(pe, 35, 2) } }   // (DLL |) (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
+    si (arm) { bytes_le(pe, 34, 2) } sino { si (dll) { bytes_le(pe, 8226, 2) } sino { bytes_le(pe, 35, 2) } }   // (DLL |) (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
     // Encabezado opcional PE32+.
     bytes_le(pe, 523, 2)
     bytes_le(pe, 0, 2)
@@ -6889,7 +6908,7 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, cab, 4)                                       // SizeOfHeaders
     bytes_le(pe, 0, 4)
     bytes_le(pe, 3, 2)                                         // consola
-    si (arm) { bytes_le(pe, 33120, 2) } sino { bytes_le(pe, 0, 2) }   // ARM64: DYNAMIC_BASE | HIGH_ENTROPY_VA | NX_COMPAT | TS_AWARE
+    si (reubicable) { bytes_le(pe, 33120, 2) } sino { bytes_le(pe, 0, 2) }   // ARM64 y .dll: DYNAMIC_BASE | HIGH_ENTROPY_VA | NX_COMPAT | TS_AWARE
     bytes_le(pe, 67108864, 8)                                  // pila: 64 MiB reservados
     bytes_le(pe, 1048576, 8)
     bytes_le(pe, 1048576, 8)
@@ -6910,7 +6929,7 @@ funcion empaquetar_pe(c) {
                 bytes_le(pe, inicio_iat, 4)
                 bytes_le(pe, fin_iat - inicio_iat, 4)
             } sino {
-                si (i == 5 y arm) {
+                si (i == 5 y reubicable) {
                     bytes_le(pe, rva_reloc, 4)
                     bytes_le(pe, str_largo(reloc), 4)
                 } sino {
@@ -6933,7 +6952,7 @@ funcion empaquetar_pe(c) {
     bytes_le(pe, cab, 4)
     bytes_le(pe, 0, 12)
     bytes_le(pe, 3758096480, 4)                                // CODE | INITIALIZED | EXECUTE | READ | WRITE
-    si (arm) {
+    si (reubicable) {
         str_agregar(pe, ".reloc")
         bytes_le(pe, 0, 2)
         bytes_le(pe, str_largo(reloc), 4)
@@ -6975,7 +6994,7 @@ funcion empaquetar_pe(c) {
     mientras (str_largo(pe) < cab + inicio_datos) { str_agregar_byte(pe, 0) }
     str_agregar(pe, datos)
     mientras (str_largo(pe) < cab + tam_crudo) { str_agregar_byte(pe, 0) }
-    si (arm) {
+    si (reubicable) {
         str_agregar(pe, reloc)
         mientras (str_largo(pe) % 512 != 0) { str_agregar_byte(pe, 0) }
     }
@@ -11247,15 +11266,15 @@ funcion tbv_gen(g, e, d) {
         sea conocido = campo_de_estructura(c, nombre)
         si (conocido != 0) {
             sea otra = nueva_etiqueta(c)
-            e4(c, 72, 59, 20, 37)  nuevo_arreglo(c, 1, __cargar64(conocido))   // cmp rdx, [forma de la clase]
+            x64_mem_abs(c, 72, 59, 2, 1, __cargar64(conocido))   // cmp rdx, [forma de la clase]
             tb_jcc(c, 5, otra)
             e3(c, rex0, 139, 128 + __y_bits(r, 7) * 8)  e32(c, __cargar64(conocido + 8))   // mov r, [rax + d]
             e1(c, 233)  nuevo_arreglo(c, 0, fin)
             definir_etiqueta(c, otra)
         }
-        e4(c, 72, 59, 20, 37)  nuevo_arreglo(c, 1, celda)           // cmp rdx, [celda]
+        x64_mem_abs(c, 72, 59, 2, 1, celda)           // cmp rdx, [celda]
         tb_jcc(c, 5, lento)
-        e4(c, 72, 139, 20, 37)  nuevo_arreglo(c, 1, celda + 8)      // mov rdx, [celda + 8]
+        x64_mem_abs(c, 72, 139, 2, 1, celda + 8)      // mov rdx, [celda + 8]
         sea rex = 72
         si (r >= 8) { rex = 76 }
         e4(c, rex, 139, 4 + __y_bits(r, 7) * 8, 16)                 // mov r, [rax + rdx]
@@ -11330,7 +11349,7 @@ funcion tbv_gen(g, e, d) {
         sea nk = vec_largo(regs)
         sea lento = nueva_etiqueta(c)
         sea listo = nueva_etiqueta(c)
-        e4(c, 72, 139, 52, 37)  nuevo_arreglo(c, 1, celda)         // mov rsi, [celda]
+        x64_mem_abs(c, 72, 139, 6, 1, celda)         // mov rsi, [celda]
         e3(c, 72, 133, 246)                                         // test rsi, rsi
         tb_jcc(c, 4, lento)
         si (nk <= 2) {
@@ -11343,7 +11362,7 @@ funcion tbv_gen(g, e, d) {
             e4(c, 72, 199, 64, 16)  e32(c, nk + 1)                  // mov qword [rax + 16], n + 1
             e4(c, 72, 131, 206, 2)                                  // or rsi, 2 (chico)
             e4(c, 72, 137, 112, 24)                                 // mov [rax + 24], rsi
-            e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 16)    // mov rcx, [celda + 16]
+            x64_mem_abs(c, 72, 139, 1, 1, celda + 16)    // mov rcx, [celda + 16]
             e4(c, 72, 137, 72, 32)                                  // mov [rax + 32], rcx
             sea jw = 0
             mientras (jw < 2) {
@@ -11359,7 +11378,7 @@ funcion tbv_gen(g, e, d) {
             x64_reservar_fijo_a(c, 0, 1, 56, lento)
             e4(c, 72, 199, 0, nk + 1)  e3(c, 0, 0, 0)                   // mov qword [rax], n + 1
             e4(c, 72, 137, 112, 8)                                      // mov [rax + 8], rsi
-            e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 16)    // mov rcx, [celda + 16]
+            x64_mem_abs(c, 72, 139, 1, 1, celda + 16)    // mov rcx, [celda + 16]
             e4(c, 72, 137, 72, 16)                                      // mov [rax + 16], rcx
             sea jv = 0
             mientras (jv < 4) {
