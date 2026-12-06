@@ -2,6 +2,37 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.6.0 — 2026-12-06
+
+Objetos en un solo bloque.
+
+- Un mapa con forma de hasta 5 claves (una clase o estructura de hasta 4
+  campos más `__clase`, un registro JSON chico) guarda sus valores en su
+  propio bloque: `[vivos][forma | 1][v0..v4]`, 56 bytes en un bloque de 64.
+  Leer un campo es caja → bloque → valor; sin hash (claves ≤ 5: por puntero
+  y después por contenido). Con la 6.ª clave, al quitar una o al separarse,
+  el bloque pasa en el sitio al formato de 7 palabras (`map_expandir`).
+- El hash de una clave nueva solo se calcula si hay que crear su forma.
+- Frente a la 6.4.2, en la misma máquina: crear 1 millón de objetos,
+  846 → 149 ms; leer 10 millones de campos, 578 → 78 ms; memoria de la
+  prueba, 930 → 194 MB; recorrer un árbol de 2 millones de nodos,
+  2.759 → 310 ms; árbol binario con `estructura`, 5,2 → 0,88 s.
+- Límite honesto: las clases y estructuras siguen siendo entre 1,5 y 3
+  veces más lentas que las listas.
+- gdb y lldb (también en la extensión de VS Code) muestran los objetos
+  compactos.
+- Recolector: con hilos activos, todas las recolecciones son completas (las
+  menores dependen de anotaciones que los hilos comparten). Sin hilos, las
+  pausas cortas de la 6.2 no cambian.
+- Hilos en ARM (Apple Silicon, Windows ARM64, Linux ARM64) y RISC-V: los
+  cerrojos del asignador, de los mutex/canales y del registro de hilos se
+  sueltan con un intercambio (semántica de liberación). Verificado con 160
+  corridas seguidas en Apple Silicon.
+- CI de macOS: una prueba que falla muestra su código de salida y, si
+  terminó por una señal, la traza de lldb.
+- `tests/cfv/59_mapas_forma.cfv`: valores nuevos en objetos viejos (barrera
+  del recolector), 6.ª clave, quitar y claves dinámicas en compactos.
+
 ## 6.5.0 — 2026-12-05
 
 Mapas con formas compartidas.

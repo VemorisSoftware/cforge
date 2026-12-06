@@ -52,11 +52,19 @@ def describir(p, v, nivel=0):
                 partes.append("… (%d)" % n)
             return "[" + ", ".join(partes) + "]"
         if tipo == 3:
-            claves = _u64(p, dato + 24)
-            vb = _u64(p, _u64(p, dato + 32) + 16)
-            cb = _u64(p, claves + 16)
+            f8 = _u64(p, dato + 8)
+            if f8 & 1:
+                # objeto compacto: [vivos][forma | 1][valores…]; claves en la forma
+                n = _u64(p, dato)
+                cb = _u64(p, _u64(p, f8 - 1 + 8) + 16)
+                vb = dato + 16
+            else:
+                claves = _u64(p, dato + 24)
+                n = _u64(p, claves)
+                vb = _u64(p, _u64(p, dato + 32) + 16)
+                cb = _u64(p, claves + 16)
             par, orden = {}, []
-            for i in range(min(_u64(p, claves), _LIMITE)):
+            for i in range(min(n, _LIMITE)):
                 k = _u64(p, cb + 8 * i)
                 if k:
                     nombre = _texto_crudo(p, k)

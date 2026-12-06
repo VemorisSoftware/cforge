@@ -94,7 +94,8 @@ jobs:
           ok=0; total=0
           for t in tests/cfv/*.cfv; do
             total=$((total + 1))
-            if ./dist-macos/cforge "$t" 2>err.txt | grep -q '^\[OK\]'; then ok=$((ok + 1)); else echo "✗ $t: $(head -c 200 err.txt)"; fi
+            rc=0; ./dist-macos/cforge "$t" >out.txt 2>err.txt || rc=$?
+            if grep -q '^\[OK\]' out.txt; then ok=$((ok + 1)); else echo "✗ $t (código $rc): $(head -c 200 err.txt) | $(tail -c 300 out.txt)"; fi
           done
           echo "tests/cfv en macOS: $ok/$total"
           [ "$ok" = "$total" ]
@@ -205,7 +206,15 @@ jobs:
           ok=0; total=0
           for t in tests/cfv/*.cfv; do
             total=$((total + 1))
-            if ./dist-macos-arm64/cforge "$t" 2>err.txt | grep -q '^\[OK\]'; then ok=$((ok + 1)); else echo "✗ $t: $(head -c 200 err.txt)"; fi
+            rc=0; ./dist-macos-arm64/cforge "$t" >out.txt 2>err.txt || rc=$?
+            if grep -q '^\[OK\]' out.txt; then ok=$((ok + 1)); else
+              echo "✗ $t (código $rc): $(head -c 200 err.txt) | $(tail -c 300 out.txt)"
+              if [ "$rc" -ge 128 ]; then
+                # señal: traza con lldb para diagnosticar
+                ./dist-macos-arm64/cforge build -g "$t" -o fallo.bin >/dev/null 2>&1 && \
+                  (cd "$(dirname "$t")" && lldb --batch -o run -o "bt 20" -o "register read" -o "disassemble -p -c 12" -- "$OLDPWD/fallo.bin" 2>&1 | tail -80) || true
+              fi
+            fi
           done
           echo "tests/cfv en Apple Silicon: $ok/$total"
           [ "$ok" = "$total" ]
@@ -269,7 +278,7 @@ jobs:
           dist-macos-arm64/cforge build hola.cfv --release -o hola
           ./hola | grep -q hola
           tam=$(wc -c < hola); echo "hola --release: $tam bytes"; [ $tam -lt 98304 ]   # Mach-O en páginas de 16 KiB; el recolector con generaciones suma ~8 KiB
-          for t in tests/cfv/*.cfv; do dist-macos-arm64/cforge build "$t" --release -o p >/dev/null; (cd tests/cfv && ../../p) | grep -q '^\[OK\]' || { echo "✗ $t"; exit 1; }; done
+          for t in tests/cfv/*.cfv; do dist-macos-arm64/cforge build "$t" --release -o p >/dev/null; (cd tests/cfv && ../../p) | grep -q '^\[OK\]' || { echo "✗ $t"; dist-macos-arm64/cforge build -g "$t" --release -o pg >/dev/null 2>&1; (cd tests/cfv && lldb --batch -o run -o "bt 25" -o "register read" -o "disassemble -p -c 16" -- ../../pg 2>&1 | tail -100) || true; exit 1; }; done
           dist-macos-arm64/cforge build benchmarks/07_enteros_primos_fib.cfv --release -o b
           time ./b
 
