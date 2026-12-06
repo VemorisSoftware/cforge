@@ -55,11 +55,17 @@ def describir(v, nivel=0):
             partes.append("… (%d)" % n)
         return "[" + ", ".join(partes) + "]"
     if tipo == 3:
-        claves = _u64(dato + 24)
-        valores = _u64(dato + 32)
-        n = _u64(claves)
-        cb = _u64(claves + 16)
-        vb = _u64(valores + 16)
+        f8 = _u64(dato + 8)
+        if f8 & 1:
+            # objeto compacto: [vivos][forma | 1][valores…]; claves en la forma
+            n = _u64(dato)
+            cb = _u64(_u64(f8 - 1 + 8) + 16)
+            vb = dato + 16
+        else:
+            claves = _u64(dato + 24)
+            n = _u64(claves)
+            cb = _u64(claves + 16)
+            vb = _u64(_u64(dato + 32) + 16)
         par = {}
         orden = []
         for i in range(min(n, _LIMITE)):

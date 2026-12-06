@@ -20,6 +20,13 @@
 // hasta 50 000) con copias propias de sus claves: el recolector no las
 // recorre y nada de ellas apunta al montículo.
 //
+// Objeto compacto: un mapa con forma de hasta 5 claves guarda los valores
+// en su propio bloque: [vivos][forma | 1][v0][v1][v2][v3][v4] (56 bytes, un
+// bloque de 64; el bit bajo distingue la forma de la capacidad, que es par).
+// Leer un campo es caja → bloque → valor. Con la 6.ª clave, al quitar una o
+// al separarse, el bloque se convierte en el sitio al formato de 7 palabras
+// (map_expandir): nunca se mueve.
+//
 // Forma: [n][claves][hashes][ranuras][capacidad][hijas] y 16 pares
 // [clave][forma hija]. En la estructura del recolector: 64248 forma raíz,
 // 64256/64264 cursor y fin de la memoria de formas, 64272 cuántas, 64280
@@ -56,8 +63,7 @@ funcion map_nuevo() {
     }
     __guardar64(m, 0)
     si (f != 0) {
-        __guardar64(m + 32, vec_junto(4))
-        forma_aplicar(m, f)
+        __guardar64(m + 8, f + 1)                               // compacto, vacío
         retornar m
     }
     __guardar64(m + 8, 16)
@@ -216,7 +222,15 @@ funcion forma_crear_hija(gc, f, clave, h) {
 // Pasa m (con forma) a la forma con `clave` agregada; 0 si no hay o no
 // conviene (el mapa se separa).
 funcion map_transicionar(m, clave, h) {
-    sea f = __cargar64(m + 48)
+    sea hija = forma_hija(__cargar64(m + 48), clave, h)
+    si (hija == 0) { retornar 0 }
+    forma_aplicar(m, hija)
+    retornar 1
+}
+
+// La forma hija de f con `clave` (la crea si hace falta); 0 si no conviene.
+// h = -1: el hash se calcula solo si hay que crearla.
+funcion forma_hija(f, clave, h) {
     sea hija = forma_buscar_hija(f, clave)
     si (hija == 0) {
         si (__cargar64(f) >= 16 o __cargar64(f + 40) >= 16) { retornar 0 }
@@ -224,6 +238,7 @@ funcion map_transicionar(m, clave, h) {
         forma_cerrar(gc)
         hija = forma_buscar_hija(f, clave)
         si (hija == 0 y __cargar64(f + 40) < 16 y __cargar64(gc + 64272) < 50000) {
+            si (h == 0 - 1) { h = map_hash(clave) }
             hija = forma_crear_hija(gc, f, clave, h)
             si (hija != 0) {
                 sea k = __cargar64(f + 40)
@@ -235,14 +250,58 @@ funcion map_transicionar(m, clave, h) {
             }
         }
         forma_abrir(gc)
-        si (hija == 0) { retornar 0 }
     }
-    forma_aplicar(m, hija)
-    retornar 1
+    retornar hija
+}
+
+funcion map_compacto(m) { retornar __y_bits(__cargar64(m + 8), 1) }
+
+// Datos de las claves de un mapa compacto (vec de la forma).
+funcion map_claves_compacto(m) { retornar __cargar64(__cargar64(__cargar64(m + 8) - 1 + 8) + 16) }
+
+// Índice de la clave en un mapa compacto (≤ 5): por puntero y después por
+// contenido; sin hash.
+funcion map_buscar_compacto(m, clave) {
+    sea n = __cargar64(m)
+    sea cd = map_claves_compacto(m)
+    sea i = 0
+    mientras (i < n) {
+        si (__cargar64(cd + i * 8) == clave) { retornar i }
+        i = i + 1
+    }
+    i = 0
+    mientras (i < n) {
+        si (str_igual(__cargar64(cd + i * 8), clave)) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+// Compacto → formato de 7 palabras con la misma forma, en el sitio.
+funcion map_expandir(m) {
+    si (map_compacto(m) == 0) { retornar 0 }
+    sea f = __cargar64(m + 8) - 1
+    sea n = __cargar64(m)
+    sea valores = vec_nuevo()
+    sea i = 0
+    mientras (i < n) {
+        vec_agregar(valores, __cargar64(m + 16 + i * 8))
+        i = i + 1
+    }
+    // (vec_agregar puede recolectar: hasta aquí el bloque sigue compacto)
+    __guardar64(m + 32, valores)
+    __guardar64(m + 16, __cargar64(f + 24))
+    __guardar64(m + 24, __cargar64(f + 8))
+    __guardar64(m + 40, __cargar64(f + 16))
+    __guardar64(m + 48, f)
+    __guardar64(m + 8, __cargar64(f + 32))
+    gc_anotar(m + 32, valores)
+    retornar 0
 }
 
 // Copia propia de claves, hashes y ranuras: el mapa deja de tener forma.
 funcion map_separar(m) {
+    map_expandir(m)
     sea f = __cargar64(m + 48)
     si (f == 0) { retornar 0 }
     sea n = __cargar64(f)
@@ -273,6 +332,7 @@ funcion map_tamano(m) { retornar __cargar64(m) }
 // Índice de la entrada con esa clave, o -1. Con forma (claves que suelen
 // ser los mismos literales del programa), primero por puntero, sin hash.
 funcion map_buscar(m, clave) {
+    si (map_compacto(m)) { retornar map_buscar_compacto(m, clave) }
     si (__cargar64(m + 48) != 0) {
         sea n = __cargar64(m)
         sea cd = __cargar64(__cargar64(m + 24) + 16)
@@ -287,6 +347,7 @@ funcion map_buscar(m, clave) {
 
 // Igual, con el hash ya calculado.
 funcion map_buscar_h(m, clave, h) {
+    si (map_compacto(m)) { retornar map_buscar_compacto(m, clave) }
     sea mascara = __cargar64(m + 8) - 1
     sea ranuras = __cargar64(m + 16)
     // las entradas de las ranuras siempre están dentro de los vec
@@ -313,13 +374,13 @@ funcion map_tiene(m, clave) { retornar map_buscar(m, clave) >= 0 }
 funcion map_obtener_o(m, clave, por_defecto) {
     sea e = map_buscar(m, clave)
     si (e < 0) { retornar por_defecto }
-    retornar vec_obtener(__cargar64(m + 32), e)
+    retornar map_valor_en(m, e)
 }
 
 funcion map_obtener(m, clave) {
     sea e = map_buscar(m, clave)
     si (e < 0) { rt_panico(str_concatenar("clave inexistente: ", clave)) }
-    retornar vec_obtener(__cargar64(m + 32), e)
+    retornar map_valor_en(m, e)
 }
 
 funcion map_insertar_ranura(ranuras, mascara, h, entrada) {
@@ -333,6 +394,7 @@ funcion map_insertar_ranura(ranuras, mascara, h, entrada) {
 // todo son lápidas, como al insertar y borrar la misma clave muchas veces,
 // la capacidad no cambia).
 funcion map_crecer(m) {
+    map_expandir(m)
     sea claves = __cargar64(m + 24)
     sea valores = __cargar64(m + 32)
     sea hashes = __cargar64(m + 40)
@@ -390,6 +452,26 @@ funcion map_crecer(m) {
 }
 
 funcion map_fijar(m, clave, valor) {
+    si (map_compacto(m)) {
+        sea e0 = map_buscar_compacto(m, clave)
+        si (e0 >= 0) {
+            __guardar64(m + 16 + e0 * 8, valor)
+            gc_anotar(m + 16 + e0 * 8, valor)
+            retornar 0
+        }
+        sea n0 = __cargar64(m)
+        si (n0 < 5) {
+            sea hija0 = forma_hija(__cargar64(m + 8) - 1, clave, 0 - 1)
+            si (hija0 != 0) {
+                __guardar64(m + 16 + n0 * 8, valor)
+                gc_anotar(m + 16 + n0 * 8, valor)
+                __guardar64(m + 8, hija0 + 1)
+                __guardar64(m, n0 + 1)
+                retornar 0
+            }
+        }
+        map_expandir(m)
+    }
     si (__cargar64(m + 48) != 0) {
         sea n = __cargar64(m)
         sea cd = __cargar64(__cargar64(m + 24) + 16)
@@ -439,7 +521,7 @@ funcion map_fijar(m, clave, valor) {
 funcion map_quitar(m, clave) {
     sea e = map_buscar(m, clave)
     si (e < 0) { retornar 0 }
-    map_separar(m)
+    map_separar(m)                                              // también expande
     vec_fijar(__cargar64(m + 24), e, 0)
     vec_fijar(__cargar64(m + 32), e, 0)
     __guardar64(m, __cargar64(m) - 1)
@@ -448,6 +530,15 @@ funcion map_quitar(m, clave) {
 
 // Claves vivas en orden de inserción (lista nueva de textos).
 funcion map_claves(m) {
+    si (map_compacto(m)) {
+        sea rc = vec_nuevo()
+        sea j = 0
+        mientras (j < __cargar64(m)) {
+            vec_agregar(rc, map_clave_en(m, j))
+            j = j + 1
+        }
+        retornar rc
+    }
     sea claves = __cargar64(m + 24)
     sea r = vec_nuevo()
     sea i = 0
@@ -460,6 +551,15 @@ funcion map_claves(m) {
 }
 
 // Acceso por posición de entrada (incluye lápidas con clave 0).
-funcion map_entradas(m) { retornar vec_largo(__cargar64(m + 24)) }
-funcion map_clave_en(m, i) { retornar vec_obtener(__cargar64(m + 24), i) }
-funcion map_valor_en(m, i) { retornar vec_obtener(__cargar64(m + 32), i) }
+funcion map_entradas(m) {
+    si (map_compacto(m)) { retornar __cargar64(m) }
+    retornar vec_largo(__cargar64(m + 24))
+}
+funcion map_clave_en(m, i) {
+    si (map_compacto(m)) { retornar __cargar64(map_claves_compacto(m) + i * 8) }
+    retornar vec_obtener(__cargar64(m + 24), i)
+}
+funcion map_valor_en(m, i) {
+    si (map_compacto(m)) { retornar __cargar64(m + 16 + i * 8) }
+    retornar vec_obtener(__cargar64(m + 32), i)
+}
