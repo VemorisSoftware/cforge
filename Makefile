@@ -11,11 +11,11 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.7.0
+VERSION  := 6.8.0
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := estable
-VERSION_ESTABLE := 6.7.0
+VERSION_ESTABLE := 6.8.0
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 

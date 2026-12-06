@@ -27,6 +27,13 @@
 // al separarse, el bloque se convierte en el sitio al formato de 7 palabras
 // (map_expandir): nunca se mueve.
 //
+// Objeto chico (estructuras de hasta 2 campos): el bloque compacto vive en
+// el mismo bloque que su caja, [3][caja + 16][vivos][forma | 3][v0][v1][v2]
+// (56 bytes, como una lista junta): caben 3 valores. Para crecer, quitar o
+// separarse pasa a un bloque propio (map_promover): la caja apunta al nuevo
+// y el viejo queda como reenvío ([m + 8] = nuevo + 4) para quien aún lo
+// tenga; cada función de mapas empieza con map_real.
+//
 // Forma: [n][claves][hashes][ranuras][capacidad][hijas] y 16 pares
 // [clave][forma hija]. En la estructura del recolector: 64248 forma raíz,
 // 64256/64264 cursor y fin de la memoria de formas, 64272 cuántas, 64280
@@ -254,10 +261,48 @@ funcion forma_hija(f, clave, h) {
     retornar hija
 }
 
-funcion map_compacto(m) { retornar __y_bits(__cargar64(m + 8), 1) }
+// El mapa de verdad (sigue un reenvío de objeto chico).
+funcion map_real(m) {
+    sea f8 = __cargar64(m + 8)
+    si (__y_bits(f8, 7) == 4) { retornar f8 - 4 }
+    retornar m
+}
+
+funcion map_compacto(m) { retornar __y_bits(__cargar64(map_real(m) + 8), 1) }
+
+// Forma de un mapa compacto (sin los bits de compacto y de chico).
+funcion map_forma_compacto(m) { retornar __y_bits(__cargar64(m + 8), 0 - 4) }
+
+// Cuántos valores caben en un mapa compacto: 3 si es chico, si no 5.
+funcion map_cabida(m) {
+    si (__y_bits(__cargar64(m + 8), 2) != 0) { retornar 3 }
+    retornar 5
+}
 
 // Datos de las claves de un mapa compacto (vec de la forma).
-funcion map_claves_compacto(m) { retornar __cargar64(__cargar64(__cargar64(m + 8) - 1 + 8) + 16) }
+funcion map_claves_compacto(m) { retornar __cargar64(__cargar64(map_forma_compacto(m) + 8) + 16) }
+
+// Objeto chico → compacto normal en un bloque propio (56 bytes). La caja
+// (m - 16) apunta al nuevo; m queda como reenvío y sin valores.
+funcion map_promover(m) {
+    sea nm = mem_reservar(56)
+    sea n = __cargar64(m)
+    __guardar64(nm, n)
+    __guardar64(nm + 8, __cargar64(m + 8) - 2)
+    __guardar64(nm + 16, __cargar64(m + 16))
+    __guardar64(nm + 24, __cargar64(m + 24))
+    __guardar64(nm + 32, __cargar64(m + 32))
+    __guardar64(nm + 40, 0)
+    __guardar64(nm + 48, 0)
+    __guardar64(m - 8, nm)
+    gc_anotar(m - 8, nm)
+    __barrera()
+    __guardar64(m + 8, nm + 4)
+    __guardar64(m + 16, 0)
+    __guardar64(m + 24, 0)
+    __guardar64(m + 32, 0)
+    retornar nm
+}
 
 // Índice de la clave en un mapa compacto (≤ 5): por puntero y después por
 // contenido; sin hash.
@@ -277,10 +322,13 @@ funcion map_buscar_compacto(m, clave) {
     retornar 0 - 1
 }
 
-// Compacto → formato de 7 palabras con la misma forma, en el sitio.
+// Compacto → formato de 7 palabras con la misma forma, en el sitio (un
+// objeto chico antes pasa a su propio bloque). Devuelve el mapa.
 funcion map_expandir(m) {
-    si (map_compacto(m) == 0) { retornar 0 }
-    sea f = __cargar64(m + 8) - 1
+    m = map_real(m)
+    si (map_compacto(m) == 0) { retornar m }
+    si (map_cabida(m) == 3) { m = map_promover(m) }
+    sea f = map_forma_compacto(m)
     sea n = __cargar64(m)
     sea valores = vec_nuevo()
     sea i = 0
@@ -296,14 +344,14 @@ funcion map_expandir(m) {
     __guardar64(m + 48, f)
     __guardar64(m + 8, __cargar64(f + 32))
     gc_anotar(m + 32, valores)
-    retornar 0
+    retornar m
 }
 
 // Copia propia de claves, hashes y ranuras: el mapa deja de tener forma.
 funcion map_separar(m) {
-    map_expandir(m)
+    m = map_expandir(m)
     sea f = __cargar64(m + 48)
-    si (f == 0) { retornar 0 }
+    si (f == 0) { retornar m }
     sea n = __cargar64(f)
     sea claves = vec_nuevo()
     sea hashes = vec_nuevo()
@@ -324,14 +372,15 @@ funcion map_separar(m) {
     gc_anotar(m + 16, ranuras)
     gc_anotar(m + 24, claves)
     gc_anotar(m + 40, hashes)
-    retornar 0
+    retornar m
 }
 
-funcion map_tamano(m) { retornar __cargar64(m) }
+funcion map_tamano(m) { retornar __cargar64(map_real(m)) }
 
 // Índice de la entrada con esa clave, o -1. Con forma (claves que suelen
 // ser los mismos literales del programa), primero por puntero, sin hash.
 funcion map_buscar(m, clave) {
+    m = map_real(m)
     si (map_compacto(m)) { retornar map_buscar_compacto(m, clave) }
     si (__cargar64(m + 48) != 0) {
         sea n = __cargar64(m)
@@ -347,6 +396,7 @@ funcion map_buscar(m, clave) {
 
 // Igual, con el hash ya calculado.
 funcion map_buscar_h(m, clave, h) {
+    m = map_real(m)
     si (map_compacto(m)) { retornar map_buscar_compacto(m, clave) }
     sea mascara = __cargar64(m + 8) - 1
     sea ranuras = __cargar64(m + 16)
@@ -394,7 +444,7 @@ funcion map_insertar_ranura(ranuras, mascara, h, entrada) {
 // todo son lápidas, como al insertar y borrar la misma clave muchas veces,
 // la capacidad no cambia).
 funcion map_crecer(m) {
-    map_expandir(m)
+    m = map_expandir(m)
     sea claves = __cargar64(m + 24)
     sea valores = __cargar64(m + 32)
     sea hashes = __cargar64(m + 40)
@@ -418,7 +468,7 @@ funcion map_crecer(m) {
         __guardar64(m + 8, capacidad)
         __guardar64(m + 16, ranuras)
         gc_anotar(m + 16, ranuras)
-        retornar 0
+        retornar m
     }
     sea nuevas_claves = vec_nuevo()
     sea nuevos_valores = vec_nuevo()
@@ -448,10 +498,11 @@ funcion map_crecer(m) {
     gc_anotar(m + 24, nuevas_claves)
     gc_anotar(m + 32, nuevos_valores)
     gc_anotar(m + 40, nuevos_hashes)
-    retornar 0
+    retornar m
 }
 
 funcion map_fijar(m, clave, valor) {
+    m = map_real(m)
     si (map_compacto(m)) {
         sea n0 = __cargar64(m)
         sea cd0 = map_claves_compacto(m)
@@ -467,11 +518,12 @@ funcion map_fijar(m, clave, valor) {
         // con una forma hija para la clave, no está en el mapa (camino de
         // los constructores): sin comparar textos
         sea hija1 = 0
-        si (n0 < 5) { hija1 = forma_buscar_hija(__cargar64(m + 8) - 1, clave) }
+        sea cabida = map_cabida(m)
+        si (n0 < cabida) { hija1 = forma_buscar_hija(map_forma_compacto(m), clave) }
         si (hija1 != 0) {
             __guardar64(m + 16 + n0 * 8, valor)
             gc_anotar(m + 16 + n0 * 8, valor)
-            __guardar64(m + 8, hija1 + 1)
+            __guardar64(m + 8, hija1 + __y_bits(__cargar64(m + 8), 3))
             __guardar64(m, n0 + 1)
             retornar 0
         }
@@ -481,17 +533,22 @@ funcion map_fijar(m, clave, valor) {
             gc_anotar(m + 16 + e0 * 8, valor)
             retornar 0
         }
-        si (n0 < 5) {
-            sea hija0 = forma_hija(__cargar64(m + 8) - 1, clave, 0 - 1)
+        si (n0 < cabida) {
+            sea hija0 = forma_hija(map_forma_compacto(m), clave, 0 - 1)
             si (hija0 != 0) {
                 __guardar64(m + 16 + n0 * 8, valor)
                 gc_anotar(m + 16 + n0 * 8, valor)
-                __guardar64(m + 8, hija0 + 1)
+                __guardar64(m + 8, hija0 + __y_bits(__cargar64(m + 8), 3))
                 __guardar64(m, n0 + 1)
                 retornar 0
             }
         }
-        map_expandir(m)
+        // chico y lleno: a su propio bloque, que tiene lugar para 5
+        si (cabida == 3 y n0 < 5) {
+            m = map_promover(m)
+            retornar map_fijar(m, clave, valor)
+        }
+        m = map_expandir(m)
     }
     si (__cargar64(m + 48) != 0) {
         sea n = __cargar64(m)
@@ -526,10 +583,10 @@ funcion map_fijar(m, clave, valor) {
             __guardar64(m, __cargar64(m) + 1)
             retornar 0
         }
-        map_separar(m)
+        m = map_separar(m)
     }
     // Las entradas (con lápidas) no superan 2/3 de las ranuras.
-    si ((vec_largo(__cargar64(m + 24)) + 1) * 3 > __cargar64(m + 8) * 2) { map_crecer(m) }
+    si ((vec_largo(__cargar64(m + 24)) + 1) * 3 > __cargar64(m + 8) * 2) { m = map_crecer(m) }
     sea claves = __cargar64(m + 24)
     map_insertar_ranura(__cargar64(m + 16), __cargar64(m + 8) - 1, h, vec_largo(claves))
     vec_agregar(claves, clave)
@@ -540,9 +597,10 @@ funcion map_fijar(m, clave, valor) {
 }
 
 funcion map_quitar(m, clave) {
+    m = map_real(m)
     sea e = map_buscar(m, clave)
     si (e < 0) { retornar 0 }
-    map_separar(m)                                              // también expande
+    m = map_separar(m)                                          // también expande
     vec_fijar(__cargar64(m + 24), e, 0)
     vec_fijar(__cargar64(m + 32), e, 0)
     __guardar64(m, __cargar64(m) - 1)
@@ -551,6 +609,7 @@ funcion map_quitar(m, clave) {
 
 // Claves vivas en orden de inserción (lista nueva de textos).
 funcion map_claves(m) {
+    m = map_real(m)
     si (map_compacto(m)) {
         sea rc = vec_nuevo()
         sea j = 0
@@ -573,14 +632,17 @@ funcion map_claves(m) {
 
 // Acceso por posición de entrada (incluye lápidas con clave 0).
 funcion map_entradas(m) {
+    m = map_real(m)
     si (map_compacto(m)) { retornar __cargar64(m) }
     retornar vec_largo(__cargar64(m + 24))
 }
 funcion map_clave_en(m, i) {
+    m = map_real(m)
     si (map_compacto(m)) { retornar __cargar64(map_claves_compacto(m) + i * 8) }
     retornar vec_obtener(__cargar64(m + 24), i)
 }
 funcion map_valor_en(m, i) {
+    m = map_real(m)
     si (map_compacto(m)) { retornar __cargar64(m + 16 + i * 8) }
     retornar vec_obtener(__cargar64(m + 32), i)
 }

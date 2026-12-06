@@ -920,6 +920,22 @@ funcion dyn_estructura_bloque(celda) {
     retornar m
 }
 
+// Hasta 2 campos: objeto chico, caja y valores en un solo bloque (ver
+// map.cfv): [3][caja + 16][n + 1][forma | 3][clase][a][b].
+funcion dyn_estructura_chica(celda) {
+    sea f = __cargar64(celda)
+    si (f == 0) { retornar 0 }
+    sea c = mem_reservar(56)
+    __guardar64(c, 3)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, __cargar64(celda + 24) + 1)
+    __guardar64(c + 24, __o_bits(f, 2))
+    __guardar64(c + 32, __cargar64(celda + 16))
+    __guardar64(c + 40, 0)
+    __guardar64(c + 48, 0)
+    retornar c
+}
+
 funcion dyn_estructura_lenta(celda) {
     sea o = dyn_mapa_nuevo()
     dyn_fijar_indice(o, __cargar64(celda + 8), __cargar64(celda + 16))
@@ -929,15 +945,15 @@ funcion dyn_estructura_lenta(celda) {
 funcion dyn_estructura_fin(celda, o) {
     sea m = __cargar64(o + 8)
     sea f8 = __cargar64(m + 8)
-    si (__y_bits(f8, 1) == 1 y __cargar64(m) == __cargar64(celda + 24) + 1) { __guardar64(celda, f8) }
+    si (__y_bits(f8, 1) == 1 y __cargar64(m) == __cargar64(celda + 24) + 1) { __guardar64(celda, __y_bits(f8, 0 - 3)) }
     retornar o
 }
 
 funcion dyn_estructura_1(a, celda) {
-    sea m = dyn_estructura_bloque(celda)
-    si (m != 0) {
-        __guardar64(m + 24, a)
-        retornar dyn_caja(3, m)
+    sea c = dyn_estructura_chica(celda)
+    si (c != 0) {
+        __guardar64(c + 40, a)
+        retornar c
     }
     sea o = dyn_estructura_lenta(celda)
     dyn_fijar_indice(o, __cargar64(celda + 32), a)
@@ -945,11 +961,11 @@ funcion dyn_estructura_1(a, celda) {
 }
 
 funcion dyn_estructura_2(a, b, celda) {
-    sea m = dyn_estructura_bloque(celda)
-    si (m != 0) {
-        __guardar64(m + 24, a)
-        __guardar64(m + 32, b)
-        retornar dyn_caja(3, m)
+    sea c = dyn_estructura_chica(celda)
+    si (c != 0) {
+        __guardar64(c + 40, a)
+        __guardar64(c + 48, b)
+        retornar c
     }
     sea o = dyn_estructura_lenta(celda)
     dyn_fijar_indice(o, __cargar64(celda + 32), a)
@@ -989,8 +1005,82 @@ funcion dyn_estructura_4(a, b, x, y, celda) {
     retornar dyn_estructura_fin(celda, o)
 }
 
+// Instancia de una clase (código del compilador): celda [forma con
+// "__clase" | 1][caja "__clase"][caja del nombre][claves al final, máximo].
+// Sale con "__clase" ya puesta; si la clase suele terminar con hasta 3
+// claves, como objeto chico (caja y valores en un bloque, ver map.cfv).
+funcion dyn_instancia(celda) {
+    sea f = __cargar64(celda)
+    si (f != 0) {
+        si (__cargar64(celda + 24) <= 3) {
+            sea c = mem_reservar(56)
+            __guardar64(c, 3)
+            __guardar64(c + 8, c + 16)
+            __guardar64(c + 16, 1)
+            __guardar64(c + 24, __o_bits(f, 2))
+            __guardar64(c + 32, __cargar64(celda + 16))
+            __guardar64(c + 40, 0)
+            __guardar64(c + 48, 0)
+            retornar c
+        }
+        sea m = mem_reservar(56)
+        __guardar64(m, 1)
+        __guardar64(m + 8, f)
+        __guardar64(m + 16, __cargar64(celda + 16))
+        __guardar64(m + 24, 0)
+        __guardar64(m + 32, 0)
+        __guardar64(m + 40, 0)
+        __guardar64(m + 48, 0)
+        retornar dyn_caja(3, m)
+    }
+    sea o = dyn_mapa_nuevo()
+    dyn_fijar_indice(o, __cargar64(celda + 8), __cargar64(celda + 16))
+    sea f8 = __cargar64(__cargar64(o + 8) + 8)
+    si (__y_bits(f8, 1) == 1 y __cargar64(__cargar64(o + 8)) == 1) { __guardar64(celda, __y_bits(f8, 0 - 3)) }
+    retornar o
+}
+
+funcion dyn_instancia_fin(o, celda) {
+    si (dyn_tipo(o) == 3) {
+        sea n = map_tamano(dyn_dato(o))
+        si (n > __cargar64(celda + 24)) { __guardar64(celda + 24, n) }
+    }
+    retornar o
+}
+
+// objeto.campo = v con la celda del sitio (código x64 en línea): en un
+// objeto compacto anota [forma antes][desplazamiento][forma después o 0] la
+// primera vez (formas sin el bit de chico; la de antes se escribe última).
+funcion dyn_fijar_campo_cache(o, k, v, celda) {
+    si (__cargar64(celda) != 0 o dyn_tipo(o) != 3 o dyn_tipo(k) != 1) {
+        dyn_fijar_indice(o, k, v)
+        retornar 0
+    }
+    sea m = __cargar64(o + 8)
+    sea f0 = __cargar64(m + 8)
+    sea n0 = __cargar64(m)
+    dyn_fijar_indice(o, k, v)
+    si (__y_bits(f0, 1) == 0) { retornar 0 }
+    sea m1 = __cargar64(o + 8)
+    sea f1 = __cargar64(m1 + 8)
+    si (__y_bits(f1, 1) == 0) { retornar 0 }
+    sea i = map_buscar_compacto(m1, dyn_dato(k))
+    si (i < 0 o __cargar64(map_claves_compacto(m1) + i * 8) != dyn_dato(k)) { retornar 0 }
+    si (__cargar64(m1) == n0 + 1 y i == n0) {
+        __guardar64(celda + 8, 16 + i * 8)
+        __guardar64(celda + 16, __y_bits(f1, 0 - 3))
+    } sino si (__cargar64(m1) == n0 y m1 == m y f1 == f0) {
+        __guardar64(celda + 8, 16 + i * 8)
+        __guardar64(celda + 16, 0)
+    } sino { retornar 0 }
+    __barrera()
+    __guardar64(celda, __y_bits(f0, 0 - 3))
+    retornar 0
+}
+
 // valor.campo con la celda de caché del sitio (código x64 en línea): en un
-// objeto compacto anota [forma | 1][desplazamiento] la primera vez (la
+// objeto compacto anota [forma | 1][desplazamiento] la primera vez (sin el
+// bit de chico: el código compara sin él; el desplazamiento es el mismo) (la
 // celda no cambia después: primero el desplazamiento, después la forma).
 funcion dyn_campo_cache(c, k, celda) {
     si (__y_bits(c, 1) == 0 y c >= 8 y __y_bits(k, 1) == 0 y k >= 8) {
@@ -1000,13 +1090,13 @@ funcion dyn_campo_cache(c, k, celda) {
             si (__y_bits(f8, 1) == 1) {
                 sea kc = __cargar64(k + 8)
                 sea nc = __cargar64(m)
-                sea cc = __cargar64(__cargar64(f8 - 1 + 8) + 16)
+                sea cc = __cargar64(__cargar64(__y_bits(f8, 0 - 4) + 8) + 16)
                 sea ic = 0
                 mientras (ic < nc) {
                     si (__cargar64(cc + ic * 8) == kc) {
                         si (__cargar64(celda) == 0) {
                             __guardar64(celda + 8, 16 + ic * 8)
-                            __guardar64(celda, f8)
+                            __guardar64(celda, __y_bits(f8, 0 - 3))
                         }
                         retornar __cargar64(m + 16 + ic * 8)
                     }
@@ -1029,7 +1119,7 @@ funcion dyn_campo(c, k) {
                 // objeto compacto: los valores están en su bloque
                 sea kc = __cargar64(k + 8)
                 sea nc = __cargar64(m)
-                sea cc = __cargar64(__cargar64(f8 - 1 + 8) + 16)
+                sea cc = __cargar64(__cargar64(__y_bits(f8, 0 - 4) + 8) + 16)
                 sea ic = 0
                 mientras (ic < nc) {
                     si (__cargar64(cc + ic * 8) == kc) { retornar __cargar64(m + 16 + ic * 8) }
