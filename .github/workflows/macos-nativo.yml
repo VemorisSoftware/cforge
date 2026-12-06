@@ -207,7 +207,14 @@ jobs:
           for t in tests/cfv/*.cfv; do
             total=$((total + 1))
             rc=0; ./dist-macos-arm64/cforge "$t" >out.txt 2>err.txt || rc=$?
-            if grep -q '^\[OK\]' out.txt; then ok=$((ok + 1)); else echo "✗ $t (código $rc): $(head -c 200 err.txt) | $(tail -c 300 out.txt)"; fi
+            if grep -q '^\[OK\]' out.txt; then ok=$((ok + 1)); else
+              echo "✗ $t (código $rc): $(head -c 200 err.txt) | $(tail -c 300 out.txt)"
+              if [ "$rc" -ge 128 ]; then
+                # señal: traza con lldb para diagnosticar
+                ./dist-macos-arm64/cforge build -g "$t" -o fallo.bin >/dev/null 2>&1 && \
+                  (cd "$(dirname "$t")" && lldb --batch -o run -o "bt 20" -o "register read" -o "disassemble -p -c 12" -- "$OLDPWD/fallo.bin" 2>&1 | tail -80) || true
+              fi
+            fi
           done
           echo "tests/cfv en Apple Silicon: $ok/$total"
           [ "$ok" = "$total" ]
