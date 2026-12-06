@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.8.1 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.9.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -453,21 +453,26 @@ mostrar(c_texto(c_llamar(version)))           // 1.3
 `c_llamar(f, …)` acepta hasta 10 enteros, punteros o textos (`const char*`)
 y devuelve el entero o puntero de 64 bits del resultado.
 
-### 8.2 C-Forge como biblioteca (.so) ✅ (6.0.4)
+### 8.2 C-Forge como biblioteca (.so, .dll, .dylib) ✅ (6.0.4 · 6.9)
 
 ```cfv
 #[Exportar]
 funcion saludar(nombre: texto): texto { retornar "Hola " + nombre }
 ```
 
-`cforge build lib.cfv --lib -o libmate.so` (Linux x86-64) escribe la
-biblioteca y `mate.h`. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
+`cforge build lib.cfv --lib -o libmate.so` (Linux x86-64), `-o mate.dll`
+(Windows x64; también escribe `mate.def`, con el que `lib /def:mate.def`
+crea la `.lib` de MSVC) o `-o libmate.dylib` (macOS ARM64, nombre de
+instalación `@rpath/libmate.dylib`, firmada ad hoc) escribe la biblioteca y
+`mate.h`, desde cualquier sistema. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
 `numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
 resultado → `void`. La primera llamada ejecuta el código de nivel superior;
 las llamadas se serializan con un cerrojo; un error devuelve 0 y su texto
 queda en `mate_error()`. Los textos devueltos valen hasta la siguiente
 llamada. La `.so` se carga en una dirección fija (por nombre, o
-`CFORGE_BASE_SO=0x…` al compilar). `.dll` y `.dylib`: próximamente.
+`CFORGE_BASE_SO=0x…` al compilar); la `.dll` también (si esa dirección está
+ocupada, Windows no la carga); la `.dylib` es reubicable. Sin `.dll` para
+Windows ARM64 ni `.dylib` para macOS x86-64 por ahora.
 
 ### 8.3 Otros lenguajes ✅ (6.0.4)
 

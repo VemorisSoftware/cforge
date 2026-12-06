@@ -7221,7 +7221,7 @@ funcion empaquetar_macho(c) {
         str_agregar_byte(enlaces, 95)                          // "_" + nombre
         str_agregar(enlaces, __cargar64(vec_obtener(imps, i) + 8))
         str_agregar_byte(enlaces, 0)
-        str_agregar_byte(enlaces, 114)                         // SET_SEGMENT_AND_OFFSET_ULEB (segmento 2)
+        str_agregar_byte(enlaces, 114 - dylib)                 // SET_SEGMENT_AND_OFFSET_ULEB (__DATA: 2; en la .dylib, 1)
         uleb128(enlaces, desplazamiento)
         str_agregar_byte(enlaces, 144)                         // DO_BIND
         i = i + 1
@@ -7232,7 +7232,7 @@ funcion empaquetar_macho(c) {
     sea rebase = str_nuevo(64)
     si (arm) {
         str_agregar_byte(rebase, 17)                           // REBASE SET_TYPE_IMM POINTER
-        reubicaciones_macho(c, rebase)
+        reubicaciones_macho(c, rebase, 2 - dylib)
         str_agregar_byte(rebase, 0)                            // DONE
         mientras (str_largo(rebase) % 8 != 0) { str_agregar_byte(rebase, 0) }
     }
@@ -7509,30 +7509,30 @@ funcion plataforma_macho(c) {
 
 // Instrucciones de rebase de dyld para cada puntero absoluto de __DATA
 // (segmento 2): textos literales, punteros entre datos y a código.
-funcion reubicaciones_macho(c, r) {
+funcion reubicaciones_macho(c, r, segmento) {
     sea reubicaciones = __cargar64(c + 80)
     sea i = 0
     mientras (i < vec_largo(reubicaciones)) {
-        rebase_en(r, vec_obtener(reubicaciones, i))
+        rebase_en(r, vec_obtener(reubicaciones, i), segmento)
         i = i + 1
     }
     sea a_codigo = __cargar64(c + 176)
     i = 0
     mientras (i < vec_largo(a_codigo)) {
-        rebase_en(r, __cargar64(vec_obtener(a_codigo, i)))
+        rebase_en(r, __cargar64(vec_obtener(a_codigo, i)), segmento)
         i = i + 1
     }
     sea punteros = __cargar64(c + 112)
     i = 0
     mientras (i < vec_largo(punteros)) {
-        rebase_en(r, __cargar64(vec_obtener(punteros, i)))
+        rebase_en(r, __cargar64(vec_obtener(punteros, i)), segmento)
         i = i + 1
     }
     retornar 0
 }
 
-funcion rebase_en(r, desplazamiento) {
-    str_agregar_byte(r, 34)                                    // SET_SEGMENT_AND_OFFSET_ULEB (segmento 2)
+funcion rebase_en(r, desplazamiento, segmento) {
+    str_agregar_byte(r, 32 + segmento)                         // SET_SEGMENT_AND_OFFSET_ULEB (__DATA)
     uleb128(r, desplazamiento)
     str_agregar_byte(r, 81)                                    // DO_REBASE_IMM_TIMES 1
     retornar 0

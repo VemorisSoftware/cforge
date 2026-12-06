@@ -2,6 +2,28 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.9.0 — 2026-12-06
+
+Bibliotecas `.dll` y `.dylib`.
+
+- `cforge build lib.cfv --lib -o mate.dll` (Windows x64): PE con
+  `IMAGE_FILE_DLL`, tabla de exportaciones ordenada y sin `DllMain`; además
+  de `mate.h` escribe `mate.def` (`lib /def:mate.def` crea la `.lib` de
+  MSVC). La envoltura usa la convención de Windows (argumentos por posición,
+  `rsi`, `rdi` y `xmm6-15` conservados) y, mientras corre, el TEB apunta a
+  la pila propia de la biblioteca.
+- `cforge build lib.cfv --lib -o libmate.dylib` (macOS ARM64): `MH_DYLIB`
+  reubicable con `LC_ID_DYLIB` (`@rpath/libmate.dylib`), trie de
+  exportaciones, símbolos externos y firma ad hoc. A diferencia de la `.a`
+  para Xcode, trae recolector y errores (`mate_error()`).
+- Se compilan desde cualquier sistema. Probadas en el CI: la `.dll` en
+  Windows desde Python (ctypes) y C (MinGW), y la `.dylib` en un Mac ARM64
+  desde C (clang) y Python, ambas también con el recolector en modo estrés.
+- Límites honestos: la `.dll` se carga en una dirección fija (si está
+  ocupada, Windows no la carga; se elige otra con `CFORGE_BASE_SO`); no hay
+  `.dll` para Windows ARM64 ni `.dylib` para macOS x86-64; las llamadas a la
+  biblioteca se serializan con un cerrojo.
+
 ## 6.8.1 — 2026-12-06
 
 Recolector y lectura de campos más rápidos con objetos chicos.
