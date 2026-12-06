@@ -218,6 +218,12 @@ F
         printf '42 5.0 Hola Python desde C-Forge (1) True 6765\n0 división por cero\n' > py.esperado
         python3 prueba.py | diff -u py.esperado -
         python3 comprobar.py libmate.so | grep -q '^OK$'
+        # Código relativo a rip (el de la .dll) en una .so cargada por
+        # encima de 4 GiB: ninguna dirección absoluta de 32 bits.
+        mkdir -p pic
+        CFORGE_PIC=1 CFORGE_BASE_SO=7348420608 "$C" build mate.cfv --lib -o pic/libmate.so >/dev/null
+        python3 comprobar.py pic/libmate.so | grep -q '^OK$'
+        CFORGE_GC_ESTRES=1 python3 comprobar.py pic/libmate.so | grep -q '^OK$'
     fi
     cd ..
     echo "  ✓ C-Forge como biblioteca .so: C, Python (ctypes), errores y recolector"

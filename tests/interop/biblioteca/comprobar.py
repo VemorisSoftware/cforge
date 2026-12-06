@@ -1,7 +1,28 @@
 # C-Forge como biblioteca compartida (.so, .dll o .dylib) desde Python
 # (ctypes): python3 comprobar.py ruta/a/la/biblioteca
 import ctypes, os, sys
-m = ctypes.CDLL(os.path.abspath(sys.argv[1]))
+ruta = os.path.abspath(sys.argv[1])
+# --ocupar-base (Windows): reserva antes la dirección preferida de la .dll
+# para que Windows tenga que cargarla en otra (reubicaciones).
+if "--ocupar-base" in sys.argv:
+    import struct
+    d = open(ruta, "rb").read()
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    base = struct.unpack_from("<Q", d, pe + 24 + 24)[0]
+    tam = struct.unpack_from("<I", d, pe + 24 + 56)[0]
+    k32 = ctypes.WinDLL("kernel32")
+    k32.VirtualAlloc.restype = ctypes.c_void_p
+    k32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_uint32]
+    ocupado = k32.VirtualAlloc(base, tam, 0x2000, 1)        # MEM_RESERVE, PAGE_NOACCESS
+    if ocupado != base:
+        print("✗ no se pudo ocupar", hex(base))
+        sys.exit(1)
+m = ctypes.CDLL(ruta)
+if "--ocupar-base" in sys.argv:
+    if m._handle == base:
+        print("✗ la .dll quedó en su dirección preferida")
+        sys.exit(1)
+    print("cargada en", hex(m._handle), "en vez de", hex(base))
 m.sumar.restype = ctypes.c_int64
 m.sumar.argtypes = [ctypes.c_int64, ctypes.c_int64]
 m.hipotenusa.restype = ctypes.c_double
