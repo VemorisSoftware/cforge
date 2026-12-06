@@ -2,6 +2,27 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.5.0 — 2026-12-05
+
+Mapas con formas compartidas.
+
+- Los mapas con las mismas claves agregadas en el mismo orden (las
+  instancias de una clase o estructura, los registros JSON) comparten una
+  **forma**: claves, hashes y ranuras; cada mapa guarda solo sus valores
+  (como las "hidden classes" de V8). Agregar una clave pasa a la forma hija;
+  quitar una, pasar de 16 claves o de 16 hijas por forma separa el mapa en
+  una copia propia. Las formas viven fuera del montículo (hasta 50 000).
+- Con un literal como clave, buscar es comparar punteros (sin hash), y
+  `valor.campo` tiene un camino directo.
+- Medido en la misma máquina (1 millón de objetos de 2 campos): crear,
+  1.042 → 254 ms; leer 10 millones de campos, 863 → 166 ms; memoria por
+  objeto, ~860 → ~190 bytes. Árbol binario con `estructura`: 5,2 → 1,0 s.
+- Límite honesto: las clases y estructuras siguen siendo unas 5 veces más
+  lentas que las listas; el siguiente paso es un objeto en un solo bloque y
+  caché por sitio de acceso.
+- La semántica no cambia (`tests/cfv/59_mapas_forma.cfv` pasa también con
+  la 6.4.3, en los cuatro modos del recolector).
+
 ## 6.4.3 — 2026-12-05
 
 Textos más compactos.

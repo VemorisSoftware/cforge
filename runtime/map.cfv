@@ -4,10 +4,26 @@
 // (potencia de 2) y entradas guardadas en orden de inserción, así que
 // recorrer las claves respeta el orden en que se agregaron.
 //
-// Un mapa es un puntero a 48 bytes:
-//   [vivos][capacidad][ranuras][claves][valores][hashes]
+// Un mapa es un puntero a 56 bytes:
+//   [vivos][capacidad][ranuras][claves][valores][hashes][forma]
 // Cada ranura guarda 0 (vacía) o índice de entrada + 1. Una entrada borrada
 // conserva su ranura con clave 0 (lápida) hasta el siguiente crecimiento.
+//
+// Formas compartidas (como las "hidden classes" de V8): los mapas con las
+// mismas claves agregadas en el mismo orden (las instancias de una clase,
+// los registros JSON) comparten claves, hashes y ranuras; cada mapa guarda
+// solo sus valores. Con forma (casilla 48 != 0), capacidad/ranuras/claves/
+// hashes apuntan a los de la forma (solo lectura) y no hay lápidas. Agregar
+// una clave pasa a la forma hija (se crea la primera vez); quitar una clave,
+// pasar de 16 claves o de 16 hijas por forma separa el mapa (copia propia).
+// Las formas viven fuera del montículo (memoria propia, nunca se liberan;
+// hasta 50 000) con copias propias de sus claves: el recolector no las
+// recorre y nada de ellas apunta al montículo.
+//
+// Forma: [n][claves][hashes][ranuras][capacidad][hijas] y 16 pares
+// [clave][forma hija]. En la estructura del recolector: 64248 forma raíz,
+// 64256/64264 cursor y fin de la memoria de formas, 64272 cuántas, 64280
+// cerrojo.
 
 funcion map_hash(clave) {
     // FNV-1a de 64 bits sobre los bytes del texto.
@@ -31,20 +47,215 @@ funcion map_ranuras_nuevas(capacidad) {
 }
 
 funcion map_nuevo() {
-    sea m = mem_reservar(48)
+    sea m = mem_reservar(56)
+    sea gc = __cargar64(__globales() + 144)
+    sea f = 0
+    si (gc != 0) {
+        f = __cargar64(gc + 64248)
+        si (f == 0) { f = forma_raiz(gc) }
+    }
     __guardar64(m, 0)
+    si (f != 0) {
+        __guardar64(m + 32, vec_junto(4))
+        forma_aplicar(m, f)
+        retornar m
+    }
     __guardar64(m + 8, 16)
     __guardar64(m + 16, map_ranuras_nuevas(16))
     __guardar64(m + 24, vec_nuevo())
     __guardar64(m + 32, vec_nuevo())
     __guardar64(m + 40, vec_nuevo())
+    __guardar64(m + 48, 0)
     retornar m
+}
+
+// Vec chico en un solo bloque: [largo][capacidad][datos = v + 24][datos…].
+// La palabra antes de los datos es un puntero (no una cabecera válida): al
+// crecer, los datos se van a otro bloque y liberar los de adentro no hace
+// nada (como en las listas de un bloque).
+funcion vec_junto(cap) {
+    sea v = mem_reservar(24 + cap * 8)
+    __guardar64(v, 0)
+    __guardar64(v + 8, cap)
+    __guardar64(v + 16, v + 24)
+    retornar v
+}
+
+// ── Formas compartidas ────────────────────────────────────────────────────
+
+funcion forma_reservar(gc, bytes) {
+    bytes = __y_bits(bytes + 15, 0 - 16)
+    sea cur = __cargar64(gc + 64256)
+    si (cur == 0 o cur + bytes > __cargar64(gc + 64264)) {
+        sea tam = 1048576
+        si (bytes > tam) { tam = (bytes + 4095) / 4096 * 4096 }
+        cur = sys_mapear(tam)
+        si (cur <= 0) { retornar 0 }
+        __guardar64(gc + 64264, cur + tam)
+    }
+    __guardar64(gc + 64256, cur + bytes)
+    retornar cur
+}
+
+// Vec de solo lectura en la memoria de formas, con n elementos.
+funcion forma_vec(gc, n) {
+    sea v = forma_reservar(gc, 24 + n * 8 + 8)
+    __guardar64(v, n)
+    __guardar64(v + 8, n)
+    __guardar64(v + 16, v + 24)
+    retornar v
+}
+
+// Clave de una forma: un literal del programa (fuera del montículo) se usa
+// tal cual, así buscar con ese mismo literal es comparar punteros; si no,
+// copia propia (texto estático: propio = 0).
+funcion forma_clave(gc, clave) {
+    si (str_propio(clave) == 0 y gc_dir_valida(gc, clave) == 0) { retornar clave }
+    sea n = __cargar64(clave)
+    sea s = forma_reservar(gc, 32 + n + 1)
+    __guardar64(s, n)
+    __guardar64(s + 8, n)
+    __guardar64(s + 16, s + 32)
+    __guardar64(s + 24, 0)
+    mem_copiar(s + 32, __cargar64(clave + 16), n)
+    retornar s
+}
+
+funcion forma_raiz(gc) {
+    sea f = forma_reservar(gc, 304)
+    si (f == 0) { retornar 0 }
+    __guardar64(f, 0)
+    __guardar64(f + 8, forma_vec(gc, 0))
+    __guardar64(f + 16, forma_vec(gc, 0))
+    __guardar64(f + 24, forma_reservar(gc, 16 * 8))
+    __guardar64(f + 32, 16)
+    __guardar64(f + 40, 0)
+    __guardar64(gc + 64248, f)
+    retornar f
+}
+
+funcion forma_aplicar(m, f) {
+    __guardar64(m + 8, __cargar64(f + 32))
+    __guardar64(m + 16, __cargar64(f + 24))
+    __guardar64(m + 24, __cargar64(f + 8))
+    __guardar64(m + 40, __cargar64(f + 16))
+    __guardar64(m + 48, f)
+    retornar 0
+}
+
+funcion forma_buscar_hija(f, clave) {
+    sea k = __cargar64(f + 40)
+    sea i = 0
+    mientras (i < k) {
+        sea x = __cargar64(f + 48 + i * 16)
+        si (x == clave o str_igual(x, clave)) { retornar __cargar64(f + 56 + i * 16) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion forma_crear_hija(gc, f, clave, h) {
+    sea n = __cargar64(f) + 1
+    sea cap = 16
+    si (n * 3 > cap * 2) { cap = 32 }
+    sea hija = forma_reservar(gc, 304)
+    sea claves = forma_vec(gc, n)
+    sea hashes = forma_vec(gc, n)
+    sea ranuras = forma_reservar(gc, cap * 8)
+    si (hija == 0 o claves == 0 o hashes == 0 o ranuras == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < n - 1) {
+        __guardar64(claves + 24 + i * 8, __cargar64(__cargar64(f + 8) + 24 + i * 8))
+        __guardar64(hashes + 24 + i * 8, __cargar64(__cargar64(f + 16) + 24 + i * 8))
+        i = i + 1
+    }
+    __guardar64(claves + 24 + (n - 1) * 8, forma_clave(gc, clave))
+    __guardar64(hashes + 24 + (n - 1) * 8, h)
+    i = 0
+    mientras (i < n) {
+        map_insertar_ranura(ranuras, cap - 1, __cargar64(hashes + 24 + i * 8), i)
+        i = i + 1
+    }
+    __guardar64(hija, n)
+    __guardar64(hija + 8, claves)
+    __guardar64(hija + 16, hashes)
+    __guardar64(hija + 24, ranuras)
+    __guardar64(hija + 32, cap)
+    __guardar64(hija + 40, 0)
+    retornar hija
+}
+
+// Pasa m (con forma) a la forma con `clave` agregada; 0 si no hay o no
+// conviene (el mapa se separa).
+funcion map_transicionar(m, clave, h) {
+    sea f = __cargar64(m + 48)
+    sea hija = forma_buscar_hija(f, clave)
+    si (hija == 0) {
+        si (__cargar64(f) >= 16 o __cargar64(f + 40) >= 16) { retornar 0 }
+        sea gc = __cargar64(__globales() + 144)
+        sea cerrojo = gc + 64280
+        mientras (__intercambiar(cerrojo, 1) != 0) { sys_ceder() }
+        hija = forma_buscar_hija(f, clave)
+        si (hija == 0 y __cargar64(f + 40) < 16 y __cargar64(gc + 64272) < 50000) {
+            hija = forma_crear_hija(gc, f, clave, h)
+            si (hija != 0) {
+                sea k = __cargar64(f + 40)
+                __guardar64(f + 48 + k * 16, __cargar64(__cargar64(hija + 8) + 24 + (__cargar64(hija) - 1) * 8))
+                __guardar64(f + 56 + k * 16, hija)
+                __guardar64(f + 40, k + 1)                         // publicada después del par
+                __guardar64(gc + 64272, __cargar64(gc + 64272) + 1)
+            }
+        }
+        __guardar64(cerrojo, 0)
+        si (hija == 0) { retornar 0 }
+    }
+    forma_aplicar(m, hija)
+    retornar 1
+}
+
+// Copia propia de claves, hashes y ranuras: el mapa deja de tener forma.
+funcion map_separar(m) {
+    sea f = __cargar64(m + 48)
+    si (f == 0) { retornar 0 }
+    sea n = __cargar64(f)
+    sea claves = vec_nuevo()
+    sea hashes = vec_nuevo()
+    sea i = 0
+    mientras (i < n) {
+        vec_agregar(claves, __cargar64(__cargar64(f + 8) + 24 + i * 8))
+        vec_agregar(hashes, __cargar64(__cargar64(f + 16) + 24 + i * 8))
+        i = i + 1
+    }
+    sea cap = __cargar64(f + 32)
+    sea ranuras = map_ranuras_nuevas(cap)
+    mem_copiar(ranuras, __cargar64(f + 24), cap * 8)
+    __guardar64(m + 8, cap)
+    __guardar64(m + 16, ranuras)
+    __guardar64(m + 24, claves)
+    __guardar64(m + 40, hashes)
+    __guardar64(m + 48, 0)
+    gc_anotar(m + 16, ranuras)
+    gc_anotar(m + 24, claves)
+    gc_anotar(m + 40, hashes)
+    retornar 0
 }
 
 funcion map_tamano(m) { retornar __cargar64(m) }
 
-// Índice de la entrada con esa clave, o -1.
-funcion map_buscar(m, clave) { retornar map_buscar_h(m, clave, map_hash(clave)) }
+// Índice de la entrada con esa clave, o -1. Con forma (claves que suelen
+// ser los mismos literales del programa), primero por puntero, sin hash.
+funcion map_buscar(m, clave) {
+    si (__cargar64(m + 48) != 0) {
+        sea n = __cargar64(m)
+        sea cd = __cargar64(__cargar64(m + 24) + 16)
+        sea i = 0
+        mientras (i < n) {
+            si (__cargar64(cd + i * 8) == clave) { retornar i }
+            i = i + 1
+        }
+    }
+    retornar map_buscar_h(m, clave, map_hash(clave))
+}
 
 // Igual, con el hash ya calculado.
 funcion map_buscar_h(m, clave, h) {
@@ -151,11 +362,40 @@ funcion map_crecer(m) {
 }
 
 funcion map_fijar(m, clave, valor) {
+    si (__cargar64(m + 48) != 0) {
+        sea n = __cargar64(m)
+        sea cd = __cargar64(__cargar64(m + 24) + 16)
+        sea i = 0
+        mientras (i < n) {
+            si (__cargar64(cd + i * 8) == clave) {
+                vec_fijar(__cargar64(m + 32), i, valor)
+                retornar 0
+            }
+            i = i + 1
+        }
+        // una forma hija para esta clave: no está en el mapa (las claves de
+        // las hijas nunca están en la madre); se pasa a ella sin hash
+        sea hija = forma_buscar_hija(__cargar64(m + 48), clave)
+        si (hija != 0) {
+            forma_aplicar(m, hija)
+            vec_agregar(__cargar64(m + 32), valor)
+            __guardar64(m, __cargar64(m) + 1)
+            retornar 0
+        }
+    }
     sea h = map_hash(clave)
     sea e = map_buscar_h(m, clave, h)
     si (e >= 0) {
         vec_fijar(__cargar64(m + 32), e, valor)
         retornar 0
+    }
+    si (__cargar64(m + 48) != 0) {
+        si (map_transicionar(m, clave, h)) {
+            vec_agregar(__cargar64(m + 32), valor)
+            __guardar64(m, __cargar64(m) + 1)
+            retornar 0
+        }
+        map_separar(m)
     }
     // Las entradas (con lápidas) no superan 2/3 de las ranuras.
     si ((vec_largo(__cargar64(m + 24)) + 1) * 3 > __cargar64(m + 8) * 2) { map_crecer(m) }
@@ -171,6 +411,7 @@ funcion map_fijar(m, clave, valor) {
 funcion map_quitar(m, clave) {
     sea e = map_buscar(m, clave)
     si (e < 0) { retornar 0 }
+    map_separar(m)
     vec_fijar(__cargar64(m + 24), e, 0)
     vec_fijar(__cargar64(m + 32), e, 0)
     __guardar64(m, __cargar64(m) - 1)
