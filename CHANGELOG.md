@@ -2,6 +2,23 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.8.1 — 2026-12-06
+
+Recolector y lectura de campos más rápidos con objetos chicos.
+
+- El marcado rápido del recolector (ensamblador x86-64) reconoce los
+  objetos chicos como reconoce las listas de un bloque: los recorre sin
+  volver al ciclo general. Crear un árbol de 2 millones de estructuras
+  pasaba 38 ms recolectando (listas, 27 ms); ahora 30 ms (listas, 29 ms).
+- Leer un campo que declara una sola estructura usa su desplazamiento
+  fijo, sin leer la celda del sitio (dentro y fuera de modo turbo).
+- Medido en la misma máquina: árbol binario con `estructura`, igual que
+  con listas (mediana 0,117 s contra 0,117 s; Rust, 0,103 s).
+- Límites honestos: leer un campo cuesta ~1,1 veces lo que leer de una
+  lista; las estructuras de 3 o 4 campos siguen en dos bloques; las
+  funciones turbo no escriben campos (son puras: si algo se sale de i64 se
+  repiten con la forma normal, y una escritura ya hecha se repetiría).
+
 ## 6.8.0 — 2026-12-06
 
 Objetos chicos en un solo bloque y escritura de campos en línea.

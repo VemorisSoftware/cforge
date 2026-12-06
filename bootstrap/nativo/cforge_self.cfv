@@ -1567,6 +1567,31 @@ funcion clase_celda(c, k) {
     retornar celda
 }
 
+// Campo de una estructura por posición conocido al compilar: si una sola
+// estructura (clase_directa) lo declara, [celda de la clase][desplazamiento
+// del valor en el bloque compacto]; si no, 0.
+funcion campo_de_estructura(c, nombre) {
+    sea clases = __cargar64(c + 160)
+    sea hallado = 0
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        sea k = vec_obtener(clases, i)
+        sea campos = __cargar64(k + 24)
+        sea j = 0
+        mientras (j < vec_largo(campos)) {
+            si (str_igual(vec_obtener(campos, j), nombre)) {
+                si (hallado != 0 o clase_directa(c, k) == 0) { retornar 0 }
+                hallado = mem_reservar(16)
+                __guardar64(hallado, clase_celda(c, k))
+                __guardar64(hallado + 8, 16 + (j + 1) * 8)
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    retornar hallado
+}
+
 // Celda de las instancias de una clase con constructor (ver dyn_instancia):
 // [forma con "__clase" | 1][caja "__clase"][caja del nombre][claves al final].
 funcion clase_celda_inst(c, k) {
@@ -3202,6 +3227,16 @@ funcion x64_campo_cache(c, nombre) {
     e4(c, 72, 139, 80, 8)                                      // mov rdx, [rax + 8] (mapa)
     e4(c, 72, 139, 74, 8)                                      // mov rcx, [rdx + 8] (forma | 1)
     e4(c, 72, 131, 225, 253)                                   // and rcx, -3 (chico o no: misma forma)
+    sea conocido = campo_de_estructura(c, nombre)
+    si (conocido != 0) {
+        // la estructura que declara el campo: desplazamiento fijo
+        sea otra = nueva_etiqueta(c)
+        e4(c, 72, 59, 12, 37)  nuevo_arreglo(c, 1, __cargar64(conocido))   // cmp rcx, [forma de la clase]
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, otra)
+        e3(c, 72, 139, 130)  e32(c, __cargar64(conocido + 8))     // mov rax, [rdx + d]
+        e1(c, 233)  nuevo_arreglo(c, 0, fin)
+        definir_etiqueta(c, otra)
+    }
     e4(c, 72, 59, 12, 37)  nuevo_arreglo(c, 1, celda)         // cmp rcx, [celda]
     e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // otra forma (o celda vacía)
     e4(c, 72, 139, 12, 37)  nuevo_arreglo(c, 1, celda + 8)     // mov rcx, [celda + 8]
@@ -11030,6 +11065,17 @@ funcion tbv_gen(g, e, d) {
         tc_mem(c, 1, 139, 0 - 1, 0, r, 8)                           // mov rax, [r + 8] (mapa)
         e4(c, 72, 139, 80, 8)                                       // mov rdx, [rax + 8] (forma | 1)
         e4(c, 72, 131, 226, 253)                                    // and rdx, -3 (chico o no)
+        sea rex0 = 72
+        si (r >= 8) { rex0 = 76 }
+        sea conocido = campo_de_estructura(c, nombre)
+        si (conocido != 0) {
+            sea otra = nueva_etiqueta(c)
+            e4(c, 72, 59, 20, 37)  nuevo_arreglo(c, 1, __cargar64(conocido))   // cmp rdx, [forma de la clase]
+            tb_jcc(c, 5, otra)
+            e3(c, rex0, 139, 128 + __y_bits(r, 7) * 8)  e32(c, __cargar64(conocido + 8))   // mov r, [rax + d]
+            e1(c, 233)  nuevo_arreglo(c, 0, fin)
+            definir_etiqueta(c, otra)
+        }
         e4(c, 72, 59, 20, 37)  nuevo_arreglo(c, 1, celda)           // cmp rdx, [celda]
         tb_jcc(c, 5, lento)
         e4(c, 72, 139, 20, 37)  nuevo_arreglo(c, 1, celda + 8)      // mov rdx, [celda + 8]
