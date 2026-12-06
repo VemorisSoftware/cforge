@@ -53,10 +53,14 @@ def describir(p, v, nivel=0):
             return "[" + ", ".join(partes) + "]"
         if tipo == 3:
             f8 = _u64(p, dato + 8)
+            if f8 & 7 == 4:
+                # reenvío de un objeto chico que pasó a su propio bloque
+                dato = f8 - 4
+                f8 = _u64(p, dato + 8)
             if f8 & 1:
-                # objeto compacto: [vivos][forma | 1][valores…]; claves en la forma
+                # objeto compacto: [vivos][forma | 1 (| 2 si es chico)][valores…]; claves en la forma
                 n = _u64(p, dato)
-                cb = _u64(p, _u64(p, f8 - 1 + 8) + 16)
+                cb = _u64(p, _u64(p, (f8 & ~3) + 8) + 16)
                 vb = dato + 16
             else:
                 claves = _u64(p, dato + 24)

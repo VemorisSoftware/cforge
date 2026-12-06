@@ -2,6 +2,34 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.8.0 — 2026-12-06
+
+Objetos chicos en un solo bloque y escritura de campos en línea.
+
+- Objeto chico: una estructura de hasta 2 campos (o una instancia de clase
+  que suele terminar con hasta 3 claves) vive en el mismo bloque que su
+  caja, `[3][caja + 16][vivos][forma | 3][v0][v1][v2]`, 56 bytes como una
+  lista junta. Al ganar una 4.ª clave, al quitar una o al separarse pasa a
+  un bloque propio (`map_promover`); la caja apunta al nuevo y el viejo
+  queda como reenvío (`map_real`).
+- El recolector recorre un objeto chico como una lista de un bloque: solo
+  sus valores, sin pasar por el camino lento.
+- Clases con constructor: el objeto sale con `__clase` ya puesta
+  (`dyn_instancia`); la clase aprende cuántas claves suele tener.
+- `objeto.campo = v` en x86-64: caché por sitio (forma antes, desplazamiento
+  y forma después); los valores que no son punteros se escriben en línea.
+- Leer campos fuera de funciones turbo: la celda del sitio se compara con
+  direcciones absolutas y sin el bit de objeto chico.
+- Turbo: `x.campo == nulo` cuenta como guarda simple, y la recursión con
+  acumulador y el caso base en línea funcionan con estructuras.
+- Frente a la 6.7.0, en la misma máquina: árbol binario con `estructura`,
+  0,24 → 0,11 s (Rust, 0,10 s; listas, 0,10 s); crear 1 millón de
+  instancias de una clase con constructor, 128 → 44 ms (listas, 57 ms);
+  leer 10 millones de campos fuera de turbo, 76 → 32 ms (listas, 32 ms).
+- Límite honesto: el árbol con `estructura` queda ~1,1 veces lo que tarda
+  en Rust; en funciones turbo, leer un campo cuesta ~1,15 veces lo que
+  leer de una lista. Las estructuras de 3 o 4 campos siguen en dos bloques.
+
 ## 6.7.0 — 2026-12-06
 
 Campos optimizados por el compilador.
