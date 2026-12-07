@@ -14,7 +14,9 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   cada hilo es su TEB (`x18`).
 - `cforge build lib.cfv --lib -o libx.dylib --target macos`: `.dylib`
   x86-64 (Mac Intel), relativa a rip y con la misma envoltura System V que
-  la `.so`; la clave de cada hilo es su `pthread_t` (`gs:[0]`).
+  la `.so`; la clave de cada hilo es su `pthread_t` (`gs:[0]`). Como la de
+  ARM64, empieza en la dirección 0 y dyld reubica sus punteros de datos
+  (876 en la biblioteca de prueba).
 - Sin `--target`, `.dll` y `.dylib` salen para el equipo si es de ese
   sistema (antes, siempre x64 y ARM64).
 - El compilador para Mac Intel y para Windows ARM64 ya existía (se publica
