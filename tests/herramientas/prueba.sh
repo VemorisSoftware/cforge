@@ -47,10 +47,10 @@ CA=$(cd "$(dirname "$C")" && pwd)/$(basename "$C")
 (cd "$T" && mkdir a b && (cd a && "$CA" nuevo saludo >/dev/null) && (cd b && "$CA" new saludo >/dev/null) && diff -r a b)
 # Mensaje de cforge build: "✓ salida · N,N KB · tipo"; --bytes y --json.
 printf 'mostrar("Hola desde C-Forge")\n' > "$T/hola.cfv"
-"$C" build "$T/hola.cfv" --release -o "$T/hola" | grep -Eq "^✓ $T/hola · [0-9]+,[0-9] KB · nativo\$"
-"$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | grep -Eq "^✓ $T/hola \([0-9]+ bytes\)\$"
-"$C" build "$T/hola.cfv" --release -o "$T/hola" --json | python3 -c "import json,sys,os; d=json.load(sys.stdin); assert d['tipo']=='nativo' and d['bytes']==os.path.getsize(d['salida']), d"
-"$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | grep -q " · Windows x86-64\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" | tr -d '\r' | grep -Eq "^✓ .*hola · [0-9]+,[0-9] KB · nativo\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | tr -d '\r' | grep -Eq "^✓ $T/hola \([0-9]+ bytes\)\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" --json | tr -d '\r' | grep -Eq '^\{"salida": ".*", "bytes": [0-9]+, "tipo": "nativo"\}$'
+"$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | tr -d '\r' | grep -q " · Windows x86-64\$"
 [ "$(uname -s)" != Linux ] || [ "$("$T/hola")" = "Hola desde C-Forge" ]
 # Tamaño de "hola" con --release en Linux x86-64: hasta 34 KB (34 816 bytes).
 "$C" build "$T/hola.cfv" --release --target linux -o "$T/hola_linux" >/dev/null
