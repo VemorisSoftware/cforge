@@ -212,4 +212,40 @@
       });
     }, { passive: true });
   }
+
+  // Instalar: marca la descarga de este equipo (sistema y arquitectura).
+  // La arquitectura sale de userAgentData (Chrome, Edge) o, en un Mac sin
+  // eso, de la GPU (Apple M… = Apple Silicon); si no se sabe, x64.
+  var descargas = document.querySelectorAll('.tabla a[href*="/releases/download/"]');
+  if (descargas.length && soVisitante) {
+    var marcar = function (arm) {
+      var nombre = soVisitante === "windows" ? "windows-" + (arm ? "arm64" : "x64") + ".zip"
+        : soVisitante === "macos" ? "macos-" + (arm ? "arm64" : "x64") + ".tar.gz"
+        : "linux-" + (arm ? "arm64" : "x64") + ".tar.gz";
+      descargas.forEach(function (a) {
+        if (a.getAttribute("href").slice(-nombre.length) !== nombre) return;
+        var fila = a.closest("tr");
+        if (!fila) return;
+        fila.classList.add("fila-tuya");
+        var marca = document.createElement("span");
+        marca.className = "marca-tuya";
+        marca.textContent = document.documentElement.lang === "en" ? "your computer" : "tu equipo";
+        a.parentNode.appendChild(marca);
+      });
+    };
+    var porUa = /aarch64|arm64|armv8/i.test(ua);
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (v) { marcar(v.architecture === "arm" || porUa); }, function () { marcar(porUa); });
+    } else if (soVisitante === "macos") {
+      var gpu = "";
+      try {
+        var gl = document.createElement("canvas").getContext("webgl");
+        var ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+        if (ext) gpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "";
+      } catch (e) { }
+      marcar(/Apple M|Apple GPU/.test(gpu));
+    } else {
+      marcar(porUa);
+    }
+  }
 })();

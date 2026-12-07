@@ -162,6 +162,10 @@ esac
 
 # ── Plataforma ─────────────────────────────────────────────────────────────
 OS=$(uname -s); ARCH=$(uname -m)
+# Terminal emulada con Rosetta en un Mac Apple Silicon: uname dice x86_64,
+# pero conviene el binario ARM64 nativo.
+if [ "$OS" = "Darwin" ] && [ "$ARCH" = "x86_64" ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = "1" ]; then ARCH=arm64; fi
+[ -n "${CFORGE_ARCH:-}" ] && ARCH=$CFORGE_ARCH
 PAQUETE=""
 case "$OS-$ARCH" in
   Linux-x86_64|Linux-amd64)  PAQUETE="cforge-${VERSION}-linux-x64" ;;

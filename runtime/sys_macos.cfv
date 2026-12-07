@@ -148,6 +148,81 @@ funcion sys_reloj_gc(buf) { retornar 0 }
 // Estado de un archivo y ejecutar capturando la salida: por ahora solo en
 // Linux (aquí devuelven 0: archivo_estado da nulo y ejecutar_capturar, un
 // error claro).
-funcion sys_estado_archivo(ruta) { retornar 0 }
-funcion sys_ejecutar_capturando(ruta, argumentos) { retornar 0 }
+// Estado de un archivo (stat, sigue enlaces): bloque [modo][uid][gid]
+// [tamaño][modificado en s], o 0 si no existe. struct stat de macOS (inodos
+// de 64 bits): st_mode u16 en 4, st_uid en 16, st_gid en 20, st_mtime en
+// 48, st_size en 96. En Intel el símbolo es stat$INODE64.
+funcion sys_estado_archivo(ruta) {
+    sea st = mem_reservar(160)
+    sea r0 = 0
+    si (str_igual(sys_nombre_plataforma(), "macOS x86-64")) { r0 = __libsistema("stat$INODE64", str_c(ruta), st) } sino { r0 = __libsistema("stat", str_c(ruta), st) }
+    si (sys_i32(r0) != 0) {
+        mem_liberar(st)
+        retornar 0
+    }
+    sea r = mem_reservar(40)
+    __guardar64(r, __y_bits(__cargar64(st + 4), 65535))
+    __guardar64(r + 8, __y_bits(__cargar64(st + 16), 4294967295))
+    __guardar64(r + 16, __y_bits(__cargar64(st + 20), 4294967295))
+    __guardar64(r + 24, __cargar64(st + 96))
+    __guardar64(r + 32, __cargar64(st + 48))
+    mem_liberar(st)
+    retornar r
+}
+
+// Ejecuta un programa (ruta) con argumentos y junta su salida (stdout y
+// stderr): bloque [código][texto], o 0 si no se pudo crear el proceso.
+funcion sys_ejecutar_capturando(ruta, argumentos) {
+    sea n = vec_largo(argumentos)
+    sea argv = mem_reservar((n + 2) * 8)
+    __guardar64(argv, str_c(ruta))
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(argv + 8 + i * 8, str_c(vec_obtener(argumentos, i)))
+        i = i + 1
+    }
+    __guardar64(argv + 8 + n * 8, 0)
+    sea tubo = mem_reservar(8)
+    si (sys_i32(__libsistema("pipe", tubo)) != 0) { retornar 0 }
+    sea lee = __y_bits(__cargar64(tubo), 4294967295)
+    sea escribe = __desplazar_der(__cargar64(tubo), 32)
+    __libsistema("fcntl", lee, 2, 1)                          // F_SETFD, FD_CLOEXEC
+    sea ruta_c = str_c(ruta)
+    sea envp = __cargar64(__globales() + 496)
+    sea pid = sys_i32(__libsistema("fork"))
+    si (pid < 0) { retornar 0 }
+    si (pid == 0) {
+        __libsistema("dup2", escribe, 1)
+        __libsistema("dup2", escribe, 2)
+        __libsistema("close", escribe)
+        __libsistema("execve", ruta_c, argv, envp)
+        __libsistema("_exit", 127)
+    }
+    __libsistema("close", escribe)
+    sea salida = str_nuevo(4096)
+    sea buf = mem_reservar(65536)
+    sea seguir = 1
+    mientras (seguir) {
+        sea k = __libsistema("read", lee, buf, 65536)
+        si (k == 0 - 1) {
+            // EINTR (4): reintentar; otro error: terminar
+            si (sys_i32(__cargar64(__libsistema("__error"))) != 4) { seguir = 0 }
+        } sino {
+            si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+        }
+    }
+    mem_liberar(buf)
+    __libsistema("close", lee)
+    sea estado = mem_reservar(8)
+    __guardar64(estado, 0)
+    __libsistema("waitpid", pid, estado, 0)
+    sea s = __y_bits(__cargar64(estado), 65535)
+    mem_liberar(estado)
+    sea codigo = 128 + __y_bits(s, 127)
+    si (__y_bits(s, 127) == 0) { codigo = __y_bits(__desplazar_der(s, 8), 255) }
+    sea r = mem_reservar(16)
+    __guardar64(r, codigo)
+    __guardar64(r + 8, salida)
+    retornar r
+}
 

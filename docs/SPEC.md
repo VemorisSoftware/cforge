@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.14.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.15.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -479,8 +479,10 @@ reubicables (ASLR): la `.so` desde la 6.14 (empieza en la dirección 0, su
 código es relativo a rip y los punteros de sus datos llevan
 `R_X86_64_RELATIVE`), la `.dll` desde la 6.9.1 (relativa a rip, con
 `.reloc`) y la `.dylib`. Con `CFORGE_BASE_SO=0x…` al compilar, la `.so` se
-arma como antes, en esa dirección fija. Sin `.dll` para
-Windows ARM64 ni `.dylib` para macOS x86-64 por ahora.
+arma como antes, en esa dirección fija. Desde la 6.15 también hay `.dll`
+para Windows ARM64 (`--target windows-arm64`) y `.dylib` para macOS Intel
+(`--target macos`); sin `--target`, la del equipo si es de ese sistema y, si
+no, Windows x64 y macOS ARM64.
 
 ### 8.3 Otros lenguajes ✅ (6.0.4)
 

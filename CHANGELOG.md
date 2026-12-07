@@ -2,6 +2,52 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.15.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+### Bibliotecas para Windows ARM64 y macOS Intel
+
+- `cforge build lib.cfv --lib -o lib.dll --target windows-arm64`: `.dll`
+  ARM64 (PE `ARM64`, reubicable, con la tabla de exportaciones). Usa la
+  misma envoltura AAPCS64 que la `.dylib` de Apple Silicon; la clave de
+  cada hilo es su TEB (`x18`).
+- `cforge build lib.cfv --lib -o libx.dylib --target macos`: `.dylib`
+  x86-64 (Mac Intel), relativa a rip y con la misma envoltura System V que
+  la `.so`; la clave de cada hilo es su `pthread_t` (`gs:[0]`).
+- Sin `--target`, `.dll` y `.dylib` salen para el equipo si es de ese
+  sistema (antes, siempre x64 y ARM64).
+- El compilador para Mac Intel y para Windows ARM64 ya existía (se publica
+  en cada versión y se prueba en un Mac Intel y en un Windows 11 ARM
+  reales). Ahora el CI también prueba sus bibliotecas:
+  - Mac Intel: desde C y Python, con el recolector en estrés, y los
+    16 hilos × 100 000 llamadas con TSan.
+  - Windows ARM64: desde Python (ctypes, también reubicada) y 16 hilos de
+    Python llamando a la vez (`tests/interop/hilos/hilos.py`).
+
+### `archivo_estado` y `ejecutar_capturar` en macOS
+
+- Con `stat` (`stat$INODE64` en Intel) y `fork` + `execve` de libSystem.
+  `tests/cfv/63_archivo_estado.cfv` corre también en macOS.
+
+### Instalador
+
+- `install.sh`: en una terminal de Apple Silicon emulada con Rosetta
+  (`uname -m` dice `x86_64`), instala el binario ARM64 nativo.
+- `install.ps1`: en Windows ARM64 con PowerShell emulada como x64, instala
+  el binario ARM64 (pregunta la arquitectura del sistema).
+- Los dos aceptan `CFORGE_ARCH` para elegirla a mano.
+- c-forge.org/instalar marca la descarga del equipo que visita (sistema y
+  arquitectura: `userAgentData` o, en un Mac sin eso, la GPU).
+
+### Pruebas
+
+- `tests/nativo/ejemplos.sh` detenía todos los `cforge-run-*` del equipo
+  (también los de otro cforge que corría al mismo tiempo, como Fuzz Lab);
+  ahora solo los que lanzó.
+- `tests/cfv/61_servidor_hilos.cfv` prueba otro puerto si el elegido al
+  azar está ocupado (falló una vez en `make release-check`).
+
 ## 6.14.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
