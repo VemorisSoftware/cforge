@@ -48,7 +48,7 @@ CA=$(cd "$(dirname "$C")" && pwd)/$(basename "$C")
 # Mensaje de cforge build: "✓ salida · N,N KB · tipo"; --bytes y --json.
 printf 'mostrar("Hola desde C-Forge")\n' > "$T/hola.cfv"
 "$C" build "$T/hola.cfv" --release -o "$T/hola" | tr -d '\r' | grep -Eq "^✓ .*hola · [0-9]+,[0-9] KB · nativo\$"
-"$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | tr -d '\r' | grep -Eq "^✓ $T/hola \([0-9]+ bytes\)\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | tr -d '\r' | grep -Eq "^✓ .*hola \([0-9]+ bytes\)\$"
 "$C" build "$T/hola.cfv" --release -o "$T/hola" --json | tr -d '\r' | grep -Eq '^\{"salida": ".*", "bytes": [0-9]+, "tipo": "nativo"\}$'
 "$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | tr -d '\r' | grep -q " · Windows x86-64\$"
 [ "$(uname -s)" != Linux ] || [ "$("$T/hola")" = "Hola desde C-Forge" ]
