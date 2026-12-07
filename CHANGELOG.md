@@ -2,6 +2,39 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.2 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- `cforge nuevo nombre`: alias en español de `cforge new` y `cforge init`
+  (crea el mismo proyecto).
+- `cforge build` muestra `✓ saludo · 33,0 KB · nativo` (con `--target`, la
+  plataforma: `Windows x86-64`, `macOS ARM64`…). `--bytes` da el formato
+  anterior `✓ saludo (33840 bytes)` y `--json`,
+  `{"salida", "bytes", "tipo"}`.
+- Ejecutables `--release` más chicos. Un programa ya no lleva:
+  - el formateo de números, listas y mapas si solo muestra textos
+    (`mostrar` de un texto usa `mostrar_texto`, y los errores del runtime
+    ya no pasan por `lanzar`);
+  - la cobertura, el repl ni el recolector con hilos si no los usa (se
+    llaman por puntero).
+- "Hola desde C-Forge" con `--release`, antes → después:
+  - Linux x86-64: 51 424 → 33 840 bytes (−34,2 %)
+  - Linux ARM64: 67 808 → 46 128 bytes (−32,0 %)
+  - Windows x86-64: 53 248 → 34 816 bytes (−34,6 %)
+  - Windows ARM64: 67 072 → 46 080 bytes (−31,3 %)
+  - macOS x86-64: 53 360 → 36 976 bytes (−30,7 %)
+  - macOS ARM64: 82 995 → 66 387 bytes (−20,0 %)
+  - Rendimiento sin cambios medibles en `benchmarks/` (diferencias dentro
+    del ruido).
+- `herramientas/videos/grabar.sh`: graba la terminal real (VHS o
+  asciinema) para los videos.
+- Extensión de VS Code: la publicación automática de la 6.11.1 se detuvo en
+  la prueba (no publicó nada): la prueba aceptaba los fragmentos antes de que
+  respondiera el servidor de lenguaje. Ahora espera la respuesta del servidor.
+- Pruebas: `cforge nuevo` = `cforge new`, formato del mensaje, `--bytes`,
+  `--json` y un límite de 34 816 bytes para "hola" en Linux x86-64.
+
 ## 6.11.1 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

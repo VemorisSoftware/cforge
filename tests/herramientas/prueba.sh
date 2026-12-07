@@ -42,5 +42,18 @@ if [ "$(uname -s)" = Linux ]; then
     printf 'importar "ej"\nmostrar(strlen("hola mundo"))\nmostrar(abs(0 - 42))\n' > "$T/uso.cfv"
     [ "$(cd "$T" && CFORGE_STDLIB="$OLDPWD/stdlib" "$OLDPWD/$C" uso.cfv | tr '\n' ' ')" = "10 42 " ]
 fi
+# cforge nuevo = cforge new = cforge init (mismo proyecto).
+CA=$(cd "$(dirname "$C")" && pwd)/$(basename "$C")
+(cd "$T" && mkdir a b && (cd a && "$CA" nuevo saludo >/dev/null) && (cd b && "$CA" new saludo >/dev/null) && diff -r a b)
+# Mensaje de cforge build: "✓ salida · N,N KB · tipo"; --bytes y --json.
+printf 'mostrar("Hola desde C-Forge")\n' > "$T/hola.cfv"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" | tr -d '\r' | grep -Eq "^✓ .*hola · [0-9]+,[0-9] KB · nativo\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | tr -d '\r' | grep -Eq "^✓ .*hola \([0-9]+ bytes\)\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" --json | tr -d '\r' | grep -Eq '^\{"salida": ".*", "bytes": [0-9]+, "tipo": "nativo"\}$'
+"$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | tr -d '\r' | grep -q " · Windows x86-64\$"
+[ "$(uname -s)" != Linux ] || [ "$("$T/hola")" = "Hola desde C-Forge" ]
+# Tamaño de "hola" con --release en Linux x86-64: hasta 34 KB (34 816 bytes).
+"$C" build "$T/hola.cfv" --release --target linux -o "$T/hola_linux" >/dev/null
+[ "$(wc -c < "$T/hola_linux")" -le 34816 ] || { echo "hola --release pesa $(wc -c < "$T/hola_linux") bytes (máximo 34816)"; exit 1; }
 rm -rf "$T"
 echo "  ✓ herramientas: cforge test --coverage (también si falla) y cforge doc (Markdown y HTML) y cforge bindgen"

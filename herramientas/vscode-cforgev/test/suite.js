@@ -31,7 +31,9 @@ async function run() {
     for (let i = 0; i < 60; i++) {
       const lista = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", doc.uri, posicion);
       etiquetas = (lista && lista.items ? lista.items : []).map(it => typeof it.label === "string" ? it.label : it.label.label);
-      if (etiquetas.includes("coincidir")) break;
+      // Los fragmentos (snippets) aparecen al instante; se espera a que
+      // responda el servidor de lenguaje (funciones de la biblioteca).
+      if (etiquetas.includes("crypto_cerrar") && etiquetas.includes("match")) break;
       await esperar(1000);
     }
     for (const esperado of ["coincidir", "match", "funcion", "texto", "crypto_cerrar"]) {
