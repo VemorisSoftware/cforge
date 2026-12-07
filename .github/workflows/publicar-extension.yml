@@ -1,0 +1,177 @@
+name: Publicar extensión de VS Code
+
+# Publica herramientas/vscode-cforgev en el Marketplace con cada release de
+# C-Forge (beta → versión preliminar, estable → versión normal), con la
+# misma versión que C-Forge. Sin tokens: Trusted Publishing (OIDC) con la
+# política del Marketplace para este repositorio, este archivo y el
+# environment "produccion".
+#
+# Los releases que crea "C-Forge Release" usan GITHUB_TOKEN y GitHub no
+# dispara "release: published" para ellos; por eso también corre al terminar
+# ese workflow (workflow_run). Si la versión ya está en el Marketplace, no
+# hace nada.
+
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ["C-Forge Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión de C-Forge ya publicada en GitHub (por ejemplo 6.11.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-extension
+  cancel-in-progress: false
+
+jobs:
+  preparar:
+    name: Versión y canal
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      publicar: ${{ steps.v.outputs.publicar }}
+    steps:
+      - name: Determinar versión y canal
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          TAG_RELEASE: ${{ github.event.release.tag_name }}
+          SHA_RUN: ${{ github.event.workflow_run.head_sha }}
+          VERSION_MANUAL: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$EVENTO" in
+            release)      V="${TAG_RELEASE#v}" ;;
+            workflow_dispatch) V="${VERSION_MANUAL#v}" ;;
+            workflow_run)
+              # Versión del Makefile en el commit que publicó el release.
+              V=$(gh api "repos/$GITHUB_REPOSITORY/contents/Makefile?ref=$SHA_RUN" --jq .content | base64 -d \
+                  | grep '^VERSION' | head -1 | sed 's/VERSION[[:space:]]*:=[[:space:]]*//') ;;
+          esac
+          echo "Versión: $V"
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::versión no válida para el Marketplace: '$V' (debe ser X.Y.Z)"; exit 1; }
+          if ! INFO=$(gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft 2>/dev/null); then
+            if [ "$EVENTO" = workflow_run ]; then
+              echo "El release v$V no existe (el workflow de release no publicó nada): no hay extensión que publicar."
+              echo "publicar=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            echo "::error::no existe el release v$V"; exit 1
+          fi
+          [ "$(echo "$INFO" | jq -r .isDraft)" = false ] || { echo "::error::v$V es un borrador"; exit 1; }
+          PRE=$(echo "$INFO" | jq -r .isPrerelease)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "publicar=true" >> "$GITHUB_OUTPUT"
+          echo "Canal: $([ "$PRE" = true ] && echo beta || echo estable)"
+
+  publicar:
+    name: Empaquetar, probar y publicar
+    needs: preparar
+    if: needs.preparar.outputs.publicar == 'true'
+    runs-on: ubuntu-latest
+    environment: produccion
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.preparar.outputs.version }}
+      PRERELEASE: ${{ needs.preparar.outputs.prerelease }}
+      EXT_ID: vemoris-group.cforgev-language
+    defaults:
+      run:
+        working-directory: herramientas/vscode-cforgev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.preparar.outputs.version }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: cforge de este release (para generar la gramática y probar)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cforge"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" -p "cforge-$VERSION-linux-x64.tar.gz" -D "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && grep " cforge-$VERSION-linux-x64.tar.gz\$" <(gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -O -) | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/cforge-$VERSION-linux-x64.tar.gz" -C "$RUNNER_TEMP/cforge"
+          CFORGE=$(find "$RUNNER_TEMP/cforge" -type f -name cforge -perm -u+x | head -1)
+          [ -n "$CFORGE" ] || { echo "::error::no se encontró cforge en el paquete"; exit 1; }
+          "$CFORGE" --version
+          "$CFORGE" --version | grep -q "C-Forge $VERSION " || { echo "::error::el cforge del release no es la versión $VERSION"; exit 1; }
+          echo "CFORGE=$CFORGE" >> "$GITHUB_ENV"
+
+      - name: Ya publicada?
+        id: existe
+        run: |
+          set -euo pipefail
+          npx --yes @vscode/vsce@4 show "$EXT_ID" --json > "$RUNNER_TEMP/marketplace.json"
+          if node -e 'const d=require(process.argv[1]); process.exit((d.versions||[]).some(v=>v.version===process.argv[2])?0:1)' "$RUNNER_TEMP/marketplace.json" "$VERSION"; then
+            echo "La versión $VERSION ya está en el Marketplace: no se publica de nuevo."
+            echo "ya=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ya=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Versión de la extensión = versión de C-Forge
+        if: steps.existe.outputs.ya == 'false'
+        run: |
+          npm ci --no-audit --no-fund
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          node -p "require('./package.json').version"
+
+      - name: Gramática desde el compilador (cforge vocabulario)
+        if: steps.existe.outputs.ya == 'false'
+        run: node scripts/generar-gramatica.js "$CFORGE"
+
+      - name: Empaquetar (vsce package)
+        if: steps.existe.outputs.ya == 'false'
+        run: |
+          set -euo pipefail
+          PRE=""; [ "$PRERELEASE" = true ] && PRE="--pre-release"
+          npx vsce package $PRE -o "$RUNNER_TEMP/c-forge-$VERSION.vsix"
+          ls -la "$RUNNER_TEMP/c-forge-$VERSION.vsix"
+
+      - name: Probar que la extensión carga (VS Code real)
+        if: steps.existe.outputs.ya == 'false'
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/vsix" && mkdir -p "$RUNNER_TEMP/vsix"
+          unzip -q "$RUNNER_TEMP/c-forge-$VERSION.vsix" -d "$RUNNER_TEMP/vsix"
+          xvfb-run -a node test/ejecutar.js "$RUNNER_TEMP/vsix/extension"
+
+      - name: Publicar en el Marketplace (Trusted Publishing, sin token)
+        if: steps.existe.outputs.ya == 'false'
+        run: |
+          set -euo pipefail
+          PRE=""; [ "$PRERELEASE" = true ] && PRE="--pre-release"
+          # Se sube el .vsix ya probado, entero: o queda publicado o falla.
+          npx vsce publish --oidc $PRE --packagePath "$RUNNER_TEMP/c-forge-$VERSION.vsix"
+
+      - name: Comprobar en el Marketplace
+        if: steps.existe.outputs.ya == 'false'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if npx vsce show "$EXT_ID" --json > "$RUNNER_TEMP/m.json" 2>/dev/null \
+               && node -e 'const d=require(process.argv[1]); process.exit((d.versions||[]).some(v=>v.version===process.argv[2])?0:1)' "$RUNNER_TEMP/m.json" "$VERSION"; then
+              echo "✓ $EXT_ID $VERSION publicada ($([ "$PRERELEASE" = true ] && echo preliminar || echo estable))"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::el Marketplace aceptó la subida pero la versión $VERSION no aparece después de 10 minutos"
+          exit 1

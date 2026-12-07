@@ -2,6 +2,23 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.1 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- `cforge vocabulario` (o `vocabulary`): palabras clave en español e
+  inglés, tipos, funciones del runtime y funciones de cada módulo de la
+  biblioteca estándar, en JSON. El compilador usa las mismas tablas para
+  traducir el inglés y leer los tipos, y `cforge lsp` las usa para
+  autocompletar (antes solo ofrecía palabras clave en español).
+- Extensión de VS Code: la gramática de colores se genera con
+  `cforge vocabulario`, así que lo nuevo del lenguaje aparece sin editarla a
+  mano. La CI falla si la gramática guardada no coincide con el compilador.
+- La extensión se publica sola en el Marketplace con cada release (beta →
+  versión preliminar, estable → versión normal), con la misma versión que
+  C-Forge y sin tokens (Trusted Publishing). Antes de publicar se empaqueta
+  y se prueba en un VS Code real; si algo falla, no se publica.
+
 ## 6.11.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

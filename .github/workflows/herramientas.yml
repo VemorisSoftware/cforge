@@ -48,11 +48,21 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends liblua5.4-0 libluajit-5.1-2
       - name: Java, C#, C++, Rust, Go, Zig, Lua y WebAssembly dentro de C-Forge
         run: sh tests/interop/prueba.sh ./cforge
+      - name: Gramática de la extensión al día con el compilador
+        working-directory: herramientas/vscode-cforgev
+        run: |
+          node scripts/generar-gramatica.js ../../cforge
+          git diff --exit-code syntaxes/cforgev.tmLanguage.json || { echo "::error::la gramática no coincide con cforge vocabulario: corre 'npm run gramatica -- ./cforge' y súbela"; exit 1; }
       - name: Empaquetar la extensión (.vsix)
         working-directory: herramientas/vscode-cforgev
         run: |
           npm ci --no-audit --no-fund
-          npx --yes @vscode/vsce package -o ../../cforge-vscode.vsix
+          npx vsce package -o ../../cforge-vscode.vsix
+      - name: La extensión carga en VS Code (con el servidor de lenguaje)
+        working-directory: herramientas/vscode-cforgev
+        run: |
+          rm -rf /tmp/vsix && mkdir -p /tmp/vsix && unzip -q ../../cforge-vscode.vsix -d /tmp/vsix
+          CFORGE="$GITHUB_WORKSPACE/cforge" CFORGE_STDLIB="$GITHUB_WORKSPACE/stdlib" xvfb-run -a node test/ejecutar.js /tmp/vsix/extension
       - uses: actions/upload-artifact@v4
         with:
           name: cforge-vscode-vsix
