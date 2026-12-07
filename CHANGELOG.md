@@ -2,6 +2,28 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.14.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+### `.so` reubicable (PIE, ASLR)
+
+- La `.so` de `cforge build --lib` se armaba en una dirección fija
+  (0x20000000 + 16 MiB según el nombre): si esa zona ya estaba ocupada en
+  el proceso, la biblioteca no podía cargarse ("no pudo cargarse en su
+  dirección"); pasaba a veces en el CI. Ahora es reubicable, como la `.dll`:
+  - empieza en la dirección 0 (el cargador la pone donde quiera: ASLR);
+  - el código es relativo a rip;
+  - cada puntero absoluto de los datos lleva una reubicación
+    `R_X86_64_RELATIVE` (879 en la biblioteca de prueba `mate`);
+  - sin `TEXTREL`: el código no se modifica al cargarla.
+- `CFORGE_BASE_SO=dirección` al compilar sigue armando la `.so` como antes,
+  en esa dirección fija.
+- Prueba nueva: dos procesos cargan la misma `.so` en direcciones distintas
+  (`sumar()` en `0x7f49dc2937f0` y en `0x7f8d7ec937f0`).
+- Rendimiento igual que con la dirección fija (1 hilo × 300 000
+  iteraciones de `tests/interop/hilos`: 0,31–0,43 s fija, 0,32–0,34 s PIE).
+
 ## 6.13.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

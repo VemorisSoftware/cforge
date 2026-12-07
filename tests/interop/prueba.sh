@@ -218,6 +218,14 @@ F
         printf '42 5.0 Hola Python desde C-Forge (1) True 6765\n0 división por cero\n' > py.esperado
         python3 prueba.py | diff -u py.esperado -
         python3 comprobar.py libmate.so | grep -q '^OK$'
+        # Reubicable (PIE, 6.14): empieza en 0, trae R_X86_64_RELATIVE y
+        # cada proceso la carga en otra dirección (ASLR).
+        readelf -lW libmate.so | awk '$1 == "LOAD" {print $3; exit}' | grep -q '^0x0*$'
+        readelf -rW --use-dynamic libmate.so | grep -q R_X86_64_RELATIVE
+        ! readelf -dW libmate.so | grep -q TEXTREL
+        a1=$(python3 aslr.py ./libmate.so); a2=$(python3 aslr.py ./libmate.so)
+        if [ "$(cat /proc/sys/kernel/randomize_va_space 2>/dev/null)" != 0 ]; then [ "$a1" != "$a2" ]; fi
+        echo "  ✓ .so reubicable: sumar() en $a1 y en $a2 (dos procesos)"
         # Código relativo a rip (el de la .dll) en una .so cargada por
         # encima de 4 GiB: ninguna dirección absoluta de 32 bits.
         mkdir -p pic
