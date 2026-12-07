@@ -2,6 +2,20 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.4 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- `crypto_cerrar(texto, clave)`: el aviso que detecta el orden anterior
+  (clave cruda de `crypto_clave()` como primer argumento) no reconocía
+  alrededor de 4 de cada 1000 claves (las que no tenían bytes de control).
+  Ahora también revisa que el texto no sea UTF-8 válido: 0 de 20 000 claves
+  sin reconocer, y un texto normal de 32 bytes con tildes sigue sin
+  confundirse con una clave.
+- Eso hacía que `tests/cfv/62_crypto_orden.cfv` fallara a veces (falló una
+  vez en el CI de `main` con la 6.11.3). La prueba ahora revisa 2000 claves
+  y un texto con tildes.
+
 ## 6.11.3 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

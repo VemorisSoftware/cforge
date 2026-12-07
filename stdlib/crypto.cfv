@@ -45,11 +45,29 @@ funcion crypto_clave_de(clave: texto): texto {
 }
 // Clave de crypto_clave(): 32 bytes que no son texto legible (casi seguro
 // tiene bytes de control o UTF-8 inválido).
+// Una clave de crypto_clave() son 32 bytes al azar: casi siempre traen
+// bytes de control o no forman UTF-8 válido. Un texto normal de 32 bytes no.
 funcion crypto_parece_clave_cruda(t: texto): booleano {
     si (longitud(t) != 32) { retornar falso }
-    para i en rango(0, 32) {
+    sea i = 0
+    mientras (i < 32) {
         sea b = byte_en(t, i)
-        si (b < 32 o b == 127 o b >= 248) { retornar verdadero }
+        si (b < 32 o b == 127) { retornar verdadero }
+        si (b < 128) {
+            i = i + 1
+        } sino {
+            // Secuencia UTF-8: 110xxxxx, 1110xxxx o 11110xxx seguido de 10xxxxxx.
+            sea n = 0
+            si (b >= 194 y b <= 223) { n = 1 }
+            si (b >= 224 y b <= 239) { n = 2 }
+            si (b >= 240 y b <= 244) { n = 3 }
+            si (n == 0 o i + n > 31) { retornar verdadero }
+            para k en rango(1, n + 1) {
+                sea c = byte_en(t, i + k)
+                si (c < 128 o c > 191) { retornar verdadero }
+            }
+            i = i + n + 1
+        }
     }
     retornar falso
 }
