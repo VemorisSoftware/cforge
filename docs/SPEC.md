@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.13.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.14.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -474,10 +474,12 @@ la vez y fuera de ella no frenan al recolector. Un error devuelve 0 y su
 texto queda en `mate_error()` del mismo hilo. Los textos devueltos valen
 hasta la siguiente llamada de ese hilo. Las variables de nivel superior son
 compartidas entre hilos (como en un programa con `hilo()`). Se admiten
-llamadas anidadas (C → biblioteca → C → biblioteca). La `.so` se carga en una dirección fija (por nombre, o
-`CFORGE_BASE_SO=0x…` al compilar). La `.dll` (desde la 6.9.1) y la
-`.dylib` son reubicables: Windows puede cargar la `.dll` en cualquier
-dirección (ASLR; su código es relativo a rip y trae `.reloc`). Sin `.dll` para
+llamadas anidadas (C → biblioteca → C → biblioteca). Las tres son
+reubicables (ASLR): la `.so` desde la 6.14 (empieza en la dirección 0, su
+código es relativo a rip y los punteros de sus datos llevan
+`R_X86_64_RELATIVE`), la `.dll` desde la 6.9.1 (relativa a rip, con
+`.reloc`) y la `.dylib`. Con `CFORGE_BASE_SO=0x…` al compilar, la `.so` se
+arma como antes, en esa dirección fija. Sin `.dll` para
 Windows ARM64 ni `.dylib` para macOS x86-64 por ahora.
 
 ### 8.3 Otros lenguajes ✅ (6.0.4)

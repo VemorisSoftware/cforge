@@ -172,8 +172,8 @@ funcion tipo_compartida(c) {
 
 funcion es_biblioteca_compartida(c) { retornar tipo_compartida(c) != 0 }
 
-// Dirección de carga de la .so (el código usa direcciones absolutas de 32
-// bits): 0x20000000 + 16 MiB · (hash del nombre % 64), salvo CFORGE_BASE_SO.
+// Dirección preferida de una .dll o .dylib: 0x20000000 + 16 MiB · (hash del
+// nombre % 64), salvo CFORGE_BASE_SO.
 funcion base_biblioteca(nombre) {
     sea h = 5381
     sea i = 0
@@ -184,11 +184,39 @@ funcion base_biblioteca(nombre) {
     retornar 536870912 + (h % 64) * 16777216
 }
 
-// ── .so: ET_DYN cargada en su dirección preferida ────────────────────────
-// glibc mapea un ET_DYN en la dirección de sus segmentos si está libre; la
-// primera llamada comprueba que así fue (si no, la biblioteca avisa y
-// termina). Exporta los símbolos de #[Exportar] con una tabla hash SysV y
-// enlaza dlopen/dlsym de libc como los ejecutables con extern.
+// Desplazamientos (en los datos) de los punteros absolutos: los que
+// aplicar_arreglos completa con una dirección.
+funcion punteros_de_datos(c) {
+    sea r = vec_nuevo()
+    sea lista = __cargar64(c + 80)
+    sea i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(r, vec_obtener(lista, i))
+        i = i + 1
+    }
+    lista = __cargar64(c + 176)
+    i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(r, __cargar64(vec_obtener(lista, i)))
+        i = i + 1
+    }
+    lista = __cargar64(c + 112)
+    i = 0
+    mientras (i < vec_largo(lista)) {
+        vec_agregar(r, __cargar64(vec_obtener(lista, i)))
+        i = i + 1
+    }
+    retornar r
+}
+
+// ── .so: ET_DYN reubicable (o, con CFORGE_BASE_SO, en una dirección fija) ─
+// Desde la 6.14 la .so es reubicable: empieza en la dirección 0, el código
+// es relativo a rip y los punteros absolutos de los datos llevan
+// R_X86_64_RELATIVE; el cargador la pone donde quiera (ASLR). Con
+// CFORGE_BASE_SO=dirección se arma como antes, en esa dirección fija: glibc
+// la mapea ahí si está libre y la primera llamada lo comprueba. Exporta los
+// símbolos de #[Exportar] con una tabla hash SysV y enlaza dlopen/dlsym de
+// libc como los ejecutables con extern.
 funcion empaquetar_so(c) {
     casillas_dl(c)
     sea simbolos = __cargar64(c + 320)
@@ -266,6 +294,19 @@ funcion empaquetar_so(c) {
         bytes_le(datos, 0, 8)
         i = i + 1
     }
+    // Reubicable (PIE): R_X86_64_RELATIVE por cada puntero absoluto de los
+    // datos (los mismos que la .reloc de la .dll); el sumando se completa
+    // después de aplicar_arreglos, con el valor ya escrito.
+    sea relativas = vec_nuevo()
+    si (x64_pic(c)) { relativas = punteros_de_datos(c) }
+    sea rel0 = str_largo(datos)
+    i = 0
+    mientras (i < vec_largo(relativas)) {
+        bytes_le(datos, dir + vec_obtener(relativas, i), 8)
+        bytes_le(datos, 8, 8)                                  // R_X86_64_RELATIVE
+        bytes_le(datos, 0, 8)
+        i = i + 1
+    }
     sea relasz = str_largo(datos) - rela
     sea dinamica = str_largo(datos)
     bytes_le(datos, 1, 8)   bytes_le(datos, libc, 8)           // DT_NEEDED
@@ -284,6 +325,18 @@ funcion empaquetar_so(c) {
     sea fin_datos = inicio_datos + str_largo(datos)
     sea inicio_globales = alinear(fin_datos, 16)
     aplicar_arreglos(c, base + cabecera, base + inicio_datos, base + inicio_globales, vec_nuevo())
+    i = 0
+    mientras (i < vec_largo(relativas)) {
+        sea campo = vec_obtener(relativas, i)
+        sea v = 0
+        sea k = 7
+        mientras (k >= 0) {
+            v = v * 256 + str_byte(datos, campo + k)
+            k = k - 1
+        }
+        parchear64(datos, rel0 + i * 24 + 16, v)
+        i = i + 1
+    }
     sea memoria = inicio_globales + pila_biblioteca(c) + 8388608
     sea elf = str_nuevo(fin_datos + 16)
     bytes_le(elf, 1179403647, 4)
