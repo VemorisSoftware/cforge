@@ -29,6 +29,9 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
     del ruido).
 - `herramientas/videos/grabar.sh`: graba la terminal real (VHS o
   asciinema) para los videos.
+- Extensión de VS Code: la publicación automática de la 6.11.1 se detuvo en
+  la prueba (no publicó nada): la prueba aceptaba los fragmentos antes de que
+  respondiera el servidor de lenguaje. Ahora espera la respuesta del servidor.
 - Pruebas: `cforge nuevo` = `cforge new`, formato del mensaje, `--bytes`,
   `--json` y un límite de 34 816 bytes para "hola" en Linux x86-64.
 
