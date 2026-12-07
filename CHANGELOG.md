@@ -2,6 +2,26 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.3 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- `archivo_estado(ruta)`: devuelve `{modo, uid, gid, tamano, modificado,
+  tipo}` (`tipo`: `"archivo"`, `"carpeta"`, `"enlace"` u `"otro"`) o `nulo`
+  si la ruta no existe. Sigue enlaces, como `stat`.
+- `ejecutar_capturar(programa, argumentos)`: ejecuta un programa sin pasar
+  por una shell (busca en `PATH` si el nombre no tiene `/`) y devuelve
+  `{codigo, salida}` con la salida estándar y de errores juntas. Si el
+  programa no se encuentra, lanza un error.
+- Las dos están en Linux x86-64 y ARM64. En macOS y Windows todavía no:
+  `archivo_estado` devuelve `nulo` y `ejecutar_capturar` lanza un error.
+- Prueba nueva `tests/cfv/63_archivo_estado.cfv` (también con el recolector
+  en modo estrés).
+- Extensión de VS Code: la 6.11.2 se publicó sola como preliminar, pero el
+  paso que comprueba el Marketplace la marcó como fallida porque
+  `vsce show` no lista las versiones preliminares. Ahora la comprobación usa
+  la API pública del Marketplace con todas las versiones.
+
 ## 6.11.2 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

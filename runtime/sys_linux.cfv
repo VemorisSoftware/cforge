@@ -83,6 +83,68 @@ funcion sys_esperar(pid) {
     retornar 128 + __y_bits(s, 127)
 }
 
+// Estado de un archivo (stat, sigue enlaces): bloque [modo][uid][gid]
+// [tamaño][modificado en s], o 0 si no existe.
+funcion sys_estado_archivo(ruta) {
+    sea st = mem_reservar(144)
+    si (__syscall(4, str_c(ruta), st) != 0) {
+        mem_liberar(st)
+        retornar 0
+    }
+    sea r = mem_reservar(40)
+    __guardar64(r, __y_bits(__cargar64(st + 24), 4294967295))
+    __guardar64(r + 8, __y_bits(__cargar64(st + 28), 4294967295))
+    __guardar64(r + 16, __y_bits(__cargar64(st + 32), 4294967295))
+    __guardar64(r + 24, __cargar64(st + 48))
+    __guardar64(r + 32, __cargar64(st + 88))
+    mem_liberar(st)
+    retornar r
+}
+
+// Ejecuta un programa (ruta) con argumentos y junta su salida (stdout y
+// stderr): bloque [código][texto], o 0 si no se pudo crear el proceso.
+funcion sys_ejecutar_capturando(ruta, argumentos) {
+    sea n = vec_largo(argumentos)
+    sea argv = mem_reservar((n + 2) * 8)
+    __guardar64(argv, str_c(ruta))
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(argv + 8 + i * 8, str_c(vec_obtener(argumentos, i)))
+        i = i + 1
+    }
+    __guardar64(argv + 8 + n * 8, 0)
+    sea envp = __cargar64(__globales() + 504) + 8 * (sys_argc() + 2)
+    sea tubo = mem_reservar(8)
+    si (__syscall(293, tubo, 524288) != 0) { retornar 0 }       // pipe2(O_CLOEXEC)
+    sea lee = __y_bits(__cargar64(tubo), 4294967295)
+    sea escribe = __desplazar_der(__cargar64(tubo), 32)
+    sea ruta_c = str_c(ruta)
+    sea pid = sys_bifurcar()
+    si (pid < 0) { retornar 0 }
+    si (pid == 0) {
+        __syscall(33, escribe, 1)                              // dup2: sin O_CLOEXEC
+        __syscall(33, escribe, 2)
+        sys_ejecutar(ruta_c, argv, envp)
+        sys_salir(127)
+    }
+    __syscall(3, escribe)
+    sea salida = str_nuevo(4096)
+    sea buf = mem_reservar(65536)
+    sea seguir = 1
+    mientras (seguir) {
+        sea k = __syscall(0, lee, buf, 65536)
+        si (k != 0 - 4) {                                      // EINTR: reintentar
+            si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+        }
+    }
+    mem_liberar(buf)
+    __syscall(3, lee)
+    sea r = mem_reservar(16)
+    __guardar64(r, sys_esperar(pid))
+    __guardar64(r + 8, salida)
+    retornar r
+}
+
 // Destino de un enlace simbólico (p. ej. /proc/self/exe), o 0.
 funcion sys_leer_enlace(ruta_c) {
     sea buf = mem_reservar(4096)

@@ -118,8 +118,12 @@ jobs:
         id: existe
         run: |
           set -euo pipefail
-          npx --yes @vscode/vsce@4 show "$EXT_ID" --json > "$RUNNER_TEMP/marketplace.json"
-          if node -e 'const d=require(process.argv[1]); process.exit((d.versions||[]).some(v=>v.version===process.argv[2])?0:1)' "$RUNNER_TEMP/marketplace.json" "$VERSION"; then
+          set +e
+          node scripts/version-publicada.js "$EXT_ID" "$VERSION"
+          r=$?
+          set -e
+          [ "$r" = 2 ] && exit 1
+          if [ "$r" = 0 ]; then
             echo "La versión $VERSION ya está en el Marketplace: no se publica de nuevo."
             echo "ya=true" >> "$GITHUB_OUTPUT"
           else
@@ -166,8 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 30); do
-            if npx vsce show "$EXT_ID" --json > "$RUNNER_TEMP/m.json" 2>/dev/null \
-               && node -e 'const d=require(process.argv[1]); process.exit((d.versions||[]).some(v=>v.version===process.argv[2])?0:1)' "$RUNNER_TEMP/m.json" "$VERSION"; then
+            if node scripts/version-publicada.js "$EXT_ID" "$VERSION"; then
               echo "✓ $EXT_ID $VERSION publicada ($([ "$PRERELEASE" = true ] && echo preliminar || echo estable))"
               exit 0
             fi

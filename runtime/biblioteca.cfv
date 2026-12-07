@@ -1429,6 +1429,71 @@ funcion leer(mensaje) {
     retornar dyn_texto(r)
 }
 
+// Estado de un archivo (sigue enlaces): {"modo", "uid", "gid", "tamano",
+// "modificado", "tipo"} o nulo si no existe. "modo" son los permisos (0o640
+// es 416); "tipo" es "archivo", "carpeta", "enlace" u "otro". Linux.
+funcion archivo_estado(ruta) {
+    sea b = sys_estado_archivo(dyn_texto_de(ruta, "archivo_estado"))
+    si (b == 0) { retornar 0 }
+    sea m = map_nuevo()
+    sea modo = __cargar64(b)
+    map_fijar(m, "modo", dyn_entero(__y_bits(modo, 4095)))
+    map_fijar(m, "uid", dyn_entero(__cargar64(b + 8)))
+    map_fijar(m, "gid", dyn_entero(__cargar64(b + 16)))
+    map_fijar(m, "tamano", dyn_entero(__cargar64(b + 24)))
+    map_fijar(m, "modificado", dyn_entero(__cargar64(b + 32)))
+    sea t = __y_bits(modo, 61440)
+    sea tipo = "otro"
+    si (t == 32768) { tipo = "archivo" }
+    si (t == 16384) { tipo = "carpeta" }
+    si (t == 40960) { tipo = "enlace" }
+    map_fijar(m, "tipo", dyn_texto(tipo))
+    retornar dyn_caja(3, m)
+}
+
+// Ejecuta un programa sin shell (ruta, o nombre buscado en el PATH) con sus
+// argumentos (lista de textos) y devuelve {"codigo", "salida"} (stdout y
+// stderr juntos). No interpreta nada: los argumentos llegan tal cual. Linux.
+funcion ejecutar_capturar(programa, argumentos) {
+    sea p = dyn_texto_de(programa, "ejecutar_capturar")
+    sea ruta = p
+    si (str_buscar(p, "/", 0) < 0) {
+        ruta = 0
+        sea camino = sys_variable_entorno("PATH")
+        si (camino == 0) { camino = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
+        sea inicio = 0
+        sea i = 0
+        mientras (ruta == 0 y i <= str_largo(camino)) {
+            si (i == str_largo(camino) o str_byte(camino, i) == 58) {
+                si (i > inicio) {
+                    sea candidato = str_concatenar(str_rebanar(camino, inicio, i), "/")
+                    str_agregar(candidato, p)
+                    si (sys_estado_archivo(candidato) != 0) { ruta = candidato }
+                }
+                inicio = i + 1
+            }
+            i = i + 1
+        }
+        si (ruta == 0) { dyn_error(str_concatenar("ejecutar_capturar: no se encontró ", p)) }
+    }
+    sea args = vec_nuevo()
+    si (argumentos != 0) {
+        si (dyn_tipo(argumentos) != 2) { dyn_error("ejecutar_capturar: los argumentos van en una lista de textos") }
+        sea l = dyn_dato(argumentos)
+        sea k = 0
+        mientras (k < vec_largo(l)) {
+            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), "ejecutar_capturar"))
+            k = k + 1
+        }
+    }
+    sea r = sys_ejecutar_capturando(ruta, args)
+    si (r == 0) { dyn_error("ejecutar_capturar: no disponible en esta plataforma o no se pudo crear el proceso") }
+    sea m = map_nuevo()
+    map_fijar(m, "codigo", dyn_entero(__cargar64(r)))
+    map_fijar(m, "salida", dyn_texto(__cargar64(r + 8)))
+    retornar dyn_caja(3, m)
+}
+
 funcion cobertura_iniciar(ruta) { retornar cobertura_iniciar_ruta(dyn_a_str(ruta)) }
 
 funcion salir(codigo) {
