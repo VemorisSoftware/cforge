@@ -6,7 +6,7 @@
 
 C-Forge es un lenguaje de programación creado por Vemoris Group. Su objetivo es ofrecer una sintaxis clara, ejecución nativa y una biblioteca estándar escrita en el propio lenguaje.
 
-> **C-Forge 6.10.1** — Lenguaje **100 % autoalojado** (compilador, runtime y biblioteca estándar escritos en C-Forge, sin C ni C++), verificado en cada cambio con **fuzzing y pruebas ofensivas** (entradas hostiles, bombas de compresión, ataques a HTTP/WebSocket y al gestor de paquetes) y **listo para producción**: el gate reproducible `make release-check` pasa en macOS (ARM64 e Intel), Linux (x64 y ARM64) y Windows x64. La criptografía está probada contra vectores oficiales, pero aún no tiene una auditoría externa independiente.
+> **C-Forge 6.11.5** — Lenguaje **100 % autoalojado** (compilador, runtime y biblioteca estándar escritos en C-Forge, sin C ni C++), verificado en cada cambio con **fuzzing y pruebas ofensivas** (entradas hostiles, bombas de compresión, ataques a HTTP/WebSocket y al gestor de paquetes) y **listo para producción**: el gate reproducible `make release-check` pasa en macOS (ARM64 e Intel), Linux (x64 y ARM64) y Windows x64. La criptografía está probada contra vectores oficiales, pero aún no tiene una auditoría externa independiente.
 
 ---
 
@@ -29,7 +29,7 @@ y Windows x64. Todos los compila C-Forge mismo: no hay C++ en el proyecto.
 Opciones:
 
 ```sh
-curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.10.1 sh   # versión fija
+curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.11.5 sh   # versión fija
 curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # sin sudo
 ```
 
@@ -39,13 +39,13 @@ curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # si
 ### Linux x64 (.deb)
 
 ```sh
-wget https://github.com/VemorisSoftware/cforge/releases/download/v6.10.1/cforge_6.10.1_amd64.deb
-sudo dpkg -i cforge_6.10.1_amd64.deb
+wget https://github.com/VemorisSoftware/cforge/releases/download/v6.11.5/cforge_6.11.5_amd64.deb
+sudo dpkg -i cforge_6.11.5_amd64.deb
 ```
 
 ### Windows x64
 
-1. Descarga `cforge-6.10.1-windows-x64.zip` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
+1. Descarga `cforge-6.11.5-windows-x64.zip` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
 2. Extrae el ZIP en una carpeta fija, por ejemplo `C:\cforge`.
 3. Añade esa carpeta al `PATH`. La `stdlib` incluida junto a `cforge.exe` se detecta sola.
 4. Abre una nueva terminal y ejecuta `cforge --version`.
@@ -65,7 +65,7 @@ Con `.deb`: `sudo dpkg -r cforge`.
 
 ```sh
 cforge --version
-# → C-Forge 6.10.1
+# → C-Forge 6.11.5
 
 cforge --help
 # → muestra todos los comandos disponibles
@@ -150,7 +150,7 @@ s.decir()                     // Hola desde C-Forge
 
 ## Extensión de Visual Studio Code
 
-1. Descarga `c-forge-6.10.1.vsix` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.10.1).
+1. Descarga `c-forge-6.11.5.vsix` desde [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.11.5).
 2. En VS Code: **Extensions** (⇧⌘X) → **···** → **Install from VSIX…** → selecciona el archivo.
 3. Los archivos `.cfv` tendrán resaltado de sintaxis, snippets y diagnósticos automáticos al guardar.
 
@@ -286,7 +286,7 @@ por byte a los compilados en cada sistema: `make windows-cruzado`,
 
 ---
 
-## Plataformas verificadas en 6.10.1
+## Plataformas verificadas en 6.11.5
 
 | Plataforma | Build CI | Tests | Distribuible |
 |-----------|----------|-------|-------------|

@@ -251,13 +251,24 @@ instalar() {
   $SUDO mkdir -p "$BIN_DIR" "$LIB_DIR"
   $SUDO rm -rf "$LIB_DIR/stdlib"
   $SUDO cp -R "$ORIGEN/stdlib" "$LIB_DIR/stdlib"
-  $SUDO cp "$ORIGEN/cforge" "$BIN_DIR/cforge"
-  $SUDO chmod 755 "$BIN_DIR/cforge"
-  $SUDO ln -sf cforge "$BIN_DIR/c-forge"
+  # Nunca se escribe encima del binario anterior: macOS guarda la firma del
+  # archivo ya ejecutado y mata el nuevo ("Killed: 9"). Se copia a un
+  # archivo temporal en la misma carpeta y se reemplaza con mv (un archivo
+  # nuevo; el cambio de nombre es atómico).
+  NUEVO="$BIN_DIR/.cforge.nuevo.$$"
+  $SUDO rm -f "$NUEVO"
+  $SUDO cp "$ORIGEN/cforge" "$NUEVO"
+  $SUDO chmod 755 "$NUEVO"
   if [ "$OS" = "Darwin" ]; then
     # Quita la cuarentena de Gatekeeper del binario descargado.
-    $SUDO xattr -d com.apple.quarantine "$BIN_DIR/cforge" 2>/dev/null || true
+    $SUDO xattr -d com.apple.quarantine "$NUEVO" 2>/dev/null || true
+    # Firma válida (al menos ad-hoc): si no la tiene, se firma ad-hoc.
+    if tiene codesign && ! codesign -v "$NUEVO" 2>/dev/null; then
+      $SUDO codesign --force --sign - "$NUEVO" || { $SUDO rm -f "$NUEVO"; return 1; }
+    fi
   fi
+  $SUDO mv -f "$NUEVO" "$BIN_DIR/cforge"
+  $SUDO ln -sf cforge "$BIN_DIR/c-forge"
 }
 paso "Instalando en ${BIN_DIR}" "Instalado en ${BIN_DIR}" instalar || fail "no se pudo instalar en ${BIN_DIR}"
 paso "Probando el compilador" "El compilador arranca" "$BIN_DIR/cforge" --version \
