@@ -25,11 +25,16 @@ jobs:
           pip install --quiet playwright
           python3 -m playwright install --with-deps chromium
           python3 tests/navegador/prueba.py ./cforge
+          python3 tests/js/navegador.py ./cforge
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: Paquetes npm desde C-Forge (WebAssembly + Node.js)
         run: sh tests/npm/prueba.sh ./cforge
+      - name: C-Forge desde JavaScript y TypeScript (--wasm, --npm)
+        run: |
+          npm install -g --silent typescript@5
+          sh tests/js/prueba.sh ./cforge
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -68,3 +73,25 @@ jobs:
           name: cforge-vscode-vsix
           path: cforge-vscode.vsix
 
+  wasm-js-rust:
+    name: Benchmark C-Forge wasm vs JavaScript vs Rust wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cforge desde la semilla (sin C++)
+        run: make cforge-desde-semilla
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rust con wasm32-unknown-unknown
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustc --version
+      - name: Compilar y medir
+        run: |
+          cd benchmarks/wasm_js
+          mkdir -p /tmp/cf
+          ../../cforge build funciones.cfv --wasm --release -o /tmp/cf/funciones
+          rustc --target wasm32-unknown-unknown -C opt-level=3 --crate-type=cdylib funciones.rs -o /tmp/funciones_rs.wasm
+          ls -la /tmp/cf/funciones.wasm /tmp/funciones_rs.wasm
+          node medir.mjs /tmp/cf/funciones.mjs /tmp/funciones_rs.wasm | tee -a "$GITHUB_STEP_SUMMARY"

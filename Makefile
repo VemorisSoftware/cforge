@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.15.0
+VERSION  := 6.16.0
 # Canal: estable o beta. En beta, el sitio y los instaladores siguen en
 # VERSION_ESTABLE y el release sale como versión preliminar.
 CANAL    := beta
@@ -22,11 +22,11 @@ ARCH     := $(shell uname -m)
 # ── Fuentes ────────────────────────────────────────────────────────────────────
 RUNTIME_NATIVO := runtime/sys_linux.cfv runtime/mem.cfv runtime/str.cfv \
 	runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
-RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv
+RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
 FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
-EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv
+EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
@@ -318,8 +318,9 @@ tipos-check: build
 	echo "  ✓ tipos: 36 errores detectados antes de ejecutar y un programa válido"
 
 ## WebAssembly (--target wasm): la suite del lenguaje en Node.js (menos
-## extern C), extern "js" y llamadas desde JavaScript, y el .wasm publicado de
-## la forja de c-forge.org igual al que sale de su fuente.
+## extern C), extern "js" y llamadas desde JavaScript, el .wasm publicado de
+## la forja de c-forge.org igual al que sale de su fuente, y #[Exportar] con
+## tipos desde JavaScript y TypeScript (--wasm, --npm: tests/js).
 wasm-check: build
 	@if ! command -v node >/dev/null 2>&1; then echo "  - wasm: sin Node.js, se omite"; exit 0; fi; \
 	set -e; dir=$$(mktemp -d /tmp/cforge-wasm.XXXXXX); n=0; \
@@ -344,7 +345,8 @@ wasm-check: build
 	CFORGE_STDLIB=./stdlib ./$(TARGET) build ejemplos/web/cubo3d/cubo3d.cfv --target wasm --release -o $$dir/cubo3d >/dev/null; \
 	node tests/wasm/validar.mjs $$dir/particulas.wasm $$dir/cubo3d.wasm $$dir/forja.wasm; \
 	rm -rf $$dir; \
-	echo "  ✓ wasm: $$n suites del lenguaje + gráficos y juego en Node.js (módulos validados), interop con JavaScript y la forja del sitio"
+	echo "  ✓ wasm: $$n suites del lenguaje + gráficos y juego en Node.js (módulos validados), interop con JavaScript y la forja del sitio"; \
+	sh tests/js/prueba.sh ./$(TARGET)
 
 ## --release: "hola" < 60 KB, la suite completa sin el código muerto y el
 ## benchmark de enteros (holgura para máquinas lentas del CI).

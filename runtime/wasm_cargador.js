@@ -3,6 +3,7 @@
 //   import { iniciar } from "./app.mjs";
 //   const cf = await iniciar({ js: { mi_funcion: (x) => x * 2 } });
 //   cf.llamar("nombre_de_funcion", 3);
+//   cf.mi_exportada("texto", 2);   // funciones #[Exportar], con sus tipos
 // En Node.js: node app.mjs [argumentos]
 // El programa usa el runtime de Linux x86-64; este cargador atiende sus
 // llamadas al sistema sobre la memoria lineal del módulo.
@@ -13,6 +14,10 @@ const RESERVA = 1024 * 1024;
 
 class Salida extends Error {
   constructor(codigo) { super("C-Forge terminó con código " + codigo); this.codigo = codigo; }
+}
+// Error lanzado dentro de una función #[Exportar] (lanzar o un error del lenguaje).
+export class ErrorCForge extends Error {
+  constructor(mensaje) { super(mensaje); this.name = "ErrorCForge"; }
 }
 
 export async function iniciar(opciones = {}) {
@@ -386,12 +391,111 @@ export async function iniciar(opciones = {}) {
     const r = ejecutar(BigInt(dir), BigInt(entero) * 2n + 1n, pilaInicial - 4096n);
     return (r & 1n) === 1n ? Number(BigInt.asIntN(64, r) >> 1n) : r;
   }
+  // Funciones #[Exportar]: los argumentos van a un área de intercambio (la
+  // reserva de textos o, si no alcanza, una zona propia del montículo) y la
+  // envoltura __js_nombre los copia a valores del lenguaje (puente_js.cfv).
+  let zona = 0, zonaTam = 0, enLlamada = false;
+  function areaPara(n) {
+    if (n <= RESERVA) return reservaTextos;
+    if (n > zonaTam) {
+      zonaTam = Math.ceil(n / 65536) * 65536;
+      zona = monticulo; monticulo += zonaTam; crecer(monticulo);
+    }
+    return zona;
+  }
+  const MIN62 = -(2n ** 62n), MAX62 = 2n ** 62n - 1n;
+  function aEntero(v, nombre, k) {
+    let b;
+    if (typeof v === "bigint") b = v;
+    else if (typeof v === "number" && Number.isInteger(v)) b = BigInt(v);
+    else throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un entero`);
+    if (b < MIN62 || b > MAX62) throw new RangeError(`C-Forge ${nombre}: el argumento ${k + 1} no cabe en un entero de C-Forge (62 bits)`);
+    return b;
+  }
+  function aBytes(v, nombre, k) {
+    if (v instanceof Uint8Array) return v;
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    if (Array.isArray(v)) return Uint8Array.from(v);
+    throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser Uint8Array`);
+  }
+  // Vistas de la memoria, renovadas solo si la memoria creció.
+  let bufVisto = null, vista = null, octetos = null;
+  function vistas() {
+    if (memoria.buffer !== bufVisto) { bufVisto = memoria.buffer; vista = new DataView(bufVisto); octetos = new Uint8Array(bufVisto); }
+  }
+  function exportada(nombre, clases, resultado) {
+    const dir = FUNCIONES["__js_" + nombre];
+    if (dir === undefined) return null;
+    const n = clases.length;
+    const dirB = BigInt(dir);
+    const conDatos = clases.some((c) => c === 2 || c === 6);
+    const datos = new Array(n);
+    return (...args) => {
+      if (args.length !== n) throw new TypeError(`C-Forge ${nombre}: se esperaban ${n} argumentos y llegaron ${args.length}`);
+      if (enLlamada) throw new Error(`C-Forge ${nombre}: no se puede llamar a C-Forge desde una externa mientras corre otra llamada`);
+      let total = 32 + 16 * n;
+      for (let k = 0; k < n; k++) {
+        const c = clases[k], v = args[k];
+        if (c === 2) {
+          if (typeof v !== "string") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser texto`);
+          datos[k] = enc.encode(v);
+        } else if (c === 6) datos[k] = aBytes(v, nombre, k);
+        else if (c === 0) datos[k] = aEntero(v, nombre, k);
+        else if (c === 1) {
+          if (typeof v !== "number") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un número`);
+          datos[k] = v;
+        } else if (c === 3) {
+          if (typeof v !== "boolean") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser booleano`);
+          datos[k] = v;
+        }
+        if (c === 2 || c === 6) total += datos[k].length;
+      }
+      const base = conDatos ? areaPara(total) : reservaTextos;
+      vistas();
+      const d = vista;
+      let p = base + 32 + 16 * n;
+      for (let k = 0; k < n; k++) {
+        const c = clases[k], o = base + 32 + 16 * k;
+        if (c === 2 || c === 6) {
+          octetos.set(datos[k], p);
+          d.setBigInt64(o, BigInt(p), true); d.setBigInt64(o + 8, BigInt(datos[k].length), true);
+          p += datos[k].length;
+        } else if (c === 1) d.setFloat64(o, datos[k], true);
+        else if (c === 3) d.setBigInt64(o, datos[k] ? 1n : 0n, true);
+        else if (c === 0) d.setBigInt64(o, datos[k], true);
+        else d.setBigInt64(o, 0n, true);
+      }
+      d.setBigInt64(base, 2n, true);
+      enLlamada = true;
+      try { ejecutar(dirB, BigInt(base * 2 + 1), pilaInicial - 4096n); }
+      catch (e) { if (e instanceof Salida) throw new ErrorCForge(`${nombre}: el programa terminó con código ${e.codigo}`); throw e; }
+      finally { enLlamada = false; }
+      vistas();
+      const r = vista;
+      const estado = r.getBigInt64(base, true);
+      const a = r.getBigInt64(base + 8, true), b = Number(r.getBigInt64(base + 16, true));
+      if (estado === 1n) throw new ErrorCForge(dec.decode(octetos.subarray(Number(a), Number(a) + b)));
+      if (estado !== 0n) throw new ErrorCForge(`${nombre}: la función no terminó`);
+      if (resultado === 1) return r.getFloat64(base + 8, true);
+      if (resultado === 2) return dec.decode(octetos.subarray(Number(a), Number(a) + b));
+      if (resultado === 6) return octetos.slice(Number(a), Number(a) + b);
+      if (resultado === 3) return a !== 0n;
+      if (resultado === 4) return undefined;
+      return Number(a);
+    };
+  }
+
   let codigo = 0;
   programa = { llamar: (...a) => llamarFuncion(...a) };
+  for (const [nombre, clases, resultado] of EXPORTADAS) {
+    const f = exportada(nombre, clases, resultado);
+    if (f) programa[nombre] = f;
+  }
   try { ejecutar(0n, 0n, pilaInicial); }
   catch (e) { if (e instanceof Salida) codigo = e.codigo; else throw e; }
 
-  Object.assign(programa, { codigo, memoria, funciones: Object.keys(FUNCIONES) });
+  Object.assign(programa, { codigo, memoria, funciones: Object.keys(FUNCIONES).filter((n) => !n.startsWith("__js_")) });
   return programa;
 }
 

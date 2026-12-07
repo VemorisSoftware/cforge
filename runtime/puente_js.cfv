@@ -1,0 +1,65 @@
+// runtime/puente_js.cfv — funciones #[Exportar] llamadas desde JavaScript
+// (cforge build --wasm / --npm).
+//
+// El cargador escribe los argumentos en un área de la memoria lineal y llama
+// a la envoltura __js_nombre(área) que genera cforge build. Formato del área:
+//   +0  estado (0 = bien, 1 = error)   +8 a   +16 b   (resultado)
+//   +32 + 16·k  argumento k: [a][b]
+// a/b según la clase: 0 entero (a), 1 número (bits de f64 en a), 2 texto y
+// 6 bytes (a = dirección, b = largo en bytes), 3 booleano (a = 0/1), 4 nulo.
+// Los textos y bytes se copian a valores del lenguaje antes de llamar a la
+// función, así que el recolector los ve como cualquier otro valor. El
+// resultado (texto o bytes) se deja en a/b y el cargador lo copia al instante.
+
+// b, k y clase llegan como enteros del lenguaje (n·2+1).
+funcion puente_js_arg(b, kv, cv) {
+    sea k = dyn_valor_entero(kv)
+    sea clase = dyn_valor_entero(cv)
+    sea d = dyn_valor_entero(b) + 32 + k * 16
+    sea a = __cargar64(d)
+    si (clase == 1) { retornar dyn_desde_f64(a) }
+    si (clase == 3) { retornar dyn_bool(a != 0) }
+    si (clase == 4) { retornar 0 }
+    si (clase == 2 o clase == 6) {
+        sea n = __cargar64(d + 8)
+        sea s = str_nuevo(n + 1)
+        si (n > 0) {
+            mem_copiar(str_datos(s), a, n)
+            __guardar64(s, n)
+        }
+        retornar dyn_texto(s)
+    }
+    retornar a + a + 1
+}
+
+funcion puente_js_resultado(b, cv, v) {
+    sea clase = dyn_valor_entero(cv)
+    sea d = dyn_valor_entero(b)
+    __guardar64(d + 8, 0)
+    __guardar64(d + 16, 0)
+    si (clase == 1) { __guardar64(d + 8, dyn_a_f64(v)) }
+    si (clase == 3) { __guardar64(d + 8, dyn_verdad(v)) }
+    si (clase == 0) { __guardar64(d + 8, dyn_entero_c(v)) }
+    si (clase == 2) {
+        sea s = dyn_a_str(v)
+        __guardar64(d + 8, str_datos(s))
+        __guardar64(d + 16, str_largo(s))
+    }
+    si (clase == 6) {
+        sea t = dyn_texto_de(v, "se esperaba bytes como resultado")
+        __guardar64(d + 8, str_datos(t))
+        __guardar64(d + 16, str_largo(t))
+    }
+    __guardar64(d, 0)
+    retornar 0
+}
+
+// Error lanzado (o del lenguaje) dentro de la función: estado 1 y su texto.
+funcion puente_js_error(b, e) {
+    sea d = dyn_valor_entero(b)
+    sea s = dyn_a_str(e)
+    __guardar64(d + 8, str_datos(s))
+    __guardar64(d + 16, str_largo(s))
+    __guardar64(d, 1)
+    retornar 0
+}

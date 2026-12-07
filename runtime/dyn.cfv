@@ -208,17 +208,30 @@ funcion dyn_anotar_hilo(base) {
     retornar 0
 }
 
+// Cada manejador ocupa tres casillas seguidas del vector [pila][marco][destino]
+// (sin reservar memoria: entrar y salir de intentar es barato).
 funcion dyn_intentar_entrar(pila, marco, destino) {
-    sea r = mem_reservar(24)
-    __guardar64(r, pila)
-    __guardar64(r + 8, marco)
-    __guardar64(r + 16, destino)
-    vec_agregar(dyn_manejadores(), r)
+    sea h = dyn_manejadores()
+    vec_agregar(h, pila)
+    vec_agregar(h, marco)
+    vec_agregar(h, destino)
     retornar 0
 }
 
 funcion dyn_intentar_salir() {
-    mem_liberar(vec_quitar_ultimo(dyn_manejadores()))
+    sea h = dyn_manejadores()
+    vec_quitar_ultimo(h)
+    vec_quitar_ultimo(h)
+    vec_quitar_ultimo(h)
+    retornar 0
+}
+
+// Quita el último manejador y salta a su capturar con el valor v.
+funcion dyn_saltar_al_manejador(h, v) {
+    sea destino = vec_quitar_ultimo(h)
+    sea marco = vec_quitar_ultimo(h)
+    sea pila = vec_quitar_ultimo(h)
+    __saltar(marco, pila, destino, v)
     retornar 0
 }
 
@@ -227,8 +240,7 @@ funcion dyn_lanzar(v) {
     si (vec_largo(h) == 0) {
         rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
     }
-    sea r = vec_quitar_ultimo(h)
-    __saltar(__cargar64(r + 8), __cargar64(r), __cargar64(r + 16), v)
+    dyn_saltar_al_manejador(h, v)
     retornar 0
 }
 
@@ -238,8 +250,7 @@ funcion dyn_lanzar(v) {
 funcion dyn_error(mensaje) {
     sea h = dyn_manejadores()
     si (vec_largo(h) > 0) {
-        sea r = vec_quitar_ultimo(h)
-        __saltar(__cargar64(r + 8), __cargar64(r), __cargar64(r + 16), dyn_texto(mensaje))
+        dyn_saltar_al_manejador(h, dyn_texto(mensaje))
     }
     rt_panico(mensaje)
     retornar 0
