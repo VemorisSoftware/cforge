@@ -151,11 +151,20 @@ funcion sys_reloj_gc(buf) { retornar 0 }
 // Estado de un archivo (stat, sigue enlaces): bloque [modo][uid][gid]
 // [tamaño][modificado en s], o 0 si no existe. struct stat de macOS (inodos
 // de 64 bits): st_mode u16 en 4, st_uid en 16, st_gid en 20, st_mtime en
-// 48, st_size en 96. En Intel el símbolo es stat$INODE64.
+// 48, st_size en 96. En Intel el símbolo es stat$INODE64 (se busca con
+// dlsym).
 funcion sys_estado_archivo(ruta) {
     sea st = mem_reservar(160)
-    sea r0 = 0
-    si (str_igual(sys_nombre_plataforma(), "macOS x86-64")) { r0 = __libsistema("stat$INODE64", str_c(ruta), st) } sino { r0 = __libsistema("stat", str_c(ruta), st) }
+    // por dlsym: importar los dos nombres haría fallar la carga del programa
+    // en la arquitectura donde uno de ellos no existe
+    sea nombre = "stat"
+    si (str_igual(sys_nombre_plataforma(), "macOS x86-64")) { nombre = "stat$INODE64" }
+    sea f = __libsistema("dlsym", 0 - 2, str_c(nombre))        // RTLD_DEFAULT
+    si (f == 0) {
+        mem_liberar(st)
+        retornar 0
+    }
+    sea r0 = __ccall(f, str_c(ruta), st)
     si (sys_i32(r0) != 0) {
         mem_liberar(st)
         retornar 0
