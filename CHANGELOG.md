@@ -2,6 +2,28 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.16.1 beta — 2026-12-07
+
+Versión preliminar. La versión estable pasa a ser la **6.11.5** (antes
+6.10.1): ya trae `cforge nuevo` y pasó Fuzz Lab (6.11.4: 138 rondas y
+6.11.5: 132 rondas de 30 minutos, 0 fallas).
+
+### Instalador de macOS
+
+- Al actualizar sobre una versión anterior en macOS ARM64, el binario nuevo
+  moría con `Killed: 9` y el instalador decía "el binario instalado no
+  arranca". `install.sh` copiaba el binario encima del archivo anterior y
+  macOS seguía usando la firma guardada del archivo ya ejecutado.
+- Ahora copia el binario a un archivo temporal en la misma carpeta
+  (`.cforge.nuevo.PID`) y lo reemplaza con `mv`: el archivo instalado es
+  siempre uno nuevo.
+- En macOS comprueba la firma con `codesign -v` antes de instalar; si no es
+  válida, lo firma ad-hoc. Los binarios publicados ya traen firma ad-hoc
+  (la verifica el job `verify-macos` de cada release).
+- CI (Apple Silicon): instala la 6.10.1 publicada, la ejecuta, instala
+  encima la versión del commit con el mismo `install.sh` y comprueba
+  `codesign -v` y `cforge --version`.
+
 ## 6.16.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
