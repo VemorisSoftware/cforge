@@ -2,6 +2,29 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- **Cambio incompatible:** `crypto_cerrar(texto, clave)` y
+  `crypto_abrir(caja, clave)`. Antes el orden era (clave, texto) y
+  (clave, caja). Ahora va primero el dato y después la clave.
+  - `crypto_abrir` también acepta el orden anterior: Poly1305 verifica la
+    caja, así que nunca devuelve un texto equivocado.
+  - `crypto_cerrar` con el orden anterior no siempre se puede detectar. Si
+    el primer argumento es una clave de `crypto_clave()`, da un error que
+    explica el orden. Con una clave escrita como texto no se detecta:
+    revisa tus llamadas a `crypto_cerrar`.
+  - Las cajas ya guardadas no cambian y se abren igual.
+- Revisado: los textos guardan su largo y no se cortan en un byte 0x00
+  (largo, `==`, `+`, `subtexto`, hash, HMAC, archivos y `mostrar`). Al
+  pasar un texto a C se agrega un 0x00 al final. Ninguna versión estaba
+  afectada.
+- Nueva prueba `tests/cfv/62_crypto_orden.cfv` (orden nuevo, orden
+  anterior, clave cruda, clave equivocada y textos con 0x00).
+- Rendimiento: `crypto_cerrar` + `crypto_abrir` × 200 000 tarda lo mismo
+  que en la 6.10.1 (6,3 s frente a 6,4 s, Linux x86-64).
+
 ## 6.10.1 — 2026-12-06
 
 Servidor web con varios hilos.

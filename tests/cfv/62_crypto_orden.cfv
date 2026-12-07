@@ -1,0 +1,44 @@
+// crypto_cerrar(texto, clave) / crypto_abrir(caja, clave) (desde la 6.11) y
+// textos con bytes 0x00 en medio.
+importar "crypto"
+
+// El ejemplo tal cual: imprime "mi secreto".
+sea clave = "WalletCriptoSegura2026Clave32Bit"
+sea caja = crypto_cerrar("mi secreto", clave)
+mostrar(crypto_abrir(caja, clave))
+afirmar(crypto_abrir(caja, clave) == "mi secreto", "ida y vuelta")
+
+// Una caja se sigue abriendo con el orden anterior (clave, caja).
+afirmar(crypto_abrir(clave, caja) == "mi secreto", "orden anterior al abrir")
+
+// Clave cruda de crypto_clave() como primer argumento: error que explica el orden.
+sea k = crypto_clave()
+afirmar(crypto_abrir(crypto_cerrar("hola", k), k) == "hola", "clave cruda")
+sea msj = ""
+intentar { crypto_cerrar(k, "texto") } capturar (e) { msj = e }
+afirmar(texto_contiene(msj, "crypto_cerrar(texto, clave)"), "aviso de orden: " + msj)
+
+// Clave equivocada o caja alterada: error, nunca otro texto.
+sea fallo = ""
+intentar { crypto_abrir(caja, "otra clave cualquiera") } capturar (e) { fallo = e }
+afirmar(texto_contiene(fallo, "no corresponde"), "clave equivocada: " + fallo)
+
+// Datos binarios con 0x00 (cifrar bytes cualesquiera).
+sea bin = bytes_de_hex("00ff00410000")
+afirmar(crypto_abrir(crypto_cerrar(bin, clave), clave) == bin, "binario con 0x00")
+
+// Textos con 0x00 en medio: largo, igualdad, concatenación, rebanado, archivos.
+sea cero = bytes_de_hex("00")
+sea z = "a" + cero + "b"
+afirmar(longitud(z) == 3, "largo con 0x00")
+afirmar(z != "a" y z != "a" + cero, "igualdad no se corta en 0x00")
+afirmar(hex_de_bytes(z + z) == "610062610062", "concatenación")
+afirmar(hex_de_bytes(subtexto(z, 1, 3)) == "0062", "subtexto")
+afirmar(sha256(z) != sha256("a"), "hash no se corta en 0x00")
+afirmar(hmac_sha256("k", z) != hmac_sha256("k", "a"), "hmac no se corta en 0x00")
+afirmar(comparar_seguro(z, z) y comparar_seguro(z, "a" + cero + "c") == falso, "comparación segura")
+sea ruta = "/tmp/cforge_62_" + aleatorio_entero(0, 1000000) + ".bin"
+escribir_archivo(ruta, z + cero)
+afirmar(hex_de_bytes(leer_archivo(ruta)) == "61006200", "archivo con 0x00")
+eliminar_archivo(ruta)
+mostrar("[OK] crypto (texto, clave) y textos con 0x00")
