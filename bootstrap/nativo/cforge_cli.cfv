@@ -61,7 +61,8 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge build --release a.cfv     Ejecutable sin el código que no usa")
     mostrar("  cforge build a.cfv --bytes       Tamaño exacto en bytes (formato anterior)")
     mostrar("  cforge build a.cfv --json        Resultado en JSON (salida, bytes, tipo, destino)")
-    mostrar("  cforge build a.cfv --target wasm WebAssembly: a.wasm + a.mjs (navegador y Node)")
+    mostrar("  cforge build a.cfv --wasm        WebAssembly: a.wasm + a.mjs (navegador y Node)")
+    mostrar("  cforge build a.cfv --npm -o pkg  Paquete npm: .wasm, cargador e index.d.mts con las #[Exportar]")
     mostrar("  cforge repl                      Consola interactiva (:salir para terminar)")
     mostrar("  cforge lsp                       Servidor de lenguaje (LSP) por stdio")
     mostrar("  cforge vocabulario               Palabras clave, tipos y funciones en JSON (editores)")
@@ -453,6 +454,8 @@ funcion compilar_archivo(ruta) {
         str_agregar(extra, "_error(): texto {\n    sea __e = lib_error_hilo()\n    si (__e == nulo) { retornar \"\" }\n    retornar \"\" + __e\n}\n")
         texto = str_concatenar(texto, extra)
     }
+    // WebAssembly: envolturas de las #[Exportar] para JavaScript.
+    si (mem_global(33) == 7) { texto = str_concatenar(texto, envolturas_js(exportaciones_js(texto))) }
     sea puntaje = puntaje_ingles(tokenizar(texto))
     agregar_con_importaciones(fuente, ruta_stdlib(), texto, ruta, vec_nuevo(), archivos)
     // Módulos opcionales: runtime/sdl.cfv si el programa usa "sdl_".
@@ -1156,29 +1159,263 @@ funcion recurso_embebido(nombre) {
     retornar 0
 }
 
+// ── Funciones #[Exportar] para JavaScript (WebAssembly) ─────────────────────
+// Clase de un tipo anotado: 0 entero, 1 número, 2 texto, 3 booleano, 4 nulo,
+// 6 bytes (Uint8Array en JavaScript).
+funcion clase_js(tipo, nombre) {
+    si (str_igual(tipo, "entero") o str_igual(tipo, "entero32") o str_igual(tipo, "int") o str_igual(tipo, "int32") o str_igual(tipo, "int64") o str_igual(tipo, "largo") o str_igual(tipo, "long")) { retornar 0 }
+    si (str_igual(tipo, "numero") o str_igual(tipo, "flotante") o str_igual(tipo, "doble") o str_igual(tipo, "number") o str_igual(tipo, "double") o str_igual(tipo, "float")) { retornar 1 }
+    si (str_igual(tipo, "texto") o str_igual(tipo, "cadena") o str_igual(tipo, "string")) { retornar 2 }
+    si (str_igual(tipo, "booleano") o str_igual(tipo, "bool") o str_igual(tipo, "boolean")) { retornar 3 }
+    si (str_igual(tipo, "nulo") o str_igual(tipo, "vacio") o str_igual(tipo, "void")) { retornar 4 }
+    si (str_igual(tipo, "bytes")) { retornar 6 }
+    rt_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": tipo sin equivalente en JavaScript: "), tipo))
+    retornar 0
+}
+
+funcion es_atributo_exportar(s) {
+    retornar str_igual(s, "Exportar") o str_igual(s, "exportar") o str_igual(s, "export") o str_igual(s, "Export")
+}
+
+// [nombre][clases][resultado][nombres de parámetros] de cada #[Exportar] del
+// archivo principal.
+funcion exportaciones_js(texto) {
+    sea r = vec_nuevo()
+    sea tokens = tokenizar(texto)
+    sea n = vec_largo(tokens)
+    sea i = 0
+    mientras (i + 6 < n) {
+        si (es_simbolo(vec_obtener(tokens, i), "#") y es_simbolo(vec_obtener(tokens, i + 1), "[") y es_atributo_exportar(lexema_en(tokens, i + 2))) {
+            sea j = i + 3
+            mientras (j < n y es_simbolo(vec_obtener(tokens, j), "]") == 0) { j = j + 1 }
+            j = j + 1
+            si (j + 2 < n y (str_igual(lexema_en(tokens, j), "funcion") o str_igual(lexema_en(tokens, j), "function") o str_igual(lexema_en(tokens, j), "fn"))) {
+                sea nombre = lexema_en(tokens, j + 1)
+                si (str_igual(nombre, "codigo") o str_igual(nombre, "memoria") o str_igual(nombre, "funciones") o str_igual(nombre, "llamar")) {
+                    rt_panico(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": nombre reservado en JavaScript (codigo, memoria, funciones, llamar)"))
+                }
+                sea clases = vec_nuevo()
+                sea nombres = vec_nuevo()
+                j = j + 3
+                mientras (j < n y es_simbolo(vec_obtener(tokens, j), ")") == 0) {
+                    sea p = lexema_en(tokens, j)
+                    vec_agregar(nombres, p)
+                    si (es_simbolo(vec_obtener(tokens, j + 1), ":") == 0) {
+                        rt_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": falta el tipo del parámetro "), p))
+                    }
+                    vec_agregar(clases, clase_js(lexema_en(tokens, j + 2), nombre))
+                    j = j + 3
+                    si (es_simbolo(vec_obtener(tokens, j), "=")) { j = fin_valor_defecto(tokens, j + 1) }
+                    si (es_simbolo(vec_obtener(tokens, j), ",")) { j = j + 1 }
+                }
+                sea resultado = 4
+                si (j + 2 < n y es_simbolo(vec_obtener(tokens, j + 1), ":")) { resultado = clase_js(lexema_en(tokens, j + 2), nombre) }
+                sea e = mem_reservar(32)
+                __guardar64(e, nombre)
+                __guardar64(e + 8, clases)
+                __guardar64(e + 16, resultado)
+                __guardar64(e + 24, nombres)
+                vec_agregar(r, e)
+                i = j
+            }
+        }
+        i = i + 1
+    }
+    retornar r
+}
+
+// Envolturas __js_nombre(área) en el lenguaje: leen los argumentos del área,
+// llaman a la función y dejan el resultado o el error (puente_js.cfv).
+funcion envolturas_js(exportadas) {
+    sea s = str_nuevo(1024)
+    si (vec_largo(exportadas) == 0) { retornar s }
+    str_agregar(s, "\n")
+    sea i = 0
+    mientras (i < vec_largo(exportadas)) {
+        sea e = vec_obtener(exportadas, i)
+        sea nombre = __cargar64(e)
+        sea clases = __cargar64(e + 8)
+        str_agregar(s, "funcion __js_")
+        str_agregar(s, nombre)
+        str_agregar(s, "(__b) {\n    intentar {\n        puente_js_resultado(__b, ")
+        str_agregar(s, str_desde_entero(__cargar64(e + 16)))
+        str_agregar(s, ", ")
+        str_agregar(s, nombre)
+        str_agregar(s, "(")
+        sea k = 0
+        mientras (k < vec_largo(clases)) {
+            si (k > 0) { str_agregar(s, ", ") }
+            str_agregar(s, "puente_js_arg(__b, ")
+            str_agregar(s, str_desde_entero(k))
+            str_agregar(s, ", ")
+            str_agregar(s, str_desde_entero(vec_obtener(clases, k)))
+            str_agregar(s, ")")
+            k = k + 1
+        }
+        str_agregar(s, "))\n    } capturar (__e) { puente_js_error(__b, __e) }\n    retornar 0\n}\n")
+        i = i + 1
+    }
+    // referencia para que --release no las quite
+    str_agregar(s, "sea __js_exportadas = [")
+    i = 0
+    mientras (i < vec_largo(exportadas)) {
+        si (i > 0) { str_agregar(s, ", ") }
+        str_agregar(s, "__js_")
+        str_agregar(s, __cargar64(vec_obtener(exportadas, i)))
+        i = i + 1
+    }
+    str_agregar(s, "]\n")
+    retornar s
+}
+
+// Tabla para el cargador: [["nombre", [clases], resultado], ...]
+funcion tabla_exportadas_js(exportadas) {
+    sea s = str_nuevo(256)
+    str_agregar(s, "const EXPORTADAS = [")
+    sea i = 0
+    mientras (i < vec_largo(exportadas)) {
+        sea e = vec_obtener(exportadas, i)
+        si (i > 0) { str_agregar(s, ", ") }
+        str_agregar(s, "[\"")
+        str_agregar(s, __cargar64(e))
+        str_agregar(s, "\", [")
+        sea clases = __cargar64(e + 8)
+        sea k = 0
+        mientras (k < vec_largo(clases)) {
+            si (k > 0) { str_agregar(s, ", ") }
+            str_agregar(s, str_desde_entero(vec_obtener(clases, k)))
+            k = k + 1
+        }
+        str_agregar(s, "], ")
+        str_agregar(s, str_desde_entero(__cargar64(e + 16)))
+        str_agregar(s, "]")
+        i = i + 1
+    }
+    str_agregar(s, "];\n")
+    retornar s
+}
+
+funcion tipo_ts(clase) {
+    si (clase == 1) { retornar "number" }
+    si (clase == 2) { retornar "string" }
+    si (clase == 3) { retornar "boolean" }
+    si (clase == 4) { retornar "null" }
+    si (clase == 6) { retornar "Uint8Array" }
+    retornar "number"
+}
+
+funcion tipo_ts_argumento(clase) {
+    si (clase == 0) { retornar "number | bigint" }
+    si (clase == 6) { retornar "Uint8Array | ArrayBuffer | number[]" }
+    retornar tipo_ts(clase)
+}
+
+// Tipos TypeScript del cargador con las funciones exportadas.
+funcion tipos_ts(exportadas, origen) {
+    sea tipos = str_nuevo(2048)
+    str_agregar(tipos, "// Generado por ")
+    str_agregar(tipos, origen)
+    str_agregar(tipos, ".\n")
+    str_agregar(tipos, "export interface ProgramaCForge {\n  codigo: number;\n  memoria: WebAssembly.Memory;\n  funciones: string[];\n  llamar(nombre: string, entero?: number): number | bigint;\n")
+    sea i = 0
+    mientras (i < vec_largo(exportadas)) {
+        sea e = vec_obtener(exportadas, i)
+        str_agregar(tipos, "  ")
+        str_agregar(tipos, __cargar64(e))
+        str_agregar(tipos, "(")
+        sea clases = __cargar64(e + 8)
+        sea nombres = __cargar64(e + 24)
+        sea k = 0
+        mientras (k < vec_largo(clases)) {
+            si (k > 0) { str_agregar(tipos, ", ") }
+            str_agregar(tipos, vec_obtener(nombres, k))
+            str_agregar(tipos, ": ")
+            str_agregar(tipos, tipo_ts_argumento(vec_obtener(clases, k)))
+            k = k + 1
+        }
+        str_agregar(tipos, "): ")
+        si (__cargar64(e + 16) == 4) { str_agregar(tipos, "void") } sino { str_agregar(tipos, tipo_ts(__cargar64(e + 16))) }
+        str_agregar(tipos, ";\n")
+        i = i + 1
+    }
+    str_agregar(tipos, "}\n")
+    str_agregar(tipos, "export interface OpcionesCForge {\n  js?: Record<string, (...args: any[]) => any>;\n  modulos?: Record<string, Record<string, (...args: any[]) => any>>;\n  argumentos?: string[];\n  web?: boolean;\n  wasm?: BufferSource;\n  escribir?: (fd: number, texto: string) => void;\n}\n")
+    str_agregar(tipos, "/** Error lanzado dentro de C-Forge (lanzar, o un error del lenguaje). */\nexport class ErrorCForge extends Error {}\n")
+    str_agregar(tipos, "export function iniciar(opciones?: OpcionesCForge): Promise<ProgramaCForge>;\n")
+    retornar tipos
+}
+
+// Texto del archivo principal (o el contenido sin guardar del editor).
+funcion texto_principal(ruta) {
+    si (mem_global(38) != 0) { retornar archivo_leer(mem_global(38)) }
+    retornar archivo_leer(ruta)
+}
+
+funcion cargador_js(nombre_wasm, exportadas) {
+    sea cargador = str_nuevo(32768)
+    str_agregar(cargador, mem_global(41))
+    str_agregar(cargador, tabla_exportadas_js(exportadas))
+    str_agregar(cargador, "const WASM = \"./")
+    str_agregar(cargador, nombre_wasm)
+    str_agregar(cargador, "\";\n")
+    str_agregar(cargador, recurso_embebido("runtime/wasm_cargador.js"))
+    retornar cargador
+}
+
+// cforge build archivo.cfv --npm [-o carpeta]: paquete npm con el .wasm, el
+// cargador (index.mjs), los tipos (index.d.mts) y package.json.
+funcion construir_npm(ruta, salida) {
+    sea base = nombre_de(ruta)
+    si (termina_en(base, ".cfv")) { base = str_rebanar(base, 0, str_largo(base) - 4) }
+    sea dir = salida
+    si (tiene_argumento("-o") == 0) { dir = str_concatenar(salida, "-npm") }
+    // nombre del paquete: el de la carpeta (-o texto-cfv → "texto-cfv")
+    sea paquete = nombre_de(dir)
+    sys_crear_directorio(str_c(dir))
+    sea modulo = compilar_archivo(ruta)
+    sea nombre_wasm = str_concatenar(base, ".wasm")
+    archivo_escribir(str_concatenar(str_concatenar(dir, "/"), nombre_wasm), modulo)
+    sea exportadas = exportaciones_js(texto_principal(ruta))
+    archivo_escribir(str_concatenar(dir, "/index.mjs"), cargador_js(nombre_wasm, exportadas))
+    archivo_escribir(str_concatenar(dir, "/index.d.mts"), tipos_ts(exportadas, "cforge build --npm"))
+    sea ruta_paquete = str_concatenar(dir, "/package.json")
+    // no pisa un package.json existente (nombre, versión y autor son del usuario)
+    si (existe_ruta(ruta_paquete) == 0) {
+        sea p = str_nuevo(512)
+        str_agregar(p, "{\n  \"name\": \"")
+        str_agregar(p, paquete)
+        str_agregar(p, "\",\n  \"version\": \"0.1.0\",\n  \"type\": \"module\",\n  \"main\": \"./index.mjs\",\n  \"types\": \"./index.d.mts\",\n  \"exports\": {\n    \".\": {\n      \"types\": \"./index.d.mts\",\n      \"default\": \"./index.mjs\"\n    }\n  },\n  \"files\": [\"index.mjs\", \"index.d.mts\", \"")
+        str_agregar(p, nombre_wasm)
+        str_agregar(p, "\"],\n  \"sideEffects\": false\n}\n")
+        archivo_escribir(ruta_paquete, p)
+    }
+    sea m = mensaje_construido(str_concatenar(str_concatenar(dir, "/"), nombre_wasm), str_largo(modulo), "WebAssembly")
+    si (m == 0) { retornar 0 }
+    str_agregar(m, " · paquete npm en ")
+    str_agregar(m, dir)
+    str_agregar(m, "/ (")
+    str_agregar(m, str_desde_entero(vec_largo(exportadas)))
+    str_agregar(m, " funciones exportadas)")
+    mostrar(m)
+    retornar 0
+}
+
 // cforge build archivo.cfv --target wasm [-o app]: app.wasm, el cargador
 // app.mjs (navegador y Node.js) y sus tipos app.d.ts.
 funcion construir_wasm(ruta, salida) {
     si (termina_en(salida, ".wasm")) { salida = str_rebanar(salida, 0, str_largo(salida) - 5) }
     si (termina_en(salida, ".mjs")) { salida = str_rebanar(salida, 0, str_largo(salida) - 4) }
     si (termina_en(salida, ".js")) { salida = str_rebanar(salida, 0, str_largo(salida) - 3) }
+    si (tiene_argumento("--npm")) { retornar construir_npm(ruta, salida) }
     sea modulo = compilar_archivo(ruta)
     sea ruta_wasm = str_concatenar(salida, ".wasm")
     archivo_escribir(ruta_wasm, modulo)
-    sea cargador = str_nuevo(32768)
-    str_agregar(cargador, mem_global(41))
-    str_agregar(cargador, "const WASM = \"./")
-    str_agregar(cargador, nombre_de(ruta_wasm))
-    str_agregar(cargador, "\";\n")
-    str_agregar(cargador, recurso_embebido("runtime/wasm_cargador.js"))
+    sea exportadas = exportaciones_js(texto_principal(ruta))
     sea ruta_js = str_concatenar(salida, ".mjs")
-    archivo_escribir(ruta_js, cargador)
-    sea tipos = str_nuevo(2048)
-    str_agregar(tipos, "// Generado por cforge build --target wasm.\n")
-    str_agregar(tipos, "export interface ProgramaCForge {\n  codigo: number;\n  memoria: WebAssembly.Memory;\n  funciones: string[];\n  llamar(nombre: string, entero?: number): number | bigint;\n}\n")
-    str_agregar(tipos, "export interface OpcionesCForge {\n  js?: Record<string, (...args: any[]) => any>;\n  modulos?: Record<string, Record<string, (...args: any[]) => any>>;\n  argumentos?: string[];\n  web?: boolean;\n  wasm?: BufferSource;\n  escribir?: (fd: number, texto: string) => void;\n}\n")
-    str_agregar(tipos, "export function iniciar(opciones?: OpcionesCForge): Promise<ProgramaCForge>;\n")
-    archivo_escribir(str_concatenar(salida, ".d.ts"), tipos)
+    archivo_escribir(ruta_js, cargador_js(nombre_de(ruta_wasm), exportadas))
+    // .d.mts: los tipos que TypeScript busca para app.mjs; .d.ts, el nombre de siempre
+    archivo_escribir(str_concatenar(salida, ".d.mts"), tipos_ts(exportadas, "cforge build --wasm"))
+    archivo_escribir(str_concatenar(salida, ".d.ts"), tipos_ts(exportadas, "cforge build --wasm"))
     // --html: una página mínima que carga el programa (no pisa una existente).
     sea ruta_html = str_concatenar(salida, ".html")
     si (tiene_argumento("--html") y existe_ruta(ruta_html) == 0) {
@@ -1414,6 +1651,8 @@ si (str_igual(orden, "-o")) {
                             k = k + 1
                         }
                         si (str_igual(rt_argumento(k), "--lib")) { mem_fijar_global(40, 1) }
+                        // --wasm (= --target wasm) y --npm (paquete npm con el .wasm)
+                        si (str_igual(rt_argumento(k), "--wasm") o str_igual(rt_argumento(k), "--npm")) { fijar_destino("wasm") }
                         // --release: sin el código que el programa no usa (global 19).
                         si (str_igual(rt_argumento(k), "--release")) { mem_fijar_global(19, 1) }
                         // -g / --depurar: información de depuración (DWARF) para gdb/lldb.

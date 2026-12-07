@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.15.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.16.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -620,6 +620,53 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
 - Estable: la suite del lenguaje (menos extern C) y las de gráficos y juego
   dan la misma salida que en nativo, y cada `.wasm` pasa la validación de
   WebAssembly en CI (`tests/wasm/validar.mjs`).
+
+#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16)
+
+```sh
+cforge build lib.cfv --wasm --release -o app        # = --target wasm
+cforge build lib.cfv --npm --release -o mi-paquete  # paquete npm
+```
+
+```cfv
+#[Exportar]
+funcion huella(datos: bytes): texto { retornar hex_de_bytes(sha256_bytes(datos)) }
+```
+
+```ts
+import { iniciar, ErrorCForge } from "mi-paquete";
+const cf = await iniciar();
+cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
+```
+
+- Cada función `#[Exportar]` del archivo principal queda como método de lo
+  que devuelve `iniciar()`, con sus tipos en el `.d.mts`:
+
+  | C-Forge | JavaScript (argumento) | JavaScript (resultado) |
+  |---|---|---|
+  | `entero` | `number` entero o `bigint` (±2⁶²) | `number` |
+  | `numero` | `number` | `number` |
+  | `texto` | `string` (UTF-8) | `string` |
+  | `bytes` | `Uint8Array`, `ArrayBuffer` o `number[]` | `Uint8Array` (copia) |
+  | `booleano` | `boolean` | `boolean` |
+  | sin resultado / `nulo` | — | `undefined` |
+
+- `lanzar` o un error del lenguaje dentro de la función llegan como
+  `ErrorCForge` con el mismo mensaje; un argumento del tipo equivocado da
+  `TypeError` (o `RangeError`) antes de entrar a C-Forge.
+- Los textos y bytes se copian a valores del lenguaje al entrar (el
+  recolector los ve como cualquier otro) y el resultado se copia al salir:
+  la memoria del módulo no queda referenciada desde JavaScript.
+- `--npm` deja en la carpeta `texto.wasm`, `index.mjs` (el cargador),
+  `index.d.mts` y un `package.json` (`"type": "module"`, `exports` con
+  tipos) que no se pisa si ya existe. `--wasm` deja además `app.d.mts`
+  junto a `app.d.ts`.
+- Límites: una llamada a la vez (una externa de JavaScript no puede volver a
+  llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
+  cada llamada cuesta ~0,5 µs más que una función de JavaScript.
+- Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
+  `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
+  Rust: `benchmarks/wasm_js`.
 
 ### 10.2 Índices opcionales con `??` ✅ (4.4)
 

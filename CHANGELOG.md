@@ -2,6 +2,60 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.16.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+### C-Forge desde JavaScript y TypeScript
+
+- `cforge build lib.cfv --wasm` (igual que `--target wasm`): las funciones
+  `#[Exportar]` del archivo principal quedan como métodos de lo que devuelve
+  `iniciar()`, con sus tipos. Antes solo existía `llamar(nombre, entero)`,
+  con un único argumento entero.
+- Tipos: `texto` ↔ `string` (UTF-8), `bytes` ↔ `Uint8Array` (también acepta
+  `ArrayBuffer` y `number[]`), `entero` ↔ `number` o `bigint` (hasta 62
+  bits), `numero` ↔ `number`, `booleano` ↔ `boolean`, sin resultado →
+  `undefined`.
+- Errores: `lanzar` y los errores del lenguaje (índice inválido, división
+  por cero, tipos) llegan a JavaScript como `ErrorCForge` con el mismo
+  mensaje. Un argumento de tipo equivocado da `TypeError` o `RangeError`
+  antes de entrar a C-Forge.
+- Los textos y bytes se copian a valores del lenguaje al entrar y el
+  resultado se copia al salir, así el recolector funciona igual: 1 000 000
+  de llamadas con textos nuevos dejan la memoria del módulo en 76 MB, sin
+  crecer.
+- `cforge build lib.cfv --npm -o mi-paquete`: paquete npm con el `.wasm`,
+  `index.mjs` (el cargador), `index.d.mts` (tipos generados de las
+  funciones exportadas) y `package.json` (`"type": "module"`, `exports` con
+  tipos; no se pisa si ya existe). Funciona en Node.js y en el navegador.
+- `--wasm` deja también `app.d.mts`, que es el archivo que TypeScript busca
+  para `app.mjs` (el `app.d.ts` de siempre se mantiene).
+- Ejemplos en TypeScript para Node.js y para el navegador
+  (`ejemplos/typescript`), comprobados con `tsc --strict`.
+- Límites: una llamada a la vez (una externa de JavaScript no puede volver
+  a llamar a una exportada mientras corre otra) y solo las `#[Exportar]`
+  del archivo principal.
+
+### Pruebas
+
+- `tests/js`: 56 casos de lo que cruza la frontera (textos con emoji y NUL,
+  textos de 1,2 MB, bytes 0–255, vacíos y de 3 MiB, enteros, `NaN`,
+  `Infinity`, booleanos, errores, tipos equivocados, una externa de
+  JavaScript dentro de una exportada y 300 000 llamadas con basura). Corren
+  en Node.js (`make wasm-check`, dentro de `release-check`) y en Chromium
+  (Playwright, CI). También se instala el paquete con npm y se comprueba
+  que `tsc` rechace un argumento de tipo equivocado.
+
+### Rendimiento
+
+- `intentar` ya no reserva memoria por cada bloque: el manejador va en tres
+  casillas del vector de manejadores. Entrar y salir de `intentar`: 54 →
+  34 ns en nativo y 518 → 316 ns en WebAssembly.
+- `benchmarks/wasm_js`: la misma función en C-Forge wasm, JavaScript puro y
+  Rust wasm, llamada desde Node.js. Ver la tabla en
+  `benchmarks/wasm_js/README.md`. C-Forge wasm es más lento que JavaScript y
+  que Rust en todos los casos.
+
 ## 6.15.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

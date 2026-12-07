@@ -1,4 +1,4 @@
-// Generado por cforge build --target wasm.
+// Generado por cforge build --wasm.
 export interface ProgramaCForge {
   codigo: number;
   memoria: WebAssembly.Memory;
@@ -13,4 +13,6 @@ export interface OpcionesCForge {
   wasm?: BufferSource;
   escribir?: (fd: number, texto: string) => void;
 }
+/** Error lanzado dentro de C-Forge (lanzar, o un error del lenguaje). */
+export class ErrorCForge extends Error {}
 export function iniciar(opciones?: OpcionesCForge): Promise<ProgramaCForge>;

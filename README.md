@@ -233,6 +233,12 @@ publica las funciones marcadas con `#[Exportar]` como una biblioteca
 compartida con su cabecera `nombre.h`, lista para C, C++, Python, Go, Rust o
 cualquier lenguaje con FFI; `nombre_error()` devuelve el último error.
 
+Para JavaScript y TypeScript, `cforge build lib.cfv --npm -o mi-paquete`
+genera un paquete npm (`.wasm`, cargador e `index.d.mts`) que corre en Node.js
+y en el navegador: las mismas funciones `#[Exportar]` reciben y devuelven
+`string`, `number`, `boolean` y `Uint8Array`, y los errores llegan como
+`ErrorCForge` (ver `ejemplos/typescript`).
+
 Sin generar nada, `c_biblioteca("libfoo.so")`, `c_simbolo(h, "f")` y
 `c_llamar(f, …)` cargan y llaman cualquier biblioteca dinámica en tiempo de
 ejecución (como `ctypes` o `dlopen`).
