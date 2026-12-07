@@ -12,6 +12,7 @@ comprobar estabilidad en un computador personal.
 - `04_memoria_arboles.cfv`: crea y libera árboles binarios recursivos.
 - `05_concurrencia.cfv`: distribuye trabajos con `paralelo`.
 - `06_io_masiva.cfv`: escribe, lee y valida un archivo de varios MiB.
+- `09_memoria_hilos.cfv`: reservas chicas desde varios hilos (`cforge 09_memoria_hilos.cfv HILOS`).
 - `ejecutar_suite.sh`: compila y ejecuta cada prueba de manera controlada.
 
 ## Ejecutar

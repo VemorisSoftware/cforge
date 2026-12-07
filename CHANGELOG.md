@@ -2,6 +2,53 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.13.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+### Memoria por hilo
+
+- Con hilos (`hilo()`, `tarea()` o una biblioteca usada desde varios hilos
+  del sistema), cada reserva tomaba el cerrojo del asignador. Ahora cada
+  hilo tiene su propio caché de bloques chicos (hasta 128 bytes: textos
+  cortos, listas y mapas chicos, cajas): reserva sin cerrojo y solo lo toma
+  para llenar el caché de a 32 bloques (de la lista libre o del final de la
+  arena, sin pasar por el camino completo bloque a bloque).
+- Los cachés se vacían en cada recolección (el mundo detenido): sus bloques
+  no tienen marca y el barrido los devuelve a las listas libres. El
+  recolector no recorre los cachés.
+- El registro de cada hilo se encuentra por un índice de bases de pila (sin
+  recorrer la lista de hilos).
+- Un programa sin hilos no lleva este código (se llama por puntero desde
+  el primer hilo): "Hola desde C-Forge" con `--release` sigue en 33 944
+  bytes.
+
+### Rendimiento (equipo de 2 núcleos, 5 corridas)
+
+`benchmarks/09_memoria_hilos.cfv` (cada hilo, 200 000 iteraciones con un
+texto, una lista y un mapa chicos):
+
+| Hilos | 6.12.0 | 6.13.0 |
+|---|---|---|
+| 1 | 37–49 ms | 39–40 ms |
+| 4 | 377–642 ms | 198–208 ms |
+| 16 | 1504–2541 ms | 688–782 ms |
+
+Biblioteca `.so` (`tests/interop/hilos`, 100 000 iteraciones por hilo):
+
+| Hilos | 6.12.0 | 6.13.0 |
+|---|---|---|
+| 1 | 0,11–0,12 s | 0,10–0,11 s |
+| 4 | 1,5–2,0 s | 0,82–1,40 s |
+| 16 | 6,2–6,4 s | 3,8–4,9 s |
+
+Con el recolector en modo estrés, la misma prueba: 6 504 800 llamadas,
+5708 recolecciones, 0 errores; con TSan en el lado C, 0 avisos.
+
+Con 16 hilos en 2 núcleos sigue habiendo espera: el barrido de la
+recolección es uno solo para todo el montón y se hace de a trozos con el
+cerrojo (lo hace el hilo que recarga su caché).
+
 ## 6.12.0 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
