@@ -1314,7 +1314,7 @@ funcion gc_recolectar_ya(gc) {
     // ciclo largo que no reserva ni espera), se deja para más adelante.
     sea hilos = gc_hay_hilos()
     si (hilos) {
-        si (gc_parar_mundo(gc) == 0) {
+        si (__llamar_dir(__cargar64(gc + 64416), gc, 0) == 0) {
             __guardar64(gc + 48, mem_global(14) + __desplazar_der(mem_global(14), 1))
             __guardar64(gc + 64296, __cargar64(gc + 64296) + 1)
             retornar 0
@@ -1339,7 +1339,7 @@ funcion gc_recolectar_ya(gc) {
     // Raíces: casillas globales y variables de nivel superior; pila del
     // lenguaje (incluye los marcos de esta misma llamada).
     gc_escanear(gc, __globales(), __cargar64(gc + 56))
-    si (hilos) { gc_escanear_hilos(gc) } sino { gc_escanear(gc, __pila(), mem_global(63)) }
+    si (hilos) { __llamar_dir(__cargar64(gc + 64416), gc, 1) } sino { gc_escanear(gc, __pila(), mem_global(63)) }
     si (menor) {
         gc_escanear_anotadas(gc)
         gc_escanear_pendientes(gc)
@@ -1422,7 +1422,7 @@ funcion gc_recolectar_ya(gc) {
         umbral = mem_global(14) + joven
     }
     __guardar64(gc + 48, umbral)
-    si (hilos) { gc_seguir_mundo(gc) }
+    si (hilos) { __llamar_dir(__cargar64(gc + 64416), gc, 2) }
     retornar 0
 }
 
@@ -1471,6 +1471,15 @@ funcion gc_pila_de(gc, base) {
 }
 
 // Punto seguro: si alguien pidió parar, se detiene aquí hasta que termine.
+// Pasos del recolector con hilos: parar el mundo (0), recorrer las pilas
+// (1) y seguir (2). Se llama por puntero (gc + 64416, lo fija
+// dyn_anotar_hilo): un programa sin hilos no lleva este código.
+funcion gc_hilos_paso(gc, paso) {
+    si (paso == 0) { retornar gc_parar_mundo(gc) }
+    si (paso == 1) { retornar gc_escanear_hilos(gc) }
+    retornar gc_seguir_mundo(gc)
+}
+
 funcion gc_punto_seguro() {
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0) { retornar 0 }

@@ -15,11 +15,10 @@ funcion rt_escribir_texto(fd, s) {
 funcion rt_mostrar(s) {
     // cforge repl (global 17 = [omitir][mostradas][archivo de conteo]): el
     // programa acumulado se vuelve a ejecutar y solo aparece lo nuevo.
+    // (por puntero: un programa fuera del repl no lleva ese código).
     sea repl = mem_global(17)
     si (repl != 0) {
-        __guardar64(repl + 8, __cargar64(repl + 8) + 1)
-        archivo_escribir(__cargar64(repl + 16), str_desde_entero(__cargar64(repl + 8)))
-        si (__cargar64(repl + 8) <= __cargar64(repl)) { retornar 0 }
+        si (__llamar_dir(__cargar64(repl + 24), repl) == 0) { retornar 0 }
     }
     // Con el modo diagnóstico (global 39) la salida va a stderr: stdout es
     // el canal del protocolo del servidor de lenguaje.
@@ -31,6 +30,14 @@ funcion rt_mostrar(s) {
     rt_escribir_texto(1, s)
     rt_escribir_texto(1, "\n")
     retornar 0
+}
+
+// Cuenta la salida en el repl; 0 si ya se había mostrado.
+funcion rt_mostrar_repl(repl) {
+    __guardar64(repl + 8, __cargar64(repl + 8) + 1)
+    archivo_escribir(__cargar64(repl + 16), str_desde_entero(__cargar64(repl + 8)))
+    si (__cargar64(repl + 8) <= __cargar64(repl)) { retornar 0 }
+    retornar 1
 }
 
 // Cobertura (cforge test --coverage). Global 57 del programa: bloque
@@ -64,11 +71,20 @@ funcion cobertura_marcar(linea) {
     retornar 0
 }
 
+// Bloque [ruta][conteos][cobertura_volcar]: el volcado se llama por
+// puntero, así un programa sin cobertura no lleva ese código.
 funcion cobertura_iniciar_ruta(ruta) {
-    sea b = mem_reservar(16)
+    sea b = mem_reservar(24)
     __guardar64(b, ruta)
     __guardar64(b + 8, vec_nuevo())
+    __guardar64(b + 16, __dir("cobertura_volcar"))
     mem_fijar_global(57, b)
+    retornar 0
+}
+
+funcion cobertura_volcar_si_hay() {
+    sea b = mem_global(57)
+    si (b != 0) { __llamar_dir(__cargar64(b + 16)) }
     retornar 0
 }
 
@@ -85,7 +101,7 @@ funcion rt_panico(mensaje) {
     rt_escribir_texto(2, "[C-Forge] ")
     rt_escribir_texto(2, mensaje)
     rt_escribir_texto(2, "\n")
-    cobertura_volcar()
+    cobertura_volcar_si_hay()
     sys_salir(1)
     retornar 0
 }

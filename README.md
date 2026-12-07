@@ -134,7 +134,7 @@ s.decir()                     // Hola desde C-Forge
 | `cforge check archivo.cfv` | Verificar sintaxis |
 | `cforge test archivo.cfv` | Ejecutar pruebas `.cfv` |
 | `cforge fmt archivo.cfv` | Validar formato sin modificar |
-| `cforge new <nombre>` | Crear proyecto nuevo |
+| `cforge nuevo <nombre>` | Crear proyecto nuevo (también `cforge new`) |
 | `cforge init` | Inicializar proyecto en directorio actual |
 | `cforge add usuario/repo@v1.2.0` | Agregar una dependencia de GitHub (con candado) |
 | `cforge install` | Descargar las dependencias de `cforge.lock` |
@@ -161,7 +161,7 @@ La extensión busca `cforge` en el PATH del sistema. Si el binario no está en e
 ## Crear un proyecto nuevo
 
 ```sh
-cforge new mi-app
+cforge nuevo mi-app
 cd mi-app
 cforge main.cfv
 ```
