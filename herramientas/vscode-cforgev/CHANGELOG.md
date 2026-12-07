@@ -1,5 +1,14 @@
 # Changelog — C-Forge Language Support (VS Code)
 
+## 6.11.1
+
+- La gramática de colores se genera desde el compilador (`cforge
+  vocabulario`): palabras clave en español e inglés, tipos, funciones del
+  runtime y de los 482 módulos de la biblioteca estándar.
+- El autocompletado ofrece las palabras clave en inglés y los tipos.
+- Publicación automática en el Marketplace con cada versión de C-Forge
+  (las betas como versión preliminar).
+
 ## 6.10.1
 
 - Resaltado reescrito para el lenguaje actual: palabras clave en español e

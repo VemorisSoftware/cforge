@@ -8,7 +8,8 @@ Soporte oficial del lenguaje **C-Forge** (`.cfv`) — [c-forge.org](https://c-fo
   mientras escribes, autocompletado (tu código, lo que importas, la biblioteca
   estándar y las palabras clave), ir a la definición (F12), información al
   pasar el cursor y formateo (`cforge fmt`, Shift+Alt+F).
-- **Resaltado completo** del lenguaje actual: palabras clave en español e
+- **Resaltado generado desde el compilador** (`cforge vocabulario`): lo
+  nuevo del lenguaje aparece sin tocar la extensión. Incluye palabras clave en español e
   inglés, interpolación `"Hola {nombre}"`, comentarios de documentación `///`,
   atributos `#[Exportar]`, `coincidir` / `Ok` / `Error`, `enum`, `estructura`,
   tipos (`entero`, `i32`, `f64`, `?T`…), `async` / `await`, `comptime`,

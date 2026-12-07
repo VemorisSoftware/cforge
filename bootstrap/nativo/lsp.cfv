@@ -657,18 +657,238 @@ funcion funciones_runtime() {
 
 // ── Peticiones ────────────────────────────────────────────────────────────
 
-funcion palabras_clave() {
+// ── Vocabulario (palabras clave, tipos y funciones) ──────────────────────
+// Una sola fuente para el autocompletado y para "cforge vocabulario", que
+// usa la extensión de VS Code para generar su gramática de colores.
+
+funcion vocab_categorias() {
+    retornar "control salto declaracion modificador importacion especial logico constante variante basico"
+}
+
+funcion vocab_palabras(categoria) {
+    si (str_igual(categoria, "control")) { retornar "si sino mientras para en intentar capturar finalmente coincidir" }
+    si (str_igual(categoria, "salto")) { retornar "retornar romper continuar lanzar" }
+    si (str_igual(categoria, "declaracion")) { retornar "sea funcion clase estructura interfaz enum enumeracion extern metodo" }
+    si (str_igual(categoria, "modificador")) { retornar "extiende implementa asincrona comptime inseguro publico privado estatico abstracto" }
+    si (str_igual(categoria, "importacion")) { retornar "importar como" }
+    si (str_igual(categoria, "especial")) { retornar "esto super aguardar" }
+    si (str_igual(categoria, "logico")) { retornar "y o no" }
+    si (str_igual(categoria, "constante")) { retornar "verdadero falso nulo" }
+    si (str_igual(categoria, "variante")) { retornar "Ok Error Alguno Ninguno" }
+    si (str_igual(categoria, "basico")) { retornar "mostrar afirmar" }
+    retornar ""
+}
+
+// Palabras en inglés que el analizador reconoce aparte (no se traducen
+// token por token).
+funcion vocab_ingles_extra() {
+    retornar "match=coincidir await=aguardar async=asincrona fn=funcion func=funcion as=como"
+}
+
+funcion vocab_partir(lista, sep) {
     sea k = vec_nuevo()
-    sea lista = "funcion sea si sino mientras para en retornar romper continuar clase estructura interfaz extiende implementa importar intentar capturar finalmente lanzar verdadero falso nulo y o no esto super nuevo inseguro publico privado estatico abstracto"
     sea inicio = 0
     sea i = 0
     mientras (i <= str_largo(lista)) {
-        si (i == str_largo(lista) o str_byte(lista, i) == 32) {
-            vec_agregar(k, str_rebanar(lista, inicio, i))
+        si (i == str_largo(lista) o str_byte(lista, i) == sep) {
+            si (i > inicio) { vec_agregar(k, str_rebanar(lista, inicio, i)) }
             inicio = i + 1
         }
         i = i + 1
     }
+    retornar k
+}
+
+// Claves de una tabla "clave=valor …".
+funcion vocab_claves(tabla) {
+    sea r = vec_nuevo()
+    sea pares = vocab_partir(tabla, 32)
+    sea i = 0
+    mientras (i < vec_largo(pares)) {
+        sea p = vec_obtener(pares, i)
+        sea j = 0
+        mientras (j < str_largo(p) y str_byte(p, j) != 61) { j = j + 1 }
+        vec_agregar(r, str_rebanar(p, 0, j))
+        i = i + 1
+    }
+    retornar r
+}
+
+// Palabras en inglés cuyo equivalente está en la categoría.
+funcion vocab_ingles_de(categoria) {
+    sea r = vec_nuevo()
+    sea es = vocab_partir(vocab_palabras(categoria), 32)
+    sea tablas = vec_nuevo()
+    vec_agregar(tablas, vocab_alias_ingles())
+    vec_agregar(tablas, vocab_ingles_extra())
+    sea t = 0
+    mientras (t < 2) {
+        sea tabla = vec_obtener(tablas, t)
+        sea claves = vocab_claves(tabla)
+        sea i = 0
+        mientras (i < vec_largo(claves)) {
+            sea en = vec_obtener(claves, i)
+            si (contiene_texto(es, tabla_valor(tabla, en)) y contiene_texto(r, en) == 0) { vec_agregar(r, en) }
+            i = i + 1
+        }
+        t = t + 1
+    }
+    retornar r
+}
+
+funcion vocab_ordenar(v) {
+    sea i = 1
+    mientras (i < vec_largo(v)) {
+        sea x = vec_obtener(v, i)
+        sea j = i - 1
+        sea seguir = 1
+        mientras (seguir) {
+            si (j < 0) { seguir = 0 } sino {
+                si (pq_texto_menor(x, vec_obtener(v, j))) {
+                    vec_fijar(v, j + 1, vec_obtener(v, j))
+                    j = j - 1
+                } sino { seguir = 0 }
+            }
+        }
+        vec_fijar(v, j + 1, x)
+        i = i + 1
+    }
+    retornar v
+}
+
+funcion vocab_agregar_unico(v, x) {
+    si (contiene_texto(v, x) == 0) { vec_agregar(v, x) }
+    retornar v
+}
+
+funcion vocab_json_lista(r, v) {
+    str_agregar(r, "[")
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (i > 0) { str_agregar(r, ", ") }
+        str_agregar(r, json_texto(vec_obtener(v, i)))
+        i = i + 1
+    }
+    str_agregar(r, "]")
+    retornar r
+}
+
+// Funciones públicas de cada módulo de la biblioteca estándar.
+funcion vocab_modulos(stdlib) {
+    sea r = vec_nuevo()
+    sea nombres = sys_listar(stdlib)
+    si (nombres == 0) { retornar r }
+    sea archivos = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(nombres)) {
+        si (termina_en(vec_obtener(nombres, i), ".cfv")) { vec_agregar(archivos, vec_obtener(nombres, i)) }
+        i = i + 1
+    }
+    vocab_ordenar(archivos)
+    i = 0
+    mientras (i < vec_largo(archivos)) {
+        sea n = vec_obtener(archivos, i)
+        sea ruta = unir_ruta(stdlib, n)
+        sea defs = definiciones_de(archivo_leer(ruta), ruta, vec_nuevo())
+        sea fs = vec_nuevo()
+        sea k = 0
+        mientras (k < vec_largo(defs)) {
+            sea d = vec_obtener(defs, k)
+            si (__cargar64(d + 24) == 3 y empieza_con(__cargar64(d), "_") == 0) { vocab_agregar_unico(fs, __cargar64(d)) }
+            k = k + 1
+        }
+        si (vec_largo(fs) > 0) {
+            sea m = vec_nuevo()
+            vec_agregar(m, str_rebanar(n, 0, str_largo(n) - 4))
+            vec_agregar(m, vocab_ordenar(fs))
+            vec_agregar(r, m)
+        }
+        i = i + 1
+    }
+    retornar r
+}
+
+funcion vocabulario_json(stdlib) {
+    sea r = str_nuevo(65536)
+    str_agregar(r, "{\n  \"version\": ")
+    str_agregar(r, json_texto(version_cforge()))
+    str_agregar(r, ",\n  \"palabras\": {")
+    sea cats = vocab_partir(vocab_categorias(), 32)
+    sea i = 0
+    mientras (i < vec_largo(cats)) {
+        sea c = vec_obtener(cats, i)
+        si (i > 0) { str_agregar(r, ",") }
+        str_agregar(r, "\n    ")
+        str_agregar(r, json_texto(c))
+        str_agregar(r, ": {\"es\": ")
+        vocab_json_lista(r, vocab_partir(vocab_palabras(c), 32))
+        str_agregar(r, ", \"en\": ")
+        vocab_json_lista(r, vocab_ingles_de(c))
+        str_agregar(r, "}")
+        i = i + 1
+    }
+    str_agregar(r, "\n  },\n  \"ingles\": {")
+    sea tablas = vec_nuevo()
+    vec_agregar(tablas, vocab_alias_ingles())
+    vec_agregar(tablas, vocab_ingles_extra())
+    sea primero = 1
+    sea t = 0
+    mientras (t < 2) {
+        sea claves = vocab_claves(vec_obtener(tablas, t))
+        sea k = 0
+        mientras (k < vec_largo(claves)) {
+            si (primero == 0) { str_agregar(r, ", ") }
+            primero = 0
+            str_agregar(r, json_texto(vec_obtener(claves, k)))
+            str_agregar(r, ": ")
+            str_agregar(r, json_texto(tabla_valor(vec_obtener(tablas, t), vec_obtener(claves, k))))
+            k = k + 1
+        }
+        t = t + 1
+    }
+    str_agregar(r, "},\n  \"tipos\": ")
+    sea tipos = vocab_claves(vocab_tipos())
+    sea tc = vocab_claves(vocab_tipos_c())
+    i = 0
+    mientras (i < vec_largo(tc)) { vocab_agregar_unico(tipos, vec_obtener(tc, i)) i = i + 1 }
+    vocab_json_lista(r, vocab_ordenar(tipos))
+    str_agregar(r, ",\n  \"runtime\": ")
+    // Funciones del runtime que un programa puede llamar (runtime_publicas).
+    vocab_json_lista(r, vocab_ordenar(vocab_partir(runtime_publicas(), 32)))
+    str_agregar(r, ",\n  \"modulos\": {")
+    sea mods = vocab_modulos(stdlib)
+    i = 0
+    mientras (i < vec_largo(mods)) {
+        sea m = vec_obtener(mods, i)
+        si (i > 0) { str_agregar(r, ",") }
+        str_agregar(r, "\n    ")
+        str_agregar(r, json_texto(vec_obtener(m, 0)))
+        str_agregar(r, ": ")
+        vocab_json_lista(r, vec_obtener(m, 1))
+        i = i + 1
+    }
+    str_agregar(r, "\n  }\n}\n")
+    retornar r
+}
+
+// Palabras clave (español e inglés) y tipos para el autocompletado.
+funcion palabras_clave() {
+    sea k = vec_nuevo()
+    sea cats = vocab_partir(vocab_categorias(), 32)
+    sea i = 0
+    mientras (i < vec_largo(cats)) {
+        sea c = vec_obtener(cats, i)
+        sea es = vocab_partir(vocab_palabras(c), 32)
+        sea en = vocab_ingles_de(c)
+        sea j = 0
+        mientras (j < vec_largo(es)) { vocab_agregar_unico(k, vec_obtener(es, j)) j = j + 1 }
+        j = 0
+        mientras (j < vec_largo(en)) { vocab_agregar_unico(k, vec_obtener(en, j)) j = j + 1 }
+        i = i + 1
+    }
+    sea tipos = vocab_claves(vocab_tipos())
+    i = 0
+    mientras (i < vec_largo(tipos)) { vocab_agregar_unico(k, vec_obtener(tipos, i)) i = i + 1 }
     retornar k
 }
 
