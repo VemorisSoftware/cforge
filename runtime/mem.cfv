@@ -365,16 +365,185 @@ funcion mem_abrir() {
     retornar 0
 }
 
+// ── Memoria por hilo (6.13) ───────────────────────────────────────────
+// Con hilos, cada hilo reserva los bloques chicos (hasta 128 bytes, clases
+// 0..3) de su propio caché, sin el cerrojo del asignador. El caché se llena
+// de a 32 bloques con el cerrojo (ya reservados: cabecera puesta, en cero y
+// contados en uso) y se vacía en cada recolección (gc_vaciar_caches): sus
+// bloques no tienen marca y el barrido los devuelve a las listas libres.
+// Caché: 4 punteros (uno por clase; el bloque guarda el siguiente en su
+// primera palabra). Hilos de tarea() y contextos de biblioteca: en su
+// registro (base + 240); el hilo principal: casilla 46. La casilla 47 es
+// el índice de bases de pila (8192 entradas), para encontrar el registro
+// sin recorrer la lista de hilos. Casillas 48 y 49: mem_cache_tomar y
+// gc_vaciar_caches (se anotan con el primer hilo).
+funcion mem_cache_de_hilo() {
+    sea g = __globales()
+    sea t = __cargar64(g + 376)
+    sea p = __pila()
+    sea base = __y_bits(p, 0 - 8388608)
+    sea i = __y_bits(__desplazar_der(base, 23), 8191)
+    mientras (1) {
+        sea b = __cargar64(t + i * 8)
+        si (b == base) { retornar base + 240 }
+        si (b == 0) {
+            // no es un hilo anotado: ¿la pila del hilo principal?
+            sea tope = __cargar64(g + 504)
+            si (p <= tope y p > tope - 1073741824) { retornar __cargar64(g + 368) }
+            retornar 0
+        }
+        i = __y_bits(i + 1, 8191)
+    }
+    retornar 0
+}
+
+// Antes de anotar el primer hilo (casilla 34 todavía vacía): punteros,
+// caché del hilo principal e índice.
+funcion mem_cache_preparar() {
+    sea g = __globales()
+    si (__cargar64(g + 384) != 0) { retornar 0 }
+    sea principal = sys_mapear(4096)
+    sea t = sys_mapear(65536)
+    si (principal < 0 o t < 0) { rt_panico("sin memoria") }
+    __guardar64(g + 368, principal)
+    __guardar64(g + 376, t)
+    // por puntero (casillas 48 y 49): un programa sin hilos no lleva este
+    // código
+    __guardar64(g + 392, __dir("gc_vaciar_caches"))
+    __barrera()
+    __guardar64(g + 384, __dir("mem_cache_tomar"))
+    retornar 0
+}
+
+// Anota la base de un hilo en el índice (con el cerrojo de la lista de hilos).
+funcion mem_cache_anotar(base) {
+    sea t = __cargar64(__globales() + 376)
+    __guardar64(base + 240, 0)
+    __guardar64(base + 248, 0)
+    __guardar64(base + 256, 0)
+    __guardar64(base + 264, 0)
+    sea i = __y_bits(__desplazar_der(base, 23), 8191)
+    sea n = 0
+    mientras (__cargar64(t + i * 8) != 0 y __cargar64(t + i * 8) != base) {
+        i = __y_bits(i + 1, 8191)
+        n = n + 1
+        si (n >= 8191) { retornar 0 }                           // lleno: ese hilo usa el camino con cerrojo
+    }
+    __guardar64(t + i * 8, base)
+    retornar 0
+}
+
+funcion mem_cache_tomar(bytes, bandera) {
+    sea clase = 3
+    si (bytes <= 8) { clase = 0 } sino si (bytes <= 24) { clase = 1 } sino si (bytes <= 56) { clase = 2 }
+    sea c = mem_cache_de_hilo()
+    si (c == 0) {
+        mem_cerrar()
+        sea q = mem_reservar_cuenta(bytes, 0 - __desplazar_der(bandera, 5))
+        mem_abrir()
+        retornar q
+    }
+    sea casilla = c + clase * 8
+    sea p = __cargar64(casilla)
+    si (p == 0) {
+        mem_cache_llenar(casilla, clase)
+        p = __cargar64(casilla)
+    }
+    __guardar64(casilla, __cargar64(p))
+    __guardar64(p, 0)
+    si (bandera != 0) { __guardar64(p - 8, clase + bandera) }
+    retornar p
+}
+
+funcion mem_cache_llenar(casilla, clase) {
+    sea tam = __desplazar_izq(16, clase)
+    sea g = __globales()
+    mem_cerrar()
+    sea gc = __cargar64(g + 144)
+    si (gc != 0) {
+        si (__cargar64(g + 112) > __cargar64(gc + 48)) { gc_recolectar(gc) }
+        // barrido pendiente: de a trozos hasta tener bloques de esta clase
+        si (__y_bits(__cargar64(g + 448), 4611686018427387904) != 0) {
+            mientras (__cargar64(g + 16 + clase * 8) == 0 y gc_barrer_trozo(gc, 64)) { }
+        }
+    }
+    sea lista = 0
+    sea k = 0
+    // 1) de la lista libre de la clase: el bloque ya es inicio de bloque
+    sea libres = g + 16 + clase * 8
+    mientras (k < 32 y __cargar64(libres) != 0) {
+        sea b = __cargar64(libres)
+        __guardar64(libres, __cargar64(b))
+        __guardar64(b - 8, clase)
+        mem_poner_cero(b, tam - 8)
+        __guardar64(b, lista)
+        lista = b
+        k = k + 1
+    }
+    // 2) del final de la arena, si no hay libres de clases mayores que
+    //    partir (como el camino rápido de mem_reservar_cuenta)
+    si (k < 32 y __desplazar_der(__cargar64(g + 448), clase + 1) == 0) {
+        sea cur = __cargar64(g)
+        mientras (k < 32 y cur != 0 y cur + tam <= __cargar64(g + 8)) {
+            __guardar64(cur, clase)
+            mem_poner_cero(cur + 8, tam - 8)
+            si (gc != 0) { gc_marcar_inicio(cur) }
+            __guardar64(cur + 8, lista)
+            lista = cur + 8
+            cur = cur + tam
+            k = k + 1
+        }
+        __guardar64(g, cur)
+    }
+    __guardar64(g + 112, __cargar64(g + 112) + k * tam)
+    // 3) el resto, por el camino completo (parte bloques mayores o abre
+    //    una arena nueva)
+    mientras (k < 32) {
+        sea b2 = mem_reservar_cuenta(tam - 8, 0)
+        __guardar64(b2, lista)
+        lista = b2
+        k = k + 1
+    }
+    // (una recolección dentro de la recarga vació los cachés: se pone ahora)
+    __guardar64(casilla, lista)
+    mem_abrir()
+    retornar 0
+}
+
+// En cada recolección (el mundo detenido, con el cerrojo del asignador).
+funcion gc_vaciar_caches(a, b) {
+    sea g = __globales()
+    sea principal = __cargar64(g + 368)
+    si (principal == 0) { retornar 0 }
+    mem_poner_cero(principal, 32)
+    sea bases = __cargar64(g + 272)
+    si (bases == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(bases)) {
+        sea b = vec_obtener(bases, i)
+        mem_poner_cero(b + 240, 32)
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Con hilos: los bloques chicos del caché del hilo (por puntero: ver
+// mem_cache_preparar); el resto con el cerrojo.
+funcion mem_reservar_con_hilos(bytes, desde, bandera) {
+    si (bytes <= 120) { retornar __llamar_dir(__cargar64(__globales() + 384), bytes, bandera) }
+    mem_cerrar()
+    sea p = mem_reservar_cuenta(bytes, desde)
+    mem_abrir()
+    retornar p
+}
+
 // Sin hilos de tarea() (casilla 34 vacía: se anota antes de crear el
 // primero) no hace falta el cerrojo.
 funcion mem_reservar(bytes) {
     sea r = __reservar_rapido(bytes)
     si (r != 0) { retornar r }
     si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, 0) }
-    mem_cerrar()
-    sea p = mem_reservar_sin_cerrojo(bytes)
-    mem_abrir()
-    retornar p
+    retornar mem_reservar_con_hilos(bytes, 0, 0)
 }
 
 // Datos sin punteros (textos, listas crudas): ni se recorren ni se ponen
@@ -383,10 +552,7 @@ funcion mem_reservar_datos(bytes) {
     sea r = __reservar_datos_rapido(bytes)
     si (r != 0) { retornar r }
     si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, 0 - 1) }
-    mem_cerrar()
-    sea p = mem_reservar_cuenta(bytes, 0 - 1)
-    mem_abrir()
-    retornar p
+    retornar mem_reservar_con_hilos(bytes, 0 - 1, 32)
 }
 
 // Bloque que quien pide llena entero (los primeros "bytes").
@@ -394,10 +560,7 @@ funcion mem_reservar_lleno(bytes) {
     sea r = __reservar_lleno_rapido(bytes)
     si (r != 0) { retornar r }
     si (__cargar64(__globales() + 272) == 0) { retornar mem_reservar_cuenta(bytes, bytes) }
-    mem_cerrar()
-    sea p = mem_reservar_cuenta(bytes, bytes)
-    mem_abrir()
-    retornar p
+    retornar mem_reservar_con_hilos(bytes, bytes, 0)
 }
 
 funcion mem_liberar(puntero) {
@@ -1358,7 +1521,9 @@ funcion gc_recolectar_ya(gc) {
     // vuelve a recorrer
     si (__cargar64(gc + 64152) != 0 y hilos == 0) { gc_anotar_pila(gc) }
     sea antes = mem_global(14)
-    // Barrido perezoso: listas libres vacías; se llenan de a trozos.
+    // Barrido perezoso: listas libres vacías; se llenan de a trozos. Los
+    // cachés de los hilos también (sus bloques vuelven por el barrido).
+    si (__cargar64(__globales() + 392) != 0) { __llamar_dir(__cargar64(__globales() + 392), 0, 0) }
     sea k = 0
     mientras (k < 12) {
         __guardar64(__globales() + 16 + k * 8, 0)
