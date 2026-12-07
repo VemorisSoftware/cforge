@@ -2,6 +2,61 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.12.0 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+### Bibliotecas sin cerrojo global (`.so`, `.dll`, `.dylib`)
+
+- Antes, todas las llamadas a una biblioteca hecha con `cforge build --lib`
+  pasaban por un solo cerrojo y una sola pila: un hilo a la vez. Ahora cada
+  hilo del sistema que entra recibe su propio contexto: una pila de 8 MiB,
+  su error, su último resultado y su registro para el recolector. Varios
+  hilos corren dentro de la biblioteca a la vez y, cuando están fuera, no
+  frenan al recolector.
+- La clave de cada hilo es la dirección de su bloque de hilo (`fs:[0]` en
+  Linux, `gs:[0x30]` en Windows, `tpidrro_el0` en macOS). La primera
+  llamada de un hilo lo da de alta (con un cerrojo solo para las altas);
+  las demás lo encuentran en una tabla sin cerrojo.
+- `nombre_error()` devuelve el error de la última llamada **de ese hilo**
+  (antes era uno compartido: con varios hilos un hilo podía leer el error
+  de otro).
+- Llamadas anidadas (C → biblioteca → C → biblioteca), que antes se
+  quedaban esperando su propio cerrojo, ahora funcionan.
+- Verificador interno, siempre activo: comprueba en cada entrada que el
+  contexto sea del hilo que llama y que ningún otro hilo esté dentro de él.
+- Con `--lib`, `variable_entorno()` lee el entorno del proceso (antes una
+  biblioteca no veía ninguna variable, tampoco `CFORGE_GC_ESTRES`).
+- El archivo estático `.a` (Xcode, sin recolector) sigue con cerrojo.
+- "Hola desde C-Forge" con `--release` en Linux x86-64: 33 840 → 33 944
+  bytes (la lectura del entorno del proceso).
+
+### Pruebas (`tests/interop/hilos/`)
+
+16 hilos del sistema × 100 000 iteraciones (6 504 800 llamadas: textos,
+listas, mapas, errores y una llamada anidada cada 1000), cada resultado y
+cada error comprobados por el hilo que llamó:
+
+| | Normal | Recolector en estrés | TSan (lado C) |
+|---|---|---|---|
+| Linux x86-64 `.so` | 0 errores · 139 recolecciones | 0 errores · 8757 recolecciones | 0 avisos |
+
+En el CI también corre con la `.dll` (Windows x64, MinGW) y la `.dylib`
+(macOS ARM64, con TSan).
+
+### Rendimiento (equipo de 2 núcleos, la misma prueba sin llamadas anidadas)
+
+| Hilos | 6.11.5 (cerrojo) | 6.12.0 (contexto por hilo) |
+|---|---|---|
+| 1 | 0,08 s | 0,11 s |
+| 4 | 2,3–2,6 s y ~15 000 errores | 1,5–2,0 s y 0 errores |
+| 16 | 36–40 s y ~62 000 errores | 6,2–6,4 s y 0 errores |
+
+Los "errores" de la 6.11.5 son textos de error leídos de otro hilo. Con
+un solo hilo la 6.12 es más lenta (~0,1 µs por llamada): al haber hilos
+anotados, el asignador toma su cerrojo en cada reserva. Eso es lo que
+cambia la 6.13 (memoria por hilo).
+
 ## 6.11.5 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
