@@ -1292,6 +1292,124 @@ funcion dyn_texto_desde_c(p) {
     retornar dyn_texto(str_desde_c(p))
 }
 
+// ── Bibliotecas (--lib): un contexto por hilo del sistema ────────────────
+// Cada hilo del sistema que entra a la biblioteca recibe su propio contexto:
+// una pila de 8 MiB alineada (como los hilos de tarea()) con su registro en
+// la base, anotado para el recolector. Fuera de la biblioteca el contexto
+// cuenta como detenido (estado 1): no frena a quien recolecta. Campos
+// propios del registro (además de los de dyn_hilo_lanzar):
+//   184 profundidad (llamadas anidadas) · 192 error de la última llamada
+//   200 último resultado (lo mantiene vivo mientras C lo usa)
+//   216 clave del hilo del sistema · 224 dueño (verificador)
+// La tabla clave → contexto (casilla 44, 4096 entradas [clave][base]) se lee
+// sin cerrojo desde la envoltura; se escribe con el cerrojo de altas
+// (casilla 45), siempre la base antes que la clave.
+
+// Alta de un hilo del sistema (corre en la pila principal de la biblioteca,
+// con el cerrojo de altas tomado). Devuelve la base del contexto.
+funcion dyn_lib_alta(clave) {
+    sea g = __globales()
+    sea t = __cargar64(g + 352)
+    si (t == 0) {
+        t = sys_mapear(65536)
+        si (t < 0) { rt_panico("biblioteca: sin memoria para la tabla de hilos") }
+        __guardar64(g + 352, t)
+    }
+    gc_seguro_salir()
+    sea tam = 8388608
+    sea zona = sys_mapear(tam * 2)
+    si (zona < 0) { rt_panico("biblioteca: sin memoria para la pila de un hilo") }
+    sea base = __y_bits(zona + tam - 1, 0 - tam)
+    __guardar64(base + 80, 1)
+    __guardar64(base + 8, 0)
+    __guardar64(base + 56, 1)
+    __guardar64(base + 64, base + tam)
+    __guardar64(base + 72, 0)
+    __guardar64(base + 184, 0)
+    __guardar64(base + 192, 0)
+    __guardar64(base + 200, 0)
+    __guardar64(base + 216, clave)
+    __guardar64(base + 224, 0)
+    __barrera()
+    __guardar64(base + 16, 1)
+    __guardar64(base, 1)
+    dyn_anotar_hilo(base)
+    __guardar64(base, 3)
+    sea i = __y_bits(__desplazar_der(clave, 6), 4095) * 16
+    sea n = 0
+    mientras (__cargar64(t + i) != 0) {
+        i = __y_bits(i + 16, 65535)
+        n = n + 1
+        si (n >= 4096) { rt_panico("biblioteca: más de 4096 hilos del sistema") }
+    }
+    __guardar64(t + i + 8, base)
+    __barrera()
+    __guardar64(t + i, clave)
+    gc_seguro_entrar()
+    retornar base
+}
+
+funcion dyn_lib_contexto() { retornar __y_bits(__pila(), 0 - 8388608) }
+
+// Entrada a la biblioteca (ya en la pila del contexto). Verificador interno
+// (siempre activo, unas pocas instrucciones): el contexto es de la clave de
+// este hilo del sistema, nadie más entra a él mientras tanto y la salida es
+// del mismo dueño. Al entrar queda en marcha para el recolector (estado 0,
+// esperando si hay una recolección en curso) y al salir, detenido (1).
+funcion dyn_lib_entrar(clave) {
+    sea base = dyn_lib_contexto()
+    si (__cargar64(base + 216) != clave) { rt_panico("biblioteca: el contexto no es de este hilo del sistema") }
+    sea d = __cargar64(base + 184)
+    __guardar64(base + 184, d + 1)
+    si (d == 0) {
+        si (__intercambiar(base + 224, 1) != 0) { rt_panico("biblioteca: dos hilos del sistema en el mismo contexto") }
+        // gc_seguro_salir con la base ya conocida (sin buscarla)
+        sea gc = __cargar64(__globales() + 144)
+        si (gc != 0) {
+            mientras (1) {
+                __intercambiar(base + 56, 0)
+                si (__cargar64(gc + 64208) == 0) { retornar 0 }
+                __intercambiar(base + 56, 1)
+                mientras (__cargar64(gc + 64208) != 0) { sys_ceder() }
+            }
+        }
+    }
+    retornar 0
+}
+
+funcion dyn_lib_salir() {
+    sea base = dyn_lib_contexto()
+    sea d = __cargar64(base + 184) - 1
+    si (d < 0) { rt_panico("biblioteca: salida sin entrada") }
+    __guardar64(base + 184, d)
+    si (d == 0) {
+        // gc_seguro_entrar con la base ya conocida
+        si (__cargar64(__globales() + 144) != 0) {
+            __guardar_registros(base + 88)
+            __guardar64(base + 64, __pila() - 1024)
+            __intercambiar(base + 56, 1)
+        }
+        si (__intercambiar(base + 224, 0) != 1) { rt_panico("biblioteca: el contexto salió sin ser de este hilo") }
+    }
+    retornar 0
+}
+
+funcion dyn_lib_retener(v) {
+    __guardar64(dyn_lib_contexto() + 200, v)
+    retornar v
+}
+
+funcion dyn_lib_error_fijar(e) {
+    __guardar64(dyn_lib_contexto() + 192, e)
+    retornar 0
+}
+
+// Error de la última llamada de este hilo (nulo si salió bien).
+funcion lib_error_hilo() {
+    si (dyn_registro_hilo() == 0) { retornar 0 }
+    retornar __cargar64(dyn_lib_contexto() + 192)
+}
+
 // ── Carga diferida de bibliotecas compartidas (dlopen / dlsym) ───────────
 
 

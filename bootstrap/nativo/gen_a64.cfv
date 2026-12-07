@@ -677,6 +677,112 @@ funcion a64_envoltura_c(c, destino, tipos, resultado, principal, pila) {
 // base de la pila del lenguaje (el recolector la recorre desde ahí), y
 // llama dentro de un intentar: un error deja su texto en la global "error"
 // (nombre_error()) y devuelve 0.
+// Contexto del hilo del sistema (6.12, como x64_contexto_hilo): clave =
+// tpidrro_el0 (el puntero del hilo en macOS), tabla de la casilla 44, alta
+// con el cerrojo de la casilla 45 en la pila principal. Deja la base en x19,
+// la clave en x20, los argumentos (x0..x7, d0..d7) en [x29 .. x29 + 128) y
+// x28 = x29 justo debajo, en la pila del contexto (o 512 bytes debajo de la
+// actual en una llamada anidada). sp (la pila de C) no cambia.
+funcion a64_contexto_hilo(c, principal, pila) {
+    sea buscar = nueva_etiqueta(c)
+    sea bucle = nueva_etiqueta(c)
+    sea hallado = nueva_etiqueta(c)
+    sea lento = nueva_etiqueta(c)
+    sea listo = nueva_etiqueta(c)
+    sea anidada = nueva_etiqueta(c)
+    definir_etiqueta(c, buscar)
+    a64(c, 3577466985)                                                 // mrs x9, tpidrro_el0
+    a64_adr(c, 10, 2, 352)
+    a64(c, 4181721418)                                                 // ldr x10, [x10]
+    a64(c, 3036676170)                                                 // cbnz x10, +8
+    a64_b(c, lento)
+    a64(c, 3544644907)                                                 // lsr x11, x9, #6
+    a64(c, 2453679467)                                                 // and x11, x11, #4095
+    a64(c, 3548179819)                                                 // lsl x11, x11, #4
+    definir_etiqueta(c, bucle)
+    a64(c, 2332754252)                                                 // add x12, x10, x11
+    a64(c, 4181721485)                                                 // ldr x13, [x12]
+    a64(c, 3943236031)                                                 // cmp x13, x9
+    a64(c, 1409286209)                                                 // b.ne +8
+    a64_b(c, hallado)
+    a64(c, 3036676173)                                                 // cbnz x13, +8
+    a64_b(c, lento)
+    a64(c, 2432713067)                                                 // add x11, x11, #16
+    a64(c, 2453683563)                                                 // and x11, x11, #65535
+    a64_b(c, bucle)
+    // Alta: argumentos a la pila de C, cerrojo, pila principal.
+    definir_etiqueta(c, lento)
+    a64(c, 3506570239)                                                 // sub sp, sp, #128
+    a64(c, 2835351520)                                                 // stp x0, x1, [sp, #0]
+    a64(c, 2835419106)                                                 // stp x2, x3, [sp, #16]
+    a64(c, 2835486692)                                                 // stp x4, x5, [sp, #32]
+    a64(c, 2835554278)                                                 // stp x6, x7, [sp, #48]
+    a64(c, 1828980704)                                                 // stp d0, d1, [sp, #64]
+    a64(c, 1829048290)                                                 // stp d2, d3, [sp, #80]
+    a64(c, 1829115876)                                                 // stp d4, d5, [sp, #96]
+    a64(c, 1829183462)                                                 // stp d6, d7, [sp, #112]
+    sea esperar = nueva_etiqueta(c)
+    definir_etiqueta(c, esperar)
+    a64_adr(c, 16, 2, 360)
+    a64(c, 3531604017)                                                 // mov x17, #1
+    a64(c, 4176577041)                                                 // swpal x17, x17, [x16]
+    a64(c, 3019898993)                                                 // cbz x17, +12 (tomado)
+    a64(c, 3573751871)                                                 // yield
+    a64_b(c, esperar)
+    a64_adr(c, 28, 2, pila)
+    a64_sumar_inm(c, 28, 28, 8388608)
+    a64_mov(c, 29, 28)
+    sea hecho = nueva_etiqueta(c)
+    a64_cargar_absoluto(c, 2, 328)
+    a64_saltar_si(c, 0, hecho)
+    a64_mov(c, 0, 28)
+    a64_guardar_absoluto(c, 2, 504)                                    // base de la pila principal
+    a64_constante(c, 0, 1)
+    a64_guardar_absoluto(c, 2, 328)
+    a64_bl(c, principal)                                               // programa principal (una vez)
+    definir_etiqueta(c, hecho)
+    a64(c, 3577466976)                                                 // mrs x0, tpidrro_el0
+    a64_empujar_fis(c, 0)
+    llamar_runtime(c, "dyn_lib_alta", 1)
+    a64_adr(c, 16, 2, 360)
+    a64(c, 3365928479)                                                 // stlr xzr, [x16] (soltar)
+    a64(c, 2839545824)                                                 // ldp x0, x1, [sp, #0]
+    a64(c, 2839613410)                                                 // ldp x2, x3, [sp, #16]
+    a64(c, 2839680996)                                                 // ldp x4, x5, [sp, #32]
+    a64(c, 2839748582)                                                 // ldp x6, x7, [sp, #48]
+    a64(c, 1833175008)                                                 // ldp d0, d1, [sp, #64]
+    a64(c, 1833242594)                                                 // ldp d2, d3, [sp, #80]
+    a64(c, 1833310180)                                                 // ldp d4, d5, [sp, #96]
+    a64(c, 1833377766)                                                 // ldp d6, d7, [sp, #112]
+    a64(c, 2432828415)                                                 // add sp, sp, #128
+    a64_b(c, buscar)
+    // Hallado: base y clave; ¿llamada anidada?
+    definir_etiqueta(c, hallado)
+    a64(c, 4181722515)                                                 // ldr x19, [x12, #8]
+    a64(c, 2852717556)                                                 // mov x20, x9
+    a64(c, 4181745264)                                                 // ldr x16, [x19, #184]
+    a64(c, 3019898960)                                                 // cbz x16, +8
+    a64_b(c, anidada)
+    a64_sumar_inm(c, 16, 19, 8388608)
+    a64_restar_inm(c, 16, 16, 192)                                     // tope − 64 − 128 (argumentos)
+    a64_b(c, listo)
+    definir_etiqueta(c, anidada)
+    a64_restar_inm(c, 16, 28, 640)
+    a64(c, 2457660944)                                                 // and x16, x16, #-16
+    definir_etiqueta(c, listo)
+    a64(c, 2835351040)                                                 // stp x0, x1, [x16, #0]
+    a64(c, 2835418626)                                                 // stp x2, x3, [x16, #16]
+    a64(c, 2835486212)                                                 // stp x4, x5, [x16, #32]
+    a64(c, 2835553798)                                                 // stp x6, x7, [x16, #48]
+    a64(c, 1828980224)                                                 // stp d0, d1, [x16, #64]
+    a64(c, 1829047810)                                                 // stp d2, d3, [x16, #80]
+    a64(c, 1829115396)                                                 // stp d4, d5, [x16, #96]
+    a64(c, 1829182982)                                                 // stp d6, d7, [x16, #112]
+    a64_mov(c, 28, 16)
+    a64_mov(c, 29, 16)
+    retornar 0
+}
+
 funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error, es_error) {
     a64(c, 2847898621)                                                 // stp x29, x30, [sp, #-16]!
     a64(c, 2847896571)                                                 // stp x27, x28, [sp, #-16]!
@@ -688,38 +794,10 @@ funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error
     a64(c, 1841246186)                                                 // stp d10, d11, [sp, #-16]!
     a64(c, 1841248236)                                                 // stp d12, d13, [sp, #-16]!
     a64(c, 1841250286)                                                 // stp d14, d15, [sp, #-16]!
-    // Cerrojo (global 40).
-    sea esperar = nueva_etiqueta(c)
-    sea tomado = nueva_etiqueta(c)
-    definir_etiqueta(c, esperar)
-    a64_adr(c, 16, 2, 320)
-    a64(c, 3531604017)                                                 // mov x17, #1
-    a64(c, 4176577041)                                                 // swpal x17, x17, [x16]
-    a64(c, 3019898993)                                                 // cbz x17, +12 (tomado)
-    a64(c, 3573751871)                                                 // yield
-    a64_b(c, esperar)
-    definir_etiqueta(c, tomado)
-    // Argumentos C → globales 42..57.
-    a64_adr(c, 16, 2, 336)
-    a64(c, 2835351040)                                                 // stp x0, x1, [x16]
-    a64(c, 2835418626)                                                 // stp x2, x3, [x16, #16]
-    a64(c, 2835486212)                                                 // stp x4, x5, [x16, #32]
-    a64(c, 2835553798)                                                 // stp x6, x7, [x16, #48]
-    a64(c, 1828980224)                                                 // stp d0, d1, [x16, #64]
-    a64(c, 1829047810)                                                 // stp d2, d3, [x16, #80]
-    a64(c, 1829115396)                                                 // stp d4, d5, [x16, #96]
-    a64(c, 1829182982)                                                 // stp d6, d7, [x16, #112]
-    // Pila del lenguaje: x28 = x29 = pila + 8 MiB (también la base para el
-    // recolector).
-    a64_adr(c, 28, 2, pila)
-    a64_sumar_inm(c, 28, 28, 8388608)
-    a64_mov(c, 29, 28)
-    a64_mov(c, 0, 28)
-    a64_guardar_absoluto(c, 2, 504)
-    si (es_error == 0) {
-        a64_constante(c, 0, 0)
-        a64_guardar_absoluto(c, 2, error)                              // error = nulo
-    }
+    a64_contexto_hilo(c, principal, pila)
+    si (es_error == 0) { a64(c, 4177551999) }                         // str xzr, [x19, #192] (error = nulo)
+    a64_empujar_fis(c, 20)
+    llamar_runtime(c, "dyn_lib_entrar", 1)
     // intentar { … }
     sea captura = nueva_etiqueta(c)
     sea salida = nueva_etiqueta(c)
@@ -730,14 +808,6 @@ funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error
     op_direccion(c, 4, captura)
     empujar(c)
     llamar_runtime(c, "dyn_intentar_entrar", 3)
-    // Primera llamada: el programa principal (global 41).
-    sea listo = nueva_etiqueta(c)
-    a64_cargar_absoluto(c, 2, 328)
-    a64_saltar_si(c, 0, listo)
-    a64_constante(c, 0, 1)
-    a64_guardar_absoluto(c, 2, 328)
-    a64_bl(c, principal)
-    definir_etiqueta(c, listo)
     sea n = vec_largo(tipos)
     sea enteros = 0
     sea flotantes = 0
@@ -746,13 +816,13 @@ funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error
         sea clase = vec_obtener(tipos, i)
         si (clase == 1) {
             si (flotantes > 7) { error_en(c, "--lib: más de 8 argumentos double") }
-            a64_cargar_absoluto(c, 2, 400 + flotantes * 8)
+            a64(c, 4181721088 + (8 + flotantes) * 1024)               // ldr x0, [x29, #64 + 8k]
             flotantes = flotantes + 1
             a64_empujar_fis(c, 0)
             llamar_runtime(c, "dyn_desde_f64", 1)
         } sino {
             si (enteros > 7) { error_en(c, "--lib: más de 8 argumentos enteros") }
-            a64_cargar_absoluto(c, 2, 336 + enteros * 8)
+            a64(c, 4181721088 + enteros * 1024)                       // ldr x0, [x29, #8k]
             enteros = enteros + 1
             si (clase == 2) {
                 a64_empujar_fis(c, 0)
@@ -780,7 +850,11 @@ funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error
     si (resultado != 4) { a64_empujar_fis(c, 0) }
     si (resultado == 1) { llamar_runtime(c, "dyn_a_f64", 1) }
     si (resultado == 0 o resultado == 5) { llamar_runtime(c, "dyn_entero_c", 1) }
-    si (resultado == 2) { llamar_runtime(c, "dyn_texto_c", 1) }
+    si (resultado == 2) {
+        llamar_runtime(c, "dyn_lib_retener", 1)                        // vivo mientras C lo usa
+        a64_empujar_fis(c, 0)
+        llamar_runtime(c, "dyn_texto_c", 1)
+    }
     si (resultado == 3) { llamar_runtime(c, "dyn_verdad", 1) }
     si (resultado == 4) { a64_constante(c, 0, 0) }
     a64_empujar_fis(c, 0)
@@ -789,13 +863,15 @@ funcion a64_envoltura_dylib(c, destino, tipos, resultado, principal, pila, error
     a64_b(c, salida)
     // capturar (e): x0 = el error.
     definir_etiqueta(c, captura)
-    a64_guardar_absoluto(c, 2, error)
+    a64_empujar_fis(c, 0)
+    llamar_runtime(c, "dyn_lib_error_fijar", 1)
     a64_constante(c, 0, 0)
     definir_etiqueta(c, salida)
+    a64_empujar_fis(c, 0)
+    llamar_runtime(c, "dyn_lib_salir", 0)
+    a64_sacar_fis(c, 0)
     si (resultado == 1) { a64(c, 2657550336) }                         // fmov d0, x0
-    // Liberar el cerrojo y volver.
-    a64_adr(c, 16, 2, 320)
-    a64(c, 3365928479)                                                 // stlr xzr, [x16]
+    // Volver (sp nunca cambió: la pila del lenguaje es x28).
     a64(c, 1824604142)                                                 // ldp d14, d15, [sp], #16
     a64(c, 1824602092)                                                 // ldp d12, d13, [sp], #16
     a64(c, 1824600042)                                                 // ldp d10, d11, [sp], #16

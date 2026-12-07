@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.11.5 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.12.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -453,7 +453,7 @@ mostrar(c_texto(c_llamar(version)))           // 1.3
 `c_llamar(f, …)` acepta hasta 10 enteros, punteros o textos (`const char*`)
 y devuelve el entero o puntero de 64 bits del resultado.
 
-### 8.2 C-Forge como biblioteca (.so, .dll, .dylib) ✅ (6.0.4 · 6.9)
+### 8.2 C-Forge como biblioteca (.so, .dll, .dylib) ✅ (6.0.4 · 6.9 · 6.12)
 
 ```cfv
 #[Exportar]
@@ -466,10 +466,15 @@ crea la `.lib` de MSVC) o `-o libmate.dylib` (macOS ARM64, nombre de
 instalación `@rpath/libmate.dylib`, firmada ad hoc) escribe la biblioteca y
 `mate.h`, desde cualquier sistema. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
 `numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
-resultado → `void`. La primera llamada ejecuta el código de nivel superior;
-las llamadas se serializan con un cerrojo; un error devuelve 0 y su texto
-queda en `mate_error()`. Los textos devueltos valen hasta la siguiente
-llamada. La `.so` se carga en una dirección fija (por nombre, o
+resultado → `void`. La primera llamada ejecuta el código de nivel superior.
+Desde la 6.12 no hay cerrojo global: cada hilo del sistema que entra
+recibe su propio contexto (pila de 8 MiB, error y último resultado),
+anotado para el recolector; varios hilos corren dentro de la biblioteca a
+la vez y fuera de ella no frenan al recolector. Un error devuelve 0 y su
+texto queda en `mate_error()` del mismo hilo. Los textos devueltos valen
+hasta la siguiente llamada de ese hilo. Las variables de nivel superior son
+compartidas entre hilos (como en un programa con `hilo()`). Se admiten
+llamadas anidadas (C → biblioteca → C → biblioteca). La `.so` se carga en una dirección fija (por nombre, o
 `CFORGE_BASE_SO=0x…` al compilar). La `.dll` (desde la 6.9.1) y la
 `.dylib` son reubicables: Windows puede cargar la `.dll` en cualquier
 dirección (ASLR; su código es relativo a rip y trae `.reloc`). Sin `.dll` para
@@ -1059,8 +1064,9 @@ json = "usuario/repo@v1.2"     # rama, etiqueta o nada (rama por defecto)
   las anotaciones: `entero` → `int64_t`, `entero32` → `int32_t`, `numero` →
   `double`, `texto` → `const char *`, `booleano` → `bool`, sin resultado →
   `void`. Cada envoltura (ABI AAPCS64) usa su propia pila del lenguaje de
-  8 MiB; la primera llamada ejecuta el código de nivel superior; las
-  llamadas se serializan con un cerrojo.
+  8 MiB; la primera llamada ejecuta el código de nivel superior; en el
+  archivo estático `.a` (sin recolector) las llamadas se siguen
+  serializando con un cerrojo.
 - `cforge xcode-init [X.xcodeproj]`: regla de compilación de Xcode para
   `*.cfv` (Cmd + B / Cmd + R: `cforge build --lib` según `PLATFORM_NAME`),
   `CForge/CForge-Bridging-Header.h` para Swift, `HEADER_SEARCH_PATHS` y

@@ -227,6 +227,9 @@ F
     fi
     cd ..
     echo "  ✓ C-Forge como biblioteca .so: C, Python (ctypes), errores y recolector"
+    h=$(sh hilos/prueba.sh "$C" so)
+    echo "$h" | sed 's/^/    /'
+    echo "  ✓ .so con un contexto por hilo del sistema: 16 hilos × 100 000, recolector en estrés y TSan"
 else
     echo "  - biblioteca .so: solo Linux x86-64 con cc, se salta"
 fi
