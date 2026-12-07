@@ -6725,8 +6725,9 @@ funcion empaquetar_pe(c) {
     // tabla de exportaciones y sin entrada (no hay DllMain).
     sea dll = tipo_compartida(c) == 2
     si (dll) { base = __cargar64(c + 624) }
-    // Windows ARM64 no carga imágenes por debajo de 4 GiB.
-    si (es_arm64(c)) { base = 5368709120 }
+    // Windows ARM64 no carga imágenes por debajo de 4 GiB (la .dll ya trae
+    // su dirección preferida por encima).
+    si (es_arm64(c) y dll == 0) { base = 5368709120 }
     sea rva_seccion = 4096
     sea codigo = ctx_codigo(c)
     sea datos = ctx_datos(c)
@@ -6916,7 +6917,7 @@ funcion empaquetar_pe(c) {
     si (dbg) { bytes_le(pe, fin_crudo, 4) } sino { bytes_le(pe, 0, 4) }   // tabla de símbolos
     bytes_le(pe, nsimbolos, 4)
     bytes_le(pe, 240, 2)                                       // tamaño del opcional
-    si (arm) { bytes_le(pe, 34, 2) } sino { si (dll) { bytes_le(pe, 8226, 2) } sino { bytes_le(pe, 35, 2) } }   // (DLL |) (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
+    si (dll) { bytes_le(pe, 8226, 2) } sino { si (arm) { bytes_le(pe, 34, 2) } sino { bytes_le(pe, 35, 2) } }   // (DLL |) (RELOCS_STRIPPED |) EXECUTABLE | LARGE_ADDRESS_AWARE
     // Encabezado opcional PE32+.
     bytes_le(pe, 523, 2)
     bytes_le(pe, 0, 2)
@@ -7236,7 +7237,7 @@ funcion empaquetar_macho(c) {
         base = 4294967296
         pagina = 16384
     }
-    // .dylib (cforge build --lib -o libx.dylib, ARM64): MH_DYLIB en la
+    // .dylib (cforge build --lib -o libx.dylib, ARM64 e Intel): MH_DYLIB en la
     // dirección 0 (dyld la desliza: los punteros de datos se reubican), sin
     // __PAGEZERO, LC_MAIN ni LC_LOAD_DYLINKER; LC_ID_DYLIB con @rpath y las
     // exportaciones en el trie de LC_DYLD_INFO_ONLY y en la tabla de símbolos.
@@ -7281,7 +7282,7 @@ funcion empaquetar_macho(c) {
     mientras (str_largo(enlaces) % 8 != 0) { str_agregar_byte(enlaces, 0) }
     // PIE: cada puntero absoluto de los datos se reubica al cargar.
     sea rebase = str_nuevo(64)
-    si (arm) {
+    si (arm o dylib) {                                         // también la .dylib Intel (dirección 0)
         str_agregar_byte(rebase, 17)                           // REBASE SET_TYPE_IMM POINTER
         reubicaciones_macho(c, rebase, 2 - dylib)
         str_agregar_byte(rebase, 0)                            // DONE
@@ -7398,7 +7399,7 @@ funcion empaquetar_macho(c) {
     comando_segmento(m, "__LINKEDIT", va_dwarf + tam_dwarf, alinear(tam_enlace, pagina), inicio_enlace, tam_enlace, 1, 1, 0)
     bytes_le(m, 2147483682, 4)                                 // LC_DYLD_INFO_ONLY
     bytes_le(m, 48, 4)
-    si (arm) {
+    si (arm o dylib) {
         bytes_le(m, inicio_enlace, 4)                          // rebase
         bytes_le(m, str_largo(rebase), 4)
     } sino {

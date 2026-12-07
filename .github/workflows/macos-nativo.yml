@@ -144,6 +144,27 @@ jobs:
           dist-macos/cforge tests/memoria/prueba.cfv | grep '^\[OK\]'
           for t in tests/cfv/*.cfv; do CFORGE_GC_ESTRES=1 dist-macos/cforge "$t" | grep -q '^\[OK\]' || { echo "✗ $t"; exit 1; }; done
 
+      - name: Biblioteca .dylib Intel (--lib) desde C y Python, y un contexto por hilo
+        if: matrix.runner == 'macos-15-intel'
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          cd tests/interop/biblioteca
+          ../../../dist-macos/cforge build mate.cfv --lib -o libmate.dylib --target macos
+          file libmate.dylib | grep -q x86_64
+          mv prueba.c.txt prueba.c
+          clang prueba.c -L. -lmate -Wl,-rpath,@executable_path -o prueba
+          if ! ./prueba > salida.txt; then
+            echo "✗ ./prueba (código $?):"; cat salida.txt
+            lldb --batch -o run -o bt -o "register read" -o "disassemble -p -c 16" -- ./prueba 2>&1 | tail -70
+            exit 1
+          fi
+          diff -u c.esperado salida.txt
+          CFORGE_GC_ESTRES=1 ./prueba | diff -u c.esperado -
+          python3 comprobar.py libmate.dylib
+          echo "✓ libmate.dylib (Intel) desde C y Python, con errores y recolector"
+          CC=clang sh ../hilos/prueba.sh "$PWD/../../../dist-macos/cforge" dylib
+          echo "✓ .dylib Intel con un contexto por hilo: 16 hilos × 100 000, recolector en estrés y TSan"
+
       - name: Red (HTTP, UDP, Redis, DNS) y HTTPS con OpenSSL
         if: matrix.runner == 'macos-15-intel'
         env:

@@ -1,5 +1,5 @@
 // Generado por cforge build --target wasm. No editar.
-const FUNCIONES = {"forja_entrada": 3528, "forja_listas": 3531, "tsen": 3572, "tcos": 3581, "azar": 3593, "gauss": 3607, "forja_paso": 4089};
+const FUNCIONES = {"forja_entrada": 3529, "forja_listas": 3532, "tsen": 3573, "tcos": 3582, "azar": 3594, "gauss": 3608, "forja_paso": 4090};
 const EXTERNAS = [["js", "forja_entrada", [5], 5], ["js", "forja_listas", [0, 0, 0, 0, 5], 4]];
 const WASM = "./forja.wasm";
 // ── Cargador de C-Forge para WebAssembly (navegador y Node.js) ──────────────

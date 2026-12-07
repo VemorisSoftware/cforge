@@ -198,7 +198,14 @@ if (-not $Version) {
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^[0-9]+(\.[0-9]+)*$') { Fail "versi$([char]0x00F3)n inv$([char]0x00E1)lida: $Version (ejemplo: 6.0.0)" }
 
-$Arquitectura = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
+# ARM64 también si esta PowerShell corre emulada como x64 (en Windows 11
+# ARM64 la variable dice AMD64): se pregunta la arquitectura del sistema.
+$Arquitectura = 'x64'
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { $Arquitectura = 'arm64' }
+try {
+  if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { $Arquitectura = 'arm64' }
+} catch { }
+if ($env:CFORGE_ARCH) { $Arquitectura = $env:CFORGE_ARCH }
 $Name = "cforge-$Version-windows-$Arquitectura"
 $Base = "$GitHub/releases/download/v$Version"
 $Dest = Join-Path $env:LOCALAPPDATA 'Programs\cforge'

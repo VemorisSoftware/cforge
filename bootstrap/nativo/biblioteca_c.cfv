@@ -106,9 +106,13 @@ funcion emitir_envolturas(c, principal) {
             sea g = indice_global(c, "__cforge_error")
             si (g < 0) { rt_panico("--lib: falta __cforge_error") }
             sea es_error = termina_en(__cargar64(e), "_error") y vec_largo(__cargar64(e + 8)) == 0
-            si (tipo == 1) { x64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
-            si (tipo == 2) { x64_envoltura_win(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
-            si (tipo == 3) { a64_envoltura_dylib(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
+            // ARM64 (macOS y Windows): misma envoltura AAPCS64; x86-64:
+            // System V (Linux, macOS Intel) o la de Windows
+            si (es_arm64(c)) {
+                a64_envoltura_dylib(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error)
+            } sino {
+                si (tipo == 2) { x64_envoltura_win(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) } sino { x64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c), 512 + g * 8, es_error) }
+            }
         } sino { a64_envoltura_c(c, __cargar64(e + 24), __cargar64(e + 8), __cargar64(e + 16), principal, pila_biblioteca(c)) }
         i = i + 1
     }
@@ -155,16 +159,14 @@ funcion cabecera_c(exportadas) {
 }
 
 // Biblioteca compartida (global 40 del compilador = 3): 1 .so de Linux
-// x86-64 · 2 .dll de Windows x64 · 3 .dylib de macOS ARM64 · 0 ninguna.
+// x86-64 · 2 .dll de Windows (x64 y ARM64) · 3 .dylib de macOS (ARM64 e
+// Intel) · 0 ninguna.
 funcion tipo_compartida(c) {
     si (mem_global(40) != 3 o es_riscv(c) o es_wasm(c)) { retornar 0 }
-    si (es_windows(c)) {
-        si (es_arm64(c)) { retornar 0 }
-        retornar 2
-    }
+    si (es_windows(c)) { retornar 2 }                          // .dll: x64 y ARM64
     si (es_macos(c)) {
-        si (es_arm64(c) y es_ios(c) == 0) { retornar 3 }
-        retornar 0
+        si (es_ios(c)) { retornar 0 }
+        retornar 3                                             // .dylib: ARM64 e Intel
     }
     si (es_arm64(c)) { retornar 0 }
     retornar 1
