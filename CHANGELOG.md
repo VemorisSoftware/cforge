@@ -40,6 +40,16 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 - c-forge.org/instalar marca la descarga del equipo que visita (sistema y
   arquitectura: `userAgentData` o, en un Mac sin eso, la GPU).
 
+### Corrección
+
+- Con varios hilos, buscar el registro del hilo que corre recorría la lista
+  de hilos sin cerrojo; si otro hilo se anotaba justo entonces, la lista
+  podía cambiar de lugar y la búsqueda fallar (el hilo usaba por un momento
+  el estado del hilo principal). Pasó una vez en el CI de esta versión,
+  con 16 hilos entrando a una `.so` a la vez ("la lista está vacía"); no se
+  pudo repetir en 300 corridas locales. Ahora se busca en el índice de bases
+  de la 6.13, que solo crece y se lee sin cerrojo.
+
 ### Pruebas
 
 - `tests/nativo/ejemplos.sh` detenía todos los `cforge-run-*` del equipo
