@@ -52,9 +52,18 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   casillas del vector de manejadores. Entrar y salir de `intentar`: 54 →
   34 ns en nativo y 518 → 316 ns en WebAssembly.
 - `benchmarks/wasm_js`: la misma función en C-Forge wasm, JavaScript puro y
-  Rust wasm, llamada desde Node.js. Ver la tabla en
-  `benchmarks/wasm_js/README.md`. C-Forge wasm es más lento que JavaScript y
-  que Rust en todos los casos.
+  Rust wasm, llamada desde Node.js (CI, ms, menos es mejor):
+
+  | Caso | C-Forge wasm | JavaScript | Rust wasm |
+  |---|---:|---:|---:|
+  | fib(27) | 5.5 | 1.9 | 0.7 |
+  | primos(100000) | 26.2 | 4.8 | 5.5 |
+  | adler (1 MiB de bytes) | 106.5 | 3.2 | 3.8 |
+  | sumar × 100000 llamadas | 65.7 | 0.5 | 5.9 |
+
+  C-Forge wasm es más lento que JavaScript y que Rust en todos los casos
+  (3–8× de Rust con enteros, 28× recorriendo bytes). Cada llamada desde
+  JavaScript cuesta ~0,6 µs.
 
 ## 6.15.0 beta — 2026-12-07
 

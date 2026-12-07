@@ -663,7 +663,7 @@ cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
   junto a `app.d.ts`.
 - Límites: una llamada a la vez (una externa de JavaScript no puede volver a
   llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
-  cada llamada cuesta ~0,5 µs más que una función de JavaScript.
+  cada llamada cuesta ~0,6 µs más que una función de JavaScript.
 - Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
   `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
   Rust: `benchmarks/wasm_js`.
