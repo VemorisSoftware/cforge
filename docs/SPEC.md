@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.10.1 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.11.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -640,8 +640,8 @@ con los vectores oficiales (`tests/cfv/30_cripto.cfv`):
 - Contraseñas: Argon2id (RFC 9106) en formato PHC; RSA-OAEP para cifrar con
   claves públicas PEM.
 - `comparar_seguro` (tiempo constante), `borrar_texto` (borra secretos).
-- API segura (`stdlib/crypto.cfv`): `crypto_cerrar(clave, texto)` /
-  `crypto_abrir` generan el nonce solos, `crypto_hash_contrasena` /
+- API segura (`stdlib/crypto.cfv`): `crypto_cerrar(texto, clave)` /
+  `crypto_abrir(caja, clave)` generan el nonce solos, `crypto_hash_contrasena` /
   `crypto_verificar_contrasena`, `crypto_firmar`, `crypto_secreto_compartido`
   y JWT HS256 con comprobación de `exp`.
 - Falta una auditoría externa antes de usarlo para banca o datos regulados.

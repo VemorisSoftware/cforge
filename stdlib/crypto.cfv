@@ -7,8 +7,8 @@
 //
 // API de alto nivel (no hay nonces ni IV que manejar):
 //   sea clave = crypto_clave()                          // 32 bytes aleatorios
-//   sea caja = crypto_cerrar(clave, "secreto")          // XChaCha20-Poly1305
-//   mostrar(crypto_abrir(clave, caja))                   // "secreto" (o error)
+//   sea caja = crypto_cerrar("secreto", clave)          // XChaCha20-Poly1305
+//   mostrar(crypto_abrir(caja, clave))                   // "secreto" (o error)
 //   sea h = crypto_hash_contrasena("hunter2")           // Argon2id (PHC)
 //   crypto_verificar_contrasena("hunter2", h)           // verdadero
 //   sea par = crypto_par_firma()                         // Ed25519
@@ -43,17 +43,45 @@ funcion crypto_clave_de(clave: texto): texto {
     si (longitud(clave) == 32) { retornar clave }
     retornar blake2b(clave, 32, "c-forge.caja")
 }
-funcion crypto_cerrar(clave: texto, texto_plano: texto): texto { retornar caja_cerrar(crypto_clave_de(clave), texto_plano) }
-funcion crypto_abrir(clave: texto, caja: texto): texto { retornar caja_abrir(crypto_clave_de(clave), caja) }
+// Clave de crypto_clave(): 32 bytes que no son texto legible (casi seguro
+// tiene bytes de control o UTF-8 inválido).
+funcion crypto_parece_clave_cruda(t: texto): booleano {
+    si (longitud(t) != 32) { retornar falso }
+    para i en rango(0, 32) {
+        sea b = byte_en(t, i)
+        si (b < 32 o b == 127 o b >= 248) { retornar verdadero }
+    }
+    retornar falso
+}
+
+// Desde la 6.11 el orden es (texto, clave) y (caja, clave), como el resto de
+// la biblioteca: primero el dato y después la clave.
+funcion crypto_cerrar(texto_plano: texto, clave: texto): texto {
+    si (crypto_parece_clave_cruda(texto_plano) y crypto_parece_clave_cruda(clave) == falso) {
+        lanzar "crypto_cerrar: el primer argumento parece una clave de crypto_clave(); desde la 6.11 el orden es crypto_cerrar(texto, clave)"
+    }
+    retornar caja_cerrar(crypto_clave_de(clave), texto_plano)
+}
+// Una caja también se abre con el orden anterior (clave, caja): Poly1305
+// verifica la caja, así que probar los dos órdenes no puede dar un texto
+// equivocado.
+funcion crypto_abrir(caja: texto, clave: texto): texto {
+    intentar {
+        retornar caja_abrir(crypto_clave_de(clave), caja)
+    } capturar (e) {
+        intentar { retornar caja_abrir(crypto_clave_de(caja), clave) } capturar (e2) { }
+        lanzar e + " (el orden es crypto_abrir(caja, clave))"
+    }
+}
 
 // Compatibles con versiones anteriores: texto en hexadecimal. Lo nuevo usa
 // XChaCha20-Poly1305 ("cf2:…"); lo que tiene "iv:datos" sigue siendo
 // AES-256-CBC y se descifra igual.
 funcion crypto_cifrar(clave: texto, texto_plano: texto): texto {
-    retornar "cf2:" + hex_de_bytes(crypto_cerrar(clave, texto_plano))
+    retornar "cf2:" + hex_de_bytes(crypto_cerrar(texto_plano, clave))
 }
 funcion crypto_descifrar(clave: texto, cifrado: texto): texto {
-    si (texto_empieza_con(cifrado, "cf2:")) { retornar crypto_abrir(clave, bytes_de_hex(subtexto(cifrado, 4, longitud(cifrado)))) }
+    si (texto_empieza_con(cifrado, "cf2:")) { retornar crypto_abrir(bytes_de_hex(subtexto(cifrado, 4, longitud(cifrado))), clave) }
     retornar aes_descifrar(clave, cifrado)
 }
 
