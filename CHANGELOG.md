@@ -2,6 +2,18 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.11.5 beta — 2026-12-07
+
+Versión preliminar. La versión estable sigue siendo la 6.10.1.
+
+- `cforge build`: el tamaño del mensaje usa KB decimales (1 KB = 1000
+  bytes), como los gestores de archivos y las tablas de este CHANGELOG.
+  Antes usaba 1024 y "Hola desde C-Forge" (33 840 bytes) salía como
+  `33,0 KB`; ahora sale `33,8 KB`. `--bytes` y `--json` siguen dando el
+  número exacto.
+- `tests/herramientas/prueba.sh` comprueba que el tamaño del mensaje
+  corresponda al archivo.
+
 ## 6.11.4 beta — 2026-12-07
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.

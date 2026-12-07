@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.11.4 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.11.5 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -1014,7 +1014,7 @@ json = "usuario/repo@v1.2"     # rama, etiqueta o nada (rama por defecto)
 
 - `cforge nuevo nombre` (también `cforge new` y `cforge init [nombre]`) crea
   `cforge.toml`, `principal.cfv` y `.gitignore`.
-- `cforge build` muestra `✓ salida · 33,0 KB · nativo` (o la plataforma con
+- `cforge build` muestra `✓ salida · 33,8 KB · nativo` (o la plataforma con
   `--target`); `--bytes` da el formato anterior `✓ salida (N bytes)` y
   `--json`, `{"salida", "bytes", "tipo"}`.
 - `cforge add usuario/repo[@ref] [--como alias]` descarga el paquete de

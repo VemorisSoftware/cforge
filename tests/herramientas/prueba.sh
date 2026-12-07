@@ -47,7 +47,13 @@ CA=$(cd "$(dirname "$C")" && pwd)/$(basename "$C")
 (cd "$T" && mkdir a b && (cd a && "$CA" nuevo saludo >/dev/null) && (cd b && "$CA" new saludo >/dev/null) && diff -r a b)
 # Mensaje de cforge build: "✓ salida · N,N KB · tipo"; --bytes y --json.
 printf 'mostrar("Hola desde C-Forge")\n' > "$T/hola.cfv"
-"$C" build "$T/hola.cfv" --release -o "$T/hola" | tr -d '\r' | grep -Eq "^✓ .*hola · [0-9]+,[0-9] KB · nativo\$"
+"$C" build "$T/hola.cfv" --release -o "$T/hola" | tr -d '\r' > "$T/msg.txt"
+grep -Eq "^✓ .*hola · [0-9]+,[0-9] KB · nativo\$" "$T/msg.txt"
+# El tamaño del mensaje es el real (KB decimales, redondeado a una décima).
+bytes=$(wc -c < "$T/hola" | tr -d ' ')
+esperado="$((bytes / 1000)),$(( (bytes % 1000 + 50) / 100 ))"
+[ $(( (bytes % 1000 + 50) / 100 )) -eq 10 ] && esperado="$((bytes / 1000 + 1)),0"
+grep -q " $esperado KB " "$T/msg.txt" || { echo "✗ tamaño: $(cat "$T/msg.txt") (archivo: $bytes bytes, esperaba $esperado KB)"; exit 1; }
 "$C" build "$T/hola.cfv" --release -o "$T/hola" --bytes | tr -d '\r' | grep -Eq "^✓ .*hola \([0-9]+ bytes\)\$"
 "$C" build "$T/hola.cfv" --release -o "$T/hola" --json | tr -d '\r' | grep -Eq '^\{"salida": ".*", "bytes": [0-9]+, "tipo": "nativo"\}$'
 "$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | tr -d '\r' | grep -q " · Windows x86-64\$"
