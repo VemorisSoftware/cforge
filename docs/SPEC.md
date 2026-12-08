@@ -583,8 +583,8 @@ llamada.
 ### 10.1 WebAssembly (`--target wasm`) 🧪 experimental
 
 > **Experimental.** Sale dentro de cada versión y pasa sus pruebas en CI,
-> pero todavía no está maduro: el código corre 3–28× más lento que Rust
-> wasm, cada llamada desde JavaScript cuesta ~0,6 µs, no hay hilos reales
+> pero todavía no está maduro: el código corre 3,4–19,5× más lento que Rust
+> wasm, cada llamada desde JavaScript cuesta ~0,3 µs, no hay hilos reales
 > y la forma de `--wasm` y `--npm` puede cambiar. Lo mismo vale para
 > `cforge bindgen wasm:` (§ interoperabilidad).
 
@@ -669,7 +669,7 @@ cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
   junto a `app.d.ts`.
 - Límites: una llamada a la vez (una externa de JavaScript no puede volver a
   llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
-  cada llamada cuesta ~0,6 µs más que una función de JavaScript.
+  cada llamada cuesta ~0,3 µs más que una función de JavaScript.
 - Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
   `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
   Rust: `benchmarks/wasm_js`.
