@@ -202,6 +202,7 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 ## 6.14.0 beta — 2026-12-07
 
 <!-- web
+perf | Memoria por hilo (de la 6.13, que no llegó a publicarse) | Cada hilo reserva bloques chicos desde su propia caché: con 16 hilos el benchmark de memoria baja de 1504–2541 ms a 688–782 ms. | Per-thread memory (from 6.13, which was never published) | Each thread allocates small blocks from its own cache: with 16 threads the memory benchmark drops from 1504–2541 ms to 688–782 ms.
 new | Bibliotecas .so con ASLR | Las bibliotecas de Linux se generan como código independiente de la posición (PIE) y se cargan en cualquier dirección. | Position-independent .so libraries | Linux shared libraries are built as position-independent code and load at any address.
 -->
 
@@ -228,8 +229,12 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 ## 6.13.0 beta — 2026-12-07
 
 <!-- web
+estado | no publicada
 perf | Memoria por hilo | Cada hilo reserva bloques chicos desde su propia caché: con 16 hilos el benchmark de memoria baja de 1504–2541 ms a 688–782 ms. | Per-thread memory | Each thread allocates small blocks from its own cache: with 16 threads the memory benchmark drops from 1504–2541 ms to 688–782 ms.
 -->
+
+> Esta versión no llegó a publicarse: el job de macOS del workflow de release
+> quedó sin runner y se canceló. Sus cambios salieron en la 6.14.0.
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
