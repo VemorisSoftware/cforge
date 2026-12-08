@@ -4,6 +4,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## 6.17.0 — 2026-12-07
 
+<!-- web
+change | Versiones definitivas | Sin betas: cada versión sale como Latest solo si pasa el CI completo, make release-check, Fuzz Lab de 30 minutos con 0 fallas y la prueba de instalar encima de la anterior en macOS, Linux y Windows. | Final releases only | No more betas: every version ships as Latest only after full CI, make release-check, a 30-minute Fuzz Lab run with 0 failures and an upgrade-over-previous install test on macOS, Linux and Windows.
+change | WebAssembly experimental | --target wasm, --wasm, --npm y bindgen wasm: salen marcados como experimentales en cforge --help y en la documentación. | WebAssembly marked experimental | --target wasm, --wasm, --npm and bindgen wasm: are labeled experimental in cforge --help and in the docs.
+-->
+
 Primera versión con el proceso nuevo: sin betas. Se publica como Latest.
 
 ### Cómo se publica
@@ -40,6 +45,10 @@ Primera versión con el proceso nuevo: sin betas. Se publica como Latest.
 
 ## 6.16.1 beta — 2026-12-07
 
+<!-- web
+fix | Instalador de macOS | Al actualizar, install.sh copia el binario a un archivo temporal y lo reemplaza con mv; además comprueba la firma con codesign. | macOS installer | When upgrading, install.sh copies the binary to a temporary file and replaces it with mv; it also checks the signature with codesign.
+-->
+
 Versión preliminar. La versión estable pasa a ser la **6.11.5** (antes
 6.10.1): ya trae `cforge nuevo` y pasó Fuzz Lab (6.11.4: 138 rondas y
 6.11.5: 132 rondas de 30 minutos, 0 fallas).
@@ -61,6 +70,11 @@ Versión preliminar. La versión estable pasa a ser la **6.11.5** (antes
   `codesign -v` y `cforge --version`.
 
 ## 6.16.0 beta — 2026-12-07
+
+<!-- web
+new | C-Forge desde JavaScript y TypeScript | cforge build --wasm y --npm: las funciones #[Exportar] se llaman desde JS con sus tipos (string, number, boolean, Uint8Array), con index.d.mts generado y errores como ErrorCForge. | C-Forge from JavaScript and TypeScript | cforge build --wasm and --npm: #[Exportar] functions are called from JS with their types (string, number, boolean, Uint8Array), with a generated index.d.mts and errors as ErrorCForge.
+perf | intentar más rápido | Entrar y salir de intentar ya no reserva memoria: 54 → 34 ns en nativo y 518 → 316 ns en WebAssembly. | Faster intentar (try) | Entering and leaving a try block no longer allocates: 54 → 34 ns native and 518 → 316 ns in WebAssembly.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -125,6 +139,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 ## 6.15.0 beta — 2026-12-07
 
+<!-- web
+new | Más plataformas para bibliotecas | Bibliotecas .dll para Windows ARM64 y .dylib para Mac Intel, probadas en CI con hilos y el recolector. El instalador detecta Rosetta y la arquitectura real. | More library platforms | Shared libraries as .dll for Windows ARM64 and .dylib for Intel Macs, tested in CI with threads and the garbage collector. The installer detects Rosetta and the real architecture.
+-->
+
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 ### Bibliotecas para Windows ARM64 y macOS Intel
@@ -183,6 +201,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 ## 6.14.0 beta — 2026-12-07
 
+<!-- web
+new | Bibliotecas .so con ASLR | Las bibliotecas de Linux se generan como código independiente de la posición (PIE) y se cargan en cualquier dirección. | Position-independent .so libraries | Linux shared libraries are built as position-independent code and load at any address.
+-->
+
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 ### `.so` reubicable (PIE, ASLR)
@@ -204,6 +226,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   iteraciones de `tests/interop/hilos`: 0,31–0,43 s fija, 0,32–0,34 s PIE).
 
 ## 6.13.0 beta — 2026-12-07
+
+<!-- web
+perf | Memoria por hilo | Cada hilo reserva bloques chicos desde su propia caché: con 16 hilos el benchmark de memoria baja de 1504–2541 ms a 688–782 ms. | Per-thread memory | Each thread allocates small blocks from its own cache: with 16 threads the memory benchmark drops from 1504–2541 ms to 688–782 ms.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -251,6 +277,10 @@ recolección es uno solo para todo el montón y se hace de a trozos con el
 cerrojo (lo hace el hilo que recarga su caché).
 
 ## 6.12.0 beta — 2026-12-07
+
+<!-- web
+new | Bibliotecas sin bloqueo global | Las bibliotecas generadas con --lib usan un contexto por hilo: 16 hilos × 100 000 llamadas en 6,2–6,4 s (antes 36–40 s) y sin errores. | Libraries without a global lock | Libraries built with --lib use a per-thread context: 16 threads × 100,000 calls in 6.2–6.4 s (previously 36–40 s) with no errors.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -307,6 +337,11 @@ cambia la 6.13 (memoria por hilo).
 
 ## 6.11.5 beta — 2026-12-07
 
+<!-- web
+estado | estable
+fix | Tamaño real al compilar | cforge build muestra el tamaño real del ejecutable en KB decimales. | Real size after building | cforge build shows the real executable size in decimal KB.
+-->
+
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 - `cforge build`: el tamaño del mensaje usa KB decimales (1 KB = 1000
@@ -318,6 +353,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   corresponda al archivo.
 
 ## 6.11.4 beta — 2026-12-07
+
+<!-- web
+fix | Prueba de crypto estable | crypto_cerrar con el orden de argumentos anterior avisa de forma consistente. | Stable crypto test | crypto_cerrar with the previous argument order now warns consistently.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -332,6 +371,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   y un texto con tildes.
 
 ## 6.11.3 beta — 2026-12-07
+
+<!-- web
+new | archivo_estado y ejecutar_capturar | Leer modo, dueño, tamaño y fecha de un archivo, y ejecutar un programa capturando su salida sin pasar por la shell. | archivo_estado and ejecutar_capturar | Read a file's mode, owner, size and date, and run a program capturing its output without going through the shell.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -352,6 +395,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   la API pública del Marketplace con todas las versiones.
 
 ## 6.11.2 beta — 2026-12-07
+
+<!-- web
+new | cforge nuevo | cforge nuevo nombre crea un proyecto (alias en español de cforge new). Ejecutables --release más chicos. | cforge nuevo | cforge nuevo name creates a project (Spanish alias of cforge new). Smaller --release executables.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
@@ -386,6 +433,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 ## 6.11.1 beta — 2026-12-07
 
+<!-- web
+new | cforge vocabulario | Lista las palabras clave en español e inglés. La extensión de VS Code se publica sola con cada versión. | cforge vocabulary | Lists keywords in Spanish and English. The VS Code extension is published automatically with every version.
+-->
+
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 
 - `cforge vocabulario` (o `vocabulary`): palabras clave en español e
@@ -402,6 +453,10 @@ Versión preliminar. La versión estable sigue siendo la 6.10.1.
   y se prueba en un VS Code real; si algo falla, no se publica.
 
 ## 6.11.0 beta — 2026-12-07
+
+<!-- web
+change | Orden de argumentos en crypto | crypto_cerrar(texto, clave) y crypto_abrir(texto, clave): el texto va primero, como en el resto de la biblioteca. | Crypto argument order | crypto_cerrar(text, key) and crypto_abrir(text, key): the text comes first, as in the rest of the library.
+-->
 
 Versión preliminar. La versión estable sigue siendo la 6.10.1.
 

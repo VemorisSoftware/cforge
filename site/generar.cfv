@@ -1,9 +1,9 @@
 // Genera las páginas de c-forge.org a partir de plantillas y datos del repo.
 //
 // Todo lo que el sitio afirma sale de una fuente verificable:
-//   - versión ............ Makefile (VERSION)
+//   - versión ............ Makefile (VERSION_ESTABLE: la última publicada)
 //   - estado ............. capabilities.json
-//   - novedades .......... site/data/releases.json
+//   - novedades .......... CHANGELOG.md (bloques <!-- web) → site/data/releases.json
 //   - ejemplos ........... site/ejemplos/*.cfv y su salida real *.salida
 //                          (verificar.sh los ejecuta en CI)
 //
@@ -32,8 +32,8 @@ sea ESTADO_EN = {
     "verified-stable": "Stable", "experimental": "Experimental", "partial": "In progress",
     "planned": "Planned", "not-certified": "Not certified"
 }
-sea TIPOS_ES = {"new": "Nuevo", "fix": "Arreglo", "change": "Cambio"}
-sea TIPOS_EN = {"new": "New", "fix": "Fix", "change": "Change"}
+sea TIPOS_ES = {"new": "Nuevo", "fix": "Arreglo", "change": "Cambio", "feature": "Nuevo", "perf": "Rendimiento"}
+sea TIPOS_EN = {"new": "New", "fix": "Fix", "change": "Change", "feature": "New", "perf": "Performance"}
 
 // ── Texto ────────────────────────────────────────────────────────────
 
@@ -238,6 +238,148 @@ funcion tabla_estado(raiz, idioma) {
     retornar unir(filas, "\n")
 }
 
+// ── releases.json desde el CHANGELOG ───────────────────────────────
+// Cada versión del CHANGELOG.md puede traer, bajo su título, las novedades
+// para la web en español y en inglés (GitHub no muestra el comentario):
+//   <!-- web
+//   new | Título | Descripción | Title | Description
+//   -->
+// Las versiones publicadas (hasta VERSION_ESTABLE) que traen ese bloque se
+// agregan o actualizan en site/data/releases.json; "latest" es siempre
+// VERSION_ESTABLE. Así la web sale sola de VERSION_ESTABLE y el CHANGELOG.
+
+sea MESES_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+sea MESES_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+funcion partes_version(v) {
+    sea r = []
+    para p en texto_dividir(v, ".") { agregar(r, texto_a_numero(p)) }
+    retornar r
+}
+
+// a <= b (versiones X.Y.Z)
+funcion version_menor_igual(a, b) {
+    sea x = partes_version(a)
+    sea y = partes_version(b)
+    sea i = 0
+    mientras (i < 3) {
+        si (x[i] < y[i]) { retornar verdadero }
+        si (x[i] > y[i]) { retornar falso }
+        i = i + 1
+    }
+    retornar verdadero
+}
+
+funcion es_version(t) {
+    sea p = texto_dividir(t, ".")
+    si (longitud(p) != 3) { retornar falso }
+    para x en p {
+        si (x == "") { retornar falso }
+        sea i = 0
+        mientras (i < longitud(x)) {
+            sea b = byte_en(x, i)
+            si (b < 48 o b > 57) { retornar falso }
+            i = i + 1
+        }
+    }
+    retornar verdadero
+}
+
+// [{version, fecha, beta, items}] de las versiones del CHANGELOG con bloque web
+funcion novedades_changelog(raiz) {
+    sea r = []
+    sea actual = nulo
+    sea en_bloque = falso
+    para linea en texto_dividir(leer_archivo(raiz + "/CHANGELOG.md"), "\n") {
+        si (comienza(linea, "## ")) {
+            en_bloque = falso
+            actual = nulo
+            sea palabras = texto_dividir(subcadena(linea, 3, longitud(linea)), " ")
+            si (longitud(palabras) >= 3 y es_version(palabras[0])) {
+                actual = {"version": palabras[0], "fecha": palabras[longitud(palabras) - 1], "beta": palabras[1] == "beta", "items": []}
+            }
+        } sino si (actual != nulo y texto_recortar(linea) == "<!-- web") {
+            en_bloque = verdadero
+            agregar(r, actual)
+        } sino si (en_bloque y texto_recortar(linea) == "-->") {
+            en_bloque = falso
+            actual = nulo
+        } sino si (en_bloque y texto_recortar(linea) == "estado | estable") {
+            // una beta que después se publicó como estable
+            actual["beta"] = falso
+        } sino si (en_bloque y texto_recortar(linea) != "") {
+            sea c = []
+            para x en texto_dividir(linea, "|") { agregar(c, texto_recortar(x)) }
+            si (longitud(c) != 5) { lanzar "CHANGELOG " + actual["version"] + ": la línea web necesita 5 campos (tipo | título | descripción | title | description): " + linea }
+            agregar(actual["items"], {"type": c[0], "title": c[1], "desc": c[2], "title_en": c[3], "desc_en": c[4]})
+        }
+    }
+    retornar r
+}
+
+funcion fecha_mostrada(fecha, meses) {
+    sea p = texto_dividir(fecha, "-")
+    retornar meses[texto_a_numero(p[1]) - 1] + " " + p[0]
+}
+
+// releases.json al día con VERSION_ESTABLE y el CHANGELOG (texto JSON)
+funcion releases_sincronizado(sitio, raiz) {
+    sea datos = cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))
+    sea publicada = variable_make(raiz, "VERSION_ESTABLE")
+    para n en novedades_changelog(raiz) {
+        si (version_menor_igual(n["version"], publicada)) {
+            sea existente = nulo
+            para r en datos["releases"] {
+                si (r["version"] == n["version"]) { existente = r }
+            }
+            si (existente == nulo) {
+                // misma forma que la versión más reciente, con la versión nueva
+                sea base = datos["releases"][0]
+                existente = cfv_json_parsear(texto_reemplazar(cfv_json_serializar(base), base["version"], n["version"]))
+                sea lista = [existente]
+                para r en datos["releases"] { agregar(lista, r) }
+                // de la más nueva a la más vieja
+                sea ordenada = []
+                mientras (longitud(lista) > 0) {
+                    sea mayor = 0
+                    sea i = 1
+                    mientras (i < longitud(lista)) {
+                        si (no version_menor_igual(lista[i]["version"], lista[mayor]["version"])) { mayor = i }
+                        i = i + 1
+                    }
+                    agregar(ordenada, lista[mayor])
+                    sea resto = []
+                    sea j = 0
+                    mientras (j < longitud(lista)) {
+                        si (j != mayor) { agregar(resto, lista[j]) }
+                        j = j + 1
+                    }
+                    lista = resto
+                }
+                datos["releases"] = ordenada
+            }
+            existente["date"] = n["fecha"]
+            existente["date_display"] = fecha_mostrada(n["fecha"], MESES_ES)
+            existente["date_display_en"] = fecha_mostrada(n["fecha"], MESES_EN)
+            si (n["beta"]) {
+                existente["status"] = "beta"
+                existente["status_display"] = "Beta"
+            } sino {
+                existente["status"] = "stable"
+                existente["status_display"] = "Estable"
+            }
+            existente["changelog"] = n["items"]
+        }
+    }
+    datos["latest"] = publicada
+    sea esta = falso
+    para r en datos["releases"] {
+        si (r["version"] == publicada) { esta = verdadero }
+    }
+    si (no esta) { lanzar "releases.json: VERSION_ESTABLE " + publicada + " no tiene novedades en el CHANGELOG (bloque <!-- web)" }
+    retornar cfv_json_bonito(datos) + "\n"
+}
+
 funcion version_actual(sitio) {
     sea datos = cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))
     para r en datos["releases"] {
@@ -250,16 +392,23 @@ funcion fecha(rel, idioma) {
     retornar rel["date_display" + sufijo(idioma)]
 }
 
+// Inicio: las 6 novedades más recientes (pueden ser de varias versiones).
 funcion novedades(sitio, idioma) {
-    sea rel = version_actual(sitio)
+    sea datos = cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))
     sea tipos = TIPOS_ES
     si (idioma == "en") { tipos = TIPOS_EN }
     sea items = []
-    para c en rel["changelog"] {
-        sea tipo = tipos[c["type"]] ?? c["type"]
-        agregar(items, "<article class=\"novedad r\"><p><b>" + escapar(c["title" + sufijo(idioma)]) + ":</b> " + escapar(c["desc" + sufijo(idioma)]) + "</p>"
-            + "<div class=\"novedad-meta\"><span class=\"novedad-tipo\">" + tipo + " · v" + rel["version"] + "</span>"
-            + "<span>" + escapar(fecha(rel, idioma)) + "</span></div></article>")
+    para rel en datos["releases"] {
+        si (version_menor_igual(rel["version"], datos["latest"])) {
+            para c en rel["changelog"] {
+                si (longitud(items) < 6) {
+                    sea tipo = tipos[c["type"]] ?? c["type"]
+                    agregar(items, "<article class=\"novedad r\"><p><b>" + escapar(c["title" + sufijo(idioma)] ?? c["title"]) + ":</b> " + escapar(c["desc" + sufijo(idioma)] ?? c["desc"]) + "</p>"
+                        + "<div class=\"novedad-meta\"><span class=\"novedad-tipo\">" + tipo + " · v" + rel["version"] + "</span>"
+                        + "<span>" + escapar(fecha(rel, idioma)) + "</span></div></article>")
+                }
+            }
+        }
     }
     retornar unir(items, "\n")
 }
@@ -469,6 +618,14 @@ sea PAGINAS = [
 ]
 
 sea desactualizadas = []
+// primero releases.json (de VERSION_ESTABLE y el CHANGELOG): las páginas lo leen
+sea releases = releases_sincronizado(sitio, raiz)
+si (leer_archivo(sitio + "/data/releases.json") != releases) {
+    si (comprobar) { agregar(desactualizadas, "data/releases.json") } sino {
+        escribir_archivo(sitio + "/data/releases.json", releases)
+        mostrar("  GEN  site/data/releases.json")
+    }
+}
 para p en PAGINAS {
     sea resultado = renderizar(sitio, raiz, leer_archivo(sitio + "/plantillas/" + p[0]), p[2], p[3])
     sea destino = sitio + "/" + p[1]
