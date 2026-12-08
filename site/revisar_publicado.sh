@@ -8,6 +8,7 @@ VERSION=$1
 CF_TOKEN=${CF_TOKEN:-}
 CF_ZONA=${CF_ZONA:-}
 GITHUB_RUN_ID=${GITHUB_RUN_ID:-$$}
+AGENTE="Mozilla/5.0 (revisar_publicado.sh; c-forge.org)"
 # [ruta, texto que tiene que aparecer]: botón Instalar, ejemplo de
 # instalación (.deb) y la versión en novedades.
 revisar() {
@@ -16,7 +17,12 @@ revisar() {
              "/novedades|id=\"v$VERSION\"" "/en/|Install v$VERSION" "/en/install|cforge_${VERSION}_amd64.deb" \
              "/en/changelog|id=\"v$VERSION\""; do
     ruta=${par%%|*}; buscado=${par#*|}
-    p=$(curl -fsSL --compressed -H 'Cache-Control: no-cache' "https://c-forge.org$ruta" 2>/dev/null) || { echo "  $ruta: sin respuesta"; continue; }
+    codigo=$(curl -sSL --compressed -A "$AGENTE" -H 'Cache-Control: no-cache' -D /tmp/rp.h -o /tmp/rp.html -w '%{http_code}' "https://c-forge.org$ruta" 2>/tmp/rp.err) || codigo="error: $(head -c 120 /tmp/rp.err)"
+    if [ "$codigo" != 200 ]; then
+      echo "  $ruta: HTTP $codigo $(grep -i -E '^(server|cf-mitigated|cf-cache-status):' /tmp/rp.h 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
+      continue
+    fi
+    p=$(cat /tmp/rp.html)
     if printf '%s' "$p" | grep -qF "$buscado"; then ok=$((ok + 1)); else
       vista=$(printf '%s' "$p" | grep -o 'v6\.[0-9]*\.[0-9]*' | sort | uniq -c | sort -rn | head -3 | tr '\n' ' ')
       echo "  $ruta: falta «$buscado» (muestra: $vista)"
@@ -36,7 +42,8 @@ purgar() {
 for i in $(seq 1 40); do
   echo "── intento $i ($(date -u +%H:%M:%S)) ──"
   if revisar; then echo "✓ c-forge.org muestra v$VERSION en inicio, instalar y novedades (es y en)"; exit 0; fi
-  if curl -fsSL "https://c-forge.org/?v=$GITHUB_RUN_ID-$i" 2>/dev/null | grep -qF "Instalar v$VERSION"; then echo "  el despliegue ya llegó: lo viejo es caché"; fi
+  [ "$i" = 1 ] && sed -n '1,30p' /tmp/rp.h 2>/dev/null | tr -d '\r' | sed 's/^/    /'
+  if curl -fsSL -A "$AGENTE" "https://c-forge.org/?v=$GITHUB_RUN_ID-$i" 2>/dev/null | grep -qF "Instalar v$VERSION"; then echo "  el despliegue ya llegó: lo viejo es caché"; fi
   [ $((i % 10)) = 0 ] && purgar
   sleep 30
 done
