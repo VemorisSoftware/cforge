@@ -11,10 +11,12 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.16.1
-# Canal: estable o beta. En beta, el sitio y los instaladores siguen en
-# VERSION_ESTABLE y el release sale como versión preliminar.
-CANAL    := beta
+VERSION  := 6.17.0
+# Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
+# 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
+# anterior en macOS, Linux y Windows) se publica como Latest.
+# VERSION_ESTABLE es la última versión publicada: la usan el sitio y el
+# README, y la actualiza el workflow de release al publicar.
 VERSION_ESTABLE := 6.11.5
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)

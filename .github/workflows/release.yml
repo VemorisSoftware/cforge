@@ -56,6 +56,18 @@ jobs:
           [ "$TAG" = "$MF" ] && [ "$TAG" = "$BIN" ] || { echo "ERROR: versiones distintas"; exit 1; }
           echo "OK — versión $TAG consistente"
 
+      - name: Fuzz Lab de 30 minutos con 0 fallas (docs/fuzz/VERSION.md)
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          R="docs/fuzz/$V.md"
+          [ -f "$R" ] || { echo "::error::falta $R (REPORTE.md de Fuzz Lab de esta versión): no se publica"; exit 1; }
+          grep -q "^- \*\*Versión:\*\* C-Forge $V " "$R" || { echo "::error::$R no es de C-Forge $V"; exit 1; }
+          grep -q '^- \*\*Fallas únicas:\*\* 0$' "$R" || { echo "::error::Fuzz Lab con fallas en $R: no se publica"; exit 1; }
+          MIN=$(sed -n 's/^- \*\*Duración:\*\* \([0-9]*\) min.*/\1/p' "$R")
+          [ -n "$MIN" ] && [ "$MIN" -ge 30 ] || { echo "::error::Fuzz Lab de ${MIN:-?} min en $R (mínimo 30)"; exit 1; }
+          grep -E '^- \*\*(Versión|Duración|Fallas únicas):' "$R"
+          echo "OK — Fuzz Lab de $MIN min con 0 fallas"
+
   # ── 1. Gate completo + binarios de todas las plataformas (desde Linux) ─────
   build:
     name: Gate + binarios (Linux, Windows, macOS)
@@ -121,6 +133,52 @@ jobs:
             dist/*.deb
           if-no-files-found: error
 
+  # ── 1b. CI completo en verde en este mismo commit ──────────────────────────
+  ci-verde:
+    name: CI completo en verde
+    needs: validate-version
+    if: needs.validate-version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Esperar los demás workflows de este commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # Todos los workflows del commit (menos este y los de publicar) deben
+          # terminar en success o skipped. Espera hasta 150 minutos.
+          for i in $(seq 1 180); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '.workflow_runs[] | select(.name != "C-Forge Release" and .name != "Publicar extensión de VS Code" and .name != "Publicar c-forge.org") | "\(.status);\(.conclusion);\(.name)"' > runs.txt
+            echo "── $(date -u +%H:%M) ──"; cat runs.txt
+            if [ -s runs.txt ] && ! grep -qv '^completed;' runs.txt; then
+              if grep -v -E '^completed;(success|skipped);' runs.txt; then echo "::error::hay workflows sin éxito en este commit: no se publica"; exit 1; fi
+              [ "$(wc -l < runs.txt)" -ge 4 ] || { sleep 50; continue; }
+              echo "OK — CI completo en verde ($(wc -l < runs.txt) workflows)"; exit 0
+            fi
+            sleep 50
+          done
+          echo "::error::el CI no terminó a tiempo"; exit 1
+
+  # ── 1c. Actualizar encima de la versión anterior en Linux ──────────────────
+  verify-linux:
+    name: Verificar en Linux (actualizar encima de la anterior)
+    needs: [validate-version, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquetes
+          path: paquetes
+      - name: install.sh encima de la versión publicada
+        run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-linux-x64.tar.gz" "$VERSION"
+
   # ── 2. Verificación en macOS (Apple Silicon) ───────────────────────────────
   verify-macos:
     name: Verificar en macOS (Apple Silicon)
@@ -145,6 +203,8 @@ jobs:
           "$C" tests/cfv/01_nucleo.cfv | grep -q '^\[OK\]'
           "$C" build tests/cfv/02_funciones.cfv -o /tmp/f && /tmp/f | grep -q '^\[OK\]'
           echo "✓ cforge macos-arm64 ${VERSION}"
+      - name: install.sh encima de la versión publicada
+        run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-macos-arm64.tar.gz" "$VERSION"
 
   # ── 3. Verificación en Windows ─────────────────────────────────────────────
   verify-windows:
@@ -171,6 +231,9 @@ jobs:
           "$C" --version | grep -q "${VERSION}"
           "$C" tests/cfv/01_nucleo.cfv | grep -q '^\[OK\]'
           echo "✓ cforge windows-x64 ${VERSION}"
+      - name: install.ps1 encima de la versión publicada
+        shell: pwsh
+        run: ./tests/instalar/actualizar.ps1 -Paquete "paquetes/pkg/cforge-$env:VERSION-windows-x64.zip" -Version $env:VERSION
 
   verify-windows-arm64:
     name: Verificar en Windows ARM64
@@ -224,7 +287,7 @@ jobs:
   # ── 5. Publicar ────────────────────────────────────────────────────────────
   publish-release:
     name: Publicar Release
-    needs: [validate-version, build, verify-macos, verify-windows, verify-windows-arm64, build-vsix]
+    needs: [validate-version, build, ci-verde, verify-linux, verify-macos, verify-windows, verify-windows-arm64, build-vsix]
     if: needs.validate-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
@@ -254,8 +317,7 @@ jobs:
         run: |
           VERSION="${{ env.VERSION }}"
           DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          CANAL=$(grep '^CANAL' Makefile | head -1 | sed 's/CANAL[[:space:]]*:=[[:space:]]*//')
-          [ "$CANAL" = "beta" ] || CANAL="stable"
+          CANAL="stable"
           BASE="https://github.com/VemorisSoftware/cforge/releases/download/v${VERSION}"
           sha() { grep " $1\$" release-assets/SHA256SUMS | awk '{print $1}' | head -1; }
           archivo() {   # tipo nombre
@@ -305,10 +367,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${{ env.VERSION }}"
-          CANAL=$(grep '^CANAL' Makefile | head -1 | sed 's/CANAL[[:space:]]*:=[[:space:]]*//')
+          # Sin betas: cada versión que pasa los gates sale como Latest.
           TITULO="C-Forge v${VERSION}"
           EXTRA="--latest"
-          if [ "$CANAL" = "beta" ]; then TITULO="C-Forge v${VERSION} beta"; EXTRA="--prerelease --latest=false"; fi
           gh release create "v${VERSION}" --target "${GITHUB_SHA}" \
             release-assets/cforge-${VERSION}-linux-x64.tar.gz \
             release-assets/cforge-${VERSION}-linux-arm64.tar.gz \
@@ -326,3 +387,36 @@ jobs:
             --title "$TITULO" \
             --generate-notes \
             $EXTRA
+
+  # ── 6. La web, el README y VERSION_ESTABLE apuntan a la versión publicada ──
+  version-publicada:
+    name: Web y README → versión publicada
+    needs: [validate-version, publish-release]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: VERSION_ESTABLE, README y sitio
+        run: |
+          set -eu
+          ANTES=$(sed -n 's/^VERSION_ESTABLE *:= *//p' Makefile)
+          if [ "$ANTES" = "$VERSION" ]; then echo "ya apuntan a $VERSION"; exit 0; fi
+          sed -i "s/^VERSION_ESTABLE *:= .*/VERSION_ESTABLE := $VERSION/" Makefile
+          sed -i "s/$(echo "$ANTES" | sed 's/\./\\./g')/$VERSION/g" README.md
+          make build
+          ./cforge site/generar.cfv --sitio site
+          git config user.name "Vemoris Software"
+          git config user.email "javierignaciollantenabrigo1@gmail.com"
+          git add Makefile README.md site
+          git commit -m "Web y README: C-Forge $VERSION publicada"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 10; done
+          echo "✓ VERSION_ESTABLE, README y sitio: $ANTES → $VERSION"
+      - name: Publicar c-forge.org
+        env:
+          HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+        run: |
+          [ -n "$HOOK" ] || { echo "::notice::sin CLOUDFLARE_DEPLOY_HOOK"; exit 0; }
+          curl -fsS -X POST "$HOOK" -o r.json && grep -Eq '"success" *: *true' r.json
