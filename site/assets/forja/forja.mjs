@@ -40,7 +40,7 @@ export async function iniciar(opciones = {}) {
     bytes = ES_NODE ? fs.readFileSync(url) : await (await fetch(url)).arrayBuffer();
   }
 
-  let memoria, ejecutar, pilaInicial = 0n, monticulo = 0, reservaTextos = 0;
+  let memoria, ejecutar, llamarJs, pilaInicial = 0n, monticulo = 0, reservaTextos = 0;
   const dec = new TextDecoder(), enc = new TextEncoder();
   const u8 = () => new Uint8Array(memoria.buffer);
   const dv = () => new DataView(memoria.buffer);
@@ -366,6 +366,7 @@ export async function iniciar(opciones = {}) {
   const { instance } = await WebAssembly.instantiate(bytes, importaciones);
   memoria = instance.exports.memory;
   ejecutar = instance.exports.ejecutar;
+  llamarJs = instance.exports.llamar_js;
   const fin = instance.exports.cf_fin.value;
 
   // Pila (8 MiB) tras datos y globales, con argc/argv/envp como en Linux;
@@ -409,14 +410,26 @@ export async function iniciar(opciones = {}) {
     return zona;
   }
   const MIN62 = -(2n ** 62n), MAX62 = 2n ** 62n - 1n;
+  const DOS32 = 4294967296;
+  // Enteros: number seguro (sin BigInt, lo común) o bigint de hasta 62 bits.
   function aEntero(v, nombre, k) {
-    let b;
-    if (typeof v === "bigint") b = v;
-    else if (typeof v === "number" && Number.isInteger(v)) b = BigInt(v);
-    else throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un entero`);
-    if (b < MIN62 || b > MAX62) throw new RangeError(`C-Forge ${nombre}: el argumento ${k + 1} no cabe en un entero de C-Forge (62 bits)`);
-    return b;
+    if (typeof v === "number") {
+      if (Number.isSafeInteger(v)) return v;
+      throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un entero`);
+    }
+    if (typeof v === "bigint") {
+      if (v < MIN62 || v > MAX62) throw new RangeError(`C-Forge ${nombre}: el argumento ${k + 1} no cabe en un entero de C-Forge (62 bits)`);
+      return v;
+    }
+    throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un entero`);
   }
+  function escribirEntero(d, o, v) {
+    if (typeof v === "bigint") { d.setBigInt64(o, v, true); return; }
+    const alto = Math.floor(v / DOS32);
+    d.setUint32(o, v - alto * DOS32, true);
+    d.setInt32(o + 4, alto, true);
+  }
+  const leerEntero = (d, o) => d.getInt32(o + 4, true) * DOS32 + d.getUint32(o, true);
   function aBytes(v, nombre, k) {
     if (v instanceof Uint8Array) return v;
     if (v instanceof ArrayBuffer) return new Uint8Array(v);
@@ -433,9 +446,10 @@ export async function iniciar(opciones = {}) {
     const dir = FUNCIONES["__js_" + nombre];
     if (dir === undefined) return null;
     const n = clases.length;
-    const dirB = BigInt(dir);
     const conDatos = clases.some((c) => c === 2 || c === 6);
     const datos = new Array(n);
+    const pila = Number(pilaInicial - 4096n);
+    const texto = (a, b) => dec.decode(octetos.subarray(a, a + b));
     return (...args) => {
       if (args.length !== n) throw new TypeError(`C-Forge ${nombre}: se esperaban ${n} argumentos y llegaron ${args.length}`);
       if (enLlamada) throw new Error(`C-Forge ${nombre}: no se puede llamar a C-Forge desde una externa mientras corre otra llamada`);
@@ -445,7 +459,8 @@ export async function iniciar(opciones = {}) {
         if (c === 2) {
           if (typeof v !== "string") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser texto`);
           datos[k] = enc.encode(v);
-        } else if (c === 6) datos[k] = aBytes(v, nombre, k);
+          total += datos[k].length;
+        } else if (c === 6) { datos[k] = aBytes(v, nombre, k); total += datos[k].length; }
         else if (c === 0) datos[k] = aEntero(v, nombre, k);
         else if (c === 1) {
           if (typeof v !== "number") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser un número`);
@@ -454,7 +469,6 @@ export async function iniciar(opciones = {}) {
           if (typeof v !== "boolean") throw new TypeError(`C-Forge ${nombre}: el argumento ${k + 1} debe ser booleano`);
           datos[k] = v;
         }
-        if (c === 2 || c === 6) total += datos[k].length;
       }
       const base = conDatos ? areaPara(total) : reservaTextos;
       vistas();
@@ -464,30 +478,34 @@ export async function iniciar(opciones = {}) {
         const c = clases[k], o = base + 32 + 16 * k;
         if (c === 2 || c === 6) {
           octetos.set(datos[k], p);
-          d.setBigInt64(o, BigInt(p), true); d.setBigInt64(o + 8, BigInt(datos[k].length), true);
+          d.setUint32(o, p, true); d.setUint32(o + 4, 0, true);
+          d.setUint32(o + 8, datos[k].length, true); d.setUint32(o + 12, 0, true);
           p += datos[k].length;
         } else if (c === 1) d.setFloat64(o, datos[k], true);
-        else if (c === 3) d.setBigInt64(o, datos[k] ? 1n : 0n, true);
-        else if (c === 0) d.setBigInt64(o, datos[k], true);
-        else d.setBigInt64(o, 0n, true);
+        else if (c === 3) { d.setUint32(o, datos[k] ? 1 : 0, true); d.setUint32(o + 4, 0, true); }
+        else if (c === 0) escribirEntero(d, o, datos[k]);
+        else { d.setUint32(o, 0, true); d.setUint32(o + 4, 0, true); }
+        datos[k] = undefined;
       }
-      d.setBigInt64(base, 2n, true);
+      d.setInt32(base, 2, true);
       enLlamada = true;
-      try { ejecutar(dirB, BigInt(base * 2 + 1), pilaInicial - 4096n); }
+      try { llamarJs(dir, base, pila); }
       catch (e) { if (e instanceof Salida) throw new ErrorCForge(`${nombre}: el programa terminó con código ${e.codigo}`); throw e; }
       finally { enLlamada = false; }
       vistas();
       const r = vista;
-      const estado = r.getBigInt64(base, true);
-      const a = r.getBigInt64(base + 8, true), b = Number(r.getBigInt64(base + 16, true));
-      if (estado === 1n) throw new ErrorCForge(dec.decode(octetos.subarray(Number(a), Number(a) + b)));
-      if (estado !== 0n) throw new ErrorCForge(`${nombre}: la función no terminó`);
-      if (resultado === 1) return r.getFloat64(base + 8, true);
-      if (resultado === 2) return dec.decode(octetos.subarray(Number(a), Number(a) + b));
-      if (resultado === 6) return octetos.slice(Number(a), Number(a) + b);
-      if (resultado === 3) return a !== 0n;
-      if (resultado === 4) return undefined;
-      return Number(a);
+      const estado = r.getInt32(base, true);
+      if (estado === 0) {
+        if (resultado === 0) return leerEntero(r, base + 8);
+        if (resultado === 1) return r.getFloat64(base + 8, true);
+        if (resultado === 3) return r.getUint32(base + 8, true) !== 0;
+        if (resultado === 4) return undefined;
+        const a = r.getUint32(base + 8, true), b = r.getUint32(base + 16, true);
+        if (resultado === 2) return texto(a, b);
+        return octetos.slice(a, a + b);
+      }
+      if (estado === 1) throw new ErrorCForge(texto(r.getUint32(base + 8, true), r.getUint32(base + 16, true)));
+      throw new ErrorCForge(`${nombre}: la función no terminó`);
     };
   }
 

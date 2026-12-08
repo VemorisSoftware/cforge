@@ -22,7 +22,7 @@ funcion w_reg(r) { retornar 1 + r }
 funcion w_pc() { retornar 0 }
 funcion w_t1() { retornar 17 }
 funcion w_t2() { retornar 18 }
-funcion w_bloques_por_trozo() { retornar 1024 }
+funcion w_bloques_por_trozo() { retornar 2048 }
 
 funcion es_wasm(c) { retornar __cargar64(c + 296) == 7 }
 
@@ -82,8 +82,42 @@ funcion w_parchear5(s, posicion, v) {
     retornar 0
 }
 
-funcion w_get(c, l) { e1(c, 32) w_uleb(c, l) retornar 0 }
-funcion w_set(c, l) { e1(c, 33) w_uleb(c, l) retornar 0 }
+funcion w_get(c, l) {
+    e1(c, 32) w_uleb(c, l)
+    si (l >= 1 y l <= 16) { w_marcar_registro(c, l - 1) }
+    retornar 0
+}
+funcion w_set(c, l) {
+    e1(c, 33) w_uleb(c, l)
+    si (l >= 1 y l <= 16) { w_marcar_registro(c, l - 1) }
+    retornar 0
+}
+
+// Registros que usa cada bloque (máscara de 16 bits, en c + 664): un trozo
+// solo carga y guarda los registros que usan sus bloques.
+funcion w_marcar_registro(c, r) {
+    sea usos = __cargar64(c + 664)
+    si (usos == 0) {
+        usos = vec_nuevo()
+        __guardar64(c + 664, usos)
+    }
+    sea b = vec_largo(w_bloques(c)) - 1
+    mientras (vec_largo(usos) <= b) { vec_agregar(usos, 0) }
+    vec_fijar(usos, b, __o_bits(vec_obtener(usos, b), __desplazar_izq(1, r)))
+    retornar 0
+}
+
+funcion w_registros_de(c, a, b) {
+    sea usos = __cargar64(c + 664)
+    si (usos == 0) { retornar 0 }
+    sea m = 0
+    sea j = a
+    mientras (j < b y j < vec_largo(usos)) {
+        m = __o_bits(m, vec_obtener(usos, j))
+        j = j + 1
+    }
+    retornar m
+}
 funcion w_const(c, v) { e1(c, 66) w_sleb(c, v) retornar 0 }
 funcion w_dir(c) { e1(c, 167) retornar 0 }                     // i32.wrap_i64
 funcion w_load(c, desp) { e2(c, 41, 3) w_uleb(c, desp) retornar 0 }
@@ -672,21 +706,25 @@ funcion w_tipo_i64(s, n) {
 }
 
 // ld/st de los registros entre locales y globales.
-funcion w_cargar_registros(s) {
+funcion w_cargar_registros(s, mascara) {
     sea r = 0
     mientras (r < 16) {
-        str_agregar_byte(s, 35) w_uleb_str(s, r)               // global.get
-        str_agregar_byte(s, 33) w_uleb_str(s, w_reg(r))        // local.set
+        si (__y_bits(__desplazar_der(mascara, r), 1) == 1) {
+            str_agregar_byte(s, 35) w_uleb_str(s, r)           // global.get
+            str_agregar_byte(s, 33) w_uleb_str(s, w_reg(r))    // local.set
+        }
         r = r + 1
     }
     retornar 0
 }
 
-funcion w_guardar_registros(s) {
+funcion w_guardar_registros(s, mascara) {
     sea r = 0
     mientras (r < 16) {
-        str_agregar_byte(s, 32) w_uleb_str(s, w_reg(r))        // local.get
-        str_agregar_byte(s, 36) w_uleb_str(s, r)               // global.set
+        si (__y_bits(__desplazar_der(mascara, r), 1) == 1) {
+            str_agregar_byte(s, 32) w_uleb_str(s, w_reg(r))    // local.get
+            str_agregar_byte(s, 36) w_uleb_str(s, r)           // global.set
+        }
         r = r + 1
     }
     retornar 0
@@ -776,11 +814,12 @@ funcion empaquetar_wasm(c) {
         sea a = k * k_trozo
         sea b = minimo_entero(a + k_trozo, n)
         sea m = b - a
+        sea mascara = w_registros_de(c, a, b)
         sea cuerpo = str_nuevo(4096)
         w_uleb_str(cuerpo, 2)
         w_uleb_str(cuerpo, 18) str_agregar_byte(cuerpo, 126)
         w_uleb_str(cuerpo, 1) str_agregar_byte(cuerpo, 127)            // 19: contador
-        w_cargar_registros(cuerpo)
+        w_cargar_registros(cuerpo, mascara)
         str_agregar_byte(cuerpo, 3) str_agregar_byte(cuerpo, 64)       // loop
         // Cada tanto se vuelve al trampolín: V8 no reemplaza una función que
         // está corriendo, así que un trozo que nunca termina (un ciclo largo)
@@ -793,9 +832,9 @@ funcion empaquetar_wasm(c) {
         str_agregar_byte(cuerpo, 32) w_uleb_str(cuerpo, w_pc() + 19)
         str_agregar_byte(cuerpo, 69)                                   // i32.eqz
         str_agregar_byte(cuerpo, 4) str_agregar_byte(cuerpo, 64)
-        str_agregar_byte(cuerpo, 65) w_sleb_str(cuerpo, 50000)
+        str_agregar_byte(cuerpo, 65) w_sleb_str(cuerpo, 5000)
         str_agregar_byte(cuerpo, 36) w_uleb_str(cuerpo, 17)
-        w_guardar_registros(cuerpo)
+        w_guardar_registros(cuerpo, mascara)
         str_agregar_byte(cuerpo, 32) w_uleb_str(cuerpo, w_pc())
         str_agregar_byte(cuerpo, 15)
         str_agregar_byte(cuerpo, 11)
@@ -829,7 +868,7 @@ funcion empaquetar_wasm(c) {
         str_agregar_byte(cuerpo, 65) w_sleb_str(cuerpo, b)
         str_agregar_byte(cuerpo, 33) w_uleb_str(cuerpo, w_pc())
         str_agregar_byte(cuerpo, 11)                                   // fin de salir
-        w_guardar_registros(cuerpo)
+        w_guardar_registros(cuerpo, mascara)
         str_agregar_byte(cuerpo, 32) w_uleb_str(cuerpo, w_pc())
         str_agregar_byte(cuerpo, 15)                                   // return
         str_agregar_byte(cuerpo, 11)                                   // fin del loop
@@ -909,6 +948,18 @@ funcion empaquetar_wasm(c) {
     str_agregar_byte(t, 11)                                            // fin del loop
     str_agregar_byte(t, 0)
     str_agregar_byte(t, 11)
+    // llamar_js(f, área, pila): ejecutar(f, área·2+1, pila) con i32, para que
+    // las llamadas desde JavaScript no pasen por BigInt (puente_js.cfv).
+    sea lj = str_nuevo(64)
+    w_uleb_str(lj, 0)
+    str_agregar_byte(lj, 32) w_uleb_str(lj, 0) str_agregar_byte(lj, 173)
+    str_agregar_byte(lj, 32) w_uleb_str(lj, 1) str_agregar_byte(lj, 173)
+    str_agregar_byte(lj, 66) w_sleb_str(lj, 1) str_agregar_byte(lj, 134)
+    str_agregar_byte(lj, 66) w_sleb_str(lj, 1) str_agregar_byte(lj, 132)
+    str_agregar_byte(lj, 32) w_uleb_str(lj, 2) str_agregar_byte(lj, 173)
+    str_agregar_byte(lj, 16) w_uleb_str(lj, primera_funcion)
+    str_agregar_byte(lj, 167)
+    str_agregar_byte(lj, 11)
     // Módulo.
     sea m = str_nuevo(str_largo(codigo) + str_largo(datos) + 4096)
     str_agregar_byte(m, 0)
@@ -917,7 +968,7 @@ funcion empaquetar_wasm(c) {
     // Tipos: 0 ejecutar (3 → 1) · 1 sys (7 → 1) · 2 + k: k parámetros → 1 ·
     // 12 trozo (i32 → i32).
     sea tipos = str_nuevo(256)
-    w_uleb_str(tipos, 13)
+    w_uleb_str(tipos, 14)
     w_tipo_i64(tipos, 3)
     w_tipo_i64(tipos, 7)
     k = 0
@@ -927,6 +978,10 @@ funcion empaquetar_wasm(c) {
     }
     str_agregar_byte(tipos, 96)
     w_uleb_str(tipos, 1) str_agregar_byte(tipos, 127)
+    w_uleb_str(tipos, 1) str_agregar_byte(tipos, 127)
+    // 13: llamar_js (i32 i32 i32 → i32)
+    str_agregar_byte(tipos, 96)
+    w_uleb_str(tipos, 3) str_agregar_byte(tipos, 127) str_agregar_byte(tipos, 127) str_agregar_byte(tipos, 127)
     w_uleb_str(tipos, 1) str_agregar_byte(tipos, 127)
     w_seccion(m, 1, tipos)
     sea imports = str_nuevo(256)
@@ -947,13 +1002,14 @@ funcion empaquetar_wasm(c) {
     }
     w_seccion(m, 2, imports)
     sea funciones = str_nuevo(64)
-    w_uleb_str(funciones, 1 + trozos)
+    w_uleb_str(funciones, 2 + trozos)
     w_uleb_str(funciones, 0)
     k = 0
     mientras (k < trozos) {
         w_uleb_str(funciones, 12)
         k = k + 1
     }
+    w_uleb_str(funciones, 13)
     w_seccion(m, 3, funciones)
     sea memoria = str_nuevo(16)
     w_uleb_str(memoria, 1)
@@ -981,11 +1037,14 @@ funcion empaquetar_wasm(c) {
     str_agregar_byte(globales, 127)
     str_agregar_byte(globales, 1)
     str_agregar_byte(globales, 65)
-    w_sleb_str(globales, 50000)
+    w_sleb_str(globales, 5000)
     str_agregar_byte(globales, 11)
     w_seccion(m, 6, globales)
     sea exportaciones = str_nuevo(64)
-    w_uleb_str(exportaciones, 3)
+    w_uleb_str(exportaciones, 4)
+    w_nombre(exportaciones, "llamar_js")
+    str_agregar_byte(exportaciones, 0)
+    w_uleb_str(exportaciones, primera_funcion + 1 + trozos)
     w_nombre(exportaciones, "memory")
     str_agregar_byte(exportaciones, 2)
     w_uleb_str(exportaciones, 0)
@@ -997,7 +1056,7 @@ funcion empaquetar_wasm(c) {
     w_uleb_str(exportaciones, 16)
     w_seccion(m, 7, exportaciones)
     sea seccion_codigo = str_nuevo(str_largo(codigo) + 4096)
-    w_uleb_str(seccion_codigo, 1 + trozos)
+    w_uleb_str(seccion_codigo, 2 + trozos)
     w_uleb_str(seccion_codigo, str_largo(t))
     str_agregar(seccion_codigo, t)
     k = 0
@@ -1007,6 +1066,8 @@ funcion empaquetar_wasm(c) {
         str_agregar(seccion_codigo, cuerpo)
         k = k + 1
     }
+    w_uleb_str(seccion_codigo, str_largo(lj))
+    str_agregar(seccion_codigo, lj)
     w_seccion(m, 10, seccion_codigo)
     sea seccion_datos = str_nuevo(str_largo(datos) + 16)
     w_uleb_str(seccion_datos, 1)
