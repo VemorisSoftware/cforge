@@ -165,9 +165,17 @@ jobs:
 
   # ── 1c. Actualizar encima de la versión anterior en Linux ──────────────────
   verify-linux:
-    name: Verificar en Linux (actualizar encima de la anterior)
+    name: Verificar en Linux ${{ matrix.arq }} (actualizar encima de la anterior)
     needs: [validate-version, build]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arq: x64
+          - runner: ubuntu-24.04-arm
+            arq: arm64
+    runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.validate-version.outputs.version }}
     steps:
@@ -177,7 +185,7 @@ jobs:
           name: paquetes
           path: paquetes
       - name: install.sh encima de la versión publicada
-        run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-linux-x64.tar.gz" "$VERSION"
+        run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-linux-${{ matrix.arq }}.tar.gz" "$VERSION"
 
   # ── 2. Verificación en macOS (Apple Silicon) ───────────────────────────────
   verify-macos:
@@ -259,8 +267,38 @@ jobs:
           "$C" --version | grep -q "${VERSION}"
           "$C" tests/cfv/01_nucleo.cfv | grep -q '^\[OK\]'
           echo "✓ cforge windows-arm64 ${VERSION}"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: install.ps1 encima de la versión publicada
+        shell: pwsh
+        run: ./tests/instalar/actualizar.ps1 -Paquete "paquetes/pkg/cforge-$env:VERSION-windows-arm64.zip" -Version $env:VERSION
 
   # ── 4. Extensión de VS Code (.vsix) ────────────────────────────────────────
+  verify-macos-intel:
+    name: Verificar en macOS Intel (actualizar encima de la anterior)
+    needs: [validate-version, build]
+    runs-on: macos-15-intel
+    env:
+      VERSION: ${{ needs.validate-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: paquetes
+          path: paquetes
+      - name: Versión del paquete macos-x64
+        run: |
+          set -e
+          tar xzf "paquetes/pkg/cforge-${VERSION}-macos-x64.tar.gz"
+          "cforge-${VERSION}-macos-x64/cforge" --version | grep -q "${VERSION}"
+          # el binario x86-64 sale sin firma; install.sh lo firma ad-hoc y
+          # actualizar.sh comprueba codesign -v del instalado
+          codesign -v "cforge-${VERSION}-macos-x64/cforge" 2>&1 || true
+      - name: install.sh encima de la versión publicada
+        run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-macos-x64.tar.gz" "$VERSION"
+
   build-vsix:
     name: Extensión de VS Code
     needs: validate-version
@@ -287,7 +325,7 @@ jobs:
   # ── 5. Publicar ────────────────────────────────────────────────────────────
   publish-release:
     name: Publicar Release
-    needs: [validate-version, build, ci-verde, verify-linux, verify-macos, verify-windows, verify-windows-arm64, build-vsix]
+    needs: [validate-version, build, ci-verde, verify-linux, verify-macos, verify-macos-intel, verify-windows, verify-windows-arm64, build-vsix]
     if: needs.validate-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     env:
