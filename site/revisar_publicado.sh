@@ -1,9 +1,9 @@
 #!/bin/sh
 # site/revisar_publicado.sh VERSIÓN — revisa que c-forge.org (lo que ve un
 # visitante, sin parámetros) muestre la versión en inicio, instalar y
-# novedades, en español y en inglés. Espera hasta 20 minutos (el build de
-# Cloudflare Pages tarda) y cada 5 minutos purga la caché de Cloudflare si
-# hay CF_TOKEN y CF_ZONA. Sale con 1 si no la muestra.
+# novedades, en español y en inglés. Espera a que el despliegue llegue
+# (hasta 20 minutos), purga la caché de Cloudflare (CF_TOKEN y CF_ZONA) y
+# revisa. Sale con 1 si no la muestra.
 VERSION=$1
 CF_TOKEN=${CF_TOKEN:-}
 CF_ZONA=${CF_ZONA:-}
@@ -30,22 +30,38 @@ revisar() {
   done
   [ "$ok" = 7 ]
 }
+# Purga toda la caché de la zona y muestra la respuesta real de la API.
 purgar() {
-  if [ -n "$CF_TOKEN" ] && [ -n "$CF_ZONA" ]; then
-    curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONA/purge_cache" \
-      -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
-      --data '{"purge_everything":true}' | grep -q '"success":true' && echo "  caché de Cloudflare purgada"
-  else
+  if [ -z "$CF_TOKEN" ] || [ -z "$CF_ZONA" ]; then
     echo "::warning::sin CLOUDFLARE_API_TOKEN / CLOUDFLARE_ZONE_ID: no se puede purgar la caché"
+    return 0
   fi
+  echo "  purgando la caché de Cloudflare ($(date -u +%H:%M:%S))"
+  r=$(curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONA/purge_cache" \
+    -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+    --data '{"purge_everything":true}' -w ' HTTP %{http_code}')
+  # la respuesta trae el id de la zona: se muestra sin él
+  echo "  respuesta: $(printf '%s' "$r" | sed "s/$CF_ZONA/<zona>/g")"
+  printf '%s' "$r" | grep -q '"success": *true' || { echo "::error::Cloudflare no purgó la caché"; exit 1; }
+  echo "  ✓ caché de Cloudflare purgada"
 }
+
+# 1. Esperar a que el despliegue llegue al origen (una URL nueva no está en caché).
+# 2. Purgar la caché. 3. Revisar lo que ve un visitante (URLs sin parámetros).
+llego=0
 for i in $(seq 1 40); do
-  echo "── intento $i ($(date -u +%H:%M:%S)) ──"
-  if revisar; then echo "✓ c-forge.org muestra v$VERSION en inicio, instalar y novedades (es y en)"; exit 0; fi
-  [ "$i" = 1 ] && sed -n '1,30p' /tmp/rp.h 2>/dev/null | tr -d '\r' | sed 's/^/    /'
-  if curl -fsSL -A "$AGENTE" "https://c-forge.org/?v=$GITHUB_RUN_ID-$i" 2>/dev/null | grep -qF "Instalar v$VERSION"; then echo "  el despliegue ya llegó: lo viejo es caché"; fi
-  [ $((i % 10)) = 0 ] && purgar
+  if curl -fsSL -A "$AGENTE" "https://c-forge.org/?v=$GITHUB_RUN_ID-$i" 2>/dev/null | grep -qF "Instalar v$VERSION"; then
+    echo "✓ el despliegue con v$VERSION llegó a Cloudflare ($(date -u +%H:%M:%S))"; llego=1; break
+  fi
+  echo "  esperando el despliegue ($i)"
   sleep 30
 done
-echo "::error::c-forge.org no muestra v$VERSION después de 20 minutos"
+[ "$llego" = 1 ] || { echo "::error::el despliegue con v$VERSION no llegó en 20 minutos"; exit 1; }
+purgar
+for i in $(seq 1 10); do
+  echo "── revisión $i ($(date -u +%H:%M:%S)) ──"
+  if revisar; then echo "✓ c-forge.org muestra v$VERSION en inicio, instalar y novedades (es y en)"; exit 0; fi
+  sleep 30
+done
+echo "::error::c-forge.org no muestra v$VERSION 5 minutos después de purgar la caché"
 exit 1
