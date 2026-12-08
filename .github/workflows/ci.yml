@@ -101,6 +101,37 @@ jobs:
           ./cforge --help
 
   # ── Sitio c-forge.org: todo lo que muestra debe ser verdad ──────────────────
+  linux-arm64-cruzado:
+    name: Compilación cruzada Linux x64 → Linux ARM64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cforge para Linux ARM64 desde la semilla
+        run: make cforge-desde-semilla && make linux-arm64-cruzado
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-arm64
+          path: dist-linux-arm64/cforge
+
+  linux-arm64-actualizar:
+    name: Linux ARM64 (install.sh encima de la versión publicada)
+    needs: linux-arm64-cruzado
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-arm64
+          path: dist-linux-arm64/
+      - name: install.sh encima de la versión publicada
+        run: |
+          chmod +x dist-linux-arm64/cforge
+          ./dist-linux-arm64/cforge --version
+          v=$(sed -n 's/^VERSION *:= *//p' Makefile); n="cforge-$v-linux-arm64"
+          mkdir -p "act/$n" && cp dist-linux-arm64/cforge "act/$n/" && cp -R stdlib "act/$n/"
+          (cd act && tar czf "$n.tar.gz" "$n")
+          sh tests/instalar/actualizar.sh "act/$n.tar.gz" "$v"
+
   sitio:
     name: Sitio c-forge.org
     runs-on: ubuntu-latest
