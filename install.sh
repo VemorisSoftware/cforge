@@ -262,8 +262,11 @@ instalar() {
   if [ "$OS" = "Darwin" ]; then
     # Quita la cuarentena de Gatekeeper del binario descargado.
     $SUDO xattr -d com.apple.quarantine "$NUEVO" 2>/dev/null || true
-    # Firma válida (al menos ad-hoc): si no la tiene, se firma ad-hoc.
-    if tiene codesign && ! codesign -v "$NUEVO" 2>/dev/null; then
+    # Apple Silicon exige firma (al menos ad-hoc): los binarios ARM64 ya la
+    # traen; si faltara, se firma ad-hoc. El binario x86-64 sale sin firma y
+    # corre así: firmarlo con codesign lo rompe (Segmentation fault), así que
+    # no se toca.
+    if [ "$ARCH" = arm64 ] && tiene codesign && ! codesign -v "$NUEVO" 2>/dev/null; then
       $SUDO codesign --force --sign - "$NUEVO" || { $SUDO rm -f "$NUEVO"; return 1; }
     fi
   fi
