@@ -2,6 +2,42 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.17.0 — 2026-12-07
+
+Primera versión con el proceso nuevo: sin betas. Se publica como Latest.
+
+### Cómo se publica
+
+- Cada versión sale como **Latest** solo si pasa todo:
+  1. CI completo en verde en el commit de la versión y `make release-check`.
+  2. Fuzz Lab de 30 minutos con 0 fallas; el reporte se guarda en
+     `docs/fuzz/VERSIÓN.md`.
+  3. Actualizar encima de la versión publicada anterior con el instalador
+     oficial en macOS (Apple Silicon), Linux y Windows.
+  Si algo falla, el workflow no publica.
+- El workflow de release lo comprueba todo antes de publicar:
+  - `validate-version` revisa el reporte de Fuzz Lab.
+  - `ci-verde` espera a los demás workflows del commit.
+  - `verify-linux`, `verify-macos` y `verify-windows` instalan la Latest
+    publicada y luego la nueva encima (`tests/instalar/actualizar.sh` y
+    `actualizar.ps1`).
+- El workflow marca el release como Latest solo, sin pasos a mano.
+- Al publicar, el mismo workflow pone `VERSION_ESTABLE`, el README y el
+  sitio en la versión publicada. La extensión de VS Code sale con la misma
+  versión, como versión normal.
+- La prueba de actualizar encima también corre en el CI de cada cambio
+  (Linux, Windows x64 y macOS ARM64).
+- Proceso completo: `docs/fuzz/README.md`.
+
+### Experimental
+
+- WebAssembly sale dentro de la versión, pero marcado como
+  **experimental** en `cforge --help`, en `docs/SPEC.md`, en el README y en
+  `capabilities.json`. Incluye `--target wasm`, `--wasm`, `--npm`, las
+  `#[Exportar]` desde JavaScript y `bindgen wasm:`.
+- Motivo: el código corre 3–28× más lento que Rust wasm, cada llamada
+  desde JavaScript cuesta ~0,6 µs y no hay hilos reales.
+
 ## 6.16.1 beta — 2026-12-07
 
 Versión preliminar. La versión estable pasa a ser la **6.11.5** (antes

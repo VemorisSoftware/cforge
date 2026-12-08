@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.16.1 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.17.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -580,7 +580,13 @@ Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y
 quedan como literales; los genéricos `comptime T` se verifican en cada
 llamada.
 
-### 10.1 WebAssembly (`--target wasm`) ✅
+### 10.1 WebAssembly (`--target wasm`) 🧪 experimental
+
+> **Experimental.** Sale dentro de cada versión y pasa sus pruebas en CI,
+> pero todavía no está maduro: el código corre 3–28× más lento que Rust
+> wasm, cada llamada desde JavaScript cuesta ~0,6 µs, no hay hilos reales
+> y la forma de `--wasm` y `--npm` puede cambiar. Lo mismo vale para
+> `cforge bindgen wasm:` (§ interoperabilidad).
 
 ```sh
 cforge build app.cfv --target wasm --release -o app   # app.wasm + app.mjs + app.d.ts
@@ -617,11 +623,11 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
 - `nav_mostrar_lienzo("#id", lienzo)` pinta en un `<canvas>` un lienzo de
   `graficos.cfv` (2D, 3D por software, texto TrueType). Ejemplo:
   `ejemplos/web/cubo3d`.
-- Estable: la suite del lenguaje (menos extern C) y las de gráficos y juego
+- Probado: la suite del lenguaje (menos extern C) y las de gráficos y juego
   dan la misma salida que en nativo, y cada `.wasm` pasa la validación de
   WebAssembly en CI (`tests/wasm/validar.mjs`).
 
-#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16)
+#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16, experimental)
 
 ```sh
 cforge build lib.cfv --wasm --release -o app        # = --target wasm
