@@ -296,7 +296,7 @@ funcion novedades_changelog(raiz) {
             actual = nulo
             sea palabras = texto_dividir(subcadena(linea, 3, longitud(linea)), " ")
             si (longitud(palabras) >= 3 y es_version(palabras[0])) {
-                actual = {"version": palabras[0], "fecha": palabras[longitud(palabras) - 1], "beta": palabras[1] == "beta", "items": []}
+                actual = {"version": palabras[0], "fecha": palabras[longitud(palabras) - 1], "beta": palabras[1] == "beta", "no_publicada": falso, "items": []}
             }
         } sino si (actual != nulo y texto_recortar(linea) == "<!-- web") {
             en_bloque = verdadero
@@ -304,6 +304,9 @@ funcion novedades_changelog(raiz) {
         } sino si (en_bloque y texto_recortar(linea) == "-->") {
             en_bloque = falso
             actual = nulo
+        } sino si (en_bloque y texto_recortar(linea) == "estado | no publicada") {
+            // el release no llegó a publicarse: no va en releases.json
+            actual["no_publicada"] = verdadero
         } sino si (en_bloque y texto_recortar(linea) == "estado | estable") {
             // una beta que después se publicó como estable
             actual["beta"] = falso
@@ -327,7 +330,13 @@ funcion releases_sincronizado(sitio, raiz) {
     sea datos = cfv_json_parsear(leer_archivo(sitio + "/data/releases.json"))
     sea publicada = variable_make(raiz, "VERSION_ESTABLE")
     para n en novedades_changelog(raiz) {
-        si (version_menor_igual(n["version"], publicada)) {
+        si (n["no_publicada"]) {
+            sea quedan = []
+            para r en datos["releases"] {
+                si (r["version"] != n["version"]) { agregar(quedan, r) }
+            }
+            datos["releases"] = quedan
+        } sino si (version_menor_igual(n["version"], publicada)) {
             sea existente = nulo
             para r en datos["releases"] {
                 si (r["version"] == n["version"]) { existente = r }
