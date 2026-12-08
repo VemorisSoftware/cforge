@@ -36,6 +36,7 @@ sleep 2
 CFORGE_GITHUB_URL="http://127.0.0.1:$PUERTO" CFORGE_VERSION=$VERSION sh "$RAIZ/install.sh"
 "$BIN" --version
 "$BIN" --version | grep -q "^C-Forge $VERSION " || { echo "el binario nuevo no es la $VERSION"; exit 1; }
-if [ "$(uname -s)" = Darwin ]; then codesign -v "$BIN"; fi
+# Apple Silicon: firma válida (en Intel el binario va sin firma)
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then codesign -v "$BIN"; fi
 if ls /usr/local/bin/.cforge.nuevo.* >/dev/null 2>&1; then echo "quedó un archivo temporal del instalador"; exit 1; fi
 echo "✓ $(uname -s) $(uname -m): actualizar de $ANTERIOR a $VERSION con install.sh — el binario nuevo arranca"
