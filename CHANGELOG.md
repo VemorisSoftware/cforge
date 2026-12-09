@@ -2,6 +2,59 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.18.0 — 2026-12-08
+
+<!-- web
+perf | WebAssembly más rápido | Llamadas desde JavaScript sin BigInt y menos trabajo al pasar entre trozos: fib 2,6× más rápido, sumar desde JS 2,1×, adler 1,7× y primos 1,5× (CI). Sigue experimental: 3,4–19,5× de Rust wasm. | Faster WebAssembly | Calls from JavaScript without BigInt and less work between chunks: fib 2.6× faster, calls from JS 2.1×, adler 1.7× and primes 1.5× (CI). Still experimental: 3.4–19.5× of Rust wasm.
+fix | Instalador en Mac Intel | install.sh ya no firma el binario x86-64 (codesign lo rompía desde la 6.16.1). | Intel Mac installer | install.sh no longer signs the x86-64 binary (codesign broke it since 6.16.1).
+change | Instalar encima en 6 plataformas | La prueba de instalar encima de la versión anterior cubre también Mac Intel, Linux ARM64 y Windows ARM64. | Upgrade test on 6 platforms | The install-over-previous test also covers Intel Mac, Linux ARM64 and Windows ARM64.
+-->
+
+### WebAssembly (sigue experimental)
+
+- Las llamadas desde JavaScript ya no pasan por BigInt. Hay una exportación
+  nueva, `llamar_js(f, área, pila)`, con parámetros i32. Los enteros, el
+  estado y los resultados se leen y escriben con `getInt32`/`setInt32`;
+  `bigint` sigue aceptado como argumento.
+- Cada trozo carga y guarda solo los registros que usan sus bloques. Antes
+  copiaba los 16 registros en cada entrada y salida.
+- Los trozos tienen 2048 bloques (antes 1024), así hay menos saltos por el
+  trampolín. Un trozo vuelve al trampolín cada 5000 iteraciones (antes
+  50 000) para que V8 lo optimice antes.
+- Benchmark en CI, en ms (menos es mejor; `benchmarks/wasm_js`):
+
+  | Caso | 6.17.0 | 6.18.0 | JavaScript | Rust wasm | 6.18.0 / Rust |
+  |---|---:|---:|---:|---:|---:|
+  | fib(27) | 5.5 | 2.1 | 1.3 | 0.5 | 3.9× |
+  | primos(100000) | 26.2 | 17.2 | 4.2 | 5.0 | 3.4× |
+  | adler (1 MiB) | 106.5 | 61.2 | 2.4 | 3.1 | 19.5× |
+  | sumar × 100 000 llamadas | 65.7 | 30.6 | 0.3 | 4.3 | 7.1× |
+
+  Cada llamada desde JavaScript cuesta ~0,3 µs (antes ~0,6 µs).
+- Sigue **experimental**: no llega a menos de 2× de Rust wasm en ningún
+  caso. Para llegar falta un backend nuevo, con funciones wasm de verdad
+  y enteros sin caja. Además, el compilador nativo también está a más de
+  2× de Rust en primos y adler (12 ms y 10 ms locales), así que el costo
+  viene sobre todo de los tipos dinámicos.
+
+### Instalador
+
+- `install.sh` ya no firma el binario de Mac Intel. Desde la 6.16.1 lo
+  firmaba ad-hoc porque sale sin firma, y `codesign` lo rompía
+  (`Segmentation fault: 11` al probarlo). Lo encontró la prueba nueva en
+  Mac Intel. En Apple Silicon todo sigue igual: el binario trae firma
+  ad-hoc.
+- La prueba de instalar encima de la versión anterior cubre ahora las 6
+  plataformas con instalador: Linux x64 y ARM64, macOS ARM64 e Intel, y
+  Windows x64 y ARM64. Corre en el CI de cada cambio y en el workflow de
+  release antes de publicar.
+
+### Sitio
+
+- Después de cada despliegue, el workflow purga la caché de Cloudflare
+  (con `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ZONE_ID`) y muestra la
+  respuesta de la API.
+
 ## 6.17.0 — 2026-12-07
 
 <!-- web
