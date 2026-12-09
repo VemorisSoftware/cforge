@@ -8616,6 +8616,19 @@ funcion tb_primario(p) {
             si (ver(c, "[") o ver(c, ".")) { retornar tb_fallar(p) }
             retornar tb_nodo(32, nombre, idx, 0)
         }
+        // byte_en(t, i) con t un parámetro texto o bytes: lectura de un byte
+        // (nodo 32 con d = 1; el parámetro entra como el texto crudo)
+        si (str_igual(nombre, "byte_en") y __cargar64(p + 56) == 0 y ver(c, "(") y tok_tipo_en(c, 1) == 1) {
+            sea guardado_b = __cargar64(c + 8)
+            avanzar(c)
+            sea texto = __cargar64(avanzar(c) + 8)
+            si (tomar(c, ",")) {
+                sea idx_b = tb_suma(p)
+                si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
+                retornar tb_nodo(32, texto, idx_b, 1)
+            }
+            __guardar64(c + 8, guardado_b)
+        }
         si (str_igual(nombre, "longitud") y ver(c, "(")) {
             avanzar(c)
             sea arg = tb_suma(p)
@@ -9351,10 +9364,12 @@ funcion tb_mascaras(e, p, fl) {
     sea mf = 0
     sea mfl = 0
     sea mg = 0
+    sea mt = 0
     sea k = 0
     mientras (k < vec_largo(params) y k < 60) {
         sea pn = vec_obtener(params, k)
         sea bit = __desplazar_izq(1, k)
+        si (tb_es_param_texto(p, pn)) { mt = __o_bits(mt, bit) }
         si (tb_es_param_lista(p, pn)) {
             ml = __o_bits(ml, bit)
             si (tb_escribe_lista(cuerpo, pn)) { mw = __o_bits(mw, bit) }
@@ -9366,7 +9381,8 @@ funcion tb_mascaras(e, p, fl) {
         k = k + 1
     }
     sea cambio = 0
-    si (__cargar64(e + 88) != ml o __cargar64(e + 96) != mw o __cargar64(e + 120) != mg) { cambio = 1 }
+    si (__cargar64(e + 88) != ml o __cargar64(e + 96) != mw o __cargar64(e + 120) != mg o __cargar64(e + 208) != mt) { cambio = 1 }
+    __guardar64(e + 208, __o_bits(__cargar64(e + 208), mt))
     si (fl != 0 y (__cargar64(e + 104) != mf o __cargar64(e + 112) != mfl)) { cambio = 1 }
     __guardar64(e + 88, __o_bits(__cargar64(e + 88), ml))
     __guardar64(e + 96, __o_bits(__cargar64(e + 96), mw))
@@ -9398,6 +9414,7 @@ funcion tb_llamada_ok(e, p, fl) {
             si (__cargar64(a) != 2) { retornar 0 }
             sea nombre = __cargar64(a + 8)
             si (tb_es_param_lista(p, nombre) == 0) { retornar 0 }
+            si (tb_es_param_texto(p, nombre) != tb_bit(__cargar64(otra + 208), k)) { retornar 0 }
             si (tb_bit(__cargar64(otra + 120), k)) { retornar 0 }
             si (tb_bit(__cargar64(otra + 112), k) != tb_declarada(fl, str_concatenar("[]", nombre))) { retornar 0 }
             sea j = 0
@@ -9557,6 +9574,48 @@ funcion tb_escalar(v, nombre) {
     retornar 0
 }
 
+// ¿Se lee "nombre" con byte_en(nombre, i)? (parámetro texto o bytes)
+funcion tb_lee_bytes_expr(e, nombre) {
+    sea t = __cargar64(e)
+    si (t == 32) { retornar (__cargar64(e + 24) == 1 y str_igual(__cargar64(e + 8), nombre)) o tb_lee_bytes_expr(__cargar64(e + 16), nombre) }
+    si (t == 3 o t == 10 o t == 11 o t == 12) { retornar tb_lee_bytes_expr(__cargar64(e + 16), nombre) o tb_lee_bytes_expr(__cargar64(e + 24), nombre) }
+    si (t == 13) { retornar tb_lee_bytes_expr(__cargar64(e + 16), nombre) }
+    si (t == 4 o t == 40 o t == 35 o t == 36 o t == 51) { retornar tb_lee_bytes_expr(__cargar64(e + 8), nombre) }
+    si (t == 31) { retornar tb_lee_bytes_expr(__cargar64(e + 8), nombre) o tb_lee_bytes_expr(__cargar64(e + 16), nombre) }
+    si (t == 6) {
+        si (tb_pasa_aqui(e, nombre, 208)) { retornar 1 }
+        sea args = __cargar64(e + 16)
+        sea i = 0
+        mientras (i < vec_largo(args)) {
+            si (tb_lee_bytes_expr(vec_obtener(args, i), nombre)) { retornar 1 }
+            i = i + 1
+        }
+    }
+    retornar 0
+}
+
+funcion tb_lee_bytes(v, nombre) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea s = vec_obtener(v, i)
+        sea t = __cargar64(s)
+        si ((t == 20 o t == 21 o t == 34) y tb_lee_bytes_expr(__cargar64(s + 16), nombre)) { retornar 1 }
+        si ((t == 24 o t == 27) y tb_lee_bytes_expr(__cargar64(s + 8), nombre)) { retornar 1 }
+        si (t == 33 y (tb_lee_bytes_expr(__cargar64(s + 16), nombre) o tb_lee_bytes_expr(__cargar64(s + 24), nombre))) { retornar 1 }
+        si (t == 22) {
+            si (tb_lee_bytes_expr(__cargar64(s + 8), nombre) o tb_lee_bytes(__cargar64(s + 16), nombre)) { retornar 1 }
+            si (__cargar64(s + 24) != 0 y tb_lee_bytes(__cargar64(s + 24), nombre)) { retornar 1 }
+        }
+        si (t == 23 y (tb_lee_bytes_expr(__cargar64(s + 8), nombre) o tb_lee_bytes(__cargar64(s + 16), nombre))) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Parámetro texto: se lee con byte_en y, aparte, solo con longitud (lo
+// revisa tb_validar). Entra como el texto crudo, con elementos de 1 byte.
+funcion tb_es_param_texto(p, nombre) { retornar tb_declarada(__cargar64(p + 40), nombre) y tb_lee_bytes(__cargar64(p + 48), nombre) }
+
 funcion tb_es_param_lista(p, nombre) { retornar tb_declarada(__cargar64(p + 40), nombre) y tb_usa_como_lista(__cargar64(p + 48), nombre) }
 
 // Nombres al validar: los parámetros (y "[]p" para los que son listas).
@@ -9566,6 +9625,7 @@ funcion tb_nombres_iniciales(p) {
     sea i = 0
     mientras (i < vec_largo(params)) {
         si (tb_usa_como_lista(__cargar64(p + 48), vec_obtener(params, i))) { vec_agregar(v, str_concatenar("[]", vec_obtener(params, i))) }
+        si (tb_es_param_texto(p, vec_obtener(params, i))) { vec_agregar(v, str_concatenar("$", vec_obtener(params, i))) }
         i = i + 1
     }
     retornar v
@@ -9677,7 +9737,7 @@ funcion tb_clase(e, nombres) {
 
 funcion tb_validar_lista(e, nombres) {
     sea t = __cargar64(e)
-    si (t == 2) { retornar tb_es_lista_var(nombres, __cargar64(e + 8)) }
+    si (t == 2) { retornar tb_es_lista_var(nombres, __cargar64(e + 8)) y tb_declarada(nombres, str_concatenar("$", __cargar64(e + 8))) == 0 }
     si (t == 30) { retornar 1 }
     si (t == 31) { retornar tb_validar_expr(__cargar64(e + 8), nombres) y tb_validar_expr(__cargar64(e + 16), nombres) }
     si (t == 36) { retornar tb_validar_lista(__cargar64(e + 8), nombres) }
@@ -9696,7 +9756,9 @@ funcion tb_validar_expr(e, nombres) {
     si (t == 2 y (__cargar64(e + 24) == 7) != tb_es_bool_var(nombres, __cargar64(e + 8))) { retornar 0 }
     si (t == 2) { retornar tb_declarada(nombres, __cargar64(e + 8)) y tb_es_lista_var(nombres, __cargar64(e + 8)) == 0 }
     si (t == 30 o t == 31 o t == 36) { retornar 0 }
-    si (t == 32) { retornar tb_es_lista_var(nombres, __cargar64(e + 8)) y tb_validar_expr(__cargar64(e + 16), nombres) }
+    // byte_en solo con parámetros texto, y a ellos solo byte_en y longitud
+    si (t == 32) { retornar tb_es_lista_var(nombres, __cargar64(e + 8)) y (__cargar64(e + 24) == 1) == tb_declarada(nombres, str_concatenar("$", __cargar64(e + 8))) y tb_validar_expr(__cargar64(e + 16), nombres) }
+    si (t == 35 y __cargar64(__cargar64(e + 8)) == 2 y tb_declarada(nombres, str_concatenar("$", __cargar64(__cargar64(e + 8) + 8)))) { retornar 1 }
     si (t == 35) { retornar tb_validar_lista(__cargar64(e + 8), nombres) }
     si (t == 3 o t == 10 o t == 11 o t == 12) { retornar tb_validar_expr(__cargar64(e + 16), nombres) y tb_validar_expr(__cargar64(e + 24), nombres) }
     si (t == 13) { retornar tb_validar_expr(__cargar64(e + 16), nombres) }
@@ -9708,6 +9770,8 @@ funcion tb_validar_expr(e, nombres) {
             sea a = vec_obtener(args, i)
             si (tb_arg_es_lista(e, i)) {
                 si (__cargar64(a) != 2 o tb_es_lista_var(nombres, __cargar64(a + 8)) == 0) { retornar 0 }
+                // un texto solo pasa a un parámetro texto (y una lista, a una lista)
+                si (tb_declarada(nombres, str_concatenar("$", __cargar64(a + 8))) != tb_bit(__cargar64(tb_destino_llamada(e) + 208), i)) { retornar 0 }
             } sino si (tb_validar_expr(a, nombres) == 0) { retornar 0 }
             i = i + 1
         }
@@ -9740,8 +9804,8 @@ funcion tb_validar(v, nombres) {
         si (t == 21 y tb_es_bool_var(nombres, __cargar64(s + 8))) {
             ok = tb_es_bool_lit(__cargar64(s + 16))
         } sino si (t == 21) { ok = tb_declarada(nombres, __cargar64(s + 8)) y tb_es_lista_var(nombres, __cargar64(s + 8)) == 0 y tb_validar_expr(__cargar64(s + 16), nombres) }
-        si (t == 33) { ok = tb_es_lista_var(nombres, __cargar64(s + 8)) y tb_validar_expr(__cargar64(s + 16), nombres) y tb_validar_expr(__cargar64(s + 24), nombres) }
-        si (t == 34) { ok = tb_es_lista_var(nombres, __cargar64(s + 8)) y tb_validar_expr(__cargar64(s + 16), nombres) }
+        si (t == 33) { ok = tb_es_lista_var(nombres, __cargar64(s + 8)) y tb_declarada(nombres, str_concatenar("$", __cargar64(s + 8))) == 0 y tb_validar_expr(__cargar64(s + 16), nombres) y tb_validar_expr(__cargar64(s + 24), nombres) }
+        si (t == 34) { ok = tb_es_lista_var(nombres, __cargar64(s + 8)) y tb_declarada(nombres, str_concatenar("$", __cargar64(s + 8))) == 0 y tb_validar_expr(__cargar64(s + 16), nombres) }
         si (t == 22) {
             ok = tb_validar_expr(__cargar64(s + 8), nombres) y tb_validar(__cargar64(s + 16), nombres)
             si (ok y __cargar64(s + 24) != 0) { ok = tb_validar(__cargar64(s + 24), nombres) }
@@ -15677,6 +15741,7 @@ funcion tba_salida(c, g, usados, total) {
 // de vuelta las listas que se escriben.
 funcion tb_tipo_param(p, fl, nombre) {
     si (tbv_es(nombre)) { retornar 5 }
+    si (tb_es_param_texto(p, nombre)) { retornar 6 }
     si (tb_es_param_lista(p, nombre)) {
         si (tb_declarada(fl, str_concatenar("[]", nombre))) { retornar 3 }
         retornar 1
@@ -15735,6 +15800,13 @@ funcion tb_entrada_especial(c, e, p, fl, dinamica) {
             }
         } sino si (tipo == 5) {
             // valor del lenguaje: tal cual
+        } sino si (tipo == 6) {
+            // texto o bytes: el texto crudo (largo en +0, datos en +16)
+            tb_empujar(c, 0)
+            llamar_runtime(c, "dyn_turbo_texto", 1)
+            si (arm) { a64_mov(c, 7, 0) }
+            tb_op_inm(c, 7, 0, 0)
+            tb_jcc(c, 4, repetir)
         } sino si (tipo == 2) {
             tb_empujar(c, 0)
             llamar_runtime(c, "dyn_turbo_f64", 1)
@@ -16364,7 +16436,7 @@ funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro
         }
         si (tb_es_param_lista(p, pn)) {
             vec_agregar(__cargar64(g + 120), pn)
-            vec_agregar(__cargar64(g + 128), 8)
+            si (tb_es_param_texto(p, pn)) { vec_agregar(__cargar64(g + 128), 1) } sino { vec_agregar(__cargar64(g + 128), 8) }
             tb_memoria(c, 137, r, tb_lista_desp(g, vec_largo(__cargar64(g + 120)) - 1))
         } sino {
             vec_agregar(__cargar64(g + 8), pn)

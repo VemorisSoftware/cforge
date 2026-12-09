@@ -1,0 +1,82 @@
+// Turbo: textos y bytes como parámetro (byte_en y longitud). El parámetro
+// entra como el texto crudo; si llega otra cosa, la función corre en su
+// forma normal y da el mismo resultado o el mismo error.
+
+funcion adler(datos) {
+    sea a = 1
+    sea b = 0
+    sea n = longitud(datos)
+    sea i = 0
+    mientras (i < n) {
+        a = (a + byte_en(datos, i)) % 65521
+        b = (b + a) % 65521
+        i = i + 1
+    }
+    retornar b * 65536 + a
+}
+
+funcion contar_byte(t, x) {
+    sea k = 0
+    sea i = 0
+    mientras (i < longitud(t)) {
+        si (byte_en(t, i) == x) { k = k + 1 }
+        i = i + 1
+    }
+    retornar k
+}
+
+// llama a otra turbo pasándole su texto
+funcion espacios(t) { retornar contar_byte(t, 32) }
+
+// dos textos a la vez
+funcion iguales(a, b) {
+    si (longitud(a) != longitud(b)) { retornar 0 }
+    sea i = 0
+    mientras (i < longitud(a)) {
+        si (byte_en(a, i) != byte_en(b, i)) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
+// índice fuera del texto: el mismo error que sin turbo
+funcion leer(t, i) { retornar byte_en(t, i) }
+
+// byte_en y t[i] juntos: no entra al turbo, pero da lo mismo
+funcion mezcla(t) {
+    si (t[0] == "h") { retornar byte_en(t, 1) }
+    retornar 0
+}
+
+afirmar(adler("Wikipedia") == 300286872, "adler32 de Wikipedia")
+afirmar(adler("") == 1, "adler32 vacío")
+sea b = bytes_ceros(100000)
+sea k = 0
+mientras (k < 100000) {
+    bytes_fijar(b, k, (k * 7 + 3) % 256)
+    k = k + 1
+}
+afirmar(adler(b) == 771462159, "adler32 de bytes")
+bytes_fijar(b, 0, 255)
+afirmar(adler(b) != 771462159, "ve el cambio en los bytes")
+afirmar(contar_byte("a b c d", 32) == 3, "contar espacios")
+afirmar(espacios("uno dos tres") == 2, "turbo que llama a turbo con texto")
+afirmar(contar_byte("año ñandú", 195) == 3, "UTF-8: se cuentan bytes")
+afirmar(longitud("ñ") == 2, "longitud en bytes")
+afirmar(iguales("hola", "hola") == 1 y iguales("hola", "holo") == 0 y iguales("a", "ab") == 0, "dos textos")
+afirmar(mezcla("hola") == 111, "byte_en con t[i]")
+afirmar(leer("abc", 2) == 99, "leer un byte")
+
+sea error = ""
+intentar { leer("abc", 3) } capturar (e) { error = e }
+afirmar(contiene(error, "fuera del texto"), "índice fuera del texto: " + error)
+error = ""
+intentar { leer("abc", 0 - 1) } capturar (e) { error = e }
+afirmar(contiene(error, "fuera del texto"), "índice negativo: " + error)
+error = ""
+intentar { adler([1, 2, 3]) } capturar (e) { error = e }
+afirmar(error != "", "una lista no es un texto: " + error)
+error = ""
+intentar { adler(42) } capturar (e) { error = e }
+afirmar(error != "", "un entero no es un texto: " + error)
+mostrar("[OK] turbo con textos y bytes")

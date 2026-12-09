@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.20.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.21.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -171,7 +171,10 @@ línea; `ordenar` usa radix en código nativo. También van en turbo los
 decimales (en registros `xmm`/`d`, con `raiz`), las listas que llegan como
 parámetro (se copian a una lista cruda de enteros o decimales al entrar y,
 si se escriben, de vuelta al salir; si un elemento no sirve, se repite con
-la forma normal y la lista no se toca), más de 6 parámetros y las funciones
+la forma normal y la lista no se toca), los textos y `bytes` que llegan
+como parámetro y solo se leen con `byte_en(t, i)` y `longitud(t)` (entran
+sin copia: se leen los bytes del texto; si llega otra cosa, se repite con la
+forma normal), más de 6 parámetros y las funciones
 chicas de un solo `retornar`, que se copian en línea donde se llaman. Cada
 cuenta decimal da lo mismo que la dinámica: una cuenta con un decimal
 (literal, `raiz` u otra cuenta decimal) es decimal en las dos y no se vigila;
