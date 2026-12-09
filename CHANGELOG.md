@@ -2,6 +2,54 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.19.0 — 2026-12-09
+
+<!-- web
+perf | Booleanas en el modo turbo | Las variables con verdadero / falso usadas como condición ya no sacan una función del modo turbo (enteros sin caja en registros): primos(1 000 000) baja de 311 a 110 ms, igual que Rust (104 ms). | Booleans in turbo mode | Variables holding true / false used as conditions no longer keep a function out of turbo mode (unboxed integers in registers): primes(1,000,000) drops from 311 to 110 ms, on par with Rust (104 ms).
+perf | División de 32 bits | En el modo turbo, % y / con divisor variable usan div de 32 bits cuando los dos valores caben, como hace Rust. | 32-bit division | In turbo mode, % and / with a variable divisor use 32-bit div when both values fit, as Rust does.
+-->
+
+### Enteros sin caja (primera etapa)
+
+- El modo turbo compila con enteros sin caja en registros y sin revisar
+  tipos las funciones que lo admiten; las demás siguen dinámicas. Ahora
+  también entran las que usan **variables booleanas**: `verdadero` /
+  `falso` como valor y la variable sola como condición (`si (primo)`,
+  `mientras (d * d <= c y primo)`, `no primo`). Viven como 0 / 1. Si una
+  booleana se usa de otra forma (se devuelve, se pasa o entra en una
+  cuenta), la función sigue dinámica.
+- `%` y `/` con divisor variable: si el dividendo y el divisor caben en 32
+  bits sin signo, se usa `div` de 32 bits, mucho más rápido que `idiv` de
+  64. Si no caben, se usa `idiv` como antes.
+- Runtime: `dyn_radix64` (ordenar enteros) tenía una variable llamada `y`,
+  que es una palabra clave, y por eso no se compilaba en registros. Ahora
+  sí, y `ordenar` de 1 millón de enteros fuera del modo turbo baja de 53
+  a 31 ms.
+- `CFORGE_TB_INFORME=1` también dice en qué token se detuvo el
+  analizador.
+- Prueba nueva: `tests/cfv/64_turbo_booleanos.cfv` (booleanas, restos y
+  cocientes con signo, de más de 32 bits y por cero).
+
+### Benchmark contra C, C++ y Rust (`benchmarks/nativo_vs`)
+
+Mismo algoritmo en los cuatro lenguajes, sin anotaciones de tipo en
+C-Forge. Milisegundos (Linux x86-64, gcc 13 -O2, rustc 1.97 -O3; menos es
+mejor):
+
+| Prueba | 6.18.0 | 6.19.0 | C | C++ | Rust | 6.19.0 / Rust |
+|---|---:|---:|---:|---:|---:|---:|
+| fib(38) | 60 | 70 | 54 | 57 | 84 | 0.83× |
+| primos(1 000 000) | 311 | 110 | 183 | 171 | 104 | 1.06× |
+| adler (16 MiB) | 144 | 161 | 59 | 57 | 61 | 2.64× |
+| bucle_suma (100 M) | 338 | 328 | 353 | 357 | 378 | 0.87× |
+| ordenar (1 M) | 16 | 13 | 109 | 59 | 16 | 0.81× |
+
+- 4 de 5 pruebas quedan por debajo de 1,2× de Rust. Falta **adler**: recibe
+  bytes (un texto) como parámetro y el modo turbo todavía solo acepta
+  enteros, decimales y listas. Es la siguiente etapa.
+- fib y adler varían ±10 % entre corridas; no cambiaron en esta versión.
+- El job `nativo-vs` de CI corre la misma tabla.
+
 ## 6.18.0 — 2026-12-08
 
 <!-- web
