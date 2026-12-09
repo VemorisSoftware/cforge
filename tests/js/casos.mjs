@@ -43,11 +43,12 @@ export async function probar(m, log) {
   ver("negar(false)", cf.negar(false), true);
   ver("nada()", cf.nada(), undefined);
   ver("unir", cf.unir("ñ", 7, 2.5, true, [1, 2, 3]), "ñ|7|2.5|verdadero|3");
-  ver("numero_como_texto", cf.numero_como_texto(), "42");
+  // desde la 6.24 el tipo anotado se exige: retornar un número donde dice texto es un error
+  error("numero_como_texto", () => cf.numero_como_texto(), ErrorCForge, "el valor de retorno espera texto");
   ver("ida_y_vuelta", cf.ida_y_vuelta("ñu"), "[ÑU→JS✓]");
   // errores de C-Forge → ErrorCForge
   error("lanza", () => cf.lanza("falló ñandú 🚀"), ErrorCForge, "falló ñandú 🚀");
-  error("fuera_de_rango", () => cf.fuera_de_rango(), ErrorCForge, "índice de lista inválido");
+  error("fuera_de_rango", () => cf.fuera_de_rango(), ErrorCForge, "fuera de rango");
   error("division por cero", () => cf.division(1, 0), ErrorCForge, "");
   error("no_es_bytes", () => cf.no_es_bytes(), ErrorCForge, "se esperaba bytes");
   ver("sigue andando tras errores", cf.eco_texto("ok"), "ok");

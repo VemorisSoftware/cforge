@@ -196,3 +196,65 @@ funcion sys_tls_enviar(estado, p, n) { retornar 0 - 1 }
 funcion sys_tls_recibir_todo(estado) { retornar str_nuevo(1) }
 funcion sys_tls_cerrar(estado) { retornar 0 }
 funcion sys_tls_version(estado) { retornar "desconocida" }
+
+// ── Señales de fallo (ver dyn_senal en runtime/dyn.cfv) ───────────────────
+// Como en x86-64, con los números genéricos (ARM64 y RISC-V): sigaltstack
+// 132, rt_sigaction 134 (sin restaurador), getpid 172 y kill 129.
+funcion sys_senales_instalar(manejador, previo) {
+    sea pila = sys_mapear(131072)
+    si (pila <= 0) { retornar 0 }
+    sea ss = mem_reservar(24)
+    __guardar64(ss, pila)
+    __guardar64(ss + 8, 0)
+    __guardar64(ss + 16, 65536)
+    __syscall(132, ss, 0)
+    mem_fijar_global(58, pila + 131072 - 64)
+    sea act = mem_reservar(32)
+    __guardar64(act, manejador)
+    __guardar64(act + 8, 3355443200)
+    __guardar64(act + 16, 0)
+    __guardar64(act + 24, 0)
+    __syscall(134, 11, act, 0, 8)
+    __syscall(134, 7, act, 0, 8)
+    __syscall(134, 8, act, 0, 8)
+    __syscall(134, 4, act, 0, 8)
+    __syscall(134, 6, act, 0, 8)
+    retornar 0
+}
+
+funcion sys_senal_codigo(dato) { retornar dato }
+// ucontext: mcontext desde 176. ARM64: [fault][x0..x30][sp][pc]; RISC-V:
+// [pc][x1..x31] (s0 es x8).
+funcion sys_senal_pc(dato, contexto) {
+    si (__plataforma() == 8) { retornar __cargar64(contexto + 176) }
+    retornar __cargar64(contexto + 440)
+}
+funcion sys_senal_marco(dato, contexto, interrumpido) {
+    si (__plataforma() == 8) { retornar __cargar64(contexto + 176 + 64) }
+    retornar __cargar64(contexto + 184 + 232)
+}
+
+funcion sys_senal_nombre(senal, ingles) {
+    si (ingles) {
+        si (senal == 11) { retornar "memory fault (SIGSEGV): invalid memory access" }
+        si (senal == 7) { retornar "memory fault (SIGBUS): invalid memory access" }
+        si (senal == 8) { retornar "arithmetic fault (SIGFPE)" }
+        si (senal == 4) { retornar "illegal instruction (SIGILL)" }
+        si (senal == 6) { retornar "aborted (SIGABRT)" }
+        retornar "fatal signal"
+    }
+    si (senal == 11) { retornar "fallo de memoria (SIGSEGV): acceso a memoria inválida" }
+    si (senal == 7) { retornar "fallo de memoria (SIGBUS): acceso a memoria inválida" }
+    si (senal == 8) { retornar "fallo aritmético (SIGFPE)" }
+    si (senal == 4) { retornar "instrucción ilegal (SIGILL)" }
+    si (senal == 6) { retornar "el programa abortó (SIGABRT)" }
+    retornar "señal fatal"
+}
+
+funcion sys_senal_ajena(dato) { retornar 0 }
+funcion sys_senal_propia(dato, traza) { retornar 0 }
+funcion sys_senal_morir(senal) {
+    __syscall(129, __syscall(172), senal)
+    sys_salir(128 + senal)
+    retornar 0
+}

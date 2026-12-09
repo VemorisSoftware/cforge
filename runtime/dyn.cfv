@@ -160,6 +160,7 @@ funcion dyn_nombre_tipo(v) {
 funcion dyn_error_tipo(operacion, v) {
     sea m = str_concatenar(operacion, ": valor de tipo ")
     str_agregar(m, dyn_nombre_tipo(v))
+    si (v == 0) { m = str_concatenar(operacion, ": el valor es nulo") }
     dyn_error(m)
     retornar 0
 }
@@ -226,18 +227,55 @@ funcion dyn_intentar_salir() {
     retornar 0
 }
 
-// Quita el último manejador y salta a su capturar con el valor v.
+// Quita el último manejador y salta a su capturar con el valor v. El bit 0
+// del marco marca un manejador de limpieza (destruir, finalmente): corre y
+// relanza, no captura.
 funcion dyn_saltar_al_manejador(h, v) {
     sea destino = vec_quitar_ultimo(h)
-    sea marco = vec_quitar_ultimo(h)
+    sea marco = __y_bits(vec_quitar_ultimo(h), 0 - 2)
     sea pila = vec_quitar_ultimo(h)
     __saltar(marco, pila, destino, v)
+    retornar 0
+}
+
+// ¿Algún manejador abierto captura el error (no es solo limpieza)?
+funcion dyn_hay_captura(h) {
+    sea i = vec_largo(h) - 2
+    mientras (i >= 0) {
+        si (__y_bits(vec_obtener(h, i), 1) == 0) { retornar 1 }
+        i = i - 3
+    }
+    retornar 0
+}
+
+// Un error que nadie va a capturar se informa donde ocurre (con su pila de
+// llamadas) y después corren las limpiezas pendientes (destruir,
+// finalmente); al terminar, dyn_relanzar cierra el programa. Casilla 38: ya
+// informado.
+funcion dyn_informar_si_nadie_captura(h, mensaje) {
+    rt_error_informar(mensaje, __cargar64(__marco()))
+    mem_fijar_global(38, 1)
     retornar 0
 }
 
 funcion dyn_lanzar(v) {
     sea h = dyn_manejadores()
     si (vec_largo(h) == 0) {
+        rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
+    }
+    // el camino normal (alguien captura) no arma ningún mensaje
+    si (__y_bits(vec_obtener(h, vec_largo(h) - 2), 1) != 0) {
+        si (dyn_hay_captura(h) == 0) { dyn_informar_si_nadie_captura(h, str_concatenar("error no capturado: ", dyn_a_str(v))) }
+    }
+    dyn_saltar_al_manejador(h, v)
+    retornar 0
+}
+
+// El error sigue su camino después de una limpieza.
+funcion dyn_relanzar(v) {
+    sea h = dyn_manejadores()
+    si (vec_largo(h) == 0) {
+        si (mem_global(38) == 1) { rt_salir_con_error() }
         rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
     }
     dyn_saltar_al_manejador(h, v)
@@ -250,9 +288,24 @@ funcion dyn_lanzar(v) {
 funcion dyn_error(mensaje) {
     sea h = dyn_manejadores()
     si (vec_largo(h) > 0) {
+        si (__y_bits(vec_obtener(h, vec_largo(h) - 2), 1) != 0) {
+            si (dyn_hay_captura(h) == 0) { dyn_informar_si_nadie_captura(h, mensaje) }
+        }
         dyn_saltar_al_manejador(h, dyn_texto(mensaje))
     }
     rt_panico(mensaje)
+    retornar 0
+}
+
+// destruir() del objeto, una sola vez: lo llaman las variables dueñas al
+// salir de su bloque (ver "Limpiezas" en el compilador).
+funcion dyn_destruir(objeto) {
+    si (dyn_tipo(objeto) != 3) { retornar 0 }
+    si (map_buscar(dyn_dato(objeto), "__destruido") >= 0) { retornar 0 }
+    sea codigo = dyn_buscar_metodo(objeto, "destruir", 1)
+    si (codigo == 0) { retornar 0 }
+    dyn_fijar_indice(objeto, dyn_texto("__destruido"), 4)
+    __llamar_dir(codigo, objeto)
     retornar 0
 }
 
@@ -349,6 +402,56 @@ funcion dyn_parametro_mal(v, nombre, esperado) {
     retornar v
 }
 
+// Parámetro o valor de retorno con tipo anotado (2 texto · 3 booleano ·
+// 4 lista · 5 mapa · 7 funcion · 9 numero): el valor si es de ese tipo (o
+// nulo); si no, error de tipos.
+funcion dyn_exigir_tipo(v, tipo, que) {
+    si (v == 0) { retornar v }
+    sea t = dyn_tipo(v)
+    si (tipo == 2 y t == 1) { retornar v }
+    si (tipo == 3 y t == 5) { retornar v }
+    si (tipo == 4 y t == 2) { retornar v }
+    si (tipo == 5 y t == 3) { retornar v }
+    si (tipo == 7 y t == 7) { retornar v }
+    si (tipo == 9 y dyn_es_numero(v)) { retornar v }
+    sea m = str_concatenar("error de tipos: ", que)
+    str_agregar(m, " espera ")
+    si (tipo == 2) { str_agregar(m, "texto") }
+    si (tipo == 3) { str_agregar(m, "booleano") }
+    si (tipo == 4) { str_agregar(m, "lista") }
+    si (tipo == 5) { str_agregar(m, "mapa") }
+    si (tipo == 7) { str_agregar(m, "funcion") }
+    si (tipo == 9) { str_agregar(m, "numero") }
+    str_agregar(m, " y recibe ")
+    str_agregar(m, dyn_nombre_tipo(v))
+    dyn_error(m)
+    retornar v
+}
+
+// Lo mismo para "x: Clase": un objeto de esa clase o de una subclase.
+funcion dyn_exigir_clase(v, clase, que) {
+    si (v == 0) { retornar v }
+    sea recibido = dyn_nombre_tipo(v)
+    si (dyn_tipo(v) == 3) {
+        sea e = map_obtener_o(dyn_dato(v), "__clase", 0)
+        si (dyn_tipo(e) == 1) {
+            recibido = dyn_dato(e)
+            sea r = dyn_registro_clase(dyn_dato(e))
+            mientras (r != 0) {
+                si (str_igual(__cargar64(r), clase)) { retornar v }
+                si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+            }
+        }
+    }
+    sea m = str_concatenar("error de tipos: ", que)
+    str_agregar(m, " espera ")
+    str_agregar(m, clase)
+    str_agregar(m, " y recibe ")
+    str_agregar(m, recibido)
+    dyn_error(m)
+    retornar v
+}
+
 funcion dyn_parametro_entero(v, nombre) {
     si (__y_bits(v, 1) == 1 o dyn_tipo(v) == 12) { retornar v }
     retornar dyn_parametro_mal(v, nombre, "entero")
@@ -359,8 +462,317 @@ funcion dyn_parametro_numero(v, nombre) {
     retornar dyn_parametro_mal(v, nombre, "decimal")
 }
 
+// ── Enteros de tamaño fijo (i8 … u64) y f32 ──────────────────────────────
+// Tipos del compilador: 31 i8 · 32 i16 · 33 i32 · 34 i64 · 35 u8 · 36 u16 ·
+// 37 u32 · 38 u64 · 39 f32. Las cuentas se hacen con enteros sin límite; al
+// guardar en una variable, parámetro, campo o resultado con uno de estos
+// tipos el valor tiene que caber: si no, error (nunca da la vuelta solo).
+// envolver(T, v) y saturar(T, v) lo piden explícitamente.
+funcion dyn_fijo_nombre(tipo) {
+    si (tipo == 31) { retornar "i8" }
+    si (tipo == 32) { retornar "i16" }
+    si (tipo == 33) { retornar "i32" }
+    si (tipo == 34) { retornar "i64" }
+    si (tipo == 35) { retornar "u8" }
+    si (tipo == 36) { retornar "u16" }
+    si (tipo == 37) { retornar "u32" }
+    si (tipo == 38) { retornar "u64" }
+    retornar "f32"
+}
+
+funcion dyn_fijo_bits(tipo) {
+    si (tipo == 31 o tipo == 35) { retornar 8 }
+    si (tipo == 32 o tipo == 36) { retornar 16 }
+    si (tipo == 33 o tipo == 37) { retornar 32 }
+    retornar 64
+}
+
+// 2^k como valor del lenguaje (entero grande si no cabe).
+funcion dyn_dos_a_la(k) {
+    si (k < 62) { retornar dyn_entero(__desplazar_izq(1, k)) }
+    retornar dyn_mul(dyn_entero(__desplazar_izq(1, 31)), dyn_entero(__desplazar_izq(1, k - 31)))
+}
+
+funcion dyn_fijo_minimo(tipo) {
+    si (tipo >= 35) { retornar dyn_entero(0) }
+    retornar dyn_neg(dyn_dos_a_la(dyn_fijo_bits(tipo) - 1))
+}
+
+funcion dyn_fijo_maximo(tipo) {
+    si (tipo >= 35) { retornar dyn_resta(dyn_dos_a_la(dyn_fijo_bits(tipo)), dyn_entero(1)) }
+    retornar dyn_resta(dyn_dos_a_la(dyn_fijo_bits(tipo) - 1), dyn_entero(1))
+}
+
+// ¿v (entero chico o grande) cabe en el tipo?
+funcion dyn_fijo_cabe(v, tipo) {
+    si (__y_bits(v, 1) == 1) {
+        sea n = dyn_valor_entero(v)
+        si (tipo == 34) { retornar 1 }
+        si (tipo == 38) { retornar n >= 0 }
+        si (tipo == 31) { retornar n >= 0 - 128 y n <= 127 }
+        si (tipo == 32) { retornar n >= 0 - 32768 y n <= 32767 }
+        si (tipo == 33) { retornar n >= 0 - 2147483648 y n <= 2147483647 }
+        si (tipo == 35) { retornar n >= 0 y n <= 255 }
+        si (tipo == 36) { retornar n >= 0 y n <= 65535 }
+        retornar n >= 0 y n <= 4294967295
+    }
+    retornar dyn_comparar(v, dyn_fijo_minimo(tipo)) >= 0 y dyn_comparar(v, dyn_fijo_maximo(tipo)) <= 0
+}
+
+funcion dyn_fijo_entero(v, tipo, que) {
+    sea e = dyn_entero_exacto(v)
+    si (dyn_gr_es_entero(e)) { retornar e }
+    sea m = str_concatenar(que, ": ")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, " espera un entero y recibe ")
+    si (dyn_es_numero(v)) { str_agregar(m, dyn_a_str(v)) } sino { str_agregar(m, dyn_nombre_tipo(v)) }
+    dyn_error(m)
+    retornar 0
+}
+
+// Valor que se guarda en algo de tipo fijo: el mismo si cabe, error si no.
+funcion dyn_ajustar(v, tipo) {
+    si (tipo == 39) {
+        si (dyn_es_numero(v) == 0) { dyn_error_tipo("error de tipos: f32 espera un número", v) }
+        retornar dyn_desde_f32_c(dyn_f32_c(v))
+    }
+    sea e = dyn_fijo_entero(v, tipo, "error de tipos")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    sea m = str_concatenar("desbordamiento: ", dyn_a_str(e))
+    str_agregar(m, " no cabe en ")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, " (de ")
+    str_agregar(m, dyn_a_str(dyn_fijo_minimo(tipo)))
+    str_agregar(m, " a ")
+    str_agregar(m, dyn_a_str(dyn_fijo_maximo(tipo)))
+    str_agregar(m, "); usa envolver(")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, ", …) o saturar(")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, ", …) si es lo que quieres")
+    dyn_error(m)
+    retornar 0
+}
+
+// envolver(T, v): v módulo 2^bits (complemento a dos si T tiene signo).
+funcion dyn_envolver(v, tipo) {
+    sea e = dyn_fijo_entero(v, tipo, "envolver")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    sea bits = dyn_fijo_bits(tipo)
+    sea modulo = dyn_dos_a_la(bits)
+    sea r = dyn_mod(e, modulo)
+    si (dyn_comparar(r, dyn_entero(0)) < 0) { r = dyn_suma(r, modulo) }
+    si (tipo < 35) { si (dyn_comparar(r, dyn_fijo_maximo(tipo)) > 0) { r = dyn_resta(r, modulo) } }
+    retornar r
+}
+
+// saturar(T, v): el extremo más cercano si v no cabe.
+funcion dyn_saturar(v, tipo) {
+    sea e = dyn_fijo_entero(v, tipo, "saturar")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    si (dyn_comparar(e, dyn_fijo_minimo(tipo)) < 0) { retornar dyn_fijo_minimo(tipo) }
+    retornar dyn_fijo_maximo(tipo)
+}
+
+// cabe(T, v): ¿v es un entero que cabe en T?
+funcion dyn_cabe(v, tipo) {
+    sea e = dyn_entero_exacto(v)
+    si (dyn_gr_es_entero(e) == 0) { retornar dyn_bool(0) }
+    retornar dyn_bool(dyn_fijo_cabe(e, tipo))
+}
+
+// objeto.clave = valor cuando alguna clase declara "clave" con un tipo fijo
+// y el compilador no conoce la clase del objeto: se ajusta si la clase del
+// objeto (o un ancestro) lo declara. Registro de clase: … [n privados]
+// [nombre]* [n tipados]([nombre][tipo])*.
+funcion dyn_ajustar_campo(objeto, clave, valor) {
+    si (dyn_tipo(objeto) != 3 o dyn_tipo(clave) != 1) { retornar valor }
+    sea clase = map_obtener_o(dyn_dato(objeto), "__clase", 0)
+    si (dyn_tipo(clase) != 1) { retornar valor }
+    sea buscado = dyn_dato(clave)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        p = p + 8 + __cargar64(p) * 8
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 16), buscado)) { retornar dyn_ajustar(valor, __cargar64(p + 16 + i * 16)) }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar valor
+}
+
 funcion dyn_ambos_enteros(a, b) {
     retornar __y_bits(__y_bits(a, b), 1) == 1
+}
+
+// ── Traza: la pila de llamadas de un error ───────────────────────────────
+// El compilador deja en datos la tabla "CFTRAZA1" (tr_emitir): posiciones de
+// código → línea, función y archivo. Su dirección está después de la tabla
+// de clases y de la cantidad de globales.
+funcion dyn_traza_iniciar() {
+    sea tabla = __clases()
+    mem_fijar_global(59, __cargar64(tabla + 16 + __cargar64(tabla) * 8))
+    retornar 0
+}
+
+// Fallos de memoria (un puntero malo dentro de una función de C, inseguro
+// { }…): mensaje y pila de llamadas en vez de un "Segmentation fault" mudo.
+// Después el proceso muere igual que antes (misma señal o código).
+funcion dyn_senales_iniciar() {
+    sys_senales_instalar(__trampolin_senal("dyn_senal"), __trampolin_senal("dyn_senal_previa"))
+    retornar 0
+}
+
+// Windows x64: aviso previo de toda excepción (manejador vectorial), antes de
+// que nadie la atienda. Solo se informa aquí si el fallo está en código de
+// C-Forge; las demás siguen su camino (una DLL o una máquina virtual pueden
+// atenderlas) y, si nadie lo hace, llegan a dyn_senal.
+funcion dyn_senal_previa(dato, info, contexto) {
+    si (sys_senal_propia(dato, mem_global(59))) { retornar dyn_senal(dato, info, contexto) }
+    retornar 0
+}
+
+funcion dyn_senal(dato, info, contexto) {
+    si (sys_senal_ajena(dato)) { retornar 0 }                  // Windows: excepción que no es un fallo
+    sea marco_c = mem_global(46)
+    mem_fijar_global(46, 0)
+    sea codigo = sys_senal_codigo(dato)
+    sea m = str_nuevo(96)
+    str_agregar(m, sys_senal_nombre(codigo, mem_global(20) == 1))
+    si (marco_c != 0) {
+        si (mem_global(20) == 1) { str_agregar(m, " inside a C function (extern)") } sino { str_agregar(m, " dentro de una función de C (extern)") }
+    }
+    rt_escribir_texto(2, "[C-Forge] ")
+    rt_escribir_texto(2, m)
+    rt_escribir_texto(2, "\n")
+    sea traza = mem_global(59)
+    si (traza != 0) {
+        mem_fijar_global(59, 0)
+        si (marco_c != 0) {
+            // desde quien llamó a la función de C
+            traza_escribir(traza, marco_c)
+        } sino {
+            // la instrucción que falló y, desde su marco, quienes la llamaron
+            sea pc = sys_senal_pc(dato, contexto)
+            sea linea = traza_linea(traza, pc + 1)
+            si (linea != 0) { traza_marco(traza, pc + 1, linea) }
+            traza_escribir(traza, sys_senal_marco(dato, contexto, __cargar64(__marco())))
+        }
+    }
+    sys_senal_morir(codigo)
+    retornar 0
+}
+
+// Índice de la última entrada (posición u32 en la mitad baja) <= pos, o -1.
+funcion traza_buscar(entradas, n, pos) {
+    sea a = 0
+    sea b = n - 1
+    sea r = 0 - 1
+    mientras (a <= b) {
+        sea m = (a + b) / 2
+        si (__y_bits(__cargar64(entradas + m * 8), 4294967295) <= pos) {
+            r = m
+            a = m + 1
+        } sino {
+            b = m - 1
+        }
+    }
+    retornar r
+}
+
+// Hasta dónde llega la pila que contiene el marco fp.
+funcion traza_tope(fp) {
+    sea registro = dyn_registro_hilo()
+    si (registro != 0) { retornar registro + 8388608 }
+    sea base = mem_global(63)
+    si (fp < base y base - fp < 1073741824) { retornar base }
+    retornar fp + 1048576
+}
+
+// Línea global de la dirección de retorno ret (0: no es código del programa).
+funcion traza_linea(t, ret) {
+    sea pos = ret - (__cargar64(t + 8) - __cargar64(t + 16)) - 1
+    si (pos < 0 o pos >= __cargar64(t + 24)) { retornar 0 }
+    sea i = traza_buscar(t + 64, __cargar64(t + 32), pos)
+    si (i < 0) { retornar 0 }
+    retornar __desplazar_der(__cargar64(t + 64 + i * 8), 32)
+}
+
+// "    en funcion (archivo.cfv:12)\n" para la dirección de retorno ret.
+funcion traza_marco(t, ret, linea) {
+    sea nl = __cargar64(t + 32)
+    sea nf = __cargar64(t + 40)
+    sea na = __cargar64(t + 48)
+    sea funcs = t + 64 + nl * 8
+    sea archs = funcs + nf * 8
+    sea nombres = archs + na * 16
+    sea pos = ret - (__cargar64(t + 8) - __cargar64(t + 16)) - 1
+    sea m = str_nuevo(64)
+    si (mem_global(20) == 1) { str_agregar(m, "    at ") } sino { str_agregar(m, "    en ") }
+    sea i = traza_buscar(funcs, nf, pos)
+    si (i >= 0) {
+        sea nombre = str_desde_c(nombres + __desplazar_der(__cargar64(funcs + i * 8), 32))
+        si (mem_global(20) == 1 y str_igual(nombre, "<principal>")) { nombre = "<main>" }
+        si (mem_global(20) == 1 y str_igual(nombre, "<anónima>")) { nombre = "<anonymous>" }
+        str_agregar(m, nombre)
+    } sino {
+        si (mem_global(20) == 1) { str_agregar(m, "<main>") } sino { str_agregar(m, "<principal>") }
+    }
+    str_agregar(m, " (")
+    sea k = na - 1
+    sea hallado = 0
+    mientras (k >= 0 y hallado == 0) {
+        si (__cargar64(archs + k * 16) <= linea) {
+            str_agregar(m, str_desde_c(nombres + __cargar64(archs + k * 16 + 8)))
+            str_agregar_byte(m, 58)
+            str_agregar_entero(m, linea - __cargar64(archs + k * 16) + 1)
+            hallado = 1
+        }
+        k = k - 1
+    }
+    str_agregar(m, ")\n")
+    rt_escribir_texto(2, m)
+    retornar 0
+}
+
+// Escribe la pila de llamadas desde el marco fp (lo llama rt_panico por
+// puntero). Con muchos marcos (recursión): los 10 de arriba y los 2 de abajo.
+funcion traza_escribir(t, fp) {
+    sea tope = traza_tope(fp)
+    sea total = 0
+    sea pasada = 0
+    mientras (pasada < 2) {
+        sea indice = 0
+        sea m = fp
+        sea vueltas = 0
+        mientras (m != 0 y vueltas < 4000000) {
+            sea ret = __cargar64(m + 8)
+            sea linea = traza_linea(t, ret)
+            si (linea != 0) {
+                si (pasada == 1) {
+                    si (indice < 10 o indice >= total - 2) { traza_marco(t, ret, linea) }
+                    si (indice == 10 y total > 12) {
+                        sea aviso = str_nuevo(48)
+                        str_agregar(aviso, "    … ")
+                        str_agregar_entero(aviso, total - 12)
+                        si (mem_global(20) == 1) { str_agregar(aviso, " more frames …\n") } sino { str_agregar(aviso, " marcos más …\n") }
+                        rt_escribir_texto(2, aviso)
+                    }
+                }
+                indice = indice + 1
+            }
+            sea sig = __cargar64(m)
+            si (sig <= m o sig >= tope) { m = 0 } sino { m = sig }
+            vueltas = vueltas + 1
+        }
+        total = indice
+        pasada = pasada + 1
+    }
+    retornar 0
 }
 
 // Recolector de basura (runtime/mem.cfv): raíces en las casillas globales
@@ -389,7 +801,18 @@ funcion dyn_gc_iniciar() {
 }
 
 // Programa escrito en inglés: valores impresos en inglés (global 20).
-funcion dyn_fijar_ingles() { mem_fijar_global(20, 1) retornar 0 }
+funcion dyn_fijar_ingles() {
+    mem_fijar_global(20, 1)
+    // los errores sin capturar también salen en inglés (casilla 55: quién
+    // traduce; por puntero, así un programa en español no lleva la tabla)
+    mem_fijar_global(55, __dir("dyn_traducir"))
+    retornar 0
+}
+
+// "original=>traducción" por línea (ver str_traducir).
+funcion dyn_traducir(mensaje) {
+    retornar str_traducir(mensaje, "no se puede leer el campo «=>cannot read field «\n elementos (índices 0 a => elements (indexes 0 to \n bytes (índices 0 a => bytes (indexes 0 to \n (de => (from \n a => to \nerror no capturado: =>uncaught error: \ndivisión por cero=>division by zero\ndesbordamiento de pila: recursión demasiado profunda=>stack overflow: recursion too deep\ndesbordamiento: =>overflow: \n no cabe en => does not fit in \n); usa envolver(=>); use wrap(\n, …) o saturar(=>, …) or saturate(\n, …) si es lo que quieres=>, …) if that is what you want\n fuera de rango: => out of range: \níndice =>index \nla lista no tiene elementos=>the list has no elements\nel texto no tiene elementos=>the string has no elements\nla lista tiene =>the list has \nel texto tiene =>the string has \n elemento (índice 0)=> element (index 0)\nclave inexistente «=>missing key «\nel objeto =>object \n no tiene el campo «=> has no field «\n; ¿quisiste decir «=>; did you mean «\n (tiene: => (it has: \nno se puede llamar al método «=>cannot call method «\n»: el valor es nulo=>»: the value is null\n: el valor es nulo=>: the value is null\nla clase =>class \n no tiene el método «=> has no method «\nmétodo desconocido '=>unknown method '\n' para un valor de tipo =>' for a value of type \n: valor de tipo =>: value of type \n» es privado de la clase =>» is private to class \nerror de tipos: =>type error: \nel parámetro =>parameter \nel valor de retorno=>the return value\n espera un entero y recibe => expects an integer but got \n espera un número=> expects a number\n espera => expects \n y recibe => but got \nno se puede indexar=>cannot index\nno se puede llamar=>cannot call\nno se puede asignar por índice=>cannot assign by index\nno se puede recorrer=>cannot iterate\nse esperaba un número=>expected a number\nse esperaba verdadero o falso=>expected true or false\nla clave debe ser texto=>the key must be a string\nel índice de lista debe ser un número entero=>the list index must be an integer\nel índice de texto debe ser un número entero=>the string index must be an integer\ncantidad de argumentos incorrecta en el método =>wrong number of arguments in method \nla función espera =>the function expects \n argumentos y recibió => arguments but got \nno es un número: =>not a number: \nbooleano=>boolean\nentero=>integer\ntexto=>string\nnumero=>number\nlista=>list\nmapa=>map\nnulo=>null\nfuncion=>function")
+}
 funcion dyn_ingles() { retornar mem_global(20) == 1 }
 
 // ── Clases ────────────────────────────────────────────────────────────────
@@ -435,10 +858,51 @@ funcion dyn_buscar_metodo(objeto, nombre, n) {
     retornar 0
 }
 
+// objeto.nombre fuera de la clase que declara "privado nombre" (cuando el
+// compilador no conoce la clase del objeto): error si el objeto es de una
+// clase que lo tiene privado (ella o un ancestro). Devuelve el objeto.
+// Registro de clase: …[n métodos](24 bytes c/u)[n privados][nombre]*.
+funcion dyn_privado(objeto, nombre) {
+    si (dyn_tipo(objeto) != 3) { retornar objeto }
+    sea clase = map_obtener_o(dyn_dato(objeto), "__clase", 0)
+    si (dyn_tipo(clase) != 1) { retornar objeto }
+    sea buscado = dyn_dato(nombre)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), buscado)) {
+                sea m = str_concatenar("«", buscado)
+                str_agregar(m, "» es privado de la clase ")
+                str_agregar(m, __cargar64(r))
+                dyn_error(m)
+            }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar objeto
+}
+
 funcion dyn_metodo_desconocido(objeto, nombre) {
+    si (objeto == 0) {
+        sea nulo_ = str_concatenar("no se puede llamar al método «", nombre)
+        str_agregar(nulo_, "»: el valor es nulo")
+        dyn_error(nulo_)
+    }
     sea m = str_concatenar("método desconocido '", nombre)
     str_agregar(m, "' para un valor de tipo ")
     str_agregar(m, dyn_nombre_tipo(objeto))
+    sea e = 0
+    si (dyn_tipo(objeto) == 3) { e = map_obtener_o(dyn_dato(objeto), "__clase", 0) }
+    si (dyn_tipo(e) == 1) {
+        m = str_concatenar("la clase ", dyn_dato(e))
+        str_agregar(m, " no tiene el método «")
+        str_agregar(m, nombre)
+        str_agregar(m, "»")
+    }
     dyn_error(m)
     retornar 0
 }
@@ -849,11 +1313,98 @@ funcion dyn_mayor_igual(a, b) { retornar dyn_bool(dyn_comparar(a, b) >= 0) }
 
 funcion dyn_indice_lista(l, i) {
     i = dyn_entero_exacto(i)
-    si (dyn_tipo(i) == 12) { dyn_error("índice de lista inválido") }
-    si (__y_bits(i, 1) != 1) { dyn_error("el índice de lista debe ser un número entero") }
+    si (dyn_tipo(i) == 12) { dyn_error_indice(i, vec_largo(l), "la lista") }
+    si (__y_bits(i, 1) != 1) { dyn_error_tipo("el índice de lista debe ser un número entero", i) }
     sea n = dyn_valor_entero(i)
-    si (n < 0 o n >= vec_largo(l)) { dyn_error("índice de lista inválido") }
+    si (n < 0 o n >= vec_largo(l)) { dyn_error_indice(i, vec_largo(l), "la lista") }
     retornar n
+}
+
+// "índice 7 fuera de rango: la lista tiene 2 elementos (índices 0 a 1)"
+funcion dyn_error_indice(i, largo, que) {
+    sea m = str_concatenar("índice ", dyn_a_str(i))
+    str_agregar(m, " fuera de rango: ")
+    str_agregar(m, que)
+    si (largo == 0) {
+        str_agregar(m, " no tiene elementos")
+    } sino {
+        str_agregar(m, " tiene ")
+        str_agregar_entero(m, largo)
+        si (largo == 1) { str_agregar(m, " elemento (índice 0)") } sino {
+            si (str_igual(que, "el texto")) { str_agregar(m, " bytes (índices 0 a ") } sino { str_agregar(m, " elementos (índices 0 a ") }
+            str_agregar_entero(m, largo - 1)
+            str_agregar(m, ")")
+        }
+    }
+    dyn_error(m)
+    retornar 0
+}
+
+// "clave inexistente «nombr»; ¿quisiste decir «nombre»?" o las claves que hay.
+funcion dyn_error_clave(m, clave) {
+    sea r = str_concatenar("clave inexistente «", clave)
+    sea clase = map_obtener_o(m, "__clase", 0)
+    si (dyn_tipo(clase) == 1) {
+        r = str_concatenar("el objeto ", dyn_dato(clase))
+        str_agregar(r, " no tiene el campo «")
+        str_agregar(r, clave)
+    }
+    str_agregar(r, "»")
+    sea claves = dyn_claves_ordenadas(m)
+    sea mejor = 0
+    sea i = 0
+    mientras (i < vec_largo(claves)) {
+        sea k = vec_obtener(claves, i)
+        si (mejor == 0 y dyn_clave_parecida(k, clave)) { mejor = k }
+        i = i + 1
+    }
+    si (mejor != 0) {
+        str_agregar(r, "; ¿quisiste decir «")
+        str_agregar(r, mejor)
+        str_agregar(r, "»?")
+    } sino {
+        sea visibles = 0
+        i = 0
+        mientras (i < vec_largo(claves) y visibles < 8) {
+            sea k = vec_obtener(claves, i)
+            si (str_largo(k) < 2 o str_byte(k, 0) != 95 o str_byte(k, 1) != 95) {
+                si (visibles == 0) { str_agregar(r, " (tiene: ") } sino { str_agregar(r, ", ") }
+                str_agregar(r, k)
+                visibles = visibles + 1
+            }
+            i = i + 1
+        }
+        si (visibles > 0) {
+            si (i < vec_largo(claves)) { str_agregar(r, ", …") }
+            str_agregar(r, ")")
+        }
+    }
+    vec_liberar(claves)
+    dyn_error(r)
+    retornar 0
+}
+
+// ¿Difieren en mayúsculas o en una sola letra (cambiada, de más o de menos)?
+funcion dyn_clave_parecida(a, b) {
+    sea na = str_largo(a)
+    sea nb = str_largo(b)
+    si (na - nb > 1 o nb - na > 1 o na < 2 o nb < 2) { retornar 0 }
+    sea i = 0
+    mientras (i < na y i < nb y dyn_byte_minuscula(str_byte(a, i)) == dyn_byte_minuscula(str_byte(b, i))) { i = i + 1 }
+    si (i == na y i == nb) { retornar 1 }
+    sea ja = na - 1
+    sea jb = nb - 1
+    mientras (ja >= i y jb >= i y dyn_byte_minuscula(str_byte(a, ja)) == dyn_byte_minuscula(str_byte(b, jb))) {
+        ja = ja - 1
+        jb = jb - 1
+    }
+    // lo que queda en medio: a lo más una letra de cada lado
+    retornar ja - i < 1 y jb - i < 1
+}
+
+funcion dyn_byte_minuscula(b) {
+    si (b >= 65 y b <= 90) { retornar b + 32 }
+    retornar b
 }
 
 funcion dyn_clave(k) {
@@ -871,7 +1422,7 @@ funcion dyn_indice(c, k) {
     si (t == 3) {
         sea m = dyn_dato(c)
         sea e = map_buscar(m, dyn_clave(k))
-        si (e < 0) { dyn_error("clave inexistente") }
+        si (e < 0) { dyn_error_clave(m, dyn_clave(k)) }
         retornar map_valor_en(m, e)
     }
     si (t == 13) { retornar dyn_desde_f64(__cargar64(simd_direccion(c, k))) }
@@ -880,7 +1431,7 @@ funcion dyn_indice(c, k) {
         k = dyn_entero_exacto(k)
         si (__y_bits(k, 1) != 1) { dyn_error("el índice de texto debe ser un número entero") }
         sea n = dyn_valor_entero(k)
-        si (n < 0 o n >= str_largo(s)) { dyn_error("índice de texto inválido") }
+        si (n < 0 o n >= str_largo(s)) { dyn_error_indice(k, str_largo(s), "el texto") }
         retornar dyn_texto(str_rebanar(s, n, n + 1))
     }
     dyn_error_tipo("no se puede indexar", c)
@@ -1151,7 +1702,11 @@ funcion dyn_campo(c, k) {
     si ((t == 1 o t == 2) y (str_igual(dyn_dato(k), "longitud") o str_igual(dyn_dato(k), "largo") o str_igual(dyn_dato(k), "length"))) {
         retornar longitud(c)
     }
-    si (t == 0) { dyn_error(str_concatenar("acceso a campo de nulo: ", dyn_dato(k))) }
+    si (t == 0) {
+        sea m_nulo = str_concatenar("no se puede leer el campo «", dyn_dato(k))
+        str_agregar(m_nulo, "»: el valor es nulo")
+        dyn_error(m_nulo)
+    }
     dyn_error_tipo(str_concatenar("no tiene el campo ", dyn_dato(k)), c)
     retornar 0
 }

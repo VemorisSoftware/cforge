@@ -2,6 +2,100 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.24.0 — 2026-12-09
+
+<!-- web
+change | Lo que escribes es lo que pasa | `interfaz` y `privado` ahora se exigen, los enteros de tamaño fijo (`u8` … `i64`) dan error si el valor no cabe (con `envolver` y `saturar` para pedirlo), `destruir` se llama sola al salir del bloque, `finalmente` corre también con `retornar`, y los tipos anotados se comprueban al ejecutar. Algunos programas que antes pasaban ahora dan error: la migración está en el changelog. | What you write is what happens | `interfaz` and `privado` are now enforced, fixed-size integers (`u8` … `i64`) raise an error when the value does not fit (with `envolver` and `saturar` to ask for it), `destruir` runs by itself on scope exit, `finalmente` also runs on `retornar`, and annotated types are checked at run time. Some programs that used to pass now fail: the migration is in the changelog.
+new | Errores que dicen dónde | Al ejecutar: archivo, línea, función y pila de llamadas (división por cero, índice fuera de rango, nulo, recursión sin fin y hasta un fallo dentro de una función de C), en español o inglés. Al compilar: columna, `^` bajo el lugar exacto y "¿quisiste decir…?". | Errors that say where | At run time: file, line, function and call stack (division by zero, index out of range, null, endless recursion and even a crash inside a C function), in Spanish or English. At compile time: column, `^` under the exact spot and "did you mean…?".
+fix | Decimales completos y otros silencios | `mostrar(1234567.891)` ya no se corta a 6 cifras, un escape desconocido (`"\q"`), una clave repetida en un mapa, un tipo que no existe o una global usada antes de su `sea` son errores de compilación. Nuevos: `0xFF`, `0b1010`, `1_000_000`, `\xHH`, `\u{…}` y nombres con ñ y tildes. | Full decimals and other silences | `mostrar(1234567.891)` is no longer cut to 6 digits; an unknown escape (`"\q"`), a duplicate map key, a type that does not exist or a global used before its `sea` are compile errors. New: `0xFF`, `0b1010`, `1_000_000`, `\xHH`, `\u{…}` and names with ñ and accents.
+-->
+
+### Lo que escribes es lo que pasa
+
+Cosas que antes compilaban y hacían otra cosa, y ahora son un error o hacen
+lo que dicen:
+
+- **`interfaz`**: una clase que `implementa` una interfaz tiene que definir
+  cada método (con la misma cantidad de parámetros); si no, error de
+  compilación. `abstracto clase` no se puede instanciar.
+- **`privado`**: `objeto.campo` y `objeto.metodo()` desde fuera de la clase
+  son un error (de compilación si la clase se conoce; al ejecutar si no).
+- **Enteros de tamaño fijo** (`i8` … `u64`, `f32`): `sea x: u8 = 300` es un
+  error de compilación y guardar un valor que no cabe, un error al
+  ejecutar con su línea. `envolver(u8, v)`, `saturar(u8, v)` y `cabe(u8, v)`
+  (`wrap`, `saturate`, `fits`) lo piden explícitamente. Las cuentas siguen
+  siendo sin límite: solo tiene que caber lo que se guarda.
+- **`destruir` (RAII)**: `sea x = Clase(…)` con `destruir` la llama al salir
+  del bloque (fin, `retornar`, `romper`, `continuar` o un error), en orden
+  inverso y una sola vez por objeto. `retornar x` y `mover(x)` entregan el
+  objeto.
+- **`finalmente`** corre también al salir con `retornar`, `romper` o
+  `continuar` (antes se saltaba), y si el `capturar` lanza.
+- **Tipos anotados al ejecutar**: un parámetro o resultado `texto`,
+  `numero`, `booleano`, `lista`, `mapa`, `funcion` o de una clase se
+  comprueba al entrar y al retornar. Un tipo que no existe (`: entro`) y
+  una función con tipo de retorno pero sin `retornar` no compilan.
+- **Decimales**: `mostrar`, `a_texto` y `"" + x` dan el texto más corto que
+  no pierde datos (`1234567.891`; `0.1 + 0.2` es `0.30000000000000004`).
+  Antes se cortaban a 6 cifras (`1.23457e+06`).
+- **Textos**: un escape desconocido es un error; nuevos `\xHH`, `\uHHHH`,
+  `\u{H…}` y `\e`. Un texto sin cerrar dice en qué línea empezó.
+- **Mapas**: `{"a": 1, "a": 2}` es un error de compilación.
+- **Globales**: usar una en el nivel superior antes de su `sea` es un error
+  (antes valía `nulo`).
+- Nuevo: `0xFF`, `0b1010`, `0o17`, `1_000_000` y nombres con ñ y tildes.
+
+### Errores con ubicación
+
+- **Al ejecutar**: `[C-Forge] división por cero` seguido de la pila de
+  llamadas (`en dividir (calc.cfv:3)` …), en todos los ejecutables y sin
+  costo mientras no hay error. Mensajes con los datos del caso: `índice 7
+  fuera de rango: la lista tiene 2 elementos (índices 0 a 1)`, `clave
+  inexistente «nombr»; ¿quisiste decir «nombre»?`, `no se puede llamar al
+  método «f»: el valor es nulo`. Con recursión sin fin, los 10 marcos de
+  arriba y los 2 de abajo.
+- **Fallos dentro de C** (`extern`): en vez de un "Segmentation fault"
+  mudo, el fallo y la pila de C-Forge que llamó a la función de C. El
+  proceso termina con la misma señal de antes.
+- **Al compilar**: `archivo:línea:columna`, la línea de código con `^` y
+  "¿quisiste decir «total»?" para variables, funciones, tipos e interfaces.
+- En un programa escrito en inglés, en inglés (`division by zero`, `at
+  divide (calc.cfv:3)`); al compilar, también con `CFORGE_IDIOMA=en`.
+- Un error que nadie captura se informa donde ocurrió y después corren los
+  `destruir` y `finalmente` pendientes.
+
+### Migración
+
+Programas que funcionaban en la 6.23 y ahora dan error, y qué cambiar:
+
+| Antes (6.23) | Ahora (6.24) | Qué hacer |
+|---|---|---|
+| `mostrar(0.1 + 0.2)` → `0.3`; `mostrar(1 / 3)` → `0.333333` | `0.30000000000000004`; `0.3333333333333333` | `redondear(x, 2)` para mostrar menos cifras. Comparar decimales con tolerancia, no por su texto. |
+| `funcion f(n: i64): i64` devolvía un entero grande si se salía de 64 bits; `f(1.5)` seguía con el decimal | error de desbordamiento; error de tipos | Usar `entero` (o no anotar) para el entero sin límite. |
+| `sea x: u8 = 300` guardaba 300 | error de compilación | Un tipo más grande, o `envolver(u8, 300)`. |
+| `funcion f(a: texto)` aceptaba cualquier valor que no se conociera al compilar | error de tipos al ejecutar | Corregir la anotación o el argumento. En la biblioteca: `canal_crear()`, `canal_poner(ch, …)` y `mutex_crear()` decían `numero` (ahora `canal` y `mutex`). |
+| Una función exportada `: texto` que retornaba un número lo convertía al cruzar a JavaScript | error de tipos | `retornar a_texto(n)`. |
+| `sea x: Cosa = …` con `Cosa` sin definir se aceptaba | `tipo desconocido: Cosa` | Definir la clase o corregir el nombre (`cualquiera` para "cualquier tipo"). |
+| `clase C implementa I` sin los métodos de `I` compilaba | error de compilación | Definir los métodos o declarar la clase `abstracto`. |
+| `privado sea x` se podía leer desde fuera | error | Usar un método público. |
+| `intentar { retornar v } finalmente { … }` no corría el `finalmente` | lo corre | Nada, salvo que el programa dependiera de que no corriera. |
+| Una clase con un método `destruir` que se llamaba a mano | también se llama sola al salir del bloque de `sea x = Clase(…)` (una vez por objeto: la llamada a mano sigue corriendo y la automática después también) | Quitar la llamada a mano, o renombrar el método si no era un destructor. `mover(x)` o `retornar x` si el objeto tiene que seguir vivo. |
+| `"\q"` era `"q"`; `"\u0041"` era `"u0041"`; `"\x41"` era `"x41"` | error; `"A"`; `"A"` | Escribir `\\` para una barra invertida. |
+| `{"a": 1, "a": 2}` se quedaba con el segundo | error de compilación | Quitar la clave repetida. |
+| `mostrar(g)` antes de `sea g = 5` (nivel superior) mostraba `nulo` | error de compilación | Declarar antes de usar. |
+| Mensajes: `índice de lista inválido`, `clave inexistente`, `acceso a campo de nulo: x`, y `archivo:3: … (cerca de 'x')` al compilar | `índice 7 fuera de rango: …`, `clave inexistente «x»…`, `no se puede leer el campo «x»: el valor es nulo`, y `archivo:3:13: …` con la línea y `^` | Si un programa compara el texto del error, actualizarlo. |
+
+En este repositorio cambiaron por esto: `tests/cfv/44_funciones_i64.cfv`
+(i64 fuera de rango), 5 pruebas de bibliotecas que comparaban decimales por
+su texto, `ejemplos/rutas_compiladas.cfv` (tipo `Request` sin definir),
+`stdlib/concurrencia.cfv` (anotaciones), `stdlib/analitica.cfv`, que usaba
+`"\u0001"` como separador y en realidad separaba con el texto `u0001`, y
+`ejemplos/app_produccion.cfv`, que respondía 500 a una petición con token
+válido (leía una cabecera que no estaba; el mensaje nuevo lo dejó a la vista).
+
+Un "hola" de `--release` pasa de 33,9 a 44,4 KB (la tabla de la pila de
+llamadas y quien la escribe).
+
 ## 6.23.0 — 2026-12-09
 
 <!-- web

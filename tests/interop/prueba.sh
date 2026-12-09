@@ -29,7 +29,7 @@ F
 [falso, -100, 66, 30000]
 [-2000000000, 8000000000000, 2.5, 2.5]
 4.25
-1.41421
+1.4142135623730951
 [6, 4.5]
 F
     diff -u java.tipos.esperado java.tipos
@@ -74,8 +74,8 @@ if command -v clang++ >/dev/null 2>&1; then
 8
 [3, 12, [0, 3, 3], triángulo]
 4
-[3.14159, 5, 5.5, 2432902008176640000, 2.5, verdadero]
-[¡Hola, Javier!, 2.16667, [2, 3, 4, 5], [a, b, , c], x-y-z]
+[3.141592653589793, 5, 5.5, 2432902008176640000, 2.5, verdadero]
+[¡Hola, Javier!, 2.1666666666666665, [2, 3, 4, 5], [a, b, , c], x-y-z]
 32.8084
 error: geo: raíz de un negativo
 error: geo: vértice fuera de rango

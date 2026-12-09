@@ -58,8 +58,8 @@ grep -q " $esperado KB " "$T/msg.txt" || { echo "✗ tamaño: $(cat "$T/msg.txt"
 "$C" build "$T/hola.cfv" --release -o "$T/hola" --json | tr -d '\r' | grep -Eq '^\{"salida": ".*", "bytes": [0-9]+, "tipo": "nativo"\}$'
 "$C" build "$T/hola.cfv" --release --target windows -o "$T/hola.exe" | tr -d '\r' | grep -q " · Windows x86-64\$"
 [ "$(uname -s)" != Linux ] || [ "$("$T/hola")" = "Hola desde C-Forge" ]
-# Tamaño de "hola" con --release en Linux x86-64: hasta 34 KB (34 816 bytes).
+# Tamaño de "hola" con --release en Linux x86-64: hasta 45 KB (46 080 bytes; 34 KB hasta la 6.23, antes de la tabla de la pila de llamadas).
 "$C" build "$T/hola.cfv" --release --target linux -o "$T/hola_linux" >/dev/null
-[ "$(wc -c < "$T/hola_linux")" -le 34816 ] || { echo "hola --release pesa $(wc -c < "$T/hola_linux") bytes (máximo 34816)"; exit 1; }
+[ "$(wc -c < "$T/hola_linux")" -le 46080 ] || { echo "hola --release pesa $(wc -c < "$T/hola_linux") bytes (máximo 46080)"; exit 1; }
 rm -rf "$T"
 echo "  ✓ herramientas: cforge test --coverage (también si falla) y cforge doc (Markdown y HTML) y cforge bindgen"

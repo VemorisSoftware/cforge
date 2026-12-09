@@ -1,18 +1,77 @@
 // bootstrap/nativo/lexer.cfv — lexer de C-Forge en el dialecto nativo.
 // Mismas reglas que bootstrap/core_lexer.cfv (verificado en make nativo-check).
-// Token: [tipo][lexema][línea]. Tipos: 1 IDENT, 2 NUMBER, 3 STRING, 4 SYMBOL, 5 EOF.
+// Token: [tipo][lexema][línea][columna]. Tipos: 1 IDENT, 2 NUMBER, 3 STRING,
+// 4 SYMBOL, 5 EOF, 6 error del lexer (el lexema es el mensaje). La columna
+// cuenta bytes desde 1 (0: token sintético).
 
 funcion es_espacio(c) { retornar c == 32 o c == 9 o c == 13 }
 funcion es_digito(c) { retornar c >= 48 y c <= 57 }
-funcion es_letra(c) { retornar (c >= 97 y c <= 122) o (c >= 65 y c <= 90) o c == 95 }
+// Los bytes de UTF-8 (>= 128) son letras: nombres con ñ y tildes.
+funcion es_letra(c) { retornar (c >= 97 y c <= 122) o (c >= 65 y c <= 90) o c == 95 o c >= 128 }
 funcion es_identificador(c) { retornar es_letra(c) o es_digito(c) }
 
-funcion token_nuevo(tipo, lexema, linea) {
-    sea t = mem_reservar(24)
+funcion token_nuevo(tipo, lexema, linea) { retornar token_en(tipo, lexema, linea, 0) }
+
+funcion token_en(tipo, lexema, linea, columna) {
+    sea t = mem_reservar(32)
     __guardar64(t, tipo)
     __guardar64(t + 8, lexema)
     __guardar64(t + 16, linea)
+    __guardar64(t + 24, columna)
     retornar t
+}
+
+// Literales enteros en otra base: 0x (16), 0b (2), 0o (8).
+funcion lex_base(c) {
+    si (c == 120 o c == 88) { retornar 16 }
+    si (c == 98 o c == 66) { retornar 2 }
+    si (c == 111 o c == 79) { retornar 8 }
+    retornar 0
+}
+
+funcion lex_digito(c, base_num) {
+    sea v = 0 - 1
+    si (c >= 48 y c <= 57) { v = c - 48 }
+    si (c >= 97 y c <= 102) { v = c - 87 }
+    si (c >= 65 y c <= 70) { v = c - 55 }
+    si (v >= base_num) { retornar 0 - 1 }
+    retornar v
+}
+
+funcion lex_bits_base(base_num) {
+    si (base_num == 16) { retornar 4 }
+    si (base_num == 8) { retornar 3 }
+    retornar 1
+}
+
+funcion lex_bits_cifra(v) {
+    sea b = 0
+    mientras (v > 0) {
+        b = b + 1
+        v = v / 2
+    }
+    retornar b
+}
+
+// Texto decimal de un valor de 64 bits sin signo (v puede verse negativo).
+funcion lex_decimal_sin_signo(v) {
+    si (v >= 0) { retornar str_desde_entero(v) }
+    sea mitad = __desplazar_der(v, 1)
+    sea q = mitad / 5
+    sea r = v - q * 10
+    sea t = str_desde_entero(q)
+    str_agregar_byte(t, 48 + r)
+    retornar t
+}
+
+funcion lex_sin_guiones(t) {
+    sea r = str_nuevo(str_largo(t))
+    sea i = 0
+    mientras (i < str_largo(t)) {
+        si (str_byte(t, i) != 95) { str_agregar_byte(r, str_byte(t, i)) }
+        i = i + 1
+    }
+    retornar r
 }
 
 funcion nombre_tipo(tipo) {
@@ -28,10 +87,12 @@ funcion tokenizar(fuente) {
     sea n = str_largo(fuente)
     sea pos = 0
     sea linea = 1
+    sea base = 0 - 1                                           // posición antes del inicio de la línea
     mientras (pos < n) {
         sea c = str_byte(fuente, pos)
         si (c == 10) {
             linea = linea + 1
+            base = pos
             pos = pos + 1
         } sino {
             si (es_espacio(c)) {
@@ -43,11 +104,35 @@ funcion tokenizar(fuente) {
                     si (es_letra(c)) {
                         sea inicio = pos
                         mientras (pos < n y es_identificador(str_byte(fuente, pos))) { pos = pos + 1 }
-                        vec_agregar(tokens, token_nuevo(1, str_rebanar(fuente, inicio, pos), linea))
+                        vec_agregar(tokens, token_en(1, str_rebanar(fuente, inicio, pos), linea, inicio - base))
                     } sino {
+                        si (es_digito(c) y c == 48 y pos + 2 < n y lex_base(str_byte(fuente, pos + 1)) > 0 y lex_digito(str_byte(fuente, pos + 2), lex_base(str_byte(fuente, pos + 1))) >= 0) {
+                            // 0x1F · 0b1010 · 0o17 (con _ entre cifras): el
+                            // token lleva el valor en decimal (hasta 64 bits)
+                            sea inicio = pos
+                            sea base_num = lex_base(str_byte(fuente, pos + 1))
+                            pos = pos + 2
+                            sea valor = 0
+                            sea bits = 0
+                            mientras (pos < n y (lex_digito(str_byte(fuente, pos), base_num) >= 0 o (str_byte(fuente, pos) == 95 y pos + 1 < n y lex_digito(str_byte(fuente, pos + 1), base_num) >= 0))) {
+                                si (str_byte(fuente, pos) != 95) {
+                                    si (bits > 0 o lex_digito(str_byte(fuente, pos), base_num) > 0) {
+                                        si (bits == 0) { bits = lex_bits_cifra(lex_digito(str_byte(fuente, pos), base_num)) } sino { bits = bits + lex_bits_base(base_num) }
+                                    }
+                                    valor = valor * base_num + lex_digito(str_byte(fuente, pos), base_num)
+                                }
+                                pos = pos + 1
+                            }
+                            si (bits > 64) { vec_agregar(tokens, token_en(6, "número de más de 64 bits", linea, inicio - base)) }
+                            vec_agregar(tokens, token_en(2, lex_decimal_sin_signo(valor), linea, inicio - base))
+                        } sino {
                         si (es_digito(c)) {
                             sea inicio = pos
-                            mientras (pos < n y es_digito(str_byte(fuente, pos))) { pos = pos + 1 }
+                            sea con_guiones = 0
+                            mientras (pos < n y (es_digito(str_byte(fuente, pos)) o (str_byte(fuente, pos) == 95 y pos + 1 < n y es_digito(str_byte(fuente, pos + 1))))) {
+                                si (str_byte(fuente, pos) == 95) { con_guiones = 1 }
+                                pos = pos + 1
+                            }
                             // Exponente: 1e5, 2E-3, 4e+2 (solo si sigue un dígito).
                             si (pos + 1 < n y (str_byte(fuente, pos) == 101 o str_byte(fuente, pos) == 69)) {
                                 sea k = pos + 1
@@ -57,10 +142,13 @@ funcion tokenizar(fuente) {
                                     mientras (pos < n y es_digito(str_byte(fuente, pos))) { pos = pos + 1 }
                                 }
                             }
-                            vec_agregar(tokens, token_nuevo(2, str_rebanar(fuente, inicio, pos), linea))
+                            sea lex_num = str_rebanar(fuente, inicio, pos)
+                            si (con_guiones) { lex_num = lex_sin_guiones(lex_num) }
+                            vec_agregar(tokens, token_en(2, lex_num, linea, inicio - base))
                         } sino {
                             si (c == 34) {
                                 sea linea_texto = linea
+                                sea columna_texto = pos - base
                                 sea inicio = pos
                                 pos = pos + 1
                                 sea cerrado = 0
@@ -73,12 +161,17 @@ funcion tokenizar(fuente) {
                                         si (parte == 34) {
                                             cerrado = 1
                                         } sino {
-                                            si (parte == 10) { linea = linea + 1 }
+                                            si (parte == 10) {
+                                                linea = linea + 1
+                                                base = pos - 1
+                                            }
                                         }
                                     }
                                 }
-                                si (cerrado == 0) { rt_panico("texto sin cerrar") }
-                                vec_agregar(tokens, token_nuevo(3, str_rebanar(fuente, inicio, pos), linea_texto))
+                                // sin la comilla de cierre: token de error (tipo 6) en la
+                                // línea donde empezó; el compilador lo informa con su lugar
+                                si (cerrado == 0) { vec_agregar(tokens, token_en(6, "texto sin cerrar: falta la comilla de cierre", linea_texto, columna_texto)) }
+                                vec_agregar(tokens, token_en(3, str_rebanar(fuente, inicio, pos), linea_texto, columna_texto))
                             } sino {
                                 sea inicio = pos
                                 pos = pos + 1
@@ -86,14 +179,15 @@ funcion tokenizar(fuente) {
                                     sea d = str_byte(fuente, pos)
                                     si (d == 61 y (c == 61 o c == 33 o c == 62 o c == 60)) { pos = pos + 1 }
                                 }
-                                vec_agregar(tokens, token_nuevo(4, str_rebanar(fuente, inicio, pos), linea))
+                                vec_agregar(tokens, token_en(4, str_rebanar(fuente, inicio, pos), linea, inicio - base))
                             }
+                        }
                         }
                     }
                 }
             }
         }
     }
-    vec_agregar(tokens, token_nuevo(5, str_nuevo(0), linea))
+    vec_agregar(tokens, token_en(5, str_nuevo(0), linea, pos - base))
     retornar tokens
 }

@@ -195,3 +195,60 @@ funcion sys_tls_enviar(estado, p, n) { retornar 0 - 1 }
 funcion sys_tls_recibir_todo(estado) { retornar str_nuevo(1) }
 funcion sys_tls_cerrar(estado) { retornar 0 }
 funcion sys_tls_version(estado) { retornar "desconocida" }
+
+// ── Señales de fallo (ver dyn_senal en runtime/dyn.cfv) ───────────────────
+// SIGSEGV, SIGBUS, SIGFPE, SIGILL y SIGABRT en una pila alterna (para que
+// también funcione con la pila agotada). Banderas: SA_ONSTACK | SA_NODEFER |
+// SA_RESETHAND | SA_RESTORER; el manejador no vuelve.
+funcion sys_senales_instalar(manejador, previo) {
+    sea pila = sys_mapear(131072)
+    si (pila <= 0) { retornar 0 }
+    sea ss = mem_reservar(24)
+    __guardar64(ss, pila)
+    __guardar64(ss + 8, 0)
+    __guardar64(ss + 16, 65536)
+    __syscall(131, ss, 0)
+    mem_fijar_global(58, pila + 131072 - 64)
+    sea act = mem_reservar(32)
+    __guardar64(act, manejador)
+    __guardar64(act + 8, 3422552064)
+    __guardar64(act + 16, manejador)
+    __guardar64(act + 24, 0)
+    __syscall(13, 11, act, 0, 8)
+    __syscall(13, 7, act, 0, 8)
+    __syscall(13, 8, act, 0, 8)
+    __syscall(13, 4, act, 0, 8)
+    __syscall(13, 6, act, 0, 8)
+    retornar 0
+}
+
+funcion sys_senal_codigo(dato) { retornar dato }
+// ucontext: gregs desde 40; RBP es el 10 y RIP el 16.
+funcion sys_senal_pc(dato, contexto) { retornar __cargar64(contexto + 168) }
+funcion sys_senal_marco(dato, contexto, interrumpido) { retornar __cargar64(contexto + 120) }
+
+funcion sys_senal_nombre(senal, ingles) {
+    si (ingles) {
+        si (senal == 11) { retornar "memory fault (SIGSEGV): invalid memory access" }
+        si (senal == 7) { retornar "memory fault (SIGBUS): invalid memory access" }
+        si (senal == 8) { retornar "arithmetic fault (SIGFPE)" }
+        si (senal == 4) { retornar "illegal instruction (SIGILL)" }
+        si (senal == 6) { retornar "aborted (SIGABRT)" }
+        retornar "fatal signal"
+    }
+    si (senal == 11) { retornar "fallo de memoria (SIGSEGV): acceso a memoria inválida" }
+    si (senal == 7) { retornar "fallo de memoria (SIGBUS): acceso a memoria inválida" }
+    si (senal == 8) { retornar "fallo aritmético (SIGFPE)" }
+    si (senal == 4) { retornar "instrucción ilegal (SIGILL)" }
+    si (senal == 6) { retornar "el programa abortó (SIGABRT)" }
+    retornar "señal fatal"
+}
+
+// Muere con la misma señal (el manejador ya se quitó solo: SA_RESETHAND).
+funcion sys_senal_ajena(dato) { retornar 0 }
+funcion sys_senal_propia(dato, traza) { retornar 0 }
+funcion sys_senal_morir(senal) {
+    __syscall(62, __syscall(39), senal)
+    sys_salir(128 + senal)
+    retornar 0
+}

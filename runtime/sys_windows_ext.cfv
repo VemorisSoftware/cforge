@@ -483,3 +483,70 @@ funcion sys_tls_cerrar(estado) {
     }
     retornar 0
 }
+
+// ── Fallos (ver dyn_senal en runtime/dyn.cfv) ─────────────────────────────
+// Filtro de excepciones no manejadas: recibe EXCEPTION_POINTERS
+// ([registro de la excepción][CONTEXT]).
+funcion sys_senales_instalar(manejador, previo) {
+    sea pila = sys_mapear(65536)
+    si (pila > 0) { mem_fijar_global(58, pila + 65536 - 64) }
+    __winapi("kernel32.dll", "SetUnhandledExceptionFilter", manejador)
+    si (__plataforma() == 9) { retornar 0 }
+    // x64: el filtro de arriba atiende los fallos dentro de una función de
+    // C (Windows recorre la pila con la tabla de excepciones del ejecutable).
+    // Un fallo en el propio código de C-Forge se informa antes de que
+    // Windows recorra nada (manejador vectorial, el último de la lista).
+    __winapi("kernel32.dll", "AddVectoredExceptionHandler", 0, previo)
+    retornar 0
+}
+
+funcion sys_senal_fatal(codigo) {
+    si (codigo == 3221225477 o codigo == 3221225725 o codigo == 3221225620) { retornar 1 }
+    si (codigo == 3221225501 o codigo == 3221225478 o codigo == 3221225622) { retornar 1 }
+    retornar 0
+}
+// 1 si la excepción no es un fallo (una de depuración, de C++…).
+funcion sys_senal_ajena(dato) {
+    si (sys_senal_fatal(__y_bits(__cargar64(__cargar64(dato)), 4294967295))) { retornar 0 }
+    retornar 1
+}
+// 1 si es un fallo y ocurrió en código de C-Forge (x64).
+funcion sys_senal_propia(dato, traza) {
+    si (__plataforma() == 9 o traza == 0) { retornar 0 }
+    si (sys_senal_fatal(__y_bits(__cargar64(__cargar64(dato)), 4294967295)) == 0) { retornar 0 }
+    sea pos = __cargar64(__cargar64(dato + 8) + 248) - (__cargar64(traza + 8) - __cargar64(traza + 16))
+    si (pos < 0 o pos >= __cargar64(traza + 24)) { retornar 0 }
+    retornar 1
+}
+
+funcion sys_senal_codigo(dato) { retornar __y_bits(__cargar64(__cargar64(dato)), 4294967295) }
+// CONTEXT: x64, Rbp en 160 y Rip en 248; ARM64, Fp en 240 y Pc en 264.
+funcion sys_senal_pc(dato, contexto) {
+    si (__plataforma() == 9) { retornar __cargar64(__cargar64(dato + 8) + 264) }
+    retornar __cargar64(__cargar64(dato + 8) + 248)
+}
+funcion sys_senal_marco(dato, contexto, interrumpido) {
+    si (__plataforma() == 9) { retornar __cargar64(__cargar64(dato + 8) + 240) }
+    retornar __cargar64(__cargar64(dato + 8) + 160)
+}
+
+funcion sys_senal_nombre(codigo, ingles) {
+    si (ingles) {
+        si (codigo == 3221225477) { retornar "memory fault (access violation): invalid memory access" }
+        si (codigo == 3221225725) { retornar "stack overflow" }
+        si (codigo == 3221225620) { retornar "arithmetic fault (integer division by zero)" }
+        si (codigo == 3221225501) { retornar "illegal instruction" }
+        retornar "fatal exception"
+    }
+    si (codigo == 3221225477) { retornar "fallo de memoria (access violation): acceso a memoria inválida" }
+    si (codigo == 3221225725) { retornar "desbordamiento de pila" }
+    si (codigo == 3221225620) { retornar "fallo aritmético (división entera por cero)" }
+    si (codigo == 3221225501) { retornar "instrucción ilegal" }
+    retornar "excepción fatal"
+}
+
+// Termina con el código de la excepción (como un programa que falla).
+funcion sys_senal_morir(codigo) {
+    sys_salir(codigo)
+    retornar 0
+}

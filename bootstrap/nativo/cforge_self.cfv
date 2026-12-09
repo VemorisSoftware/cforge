@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(704)
-    mem_llenar(c, 0, 704)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(800)                                   // 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
+    mem_llenar(c, 0, 800)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -200,14 +200,268 @@ funcion ubicacion(c, linea) {
     retornar m
 }
 
-funcion error_en(c, mensaje) {
-    sea m = ubicacion(c, tok_linea(c))
+// Número de línea dentro de su archivo (el que sigue a "archivo:").
+funcion linea_local(c, linea) {
+    sea archivos = __cargar64(c + 208)
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        si (__cargar64(vec_obtener(archivos, i)) <= linea) { retornar linea - __cargar64(vec_obtener(archivos, i)) + 1 }
+        i = i - 1
+    }
+    retornar linea
+}
+
+funcion error_en(c, mensaje) { retornar diagnostico(c, tok_actual(c), mensaje, 0) }
+
+// Los errores de compilación van en inglés si el programa está escrito en
+// inglés (o con CFORGE_IDIOMA=en; CFORGE_IDIOMA=es los deja en español).
+funcion mensajes_en_ingles(c) {
+    sea idioma = sys_variable_entorno("CFORGE_IDIOMA")
+    si (idioma != 0) {
+        si (str_igual(idioma, "en")) { retornar 1 }
+        si (str_igual(idioma, "es")) { retornar 0 }
+    }
+    retornar __cargar64(c + 200) != 0
+}
+
+// "original=>traducción" por línea, de lo más específico a lo más general
+// (ver str_traducir). Las palabras del lenguaje van con su alias en inglés.
+funcion tabla_ingles() {
+    retornar " (de => (from \n a => to \n(…) { … }» o declara la clase como abstracto=>(…) { … }» or declare the class as abstract\nagrega «funcion =>add «function \nerror de tipos: no se puede llamar a un opcional sin comprobarlo: =>type error: cannot call an optional without checking it: \nerror de tipos: no se puede comparar =>type error: cannot compare \nerror de tipos: no se puede sumar =>type error: cannot add \n' necesita números y recibe =>' needs numbers but got \nerror de tipos: =>type error: \nel argumento =>argument \nel parámetro =>parameter \nla variable =>variable \nel valor de retorno=>the return value\nla condición=>the condition\n puede ser nulo; compruébalo antes de usarlo: si (=> may be null; check it before using it: if (\n espera un entero y recibe => expects an integer but got \n espera => expects \n y recibe => but got \n se usa antes de su declaración (sea => is used before its declaration (let \n = … está más abajo)=> = … comes later)\nvariable desconocida =>unknown variable \nfunción desconocida =>unknown function \nfunción interna del runtime: =>internal runtime function: \ntipo desconocido: =>unknown type: \ninterfaz desconocida: =>unknown interface: \ninterfaz definida dos veces: =>interface defined twice: \nclase padre desconocida: =>unknown parent class: \nclase definida dos veces: =>class defined twice: \nfunción definida dos veces: =>function defined twice: \n¿quisiste decir «=>did you mean «\nla clase =>class \n implementa => implements \n pero le falta el método => but is missing method \n parámetros)=> parameters)\n parámetro)=> parameter)\nel método =>method \n recibe => takes \n parámetros, pero la interfaz => parameters, but interface \n parámetro, pero la interfaz => parameter, but interface \n lo declara con => declares it with \nno se puede crear un objeto de la clase abstracta =>cannot create an object of abstract class \ncrea una de sus subclases=>create one of its subclasses\n» es privado de la clase =>» is private to class \nsolo se puede usar dentro de =>it can only be used inside \n no cabe en => does not fit in \n (no admite negativos)=> (no negative values)\nusa un tipo más grande, o envolver(=>use a bigger type, or wrap(\n, …) / saturar(=>, …) / saturate(\n: el primer argumento es un tipo entero de tamaño fijo=>: the first argument is a fixed-size integer type\n ya no tiene su objeto: se movió con mover(=> no longer has its object: it was moved with move(\n) en la línea =>) on line \nasígnale otro objeto antes de usarla=>assign it another object before using it\n ya se movió antes=> was already moved\nescape desconocido «=>unknown escape «\nescape mal escrito «=>malformed escape «\n» en el texto=>» in the string\n»: se escribe =>»: write \npara una barra invertida escribe «=>for a backslash write «\n»; existen =>»; available: \nclave repetida en el mapa: =>duplicate key in map: \nnúmero de más de 64 bits=>number larger than 64 bits\n declara que retorna => declares it returns \n pero no tiene ningún retornar=> but has no return\nla función =>function \ncantidad de argumentos incorrecta en =>wrong number of arguments in \nexpresión inválida dentro del texto=>invalid expression inside the string\nexpresión inválida=>invalid expression\nse esperaba un nombre=>expected a name\nse esperaban =>expected \nse esperaba =>expected \n argumentos=> arguments\n argumento=> argument\nfalta '}' en la interpolación del texto=>missing '}' in string interpolation\n antes del fin del archivo=> before the end of the file\nfalta =>missing \n en la clase => in class \n en la clase=> in the class\n en la interfaz=> in the interface\n en el atributo=> in the attribute\nretornar fuera de una función=>return outside a function\n fuera de un ciclo=> outside a loop\nmiembro de clase inválido=>invalid class member\nuna clase solo se puede definir fuera de las funciones: =>a class can only be defined outside functions: \nuna función anónima no puede capturar esta variable: =>an anonymous function cannot capture this variable: \nenum solo se puede declarar fuera de las funciones=>enum can only be declared outside functions\ncoincidir: faltan casos de =>match: missing cases of \n (agrégalos o usa _)=> (add them or use _)\ncaso repetido: =>duplicate case: \n no tiene la variante => has no variant \nsobran datos: =>too many fields: \nfaltan datos: =>missing fields: \n lleva => takes \n datos=> fields\n dato=> field\nvariante en varios enum: =>variant in several enums: \n; escribe Enum.Variante=>; write Enum.Variant\ncoincidir mezcla variantes de =>match mixes variants of \nsuper solo existe dentro de una clase con padre=>super only exists inside a class with a parent\nla clase padre no tiene el método =>the parent class has no method \ncarrera de datos: =>data race: \nanidamiento demasiado profundo (más de 1000 niveles)=>nesting too deep (more than 1000 levels)\n (cerca de '=> (near '\nbooleano=>boolean\nentero=>integer\ntexto=>string\nnumero=>number\nlista=>list\nmapa=>map\nnulo=>null\nfuncion=>function\nobjeto=>object\ndesconocido=>unknown\ntexto sin cerrar: falta la comilla de cierre=>unterminated string: missing the closing quote"
+}
+
+// Error en el token anterior (el nombre recién leído) con una ayuda opcional.
+funcion error_previo(c, mensaje, ayuda) {
+    sea i = __cargar64(c + 8)
+    si (i > 0) { i = i - 1 }
+    retornar diagnostico(c, vec_obtener(__cargar64(c), i), mensaje, ayuda)
+}
+
+// Error sobre el nombre: el token más cercano (hacia atrás) con ese lexema.
+funcion error_nombre(c, nombre, mensaje, ayuda) {
+    sea tokens = __cargar64(c)
+    sea i = __cargar64(c + 8)
+    sea k = 0
+    mientras (k < 6 y i - k >= 0) {
+        sea t = vec_obtener(tokens, i - k)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), nombre)) { retornar diagnostico(c, t, mensaje, ayuda) }
+        k = k + 1
+    }
+    retornar diagnostico(c, tok_actual(c), mensaje, ayuda)
+}
+
+// Texto de la línea global l de la fuente concatenada (sin el fin de línea).
+funcion linea_de_fuente(fuente, l) {
+    sea n = str_largo(fuente)
+    sea pos = 0
+    sea actual = 1
+    mientras (pos < n y actual < l) {
+        si (str_byte(fuente, pos) == 10) { actual = actual + 1 }
+        pos = pos + 1
+    }
+    sea fin = pos
+    mientras (fin < n y str_byte(fuente, fin) != 10 y str_byte(fuente, fin) != 13) { fin = fin + 1 }
+    retornar str_rebanar(fuente, pos, fin)
+}
+
+// Mensaje de error de compilación:
+//   archivo.cfv:3:13: variable desconocida totl
+//       3 |     mostrar(totl)
+//         |             ^^^^ ¿quisiste decir «total»?
+// Sin la fuente o sin columna (token sintético): "(cerca de 'x')".
+funcion diagnostico(c, t, mensaje, ayuda) {
+    si (mensajes_en_ingles(c)) {
+        mensaje = str_traducir(mensaje, tabla_ingles())
+        si (ayuda != 0) { ayuda = str_traducir(ayuda, tabla_ingles()) }
+    }
+    sea linea = __cargar64(t + 16)
+    sea columna = __cargar64(t + 24)
+    sea fuente = __cargar64(c + 712)
+    sea m = ubicacion(c, linea)
+    si (columna > 0 y fuente != 0) {
+        str_agregar_byte(m, 58)
+        str_agregar(m, str_desde_entero(columna))
+    }
     str_agregar(m, ": ")
     str_agregar(m, mensaje)
-    str_agregar(m, " (cerca de '")
-    str_agregar(m, tok_lexema(c))
-    str_agregar(m, "')")
+    si (columna <= 0 o fuente == 0) {
+        str_agregar(m, " (cerca de '")
+        str_agregar(m, __cargar64(t + 8))
+        str_agregar(m, "')")
+        si (ayuda != 0) {
+            str_agregar(m, "\n  ")
+            str_agregar(m, ayuda)
+        }
+        rt_panico(m)
+    }
+    // Para el editor y el repl (cforge check --diagnosticos): una sola línea
+    si (mem_global(37) != 0) {
+        si (ayuda != 0) {
+            str_agregar(m, " — ")
+            str_agregar(m, ayuda)
+        }
+        rt_panico(m)
+    }
+    sea texto = linea_de_fuente(fuente, linea)
+    // número de línea local (el que va después de "archivo:")
+    sea local = linea
+    sea archivos = __cargar64(c + 208)
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        si (__cargar64(vec_obtener(archivos, i)) <= linea) {
+            local = linea - __cargar64(vec_obtener(archivos, i)) + 1
+            i = 0
+        }
+        i = i - 1
+    }
+    sea num = str_desde_entero(local)
+    str_agregar(m, "\n")
+    sea k = str_largo(num)
+    mientras (k < 5) { str_agregar_byte(m, 32) k = k + 1 }
+    str_agregar(m, num)
+    str_agregar(m, " | ")
+    str_agregar(m, texto)
+    str_agregar(m, "\n      | ")
+    // bajo el token: los tabuladores se copian para que el ^ quede alineado
+    k = 0
+    mientras (k < columna - 1 y k < str_largo(texto)) {
+        sea b = str_byte(texto, k)
+        si (b == 9) { str_agregar_byte(m, 9) } sino {
+            // un carácter UTF-8 de varios bytes ocupa una columna
+            si (b < 128 o b >= 192) { str_agregar_byte(m, 32) }
+        }
+        k = k + 1
+    }
+    sea lex = __cargar64(t + 8)
+    si (__cargar64(t) == 6) { lex = "^" }
+    sea ancho = 0
+    k = 0
+    mientras (k < str_largo(lex)) {
+        sea b = str_byte(lex, k)
+        si (b == 10) { k = str_largo(lex) } sino {
+            si (b < 128 o b >= 192) { ancho = ancho + 1 }
+        }
+        k = k + 1
+    }
+    si (ancho < 1) { ancho = 1 }
+    k = 0
+    mientras (k < ancho) { str_agregar_byte(m, 94) k = k + 1 }
+    si (ayuda != 0) {
+        str_agregar_byte(m, 32)
+        str_agregar(m, ayuda)
+    }
     rt_panico(m)
+    retornar 0
+}
+
+// Distancia de edición entre a y b (Levenshtein con transposición), con tope:
+// si pasa de tope devuelve tope + 1.
+funcion distancia_edicion(a, b, tope) {
+    sea na = str_largo(a)
+    sea nb = str_largo(b)
+    si (na - nb > tope o nb - na > tope) { retornar tope + 1 }
+    sea previa2 = mem_reservar((nb + 1) * 8)
+    sea previa = mem_reservar((nb + 1) * 8)
+    sea fila = mem_reservar((nb + 1) * 8)
+    sea j = 0
+    mientras (j <= nb) { __guardar64(previa + j * 8, j) j = j + 1 }
+    sea i = 1
+    mientras (i <= na) {
+        __guardar64(fila, i)
+        sea minimo = i
+        j = 1
+        mientras (j <= nb) {
+            sea costo = 1
+            si (str_byte(a, i - 1) == str_byte(b, j - 1)) { costo = 0 }
+            sea v = __cargar64(previa + (j - 1) * 8) + costo
+            si (__cargar64(previa + j * 8) + 1 < v) { v = __cargar64(previa + j * 8) + 1 }
+            si (__cargar64(fila + (j - 1) * 8) + 1 < v) { v = __cargar64(fila + (j - 1) * 8) + 1 }
+            si (i > 1 y j > 1 y str_byte(a, i - 1) == str_byte(b, j - 2) y str_byte(a, i - 2) == str_byte(b, j - 1)) {
+                si (__cargar64(previa2 + (j - 2) * 8) + 1 < v) { v = __cargar64(previa2 + (j - 2) * 8) + 1 }
+            }
+            __guardar64(fila + j * 8, v)
+            si (v < minimo) { minimo = v }
+            j = j + 1
+        }
+        si (minimo > tope) {
+            mem_liberar(previa2) mem_liberar(previa) mem_liberar(fila)
+            retornar tope + 1
+        }
+        sea tmp = previa2
+        previa2 = previa
+        previa = fila
+        fila = tmp
+        i = i + 1
+    }
+    sea r = __cargar64(previa + nb * 8)
+    mem_liberar(previa2) mem_liberar(previa) mem_liberar(fila)
+    retornar r
+}
+
+// Estado de la búsqueda de "¿quisiste decir…?": [mejor nombre][distancia].
+funcion sugerencia_probar(estado, nombre, candidato) {
+    si (str_largo(candidato) == 0 o str_byte(candidato, 0) == 95 o str_igual(nombre, candidato)) { retornar 0 }
+    sea tope = str_largo(nombre) / 3
+    si (tope < 1) { tope = 1 }
+    si (tope > 3) { tope = 3 }
+    si (__cargar64(estado + 8) <= tope) { tope = __cargar64(estado + 8) - 1 }
+    si (tope < 0) { retornar 0 }
+    sea d = distancia_edicion(nombre, candidato, tope)
+    si (d <= tope) {
+        __guardar64(estado, candidato)
+        __guardar64(estado + 8, d)
+    }
+    retornar 0
+}
+
+funcion sugerencia_texto(estado) {
+    si (__cargar64(estado) == 0) { retornar 0 }
+    sea m = str_concatenar("¿quisiste decir «", __cargar64(estado))
+    str_agregar(m, "»?")
+    retornar m
+}
+
+// Nombre parecido entre las variables visibles (si variables) y las funciones
+// que el programa puede llamar; 0 si no hay ninguno cercano.
+funcion sugerir_nombre(c, nombre, variables) {
+    sea estado = mem_reservar(16)
+    __guardar64(estado, 0)
+    __guardar64(estado + 8, 99)
+    si (variables) {
+        sea locales = __cargar64(c + 56)
+        sea i = vec_largo(locales) - 1
+        mientras (i >= 0) {
+            sugerencia_probar(estado, nombre, __cargar64(vec_obtener(locales, i)))
+            i = i - 1
+        }
+        sea globales = __cargar64(c + 224)
+        i = 0
+        mientras (i < vec_largo(globales)) {
+            sugerencia_probar(estado, nombre, vec_obtener(globales, i))
+            i = i + 1
+        }
+    }
+    sea funciones = __cargar64(c + 48)
+    sea i = 0
+    mientras (i < vec_largo(funciones)) {
+        sea f = vec_obtener(funciones, i)
+        si (__cargar64(f + 24) != 0 y funcion_publica(c, f)) { sugerencia_probar(estado, nombre, __cargar64(f)) }
+        i = i + 1
+    }
+    sugerencia_palabras(estado, nombre, "sea funcion retornar si sino mientras para en intentar capturar lanzar clase estructura interfaz extiende implementa esto importar romper continuar verdadero falso nulo mostrar afirmar coincidir enum")
+    si (__cargar64(c + 200)) { sugerencia_palabras(estado, nombre, "let function return if else while for in try catch throw class struct interface extends implements this import break continue true false null print assert match") }
+    retornar sugerencia_texto(estado)
+}
+
+funcion sugerencia_palabras(estado, nombre, palabras) {
+    sea n = str_largo(palabras)
+    sea i = 0
+    mientras (i < n) {
+        sea f = i
+        mientras (f < n y str_byte(palabras, f) != 32) { f = f + 1 }
+        sugerencia_probar(estado, nombre, str_rebanar(palabras, i, f))
+        i = f + 1
+    }
     retornar 0
 }
 
@@ -231,7 +485,14 @@ funcion saltar_tipo(c) {
         // *T: puntero que nunca es nulo (12).
         sea opcional = tomar(c, "?")
         sea puntero = tomar(c, "*")
-        t = tipo_por_nombre(requerir_ident(c))
+        sea nombre_tipo = requerir_ident(c)
+        t = tipo_por_nombre(nombre_tipo)
+        si (t == 0) { comprobar_nombre_tipo(c, nombre_tipo) }
+        // x: Clase → esa clase o una subclase (200000 + índice)
+        si (t == 0 y dinamico(c)) {
+            sea k_tipo = buscar_clase(c, nombre_tipo)
+            si (k_tipo != 0) { t = 200000 + __cargar64(k_tipo + 128) }
+        }
         si (opcional) { t = 13 } sino { si (puntero) { t = 12 } }
         saltar_genericos(c)
         tomar(c, "?")
@@ -244,6 +505,51 @@ funcion saltar_tipo(c) {
     retornar t
 }
 
+// Un nombre de tipo que no es del lenguaje tiene que ser una clase, un
+// enum, una interfaz, un struct de C o un tipo genérico (T, o comptime T):
+// antes "sea x: entro = 5" se aceptaba en silencio, sin comprobar nada.
+funcion comprobar_nombre_tipo(c, nombre) {
+    si (ctx_modo(c) != 2) { retornar 0 }
+    si (tabla_indice("dinamico=1 dynamic=1 cualquiera=1 any=1 objeto=1 object=1 bytes=1 puntero=1 pointer=1 tarea=1 task=1 canal=1 channel=1 simd=1 mutex=1 Resultado=1 Result=1 Opcion=1 Option=1 tipo=1 type=1 T=1 U=1 V=1 K=1 E=1 R=1", nombre) >= 0) { retornar 0 }
+    si (buscar_clase(c, nombre) != 0 o buscar_enum(c, nombre) != 0 o buscar_interfaz(c, nombre) != 0) { retornar 0 }
+    sea cs = __cargar64(c + 672)
+    sea i = 0
+    mientras (cs != 0 y i < vec_largo(cs)) {
+        si (str_igual(__cargar64(vec_obtener(cs, i)), nombre)) { retornar 0 }
+        i = i + 1
+    }
+    // genéricos de la función o la clase que se está compilando: un nombre
+    // que aparece como "comptime T" o entre < > antes en el mismo archivo
+    sea tokens = __cargar64(c)
+    i = __cargar64(c + 8) - 2
+    sea tope = 0
+    mientras (i > 0 y tope < 4000) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), nombre)) {
+            sea previo = vec_obtener(tokens, i - 1)
+            si (es_ident_lexema(previo, "comptime") o es_simbolo(previo, "<") o (es_simbolo(previo, ",") y i + 1 < vec_largo(tokens) y (es_simbolo(vec_obtener(tokens, i + 1), ">") o es_simbolo(vec_obtener(tokens, i + 1), ",")))) { retornar 0 }
+        }
+        i = i - 1
+        tope = tope + 1
+    }
+    sea estado = mem_reservar(16)
+    __guardar64(estado, 0)
+    __guardar64(estado + 8, 99)
+    sugerencia_palabras(estado, nombre, "numero entero texto booleano lista mapa nulo funcion decimal i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 number int string bool list map")
+    sea clases = __cargar64(c + 160)
+    i = 0
+    mientras (i < vec_largo(clases)) {
+        sugerencia_probar(estado, nombre, __cargar64(vec_obtener(clases, i)))
+        i = i + 1
+    }
+    si (variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
+        rt_escribir_texto(2, str_concatenar("tipo desconocido: ", str_concatenar(nombre, "\n")))
+        retornar 0
+    }
+    error_previo(c, str_concatenar("tipo desconocido: ", nombre), sugerencia_texto(estado))
+    retornar 0
+}
+
 // ── Tipos estáticos ───────────────────────────────────────────────────────
 // 0 desconocido · 1 entero · 9 numero · 2 texto · 3 booleano · 4 lista ·
 // 5 mapa · 6 nulo · 7 funcion. Lo desconocido (dinámico) es compatible con
@@ -251,7 +557,7 @@ funcion saltar_tipo(c) {
 
 // Nombres de tipo de las anotaciones (español e inglés) y su código.
 funcion vocab_tipos() {
-    retornar "numero=9 número=9 number=9 flotante=9 float=9 doble=9 double=9 decimal=9 entero=11 int=11 integer=11 largo=11 long=11 entero32=11 texto=2 string=2 cadena=2 str=2 booleano=3 bool=3 boolean=3 logico=3 lista=4 list=4 arreglo=4 array=4 mapa=5 map=5 dict=5 diccionario=5 nulo=6 null=6 vacio=6 void=6 funcion=7 function=7 fn=7"
+    retornar "numero=9 número=9 number=9 flotante=9 float=9 doble=9 double=9 decimal=9 f64=9 entero=11 int=11 integer=11 largo=11 long=11 i8=31 i16=32 i32=33 i64=34 u8=35 u16=36 u32=37 u64=38 f32=39 isize=34 usize=38 byte=35 entero8=31 entero16=32 entero32=33 entero64=34 natural8=35 natural16=36 natural32=37 natural64=38 texto=2 string=2 cadena=2 str=2 booleano=3 bool=3 boolean=3 logico=3 lista=4 list=4 arreglo=4 array=4 mapa=5 map=5 dict=5 diccionario=5 nulo=6 null=6 vacio=6 void=6 funcion=7 function=7 fn=7"
 }
 
 funcion tipo_por_nombre(n) {
@@ -272,13 +578,159 @@ funcion nombre_de_tipo(t) {
     si (t == 12) { retornar "puntero *T" }
     si (t == 13) { retornar "opcional ?T" }
     si (t == 20) { retornar "tipo (comptime)" }
+    si (es_fijo(t)) { retornar fijo_nombre(t) }
+    si (t >= 100000) { retornar "objeto" }
     retornar "desconocido"
 }
 
 // 1: entero probado (literal o variable que solo recibe enteros: el código
 // puede omitir las comprobaciones) · 11: entero declarado (anotación).
-funcion es_numerico(t) { retornar t == 1 o t == 9 o t == 11 }
-funcion es_entero(t) { retornar t == 1 o t == 11 }
+funcion es_numerico(t) { retornar t == 1 o t == 9 o t == 11 o es_fijo(t) }
+funcion es_entero(t) { retornar t == 1 o t == 11 o (t >= 31 y t <= 38) }
+// Enteros de tamaño fijo (31 i8 · 32 i16 · 33 i32 · 34 i64 · 35 u8 · 36 u16 ·
+// 37 u32 · 38 u64) y f32 (39): lo que se guarda en ellos tiene que caber.
+funcion es_fijo(t) { retornar t >= 31 y t <= 39 }
+funcion fijo_nombre(t) {
+    si (t == 31) { retornar "i8" }
+    si (t == 32) { retornar "i16" }
+    si (t == 33) { retornar "i32" }
+    si (t == 34) { retornar "i64" }
+    si (t == 35) { retornar "u8" }
+    si (t == 36) { retornar "u16" }
+    si (t == 37) { retornar "u32" }
+    si (t == 38) { retornar "u64" }
+    retornar "f32"
+}
+// Extremos de los tipos de hasta 32 bits (los de 64 se comprueban al ejecutar).
+funcion fijo_minimo(t) {
+    si (t == 31) { retornar 0 - 128 }
+    si (t == 32) { retornar 0 - 32768 }
+    si (t == 33) { retornar 0 - 2147483648 }
+    retornar 0
+}
+funcion fijo_maximo(t) {
+    si (t == 31) { retornar 127 }
+    si (t == 32) { retornar 32767 }
+    si (t == 33) { retornar 2147483647 }
+    si (t == 35) { retornar 255 }
+    si (t == 36) { retornar 65535 }
+    retornar 4294967295
+}
+funcion fijo_chico(t) { retornar t == 31 o t == 32 o t == 33 o t == 35 o t == 36 o t == 37 }
+
+// ¿Los tokens [desde, cursor) son solo un entero literal, con o sin "-"?
+// Devuelve 0, o 1 con el valor en c + 744 (o 2: demasiado grande para 62 bits).
+funcion literal_entero_en(c, desde) {
+    si (desde < 0) { retornar 0 }
+    sea tokens = __cargar64(c)
+    sea hasta = __cargar64(c + 8)
+    sea signo = 1
+    sea j = desde
+    si (hasta - j == 2 y es_simbolo(vec_obtener(tokens, j), "-")) {
+        signo = 0 - 1
+        j = j + 1
+    }
+    si (hasta - j != 1) { retornar 0 }
+    sea t = vec_obtener(tokens, j)
+    si (__cargar64(t) != 2 o posicion_exponente(__cargar64(t + 8)) >= 0) { retornar 0 }
+    si (str_largo(__cargar64(t + 8)) > 18) {
+        __guardar64(c + 744, signo * 4611686018427387903)
+        retornar 2
+    }
+    __guardar64(c + 744, signo * numero_literal(__cargar64(t + 8)))
+    retornar 1
+}
+
+// El valor del registro a se va a guardar en algo de tipo fijo "tipo". La
+// expresión empezó en el token "desde" (-1: no se sabe). Un literal que no
+// cabe es un error de compilación; lo demás se comprueba al ejecutar
+// (dyn_ajustar), en línea si es un entero chico que cabe.
+funcion ajustar_fijo(c, tipo, desde) {
+    si (dinamico(c) == 0 o es_fijo(tipo) == 0) { retornar 0 }
+    sea real = tipo_actual(c)
+    si (real == tipo) { retornar 0 }
+    sea lit = literal_entero_en(c, desde)
+    si (lit != 0 y tipo != 39) {
+        sea v = __cargar64(c + 744)
+        sea fuera = 0
+        si (fijo_chico(tipo)) { fuera = lit == 2 o v < fijo_minimo(tipo) o v > fijo_maximo(tipo) }
+        si (tipo == 38) { fuera = v < 0 }
+        si (fuera) {
+            sea m = str_concatenar(__cargar64(vec_obtener(__cargar64(c), __cargar64(c + 8) - 1) + 8), " no cabe en ")
+            si (v < 0) { m = str_concatenar("-", m) }
+            str_agregar(m, fijo_nombre(tipo))
+            si (fijo_chico(tipo)) {
+                str_agregar(m, " (de ")
+                str_agregar(m, str_desde_entero(fijo_minimo(tipo)))
+                str_agregar(m, " a ")
+                str_agregar(m, str_desde_entero(fijo_maximo(tipo)))
+                str_agregar(m, ")")
+            } sino {
+                str_agregar(m, " (no admite negativos)")
+            }
+            sea ayuda = str_concatenar("usa un tipo más grande, o envolver(", fijo_nombre(tipo))
+            str_agregar(ayuda, ", …) / saturar(")
+            str_agregar(ayuda, fijo_nombre(tipo))
+            str_agregar(ayuda, ", …)")
+            error_previo(c, m, ayuda)
+        }
+        si (lit == 1) {
+            fijar_tipo(c, tipo)
+            retornar 0
+        }
+    }
+    // de un tipo fijo a otro más ancho: ya cabe
+    si (fijo_chico(real) y fijo_chico(tipo)) {
+        si (fijo_minimo(real) >= fijo_minimo(tipo) y fijo_maximo(real) <= fijo_maximo(tipo)) {
+            fijar_tipo(c, tipo)
+            retornar 0
+        }
+    }
+    si (fijo_chico(real) y (tipo == 34 o (tipo == 38 y real >= 35))) {
+        fijar_tipo(c, tipo)
+        retornar 0
+    }
+    sea fin = nueva_etiqueta(c)
+    si (tipo != 39 y es_wasm(c) == 0) {
+        sea lento = nueva_etiqueta(c)
+        sea bien = nueva_etiqueta(c)
+        op_mov(c, 2, 0)
+        op_y_uno(c)
+        op_saltar_si_cero(c, lento)                            // no es un entero chico
+        si (tipo == 34) {
+            op_saltar(c, bien)
+        } sino {
+            op_mov(c, 0, 2)
+            si (tipo == 38) {
+                op_constante_rcx(c, 1)
+                op_saltar_si_mayor_igual(c, bien)              // etiquetado y no negativo
+            } sino {
+                // (2n + 1) - (2·mín + 1) < 2·(máx - mín) + 1, sin signo
+                op_constante_rcx(c, 2 * fijo_minimo(tipo) + 1)
+                op_aritmetica(c, 2)
+                op_constante_rcx(c, 2 * (fijo_maximo(tipo) - fijo_minimo(tipo)) + 1)
+                op_saltar_si_menor_sin_signo(c, bien)
+            }
+        }
+        definir_etiqueta(c, lento)
+        op_mov(c, 0, 2)
+        empujar(c)
+        cargar_inmediato(c, tipo)
+        empujar(c)
+        llamar_runtime(c, "dyn_ajustar", 2)
+        op_saltar(c, fin)
+        definir_etiqueta(c, bien)
+        op_mov(c, 0, 2)
+    } sino {
+        empujar(c)
+        cargar_inmediato(c, tipo)
+        empujar(c)
+        llamar_runtime(c, "dyn_ajustar", 2)
+    }
+    definir_etiqueta(c, fin)
+    fijar_tipo(c, tipo)
+    retornar 0
+}
 funcion tipo_actual(c) { retornar __cargar64(c + 328) }
 funcion fijar_tipo(c, t) {
     __guardar64(c + 328, t)
@@ -286,6 +738,12 @@ funcion fijar_tipo(c, t) {
 }
 
 funcion tipos_compatibles(esperado, real) {
+    // Instancia de una clase (100000 + índice): vale como objeto (mapa),
+    // puntero u opcional; nunca como número, texto, lista o booleano.
+    // 100000 + índice: de esa clase exacta (Clase(…)); 200000 + índice:
+    // declarado "x: Clase" (esa clase o una subclase).
+    si (real >= 100000) { retornar esperado == 0 o esperado == 5 o esperado == 12 o esperado == 13 o esperado >= 100000 }
+    si (esperado >= 100000) { retornar real == 0 o real == 6 o real == 5 o real == 12 o real == 13 }
     // *T nunca recibe nulo ni un opcional sin comprobar; un opcional solo
     // se usa donde se acepta cualquier cosa o otro opcional.
     si (esperado == 12 y (real == 6 o real == 13)) { retornar 0 }
@@ -298,14 +756,8 @@ funcion tipos_compatibles(esperado, real) {
     retornar esperado == real
 }
 
-// Error de tipos en la línea de la expresión recién compilada.
-funcion error_tipos(c, mensaje) {
-    sea m = ubicacion(c, linea_previa(c))
-    str_agregar(m, ": ")
-    str_agregar(m, mensaje)
-    rt_panico(m)
-    retornar 0
-}
+// Error de tipos en la expresión recién compilada (su último token).
+funcion error_tipos(c, mensaje) { retornar error_previo(c, mensaje, 0) }
 
 funcion exigir_tipo(c, esperado, real, que) {
     si (dinamico(c) y tipos_compatibles(esperado, real) == 0) {
@@ -593,7 +1045,7 @@ funcion saltar_genericos(c) {
 // Tablas "clave=valor …" (una sola fuente: el compilador las usa y
 // "cforge vocabulario" las publica para el editor).
 funcion vocab_alias_ingles() {
-    retornar "let=sea var=sea function=funcion return=retornar if=si else=sino while=mientras for=para in=en try=intentar catch=capturar throw=lanzar class=clase struct=estructura interface=interfaz extends=extiende implements=implementa this=esto self=esto import=importar break=romper continue=continuar and=y or=o not=no true=verdadero false=falso null=nulo print=mostrar assert=afirmar"
+    retornar "let=sea var=sea function=funcion return=retornar if=si else=sino while=mientras for=para in=en try=intentar catch=capturar throw=lanzar class=clase struct=estructura interface=interfaz extends=extiende implements=implementa abstract=abstracto private=privado public=publico this=esto self=esto import=importar break=romper continue=continuar and=y or=o not=no true=verdadero false=falso null=nulo print=mostrar assert=afirmar"
 }
 
 // Índice del valor de lex en una tabla "clave=valor clave=valor", o -1. No
@@ -890,6 +1342,9 @@ funcion registrar_funciones(c) {
         si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y (str_igual(lex, "clase") o str_igual(lex, "estructura")) y __cargar64(vec_obtener(tokens, i + 1)) == 1) {
             i = registrar_clase(c, i)
         }
+        si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "interfaz") y __cargar64(vec_obtener(tokens, i + 1)) == 1 y i + 2 < vec_largo(tokens)) {
+            si (es_simbolo(vec_obtener(tokens, i + 2), "{") o str_igual(lexema_en(tokens, i + 2), "extiende")) { registrar_interfaz(c, i) }
+        }
         si (profundidad == 0 y modo >= 2 y es_inicio_enum(tokens, i)) {
             registrar_enum(c, i)
         }
@@ -923,6 +1378,7 @@ funcion registrar_funciones(c) {
         i = i + 1
     }
     finalizar_clases(c)
+    verificar_interfaces(c)
     retornar 0
 }
 
@@ -1463,6 +1919,26 @@ funcion clase_tipo(c, tipo) {
     retornar 0
 }
 
+// Casilla 46 (368): marco de C-Forge mientras corre una función de C. Si C
+// falla (SIGSEGV…), dyn_senal sabe desde qué línea se la llamó.
+funcion marcar_entrada_c(c) {
+    si (es_wasm(c) o dinamico(c) == 0) { retornar 0 }
+    op_mov(c, 0, 5)
+    op_guardar_global(c, 368)
+    retornar 0
+}
+
+// Deja el resultado (registro a) como estaba.
+funcion marcar_salida_c(c) {
+    si (es_wasm(c) o dinamico(c) == 0) { retornar 0 }
+    empujar(c)
+    cargar_inmediato(c, 0)
+    op_guardar_global(c, 368)
+    op_cargar(c, 0, 4, 0)
+    op_liberar_pila(c, 8)
+    retornar 0
+}
+
 funcion declaracion_externa(c) {
     // --release: una función con declaraciones extern siempre se emite.
     si (__cargar64(c + 408) != 0 y __cargar64(c + 400) >= 0) {
@@ -1575,7 +2051,9 @@ funcion declaracion_externa(c) {
     // RISC-V: las variádicas (printf, scanf…) reciben los decimales en
     // registros enteros (c + 616).
     __guardar64(c + 616, str_buscar_en(__cargar64(e), "printf") >= 0 o str_buscar_en(__cargar64(e), "scanf") >= 0)
+    marcar_entrada_c(c)
     op_llamada_externa(c, casilla, tipos, convertidos)
+    marcar_salida_c(c)
     sea dret = __cargar64(c + 680)
     si (resultado >= 100) {
         cargar_local(c, dret)
@@ -1669,11 +2147,319 @@ funcion buscar_clase(c, nombre) {
     retornar 0
 }
 
+// ── Interfaces ─────────────────────────────────────────────────
+// interfaz Nombre [extiende Otra, …] { funcion m(a, b)  …  } (también
+// "metodo m(a)" o solo "m(a)"). Registro (c + 704): [nombre][métodos:
+// [nombre][parámetros]][token del nombre][interfaces que extiende].
+// Una clase que la implementa (ella o un ancestro) tiene que definir cada
+// método con la misma cantidad de parámetros: verificar_interfaces.
+funcion registrar_interfaz(c, i) {
+    sea tokens = __cargar64(c)
+    si (__cargar64(c + 704) == 0) { __guardar64(c + 704, vec_nuevo()) }
+    sea r = mem_reservar(32)
+    __guardar64(r, lexema_en(tokens, i + 1))
+    __guardar64(r + 8, vec_nuevo())
+    __guardar64(r + 16, vec_obtener(tokens, i + 1))
+    __guardar64(r + 24, vec_nuevo())
+    si (buscar_interfaz(c, __cargar64(r)) != 0) { diagnostico(c, vec_obtener(tokens, i + 1), str_concatenar("interfaz definida dos veces: ", __cargar64(r)), 0) }
+    sea j = i + 2
+    mientras (es_simbolo(vec_obtener(tokens, j), "{") == 0) {
+        si (j + 1 >= vec_largo(tokens)) { diagnostico(c, vec_obtener(tokens, i + 1), "falta '{' en la interfaz", 0) }
+        si (__cargar64(vec_obtener(tokens, j)) == 1 y str_igual(lexema_en(tokens, j), "extiende") == 0) { vec_agregar(__cargar64(r + 24), vec_obtener(tokens, j)) }
+        j = j + 1
+    }
+    j = j + 1
+    sea nivel = 1
+    sea parentesis = 0
+    mientras (nivel > 0) {
+        sea t = vec_obtener(tokens, j)
+        si (__cargar64(t) == 5) { diagnostico(c, vec_obtener(tokens, i + 1), "falta '}' en la interfaz", 0) }
+        si (es_simbolo(t, "{")) { nivel = nivel + 1 }
+        si (es_simbolo(t, "}")) { nivel = nivel - 1 }
+        si (es_simbolo(t, "(")) {
+            // nombre( a este nivel: un método
+            si (nivel == 1 y parentesis == 0 y __cargar64(vec_obtener(tokens, j - 1)) == 1) {
+                sea m = mem_reservar(16)
+                __guardar64(m, lexema_en(tokens, j - 1))
+                __guardar64(m + 8, contar_parametros(tokens, j + 1))
+                vec_agregar(__cargar64(r + 8), m)
+            }
+            parentesis = parentesis + 1
+        }
+        si (es_simbolo(t, ")")) { parentesis = parentesis - 1 }
+        j = j + 1
+    }
+    vec_agregar(__cargar64(c + 704), r)
+    retornar 0
+}
+
+funcion buscar_interfaz(c, nombre) {
+    sea v = __cargar64(c + 704)
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(__cargar64(vec_obtener(v, i)), nombre)) { retornar vec_obtener(v, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion texto_parametros(n) {
+    sea m = str_desde_entero(n)
+    si (n == 1) { str_agregar(m, " parámetro") } sino { str_agregar(m, " parámetros") }
+    retornar m
+}
+
+// La clase k (no abstracta) cumple la interfaz del token ti, pedida por la
+// clase "pedida" (k o un ancestro suyo). prof corta los ciclos de extiende.
+funcion verificar_interfaz(c, k, ti, pedida, prof) {
+    sea r = buscar_interfaz(c, __cargar64(ti + 8))
+    si (r == 0) {
+        sea estado = mem_reservar(16)
+        __guardar64(estado, 0)
+        __guardar64(estado + 8, 99)
+        sea v = __cargar64(c + 704)
+        sea q = 0
+        mientras (v != 0 y q < vec_largo(v)) {
+            sugerencia_probar(estado, __cargar64(ti + 8), __cargar64(vec_obtener(v, q)))
+            q = q + 1
+        }
+        diagnostico(c, ti, str_concatenar("interfaz desconocida: ", __cargar64(ti + 8)), sugerencia_texto(estado))
+    }
+    si (prof > 32) { retornar 0 }
+    sea metodos = __cargar64(r + 8)
+    sea i = 0
+    mientras (i < vec_largo(metodos)) {
+        sea m = vec_obtener(metodos, i)
+        sea propio = metodo_en_cadena(c, k, __cargar64(m))
+        si (propio == 0) {
+            sea msg = str_concatenar("la clase ", __cargar64(k))
+            str_agregar(msg, " implementa ")
+            str_agregar(msg, __cargar64(r))
+            si (pedida != k) {
+                str_agregar(msg, " (por ")
+                str_agregar(msg, __cargar64(pedida))
+                str_agregar(msg, ")")
+            }
+            str_agregar(msg, " pero le falta el método ")
+            str_agregar(msg, __cargar64(m))
+            str_agregar(msg, " (")
+            str_agregar(msg, texto_parametros(__cargar64(m + 8)))
+            str_agregar(msg, ")")
+            sea ayuda = str_concatenar("agrega «funcion ", __cargar64(m))
+            str_agregar(ayuda, "(…) { … }» o declara la clase como abstracto")
+            diagnostico(c, __cargar64(k + 112), msg, ayuda)
+        }
+        si (__cargar64(propio + 16) - 1 != __cargar64(m + 8)) {
+            sea msg = str_concatenar("el método ", __cargar64(m))
+            str_agregar(msg, " de ")
+            str_agregar(msg, __cargar64(k))
+            str_agregar(msg, " recibe ")
+            str_agregar(msg, texto_parametros(__cargar64(propio + 16) - 1))
+            str_agregar(msg, ", pero la interfaz ")
+            str_agregar(msg, __cargar64(r))
+            str_agregar(msg, " lo declara con ")
+            str_agregar(msg, str_desde_entero(__cargar64(m + 8)))
+            diagnostico(c, __cargar64(k + 112), msg, 0)
+        }
+        i = i + 1
+    }
+    sea bases = __cargar64(r + 24)
+    i = 0
+    mientras (i < vec_largo(bases)) {
+        verificar_interfaz(c, k, vec_obtener(bases, i), pedida, prof + 1)
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Cada clase concreta cumple las interfaces que ella y sus ancestros
+// declaran con "implementa" (una clase abstracto puede dejar métodos sin
+// definir: los exige la primera subclase que no lo es).
+funcion verificar_interfaces(c) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        sea k = vec_obtener(clases, i)
+        sea a = k
+        sea vueltas = 0
+        mientras (a != 0 y vueltas < 64) {
+            sea pedidas = __cargar64(a + 96)
+            sea j = 0
+            mientras (j < vec_largo(pedidas)) {
+                si (__cargar64(k + 104) == 0) {
+                    verificar_interfaz(c, k, vec_obtener(pedidas, j), a, 0)
+                } sino {
+                    // abstracta: al menos que la interfaz exista
+                    si (a == k y buscar_interfaz(c, __cargar64(vec_obtener(pedidas, j) + 8)) == 0) { verificar_interfaz(c, k, vec_obtener(pedidas, j), a, 0) }
+                }
+                j = j + 1
+            }
+            si (__cargar64(a + 8) == 0) { a = 0 } sino { a = buscar_clase(c, __cargar64(a + 8)) }
+            vueltas = vueltas + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ── privado ────────────────────────────────────────────────────
+// Tipo fijo del campo "nombre" en la clase k o un ancestro (0: no lo tiene).
+funcion tipo_campo_fijo(c, k, nombre) {
+    sea vueltas = 0
+    mientras (k != 0 y vueltas < 64) {
+        sea v = __cargar64(k + 136)
+        sea i = 0
+        mientras (i < vec_largo(v)) {
+            si (str_igual(vec_obtener(v, i), nombre)) { retornar vec_obtener(__cargar64(k + 144), i) }
+            i = i + 1
+        }
+        si (__cargar64(k + 8) == 0) { k = 0 } sino { k = buscar_clase(c, __cargar64(k + 8)) }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+funcion campo_fijo_en_alguna(c, nombre) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        sea v = __cargar64(vec_obtener(clases, i) + 136)
+        sea j = 0
+        mientras (j < vec_largo(v)) {
+            si (str_igual(vec_obtener(v, j), nombre)) { retornar 1 }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// objeto.campo = valor con el valor en el registro a, y en la pila
+// [pila + 8] objeto y [pila] clave. tipo_objeto: tipo estático del objeto
+// (0: desconocido); es_esto: el objeto es "esto" dentro de una clase.
+funcion ajustar_campo(c, campo, tipo_objeto, es_esto, desde) {
+    si (dinamico(c) == 0 o campo == 0) { retornar 0 }
+    si (campo_fijo_en_alguna(c, campo) == 0) { retornar 0 }
+    sea k = clase_de_tipo(c, tipo_objeto)
+    si (k != 0) {
+        ajustar_fijo(c, tipo_campo_fijo(c, k, campo), desde)
+        retornar 0
+    }
+    // clase declarada o "esto" (puede ser una subclase): si la clase
+    // conocida ya declara el campo, vale para todas
+    k = clase_declarada(c, tipo_objeto)
+    si (k == 0 y es_esto) { k = __cargar64(c + 168) }
+    si (k != 0) {
+        si (tipo_campo_fijo(c, k, campo) != 0) {
+            ajustar_fijo(c, tipo_campo_fijo(c, k, campo), desde)
+            retornar 0
+        }
+    }
+    // clase desconocida al compilar: dyn_ajustar_campo(objeto, clave, valor)
+    empujar(c)
+    op_empujar_pila(c, 16)
+    op_empujar_pila(c, 16)
+    op_empujar_pila(c, 16)
+    llamar_runtime(c, "dyn_ajustar_campo", 3)
+    op_liberar_pila(c, 8)
+    retornar 0
+}
+
+// ¿La clase k declara "nombre" como privado?
+funcion privado_en(k, nombre) {
+    sea v = __cargar64(k + 120)
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Clase de la cadena de k (ella o un ancestro) que declara privado a nombre.
+funcion privado_en_cadena(c, k, nombre) {
+    sea vueltas = 0
+    mientras (k != 0 y vueltas < 64) {
+        si (privado_en(k, nombre)) { retornar k }
+        si (__cargar64(k + 8) == 0) { k = 0 } sino { k = buscar_clase(c, __cargar64(k + 8)) }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+funcion privado_en_alguna(c, nombre) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        si (privado_en(vec_obtener(clases, i), nombre)) { retornar vec_obtener(clases, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Clase exacta del tipo (el valor salió de Clase(…)), o 0.
+funcion clase_de_tipo(c, tipo) {
+    si (tipo < 100000 o tipo >= 200000) { retornar 0 }
+    sea clases = __cargar64(c + 160)
+    si (tipo - 100000 >= vec_largo(clases)) { retornar 0 }
+    retornar vec_obtener(clases, tipo - 100000)
+}
+
+// Clase exacta o declarada ("x: Clase": puede ser una subclase), o 0.
+funcion clase_declarada(c, tipo) {
+    si (tipo < 100000) { retornar 0 }
+    sea i = tipo - 100000
+    si (tipo >= 200000) { i = tipo - 200000 }
+    sea clases = __cargar64(c + 160)
+    si (i >= vec_largo(clases)) { retornar 0 }
+    retornar vec_obtener(clases, i)
+}
+
+// objeto.nombre con el objeto en el registro a (se conserva) y su tipo
+// estático en "tipo". Un miembro privado solo se usa dentro de la clase que
+// lo declara: si la clase del objeto se conoce al compilar, error de
+// compilación; si no, se comprueba al ejecutar (dyn_privado).
+funcion comprobar_privado(c, nombre, tipo) {
+    si (dinamico(c) == 0) { retornar 0 }
+    sea alguna = privado_en_alguna(c, nombre)
+    si (alguna == 0) { retornar 0 }
+    sea actual = __cargar64(c + 168)
+    si (actual != 0) { si (privado_en(actual, nombre)) { retornar 0 } }
+    sea k = clase_declarada(c, tipo)
+    si (k != 0) {
+        sea d = privado_en_cadena(c, k, nombre)
+        si (d != 0) {
+            sea m = str_concatenar("«", nombre)
+            str_agregar(m, "» es privado de la clase ")
+            str_agregar(m, __cargar64(d))
+            sea ayuda = str_concatenar("solo se puede usar dentro de ", __cargar64(d))
+            error_previo(c, m, ayuda)
+        }
+        // clase exacta: nada más que comprobar; declarada: una subclase
+        // puede tenerlo privado (se comprueba al ejecutar)
+        si (clase_de_tipo(c, tipo) != 0) { retornar 0 }
+    }
+    empujar(c)
+    cargar_caja(c, nombre)
+    empujar(c)
+    llamar_runtime(c, "dyn_privado", 2)
+    fijar_tipo(c, tipo)
+    retornar 0
+}
+
 // Registra "clase Nombre [extiende Padre] [implementa ...] { ... }" y
 // devuelve la posición de su '}' final.
 funcion registrar_clase(c, i) {
     sea tokens = __cargar64(c)
-    sea k = mem_reservar(96)
+    sea k = mem_reservar(152)
+    __guardar64(k + 136, vec_nuevo())                          // campos con tipo fijo: nombres
+    __guardar64(k + 144, vec_nuevo())                          // y sus tipos
+    __guardar64(k + 96, vec_nuevo())                           // interfaces que implementa
+    __guardar64(k + 104, i > 0 y str_igual(lexema_en(tokens, i - 1), "abstracto"))
+    __guardar64(k + 112, vec_obtener(tokens, i + 1))           // token del nombre (errores)
+    __guardar64(k + 120, vec_nuevo())                          // miembros privados
+    __guardar64(k + 128, vec_largo(__cargar64(c + 160)))       // índice (tipo 100000 + índice)
     __guardar64(k, lexema_en(tokens, i + 1))
     __guardar64(k + 8, 0)
     __guardar64(k + 16, vec_nuevo())
@@ -1697,6 +2483,15 @@ funcion registrar_clase(c, i) {
             rt_panico(str_concatenar("falta '{' después de la clase ", __cargar64(k)))
         }
         si (str_igual(lexema_en(tokens, j), "extiende")) { __guardar64(k + 8, lexema_en(tokens, j + 1)) }
+        // implementa A, B (no "donde T implementa A": eso restringe a T)
+        si (str_igual(lexema_en(tokens, j), "implementa") y (j < 2 o str_igual(lexema_en(tokens, j - 2), "donde") == 0)) {
+            sea q = j + 1
+            mientras (__cargar64(vec_obtener(tokens, q)) == 1 y str_igual(lexema_en(tokens, q), "extiende") == 0 y str_igual(lexema_en(tokens, q), "donde") == 0) {
+                vec_agregar(__cargar64(k + 96), vec_obtener(tokens, q))
+                q = q + 1
+                si (es_simbolo(vec_obtener(tokens, q), ",")) { q = q + 1 }
+            }
+        }
         j = j + 1
     }
     j = j + 1
@@ -1709,6 +2504,12 @@ funcion registrar_clase(c, i) {
         si (__cargar64(t) == 4 y str_igual(lex, "}")) { nivel = nivel - 1 }
         // "campo = valor" (a este nivel): hay valores por defecto
         si (nivel == 1 y __cargar64(t) == 4 y str_igual(lex, "=")) { __guardar64(k + 72, 1) }
+        // privado sea x / privado funcion f(): solo la propia clase lo usa
+        si (nivel == 1 y __cargar64(t) == 1 y str_igual(lex, "privado")) {
+            sea q = j + 1
+            mientras (str_igual(lexema_en(tokens, q), "estatico") o str_igual(lexema_en(tokens, q), "sea") o str_igual(lexema_en(tokens, q), "campo") o str_igual(lexema_en(tokens, q), "funcion") o str_igual(lexema_en(tokens, q), "metodo")) { q = q + 1 }
+            si (__cargar64(vec_obtener(tokens, q)) == 1) { vec_agregar(__cargar64(k + 120), lexema_en(tokens, q)) }
+        }
         si (nivel == 1 y __cargar64(t) == 1) {
             sea siguiente = vec_obtener(tokens, j + 1)
             si ((str_igual(lex, "funcion") o str_igual(lex, "metodo")) y __cargar64(siguiente) == 1) {
@@ -1721,10 +2522,19 @@ funcion registrar_clase(c, i) {
             } sino {
                 si (str_igual(lex, "sea") o str_igual(lex, "campo")) {
                     vec_agregar(__cargar64(k + 24), __cargar64(siguiente + 8))
+                    // sea x: u8 = …
+                    si (es_simbolo(vec_obtener(tokens, j + 2), ":") y es_fijo(tipo_por_nombre(lexema_en(tokens, j + 3)))) {
+                        vec_agregar(__cargar64(k + 136), __cargar64(siguiente + 8))
+                        vec_agregar(__cargar64(k + 144), tipo_por_nombre(lexema_en(tokens, j + 3)))
+                    }
                     j = j + 1
                 } sino {
                     si (__cargar64(k + 48) y __cargar64(siguiente) == 4 y str_igual(__cargar64(siguiente + 8), ":")) {
                         vec_agregar(__cargar64(k + 24), lex)
+                        si (es_fijo(tipo_por_nombre(lexema_en(tokens, j + 2)))) {
+                            vec_agregar(__cargar64(k + 136), lex)
+                            vec_agregar(__cargar64(k + 144), tipo_por_nombre(lexema_en(tokens, j + 2)))
+                        }
                         j = j + 2
                     }
                 }
@@ -1740,6 +2550,7 @@ funcion registrar_clase(c, i) {
 // valores por defecto, de 1 a 4 campos: con "__clase", un objeto compacto)
 funcion clase_directa(c, k) {
     si (k == 0 o __cargar64(k + 48) == 0 o __cargar64(k + 8) != 0 o __cargar64(k + 72) != 0) { retornar 0 }
+    si (vec_largo(__cargar64(k + 136)) > 0) { retornar 0 }      // campos con tipo fijo: se comprueban al asignar
     si (metodo_en_cadena(c, k, "constructor") != 0) { retornar 0 }
     sea n = vec_largo(__cargar64(k + 24))
     retornar n >= 1 y n <= 4
@@ -1985,7 +2796,7 @@ funcion resolver(c, nombre) {
 
 funcion variable(c, nombre) {
     sea r = resolver(c, nombre)
-    si (r == 0) { error_en(c, str_concatenar("variable desconocida ", nombre)) }
+    si (r == 0) { error_nombre(c, nombre, str_concatenar("variable desconocida ", nombre), sugerir_nombre(c, nombre, 1)) }
     retornar r
 }
 
@@ -2069,6 +2880,118 @@ funcion cargar_inmediato(c, valor) {
 
 // ── Literales de texto ────────────────────────────────────────────────────
 
+funcion hex_cifra(b) {
+    si (b >= 48 y b <= 57) { retornar b - 48 }
+    si (b >= 97 y b <= 102) { retornar b - 87 }
+    si (b >= 65 y b <= 70) { retornar b - 55 }
+    retornar 0 - 1
+}
+
+// Escapes largos en lexema[i] == '\\': \xHH (un byte), \uHHHH y \u{H…}
+// (un carácter Unicode, en UTF-8), \e (escape, 27), \a \b \f \v.
+// Agrega los bytes a r (si no es 0) y devuelve cuántos bytes del lexema
+// ocupa el escape; 0 si no es uno de estos; -1 si está mal escrito.
+funcion escape_largo(lexema, i, fin, r) {
+    sea s = str_byte(lexema, i + 1)
+    sea simple = 0 - 1
+    si (s == 101) { simple = 27 }
+    si (s == 97) { simple = 7 }
+    si (s == 98) { simple = 8 }
+    si (s == 102) { simple = 12 }
+    si (s == 118) { simple = 11 }
+    si (simple >= 0) {
+        si (r != 0) { str_agregar_byte(r, simple) }
+        retornar 2
+    }
+    si (s == 120) {
+        si (i + 3 >= fin) { retornar 0 - 1 }
+        sea a = hex_cifra(str_byte(lexema, i + 2))
+        sea b = hex_cifra(str_byte(lexema, i + 3))
+        si (a < 0 o b < 0) { retornar 0 - 1 }
+        si (r != 0) { str_agregar_byte(r, a * 16 + b) }
+        retornar 4
+    }
+    si (s != 117) { retornar 0 }
+    sea v = 0
+    sea usados = 0
+    si (i + 2 < fin y str_byte(lexema, i + 2) == 123) {
+        sea j = i + 3
+        sea n = 0
+        mientras (j < fin y str_byte(lexema, j) != 125) {
+            sea d = hex_cifra(str_byte(lexema, j))
+            si (d < 0 o n >= 6) { retornar 0 - 1 }
+            v = v * 16 + d
+            n = n + 1
+            j = j + 1
+        }
+        si (j >= fin o n == 0) { retornar 0 - 1 }
+        usados = j + 1 - i
+    } sino {
+        si (i + 5 >= fin) { retornar 0 - 1 }
+        sea j = 0
+        mientras (j < 4) {
+            sea d = hex_cifra(str_byte(lexema, i + 2 + j))
+            si (d < 0) { retornar 0 - 1 }
+            v = v * 16 + d
+            j = j + 1
+        }
+        usados = 6
+    }
+    si (v > 1114111 o (v >= 55296 y v <= 57343)) { retornar 0 - 1 }
+    si (r != 0) {
+        si (v < 128) { str_agregar_byte(r, v) } sino {
+            si (v < 2048) {
+                str_agregar_byte(r, 192 + v / 64)
+                str_agregar_byte(r, 128 + v % 64)
+            } sino {
+                si (v < 65536) {
+                    str_agregar_byte(r, 224 + v / 4096)
+                    str_agregar_byte(r, 128 + (v / 64) % 64)
+                    str_agregar_byte(r, 128 + v % 64)
+                } sino {
+                    str_agregar_byte(r, 240 + v / 262144)
+                    str_agregar_byte(r, 128 + (v / 4096) % 64)
+                    str_agregar_byte(r, 128 + (v / 64) % 64)
+                    str_agregar_byte(r, 128 + v % 64)
+                }
+            }
+        }
+    }
+    retornar usados
+}
+
+// Un texto del programa solo usa escapes que existen: antes "\q" quedaba
+// como "q" y "\x41" como "x41", sin avisar.
+funcion validar_escapes(c, t) {
+    sea lexema = __cargar64(t + 8)
+    sea fin = str_largo(lexema) - 1
+    sea i = 1
+    mientras (i < fin) {
+        si (str_byte(lexema, i) == 92 y i + 1 < fin) {
+            sea s = str_byte(lexema, i + 1)
+            sea largo = escape_largo(lexema, i, fin, 0)
+            sea bien = largo > 0 o s == 110 o s == 116 o s == 114 o s == 48 o s == 92 o s == 34 o s == 39 o s == 47 o s == 123 o s == 125
+            si (bien == 0) {
+                sea m = str_concatenar("escape desconocido «\\", str_rebanar(lexema, i + 1, i + 2))
+                str_agregar(m, "» en el texto")
+                si (largo < 0) {
+                    m = str_concatenar("escape mal escrito «\\", str_rebanar(lexema, i + 1, i + 2))
+                    str_agregar(m, "»: se escribe \\xHH, \\uHHHH o \\u{H…}")
+                }
+                si (variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
+                    rt_escribir_texto(2, str_concatenar(m, "\n"))
+                } sino {
+                    diagnostico(c, t, m, "para una barra invertida escribe «\\\\»; existen \\n \\t \\r \\0 \\e \\\" \\' \\/ \\xHH \\uHHHH \\u{H…}")
+                }
+            }
+            si (largo > 0) { i = i + largo } sino { i = i + 2 }
+        } sino {
+            i = i + 1
+        }
+    }
+    retornar 0
+}
+
 funcion decodificar_literal(lexema) {
     sea r = str_nuevo(str_largo(lexema))
     sea i = 1
@@ -2086,7 +3009,12 @@ funcion decodificar_literal(lexema) {
                     si (s == 114) {
                         str_agregar_byte(r, 13)
                     } sino {
-                        si (s == 48) { str_agregar_byte(r, 0) } sino { str_agregar_byte(r, s) }
+                        sea usados = escape_largo(lexema, i, fin, r)
+                        si (usados > 0) {
+                            i = i + usados - 2
+                        } sino {
+                            si (s == 48) { str_agregar_byte(r, 0) } sino { str_agregar_byte(r, s) }
+                        }
                     }
                 }
             }
@@ -2229,6 +3157,61 @@ funcion intrinseco(c, nombre) {
         argumentos(c)
         si (__cargar64(c + 312) < 0) { __guardar64(c + 312, nueva_etiqueta(c)) }
         op_direccion(c, 4, __cargar64(c + 312))
+        retornar 1
+    }
+    si (str_igual(nombre, "__trampolin_senal")) {
+        // __trampolin_senal("f"): dirección de una entrada con la convención
+        // de C (manejador de señales o filtro de excepciones de Windows) que
+        // llama a f(primer argumento de C). f no vuelve.
+        requerir(c, "(")
+        sea fs = buscar_funcion(c, decodificar_literal(__cargar64(avanzar(c) + 8)))
+        requerir(c, ")")
+        si (fs == 0) { error_en(c, "__trampolin_senal: función desconocida") }
+        referenciar(c, fs)
+        sea saltar_s = saltar_por_encima(c)
+        sea entrada_s = nueva_etiqueta(c)
+        definir_etiqueta(c, entrada_s)
+        // f(a, b, c) con los tres primeros argumentos de C
+        si (es_arm64(c) o es_riscv(c)) {
+            si (es_arm64(c)) {
+                // x28 (pila del lenguaje) puede estar en uso por el código de
+                // C interrumpido: se cambia por la de emergencia (casilla 58)
+                op_mov(c, 9, 0)
+                op_cargar_global(c, 464)
+                op_mov(c, 4, 0)
+                op_mov(c, 0, 9)
+            }
+            op_mov(c, 10, 1)
+            op_mov(c, 11, 2)
+            empujar(c)
+            op_mov(c, 0, 10)
+            empujar(c)
+            op_mov(c, 0, 11)
+            empujar(c)
+        } sino {
+            si (es_wasm(c) == 0) {
+                si (es_windows(c)) {
+                    // Windows llama a esta entrada como filtro de excepciones:
+                    // si f vuelve (la excepción no es nuestra), se responde 0
+                    // (seguir buscando) con los registros de C intactos.
+                    x64_empujar_reg(c, 3)  x64_empujar_reg(c, 6)  x64_empujar_reg(c, 7)  x64_empujar_reg(c, 5)
+                    x64_empujar_reg(c, 12) x64_empujar_reg(c, 13) x64_empujar_reg(c, 14) x64_empujar_reg(c, 15)
+                    e1(c, 81)  e1(c, 82)  e2(c, 65, 80)             // push rcx; push rdx; push r8
+                    op_llamar(c, __cargar64(fs + 8))
+                    e4(c, 72, 131, 196, 24)                         // add rsp, 24
+                    x64_sacar(c, 15) x64_sacar(c, 14) x64_sacar(c, 13) x64_sacar(c, 12)
+                    x64_sacar(c, 5)  x64_sacar(c, 7)  x64_sacar(c, 6)  x64_sacar(c, 3)
+                    e2(c, 49, 192)                                  // xor eax, eax
+                    e1(c, 195)                                      // ret
+                } sino {
+                    e1(c, 87)  e1(c, 86)  e1(c, 82)                 // push rdi; push rsi; push rdx
+                }
+            }
+        }
+        op_llamar(c, __cargar64(fs + 8))
+        op_saltar(c, entrada_s)
+        definir_etiqueta(c, saltar_s)
+        op_direccion(c, 4, entrada_s)
         retornar 1
     }
     si (str_igual(nombre, "__plataforma")) {
@@ -2391,6 +3374,13 @@ funcion intrinseco(c, nombre) {
     si (str_igual(nombre, "__pila")) {
         argumentos(c)
         op_mov(c, 0, 4)
+        retornar 1
+    }
+    si (str_igual(nombre, "__marco")) {
+        // puntero de marco de la función actual: [marco] = marco de quien
+        // llamó, [marco + 8] = dirección de retorno (todas las arquitecturas)
+        argumentos(c)
+        op_mov(c, 0, 5)
         retornar 1
     }
     si (str_igual(nombre, "__guardar_registros")) {
@@ -2565,16 +3555,21 @@ funcion llamada_winapi(c) {
     retornar 0
 }
 
+funcion funcion_publica(c, f) {
+    si (__cargar64(f + 24) == 1) { retornar runtime_es_publica(__cargar64(f)) }
+    retornar 1
+}
+
 funcion funcion_llamable(c, nombre) {
     sea f = buscar_funcion(c, nombre)
     si (f == 0 y alias_funcion(nombre) != 0) { f = buscar_funcion(c, alias_funcion(nombre)) }
-    si (f == 0) { error_en(c, str_concatenar("función desconocida ", nombre)) }
+    si (f == 0) { error_nombre(c, nombre, str_concatenar("función desconocida ", nombre), sugerir_nombre(c, nombre, 1)) }
     si (dinamico(c) y __cargar64(f + 24) == 0) {
-        error_en(c, str_concatenar("función interna del runtime: ", nombre))
+        error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
     }
     // Un programa solo llama a las funciones públicas del runtime del lenguaje.
     si (ctx_modo(c) == 2 y __cargar64(f + 24) == 1 y runtime_es_publica(__cargar64(f)) == 0) {
-        error_en(c, str_concatenar("función interna del runtime: ", nombre))
+        error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
     }
     retornar f
 }
@@ -2593,6 +3588,13 @@ funcion referenciar(c, f) {
 funcion emitir_llamada(c, f, n) {
     referenciar(c, f)
     // En el lenguaje dinámico los argumentos que faltan valen nulo.
+    si (dinamico(c) y n < __cargar64(f + 16) y ctx_modo(c) == 2 y variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
+        sea inf = str_concatenar("faltan argumentos: ", __cargar64(f))
+        str_agregar(inf, " modo ")
+        str_agregar(inf, str_desde_entero(__cargar64(f + 24)))
+        str_agregar(inf, "\n")
+        rt_escribir_texto(2, inf)
+    }
     si (dinamico(c) y n < __cargar64(f + 16)) {
         mientras (n < __cargar64(f + 16)) {
             cargar_inmediato(c, 0)
@@ -2866,6 +3868,56 @@ funcion llamada(c, nombre) {
         fijar_tipo(c, 0)
         retornar 0
     }
+    // mover(x) (move): entrega el objeto de x y deja x en nulo. Si x era
+    // dueña, ya no lo destruye; lo hará quien lo reciba (otra dueña) o nadie.
+    si (dinamico(c) y buscar_funcion(c, nombre) == 0 y (str_igual(nombre, "mover") o str_igual(nombre, "move")) y ver(c, "(") y tok_tipo_en(c, 1) == 1 y ver_en(c, 2, ")")) {
+        avanzar(c)
+        sea nombre_mov = __cargar64(avanzar(c) + 8)
+        avanzar(c)
+        sea a_mov = variable(c, nombre_mov)
+        sea duena_mov = duena_de(c, a_mov)
+        si (duena_mov != 0) {
+            si (__cargar64(duena_mov + 32) != 0) { error_nombre(c, nombre_mov, str_concatenar(nombre_mov, " ya se movió antes"), 0) }
+        }
+        cargar_var(c, a_mov)
+        empujar(c)
+        cargar_inmediato(c, 0)
+        guardar_var(c, a_mov)
+        op_sacar(c, 0)
+        fijar_tipo(c, tipo_variable(c, nombre_mov))
+        si (duena_mov != 0) {
+            __guardar64(duena_mov + 32, __cargar64(c + 232) + 1)
+            __guardar64(duena_mov + 48, linea_local(c, linea_previa(c)))
+        }
+        retornar 0
+    }
+    // envolver(u8, v) · saturar(u8, v) · cabe(u8, v) (wrap / saturate / fits)
+    si (dinamico(c) y buscar_funcion(c, nombre) == 0 y ver(c, "(") y tok_tipo_en(c, 1) == 1 y ver_en(c, 2, ",")) {
+        sea op_fijo = 0
+        si (str_igual(nombre, "envolver") o str_igual(nombre, "wrap")) { op_fijo = 1 }
+        si (str_igual(nombre, "saturar") o str_igual(nombre, "saturate")) { op_fijo = 2 }
+        si (str_igual(nombre, "cabe") o str_igual(nombre, "fits")) { op_fijo = 3 }
+        sea tipo_op = tipo_por_nombre(lexema_en(__cargar64(c), __cargar64(c + 8) + 1))
+        si (op_fijo != 0) {
+            si (tipo_op < 31 o tipo_op > 38) {
+                avanzar(c)
+                error_en(c, str_concatenar(nombre, ": el primer argumento es un tipo entero de tamaño fijo (i8, i16, i32, i64, u8, u16, u32 o u64)"))
+            }
+            avanzar(c)
+            avanzar(c)
+            avanzar(c)
+            expresion(c)
+            requerir(c, ")")
+            empujar(c)
+            cargar_inmediato(c, tipo_op)
+            empujar(c)
+            si (op_fijo == 1) { llamar_runtime(c, "dyn_envolver", 2) }
+            si (op_fijo == 2) { llamar_runtime(c, "dyn_saturar", 2) }
+            si (op_fijo == 3) { llamar_runtime(c, "dyn_cabe", 2) }
+            si (op_fijo == 3) { fijar_tipo(c, 3) } sino { fijar_tipo(c, tipo_op) }
+            retornar 0
+        }
+    }
     sea f = funcion_llamable(c, nombre)
     si (__cargar64(f + 32)) {
         emitir_llamada(c, f, argumentos_variadicos(c, __cargar64(f + 16) - 1))
@@ -2877,8 +3929,17 @@ funcion llamada(c, nombre) {
         fijar_tipo(c, __cargar64(c + 424))
         retornar 0
     }
+    sea k_clase = 0
+    si (dinamico(c)) { k_clase = buscar_clase(c, nombre) }
+    si (k_clase != 0) {
+        si (__cargar64(k_clase + 104) y __cargar64(f + 8) == __cargar64(k_clase + 32)) {
+            sea m_abs = str_concatenar("no se puede crear un objeto de la clase abstracta ", nombre)
+            error_nombre(c, nombre, m_abs, "crea una de sus subclases")
+        }
+    }
     emitir_llamada(c, f, argumentos(c))
     fijar_tipo(c, 0)
+    si (k_clase != 0) { si (__cargar64(f + 8) == __cargar64(k_clase + 32)) { fijar_tipo(c, 100000 + __cargar64(k_clase + 128)) } }
     retornar 0
 }
 
@@ -3400,8 +4461,18 @@ funcion mapa_literal(c) {
     empujar(c)
     si (ver(c, "}") == 0) {
         sea seguir = 1
+        sea claves = vec_nuevo()
         mientras (seguir) {
             op_duplicar(c)                                 // push qword [rsp]
+            // {"a": 1, "a": 2}: antes la segunda tapaba a la primera sin avisar
+            si (tok_tipo(c) == 3 y str_igual(tok_siguiente_lexema(c), ":")) {
+                sea q = 0
+                mientras (q < vec_largo(claves)) {
+                    si (str_igual(vec_obtener(claves, q), tok_lexema(c))) { error_en(c, str_concatenar("clave repetida en el mapa: ", tok_lexema(c))) }
+                    q = q + 1
+                }
+                vec_agregar(claves, tok_lexema(c))
+            }
             expresion(c)
             empujar(c)
             requerir(c, ":")
@@ -3423,8 +4494,11 @@ funcion linea_previa(c) {
 
 // .campo o .metodo(args) sobre el valor de rax.
 funcion sufijo_punto(c) {
+    sea tipo_objeto = tipo_actual(c)
     requerir(c, ".")
     sea nombre = requerir_ident(c)
+    comprobar_privado(c, nombre, tipo_objeto)
+    fijar_tipo(c, 0)
     empujar(c)
     si (ver(c, "(")) {
         llamada_metodo(c, nombre)
@@ -3687,11 +4761,7 @@ funcion propagar_resultado(c) {
     llamar_runtime(c, "dyn_es_fallo", 1)
     op_saltar_si_cero(c, sigue)
     op_sacar(c, 0)                                                  // pop rax (el fallo)
-    si (__cargar64(c + 240) > 0) {
-        empujar(c)
-        salir_de_intentar(c, __cargar64(c + 240))
-        op_sacar(c, 0)
-    }
+    salir_de_funcion(c, 0)
     epilogo(c)
     definir_etiqueta(c, sigue)
     llamar_runtime(c, "dyn_desenvolver", 1)
@@ -4048,6 +5118,7 @@ funcion primaria_dinamica(c) {
     sea tipo = tok_tipo(c)
     si (tipo == 2) { numero_dinamico(c) retornar 0 }
     si (tipo == 3) {
+        si (ctx_modo(c) == 2) { validar_escapes(c, tok_actual(c)) }
         sea lexema = __cargar64(avanzar(c) + 8)
         si (tiene_interpolacion(c, lexema)) {
             texto_interpolado(c, lexema)
@@ -4147,6 +5218,17 @@ funcion primaria_dinamica(c) {
             retornar 0
         }
         si (a != 0) {
+            global_declarada(c, a, nombre)
+            sea movida = duena_de(c, a)
+            si (movida != 0) {
+                si (__cargar64(movida + 32) != 0) {
+                    sea m_mov = str_concatenar(nombre, " ya no tiene su objeto: se movió con mover(")
+                    str_agregar(m_mov, nombre)
+                    str_agregar(m_mov, ") en la línea ")
+                    str_agregar(m_mov, str_desde_entero(__cargar64(movida + 48)))
+                    error_nombre(c, nombre, m_mov, "asígnale otro objeto antes de usarla")
+                }
+            }
             cargar_var(c, a)
             fijar_tipo(c, tipo_variable(c, nombre))
             si (tipo_actual(c) == 13 y (ver(c, ".") o ver(c, "[") o ver(c, "("))) {
@@ -4164,7 +5246,7 @@ funcion primaria_dinamica(c) {
             fijar_tipo(c, 7)
             retornar 0
         }
-        error_en(c, str_concatenar("variable desconocida ", nombre))
+        error_nombre(c, nombre, str_concatenar("variable desconocida ", nombre), sugerir_nombre(c, nombre, 1))
         retornar 0
     }
     error_en(c, "expresión inválida")
@@ -5113,14 +6195,217 @@ funcion bloque_sin_nivel(c) {
     sea marca_tipos = 0
     si (__cargar64(c + 336) != 0) { marca_tipos = vec_largo(__cargar64(c + 336)) }
     __guardar64(c + 232, __cargar64(c + 232) + 1)
+    sea marca_limpiezas = 0
+    si (__cargar64(c + 752) != 0) { marca_limpiezas = vec_largo(__cargar64(c + 752)) }
     mientras (ver(c, "}") == 0) {
         si (tok_tipo(c) == 5) { error_en(c, "falta '}'") }
         sentencia(c)
     }
+    limpiar_bloque(c, marca_limpiezas)
     requerir(c, "}")
     __guardar64(c + 232, __cargar64(c + 232) - 1)
+    olvidar_movidas(c, __cargar64(c + 232))
     __guardar64(locales, marca)
     si (__cargar64(c + 336) != 0) { __guardar64(__cargar64(c + 336), marca_tipos) }
+    retornar 0
+}
+
+// ── Limpiezas: destruir (RAII) y finalmente ─────────────────────
+// c + 752: limpiezas abiertas en la función actual, de afuera hacia adentro.
+//   [1][acceso de la variable][etiqueta de captura][local del error]
+//      [nivel de bloque donde se movió + 1, o 0][nombre][línea del mover]
+//      una variable dueña: sea x = Clase(…) con destruir (o x: Clase)
+//   [2][token "{" del bloque finalmente]
+// c + 760: cuántas había al empezar el ciclo actual (romper / continuar).
+//
+// destruir() corre una sola vez por objeto (dyn_destruir), en orden inverso,
+// al salir del bloque de la variable: por el final, con retornar, romper o
+// continuar, o si un error lo atraviesa (cada dueña registra un manejador de
+// limpieza: destruye y relanza). finalmente corre en los mismos casos.
+funcion limpiezas(c) {
+    si (__cargar64(c + 752) == 0) { __guardar64(c + 752, vec_nuevo()) }
+    retornar __cargar64(c + 752)
+}
+
+// ¿Un valor de este tipo tiene destructor? (clase con "destruir")
+funcion tipo_con_destructor(c, tipo) {
+    sea k = clase_declarada(c, tipo)
+    si (k == 0) { retornar 0 }
+    retornar metodo_en_cadena(c, k, "destruir") != 0
+}
+
+funcion mismo_acceso(a, b) {
+    si (a == 0 o b == 0) { retornar 0 }
+    retornar __cargar64(a) == __cargar64(b) y __cargar64(a + 8) == __cargar64(b + 8)
+}
+
+// En el nivel superior del programa, una variable global solo se usa
+// después de su "sea": antes valía nulo en silencio. (Dentro de una función
+// no se sabe cuándo se va a llamar.) c + 776: globales ya declaradas.
+funcion global_declarada(c, a, nombre) {
+    si (__cargar64(a) != 3 o __cargar64(c + 456) > 0 o ctx_modo(c) != 2) { retornar 0 }
+    sea v = __cargar64(c + 776)
+    sea i = 0
+    mientras (v != 0 y i < vec_largo(v)) {
+        si (vec_obtener(v, i) == __cargar64(a + 8)) { retornar 0 }
+        i = i + 1
+    }
+    sea m = str_concatenar(nombre, " se usa antes de su declaración (sea ")
+    str_agregar(m, nombre)
+    str_agregar(m, " = … está más abajo)")
+    error_nombre(c, nombre, m, 0)
+    retornar 0
+}
+
+funcion marcar_global_declarada(c, g) {
+    si (__cargar64(c + 776) == 0) { __guardar64(c + 776, vec_nuevo()) }
+    vec_agregar(__cargar64(c + 776), g)
+    retornar 0
+}
+
+// Limpieza de la variable dueña con ese acceso en la función actual, o 0.
+funcion duena_de(c, a) {
+    sea v = __cargar64(c + 752)
+    si (v == 0 o a == 0) { retornar 0 }
+    sea i = vec_largo(v) - 1
+    mientras (i >= 0) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) { si (mismo_acceso(__cargar64(r + 8), a)) { retornar r } }
+        i = i - 1
+    }
+    retornar 0
+}
+
+// La variable recién declarada "nombre" es dueña de su objeto.
+funcion declarar_duena(c, nombre) {
+    sea a = resolver(c, nombre)
+    si (a == 0) { retornar 0 }
+    sea r = mem_reservar(56)
+    __guardar64(r, 1)
+    __guardar64(r + 8, a)
+    __guardar64(r + 16, nueva_etiqueta(c))
+    __guardar64(r + 24, declarar_local(c, str_nuevo(0)))
+    __guardar64(r + 32, 0)
+    __guardar64(r + 40, nombre)
+    __guardar64(r + 48, 0)
+    // manejador de limpieza (marco | 1): si un error atraviesa el bloque
+    op_mov(c, 0, 4)
+    empujar(c)
+    op_mov(c, 0, 5)
+    op_sumar_constante(c, 1)
+    empujar(c)
+    op_direccion(c, 4, __cargar64(r + 16))
+    empujar(c)
+    llamar_runtime(c, "dyn_intentar_entrar", 3)
+    __guardar64(c + 240, __cargar64(c + 240) + 1)
+    vec_agregar(limpiezas(c), r)
+    retornar 0
+}
+
+// dyn_destruir(variable) y variable = nulo (el registro a se pierde).
+funcion emitir_destruir(c, a) {
+    sea fin = nueva_etiqueta(c)
+    cargar_var(c, a)
+    op_saltar_si_cero(c, fin)
+    cargar_var(c, a)
+    empujar(c)
+    cargar_inmediato(c, 0)
+    guardar_var(c, a)
+    llamar_runtime(c, "dyn_destruir", 1)
+    definir_etiqueta(c, fin)
+    retornar 0
+}
+
+// Fin normal de un bloque: cierra las limpiezas abiertas desde "marca".
+funcion limpiar_bloque(c, marca) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    mientras (vec_largo(v) > marca) {
+        sea r = vec_obtener(v, vec_largo(v) - 1)
+        si (__cargar64(r) == 1) {
+            sea fin = nueva_etiqueta(c)
+            llamar_runtime(c, "dyn_intentar_salir", 0)
+            __guardar64(c + 240, __cargar64(c + 240) - 1)
+            emitir_destruir(c, __cargar64(r + 8))
+            op_saltar(c, fin)
+            // un error atravesó el bloque: destruir y seguir con el error
+            definir_etiqueta(c, __cargar64(r + 16))
+            guardar_local(c, __cargar64(r + 24))
+            emitir_destruir(c, __cargar64(r + 8))
+            cargar_local(c, __cargar64(r + 24))
+            empujar(c)
+            llamar_runtime(c, "dyn_relanzar", 1)
+            definir_etiqueta(c, fin)
+        }
+        __guardar64(v, vec_largo(v) - 1)
+    }
+    retornar 0
+}
+
+// Al salir con retornar, romper o continuar: corre las limpiezas desde la
+// más reciente hasta "desde" (sin cerrarlas: el código que sigue en el
+// texto todavía está dentro). excepto: acceso de la variable que se retorna
+// (sale con su objeto, no se destruye). abiertos: manejadores que siguen
+// abiertos al ejecutar (0 con retornar; los del ciclo con romper/continuar).
+// El registro a no se conserva.
+funcion emitir_limpiezas(c, desde, excepto, abiertos) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    sea i = vec_largo(v) - 1
+    mientras (i >= desde) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) {
+            si (mismo_acceso(__cargar64(r + 8), excepto) == 0) { emitir_destruir(c, __cargar64(r + 8)) }
+        } sino {
+            // el bloque finalmente, compilado aquí: dentro de él solo valen
+            // las limpiezas de más afuera
+            sea cursor = __cargar64(c + 8)
+            sea largo = vec_largo(v)
+            sea intentos = __cargar64(c + 240)
+            sea intentos_ciclo = __cargar64(c + 248)
+            sea marca_ciclo = __cargar64(c + 760)
+            __guardar64(v, i)
+            __guardar64(c + 240, abiertos)
+            si (__cargar64(c + 248) > abiertos) { __guardar64(c + 248, abiertos) }
+            si (marca_ciclo > i) { __guardar64(c + 760, i) }
+            __guardar64(c + 8, __cargar64(r + 8))
+            bloque(c)
+            __guardar64(c + 8, cursor)
+            __guardar64(v, largo)
+            __guardar64(c + 240, intentos)
+            __guardar64(c + 248, intentos_ciclo)
+            __guardar64(c + 760, marca_ciclo)
+        }
+        i = i - 1
+    }
+    retornar 0
+}
+
+// retornar: cierra los manejadores abiertos y corre todas las limpiezas de
+// la función, con el valor a devolver guardado en la pila.
+funcion salir_de_funcion(c, excepto) {
+    sea hay = 0
+    si (__cargar64(c + 752) != 0) { hay = vec_largo(__cargar64(c + 752)) > 0 }
+    si (__cargar64(c + 240) > 0 o hay) {
+        empujar(c)
+        salir_de_intentar(c, __cargar64(c + 240))
+        si (hay) { emitir_limpiezas(c, 0, excepto, 0) }
+        op_sacar(c, 0)
+    }
+    retornar 0
+}
+
+// Al dejar un bloque, lo que se movió dentro de él ya no se sabe si se
+// movió (pudo ser en una rama): se deja de avisar al compilar.
+funcion olvidar_movidas(c, nivel) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) { si (__cargar64(r + 32) > nivel) { __guardar64(r + 32, 0) } }
+        i = i + 1
+    }
     retornar 0
 }
 
@@ -5129,6 +6414,7 @@ funcion saltar_a(c, campo, palabra) {
     sea etiqueta = __cargar64(c + campo)
     si (etiqueta < 0) { error_en(c, str_concatenar(palabra, " fuera de un ciclo")) }
     salir_de_intentar(c, __cargar64(c + 240) - __cargar64(c + 248))
+    emitir_limpiezas(c, __cargar64(c + 760), 0, __cargar64(c + 248))
     op_saltar(c, etiqueta)
     tomar(c, ";")
     retornar 0
@@ -5154,9 +6440,30 @@ funcion bloque_intentar(c) {
     sea valor = declarar_local(c, str_nuevo(0))
     cargar_inmediato(c, 0)
     guardar_local(c, pendiente)
+    // Lo que viene después del cuerpo: ¿capturar? ¿finalmente? (el bloque
+    // finalmente también corre al salir con retornar, romper o continuar:
+    // queda anotado como limpieza mientras duran el cuerpo y el capturar)
+    sea tokens = __cargar64(c)
+    sea j = cierre_de(tokens, __cargar64(c + 8)) + 1
+    sea con_captura = es_ident_lexema(vec_obtener(tokens, j), "capturar")
+    si (con_captura) {
+        j = j + 1
+        mientras (j < vec_largo(tokens) y es_simbolo(vec_obtener(tokens, j), "{") == 0 y __cargar64(vec_obtener(tokens, j)) != 5) { j = j + 1 }
+        j = cierre_de(tokens, j) + 1
+    }
+    sea limpieza = 0
+    si (j + 1 < vec_largo(tokens) y es_ident_lexema(vec_obtener(tokens, j), "finalmente") y es_simbolo(vec_obtener(tokens, j + 1), "{")) {
+        limpieza = mem_reservar(16)
+        __guardar64(limpieza, 2)
+        __guardar64(limpieza + 8, j + 1)
+        vec_agregar(limpiezas(c), limpieza)
+    }
     op_mov(c, 0, 4)                                            // a ← pila
     empujar(c)
     op_mov(c, 0, 5)                                            // a ← marco
+    // sin capturar es solo limpieza (marco | 1): un error que nadie va a
+    // capturar se informa donde ocurrió, antes de correr el finalmente
+    si (con_captura == 0) { op_sumar_constante(c, 1) }
     empujar(c)
     op_direccion(c, 4, captura)
     empujar(c)
@@ -5174,7 +6481,31 @@ funcion bloque_intentar(c) {
         sea locales = __cargar64(c + 56)
         sea marca = vec_largo(locales)
         declarar_usuario(c, nombre)
-        bloque(c)
+        si (limpieza != 0) {
+            // un error dentro del capturar: correr el finalmente y seguir con él
+            sea captura2 = nueva_etiqueta(c)
+            sea bien2 = nueva_etiqueta(c)
+            op_mov(c, 0, 4)
+            empujar(c)
+            op_mov(c, 0, 5)
+            op_sumar_constante(c, 1)
+            empujar(c)
+            op_direccion(c, 4, captura2)
+            empujar(c)
+            llamar_runtime(c, "dyn_intentar_entrar", 3)
+            __guardar64(c + 240, __cargar64(c + 240) + 1)
+            bloque(c)
+            __guardar64(c + 240, __cargar64(c + 240) - 1)
+            llamar_runtime(c, "dyn_intentar_salir", 0)
+            op_saltar(c, bien2)
+            definir_etiqueta(c, captura2)
+            guardar_local(c, valor)
+            cargar_inmediato(c, 1)
+            guardar_local(c, pendiente)
+            definir_etiqueta(c, bien2)
+        } sino {
+            bloque(c)
+        }
         __guardar64(locales, marca)
     } sino {
         guardar_local(c, valor)
@@ -5182,6 +6513,10 @@ funcion bloque_intentar(c) {
         guardar_local(c, pendiente)
     }
     definir_etiqueta(c, despues)
+    si (limpieza != 0) {
+        sea v = limpiezas(c)
+        __guardar64(v, vec_largo(v) - 1)
+    }
     si (tomar(c, "finalmente")) { bloque(c) }
     // Sin capturar: el error sigue su camino después de finalmente.
     sea fin = nueva_etiqueta(c)
@@ -5189,7 +6524,7 @@ funcion bloque_intentar(c) {
     op_saltar_si_cero(c, fin)
     cargar_local(c, valor)
     empujar(c)
-    llamar_runtime(c, "dyn_lanzar", 1)
+    llamar_runtime(c, "dyn_relanzar", 1)
     definir_etiqueta(c, fin)
     retornar 0
 }
@@ -5199,13 +6534,17 @@ funcion cuerpo_ciclo(c, fin, continuar) {
     sea romper_previo = __cargar64(c + 128)
     sea continuar_previo = __cargar64(c + 136)
     sea intentar_previo = __cargar64(c + 248)
+    sea limpiezas_previo = __cargar64(c + 760)
     __guardar64(c + 128, fin)
     __guardar64(c + 136, continuar)
     __guardar64(c + 248, __cargar64(c + 240))
+    __guardar64(c + 760, 0)
+    si (__cargar64(c + 752) != 0) { __guardar64(c + 760, vec_largo(__cargar64(c + 752))) }
     bloque(c)
     __guardar64(c + 128, romper_previo)
     __guardar64(c + 136, continuar_previo)
     __guardar64(c + 248, intentar_previo)
+    __guardar64(c + 760, limpiezas_previo)
     retornar 0
 }
 
@@ -5332,7 +6671,20 @@ funcion asignacion_indice(c) {
     cargar_var(c, variable(c, nombre))
     sea seguir = 1
     sea campo = 0
+    sea tipo_objeto = tipo_variable(c, nombre)
+    sea tipo_ultimo = 0
+    sea es_esto = str_igual(nombre, "esto") y __cargar64(c + 168) != 0
+    sea esto_ultimo = 0
     mientras (seguir) {
+        si (ver(c, ".") y tok_tipo_en(c, 1) == 1) {
+            avanzar(c)
+            comprobar_privado(c, __cargar64(avanzar(c) + 8), tipo_objeto)
+            __guardar64(c + 8, __cargar64(c + 8) - 2)
+        }
+        tipo_ultimo = tipo_objeto
+        esto_ultimo = es_esto
+        tipo_objeto = 0
+        es_esto = 0
         empujar(c)
         si (tomar(c, "[")) {
             expresion(c)
@@ -5351,7 +6703,9 @@ funcion asignacion_indice(c) {
         }
     }
     si (tomar(c, "=")) {
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
+        ajustar_campo(c, campo, tipo_ultimo, esto_ultimo, pos_valor)
     } sino {
         sea lex = __cargar64(avanzar(c) + 8)
         requerir(c, "=")
@@ -5361,6 +6715,8 @@ funcion asignacion_indice(c) {
         empujar(c)
         expresion(c)
         aplicar_operador(c, lex)
+        fijar_tipo(c, 0)
+        ajustar_campo(c, campo, tipo_ultimo, esto_ultimo, 0 - 1)
     }
     empujar(c)
     si (campo != 0 y dinamico(c) y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
@@ -5510,6 +6866,7 @@ funcion instrumentar_linea(c) {
 funcion sentencia(c) {
     si (mem_global(55) != 0) { instrumentar_linea(c) }
     si (dbg_activo(c)) { dbg_linea(c) }
+    si (__cargar64(c + 720) != 0) { tr_linea(c) }
     si (tomar(c, ";")) { retornar 0 }
     si (tomar(c, "__dialecto")) {
         __guardar64(c + 104, numero_literal(__cargar64(avanzar(c) + 8)))
@@ -5534,28 +6891,41 @@ funcion sentencia(c) {
         si (es_global == 0 y dinamico(c) y __cargar64(__cargar64(c + 216) + 8) y ver(c, "funcion") y str_igual(tok_siguiente_lexema(c), "(")) {
             cargar_inmediato(c, 0)
             declarar_usuario(c, nombre)
+            dbg_nombre(c, nombre)
             expresion(c)
             guardar_var(c, variable(c, nombre))
             tomar(c, ";")
             retornar 0
         }
+        si (ver(c, "funcion") y str_igual(tok_siguiente_lexema(c), "(")) { dbg_nombre(c, nombre) }
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
         sea tipo_var = anotado
+        sea tipo_valor = tipo_actual(c)
         si (dinamico(c)) {
             sea que = str_concatenar("la variable ", nombre)
             exigir_tipo(c, anotado, tipo_actual(c), que)
+            ajustar_fijo(c, anotado, pos_valor)
             // Sin anotación: el tipo del valor, si nunca se vuelve a asignar.
             si (anotado == 0 y tipo_actual(c) != 6 y reasignada(c, nombre, posicion_nombre, es_global) == 0) { tipo_var = tipo_actual(c) }
             // Entero probado que solo recibe enteros: sigue siendo entero probado.
             si ((anotado == 0 o anotado == 11) y tipo_actual(c) == 1 y reasignaciones_enteras(c, nombre, posicion_nombre, es_global)) { tipo_var = 1 }
         }
+        // dueña de un objeto con destruir: su tipo no cambia aunque se reasigne
+        sea es_duena = 0
+        si (dinamico(c)) {
+            si (anotado == 0 y tipo_con_destructor(c, tipo_valor)) { tipo_var = tipo_valor }
+            es_duena = tipo_con_destructor(c, tipo_var)
+        }
         si (dinamico(c) y g >= 0 y __cargar64(c + 232) == 0 y __cargar64(__cargar64(c + 216) + 48) == 1) {
             guardar_var(c, acceso(3, g))
+            marcar_global_declarada(c, g)
             anotar_tipo_variable(c, nombre, tipo_var)
         } sino {
             __guardar64(c + 368, tipo_var)
             si (dinamico(c)) { declarar_usuario(c, nombre) } sino { guardar_local(c, declarar_local(c, nombre)) }
         }
+        si (es_duena) { declarar_duena(c, nombre) }
         tomar(c, ";")
         retornar 0
     }
@@ -5696,17 +7066,49 @@ funcion sentencia(c) {
         // En el nivel superior no hay función de la que salir: antes salía
         // del programa con un código de salida basura.
         si (__cargar64(c + 456) <= 0) { error_en(c, "retornar fuera de una función") }
+        sea pos_retorno = __cargar64(c + 8)
         si (ver(c, "}") o ver(c, ";")) {
             cargar_inmediato(c, 0)
             fijar_tipo(c, 6)
-        } sino { expresion(c) }
-        si (__cargar64(c + 360) != 6) { exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno") }
-        tomar(c, ";")
-        si (__cargar64(c + 240) > 0) {
-            empujar(c)
-            salir_de_intentar(c, __cargar64(c + 240))
-            op_sacar(c, 0)
+        } sino {
+            sea pos_valor = __cargar64(c + 8)
+            expresion(c)
+            si (es_fijo(__cargar64(c + 360))) {
+                exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno")
+                ajustar_fijo(c, __cargar64(c + 360), pos_valor)
+            }
+            // lo que se retorna es del tipo declarado (si no se sabe ya al compilar)
+            sea tr_dec = __cargar64(c + 360)
+            si (tipo_exigible(tr_dec) y tipo_actual(c) != tr_dec y (tr_dec != 9 o es_numerico(tipo_actual(c)) == 0)) {
+                exigir_tipo(c, tr_dec, tipo_actual(c), "el valor de retorno")
+                sea tipo_ret = tipo_actual(c)
+                exigir_valor(c, tr_dec, "el valor de retorno")
+                fijar_tipo(c, tipo_ret)
+            }
+            si (tr_dec == 11 y es_entero(tipo_actual(c)) == 0) {
+                exigir_tipo(c, tr_dec, tipo_actual(c), "el valor de retorno")
+                sea listo_ret = nueva_etiqueta(c)
+                op_mov(c, 2, 0)
+                op_y_uno(c)
+                op_saltar_si_no_cero(c, listo_ret)
+                op_mov(c, 0, 2)
+                empujar(c)
+                op_direccion(c, 1, literal_caja(c, "\"el valor de retorno\""))
+                empujar(c)
+                llamar_runtime(c, "dyn_parametro_entero", 2)
+                op_mov(c, 2, 0)
+                definir_etiqueta(c, listo_ret)
+                op_mov(c, 0, 2)
+            }
         }
+        si (__cargar64(c + 360) != 6) { exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno") }
+        // retornar x con x dueña: el objeto sale de la función, no se destruye
+        sea sale = 0
+        si (__cargar64(c + 8) - pos_retorno == 1 y __cargar64(vec_obtener(__cargar64(c), pos_retorno)) == 1) {
+            sale = resolver(c, lexema_en(__cargar64(c), pos_retorno))
+        }
+        tomar(c, ";")
+        salir_de_funcion(c, sale)
         epilogo(c)
         retornar 0
     }
@@ -5745,8 +7147,19 @@ funcion sentencia(c) {
     si (tok_tipo(c) == 1 y str_igual(tok_siguiente_lexema(c), "=")) {
         sea nombre = __cargar64(avanzar(c) + 8)
         avanzar(c)
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
+        si (resolver(c, nombre) != 0) { global_declarada(c, resolver(c, nombre), nombre) }
         exigir_tipo(c, tipo_variable(c, nombre), tipo_actual(c), str_concatenar("la variable ", nombre))
+        ajustar_fijo(c, tipo_variable(c, nombre), pos_valor)
+        sea duena = duena_de(c, resolver(c, nombre))
+        si (duena != 0) {
+            // el objeto que tenía se destruye antes de recibir el nuevo
+            empujar(c)
+            emitir_destruir(c, __cargar64(duena + 8))
+            op_sacar(c, 0)
+            __guardar64(duena + 32, 0)
+        }
         guardar_var(c, variable(c, nombre))
         tomar(c, ";")
         retornar 0
@@ -5770,6 +7183,10 @@ funcion sentencia(c) {
         __guardar64(c + 392, 0)
         tipo_binario(c, lex, tipo_variable(c, nombre), tr)
         exigir_tipo(c, tipo_variable(c, nombre), tipo_actual(c), str_concatenar("la variable ", nombre))
+        si (es_fijo(tipo_variable(c, nombre))) {
+            fijar_tipo(c, 0)
+            ajustar_fijo(c, tipo_variable(c, nombre), 0 - 1)
+        }
         guardar_var(c, d)
         tomar(c, ";")
         retornar 0
@@ -5818,7 +7235,11 @@ funcion contiene_cierre(c) {
 // etiqueta, emite el prólogo y declara los parámetros. Devuelve el estado.
 funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
     __guardar64(c + 456, __cargar64(c + 456) + 1)
-    sea estado = mem_reservar(96)
+    sea estado = mem_reservar(112)
+    __guardar64(estado + 96, __cargar64(c + 752))               // limpiezas de la función de afuera
+    __guardar64(estado + 104, __cargar64(c + 760))
+    __guardar64(c + 752, 0)
+    __guardar64(c + 760, 0)
     sea tipos_param = __cargar64(c + 344)
     __guardar64(c + 344, vec_nuevo())
     si (__cargar64(c + 336) != 0) { __guardar64(estado + 80, vec_largo(__cargar64(c + 336))) } sino { __guardar64(estado + 80, 0) }
@@ -5850,6 +7271,7 @@ funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
     __guardar64(c + 248, 0)
     definir_etiqueta(c, etiqueta)
     si (dbg_activo(c)) { dbg_abrir(c) }
+    si (__cargar64(c + 720) != 0) { tr_abrir(c) }
     __guardar64(estado + 24, prologo(c))
     comprobar_pila(c)
     sea n = vec_largo(nombres)
@@ -5865,7 +7287,7 @@ funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
         si (i >= ocultos y i - ocultos < vec_largo(tipos_param)) {
             __guardar64(c + 368, vec_obtener(tipos_param, i - ocultos))
             sea t = vec_obtener(tipos_param, i - ocultos)
-            si (dinamico(c) y t == 11) {
+            si (dinamico(c) y (t == 11 o es_fijo(t) o tipo_exigible(t))) {
                 sea e = mem_reservar(16)
                 __guardar64(e, vec_obtener(nombres, i))
                 __guardar64(e + 8, t)
@@ -5903,6 +7325,7 @@ funcion cerrar_funcion(c, estado) {
     epilogo(c)
     cerrar_marco(c, __cargar64(estado + 24))
     si (dbg_activo(c)) { dbg_cerrar(c) }
+    si (__cargar64(c + 720) != 0) { tr_cerrar(c) }
     __guardar64(__cargar64(c + 56), __cargar64(estado))
     __guardar64(c + 64, __cargar64(estado + 8))
     __guardar64(c + 88, __cargar64(estado + 16))
@@ -5914,6 +7337,8 @@ funcion cerrar_funcion(c, estado) {
     __guardar64(c + 248, __cargar64(estado + 72))
     si (__cargar64(c + 336) != 0) { __guardar64(__cargar64(c + 336), __cargar64(estado + 80)) }
     __guardar64(c + 360, __cargar64(estado + 88))
+    __guardar64(c + 752, __cargar64(estado + 96))
+    __guardar64(c + 760, __cargar64(estado + 104))
     mem_liberar(estado)
     retornar 0
 }
@@ -5969,6 +7394,15 @@ funcion aplicar_comprobaciones(c) {
         sea a = variable(c, nombre)
         sea lit = str_concatenar("\"", nombre)
         str_agregar(lit, "\"")
+        si (es_fijo(__cargar64(e + 8))) {
+            // tipo fijo: el argumento tiene que caber
+            cargar_var(c, a)
+            fijar_tipo(c, 0)
+            ajustar_fijo(c, __cargar64(e + 8), 0 - 1)
+            guardar_var(c, a)
+            i = i + 1
+            continuar
+        }
         si (__cargar64(e + 8) == 11) {
             sea listo = nueva_etiqueta(c)
             cargar_var(c, a)
@@ -5982,14 +7416,98 @@ funcion aplicar_comprobaciones(c) {
             definir_etiqueta(c, listo)
             si (reasignaciones_enteras(c, nombre, desde, 0)) { anotar_tipo_variable(c, nombre, 1) }
         } sino {
+            // texto, booleano, lista, mapa, funcion, numero o una clase
             cargar_var(c, a)
-            empujar(c)
-            op_direccion(c, 1, literal_caja(c, lit))
-            empujar(c)
-            llamar_runtime(c, "dyn_parametro_numero", 2)
+            exigir_valor(c, __cargar64(e + 8), str_concatenar("el parámetro ", nombre))
         }
         i = i + 1
     }
+    retornar 0
+}
+
+// Tipos de una anotación que se comprueban al ejecutar (además de entero y
+// los de tamaño fijo): 2 texto · 3 booleano · 4 lista · 5 mapa · 7 funcion ·
+// 9 numero · una clase. nulo vale para todos (para "puede faltar" está ?T).
+funcion tipo_exigible(t) { retornar t == 2 o t == 3 o t == 4 o t == 5 o t == 7 o t == 9 o t >= 100000 }
+
+// El valor del registro a tiene que ser del tipo anotado: en línea si lo es
+// (el caso normal); si no, dyn_exigir_tipo da el error (o deja pasar nulo).
+// El registro a conserva el valor.
+funcion exigir_valor(c, tipo, que) {
+    si (dinamico(c) == 0 o tipo_exigible(tipo) == 0) { retornar 0 }
+    sea bien = nueva_etiqueta(c)
+    sea lento = nueva_etiqueta(c)
+    op_mov(c, 2, 0)
+    si (es_wasm(c) == 0) {
+        si (tipo == 9) {
+            op_y_uno(c)
+            op_saltar_si_no_cero(c, bien)                      // entero chico
+        }
+        si (tipo == 3) {
+            op_constante_rcx(c, 2)
+            op_comparar(c, 148)
+            op_saltar_si_no_cero(c, bien)
+            op_mov(c, 0, 2)
+            op_constante_rcx(c, 4)
+            op_comparar(c, 148)
+            op_saltar_si_no_cero(c, bien)
+        }
+        si (tipo == 2 o tipo == 4 o tipo == 5 o tipo == 7) {
+            op_y_uno(c)
+            op_saltar_si_no_cero(c, lento)                     // entero
+            op_mov(c, 0, 2)
+            op_constante_rcx(c, 8)
+            op_saltar_si_menor_sin_signo(c, lento)             // nulo o booleano
+            op_cargar(c, 0, 2, 0)
+            sea codigo = 1
+            si (tipo == 4) { codigo = 2 }
+            si (tipo == 5) { codigo = 3 }
+            si (tipo == 7) { codigo = 7 }
+            op_constante_rcx(c, codigo)
+            op_comparar(c, 148)
+            op_saltar_si_no_cero(c, bien)
+        }
+    }
+    definir_etiqueta(c, lento)
+    op_mov(c, 0, 2)
+    empujar(c)
+    si (tipo >= 100000) {
+        cargar_texto_crudo(c, __cargar64(clase_declarada(c, tipo)))
+        empujar(c)
+        cargar_texto_crudo(c, que)
+        empujar(c)
+        llamar_runtime(c, "dyn_exigir_clase", 3)
+    } sino {
+        cargar_inmediato(c, tipo)
+        empujar(c)
+        cargar_texto_crudo(c, que)
+        empujar(c)
+        llamar_runtime(c, "dyn_exigir_tipo", 3)
+    }
+    op_mov(c, 2, 0)
+    definir_etiqueta(c, bien)
+    op_mov(c, 0, 2)
+    retornar 0
+}
+
+// Una función que declara qué retorna tiene que tener al menos un retornar
+// (o lanzar): antes devolvía nulo sin avisar.
+funcion exigir_retorno(c, nombre) {
+    sea t = __cargar64(c + 360)
+    si (dinamico(c) == 0 o ctx_modo(c) != 2 o t == 0 o t == 6 o t == 13 o ver(c, "{") == 0) { retornar 0 }
+    sea tokens = __cargar64(c)
+    sea j = __cargar64(c + 8)
+    sea fin = cierre_de(tokens, j)
+    mientras (j < fin) {
+        sea tk = vec_obtener(tokens, j)
+        si (__cargar64(tk) == 1 y (str_igual(__cargar64(tk + 8), "retornar") o str_igual(__cargar64(tk + 8), "lanzar"))) { retornar 0 }
+        j = j + 1
+    }
+    sea m = str_concatenar("la función ", nombre)
+    str_agregar(m, " declara que retorna ")
+    str_agregar(m, nombre_de_tipo(t))
+    str_agregar(m, " pero no tiene ningún retornar")
+    error_en(c, m)
     retornar 0
 }
 
@@ -6094,6 +7612,7 @@ funcion definicion_funcion_cuerpo(c, f) {
     vec_liberar(nombres)
     aplicar_defectos(c)
     aplicar_comprobaciones(c)
+    exigir_retorno(c, __cargar64(f))
     bloque(c)
     cerrar_funcion(c, estado)
     definir_etiqueta(c, saltar)
@@ -6155,7 +7674,8 @@ funcion dato_etiqueta(c, etiqueta) {
 }
 
 // Registro de clase en datos (lo lee runtime/dyn.cfv):
-// [nombre][padre o 0][n métodos]([nombre][código][aridad])*
+// [nombre][padre o 0][n métodos]([nombre][código][aridad])*[n privados][nombre]*
+// [n campos de tipo fijo]([nombre][tipo])*
 funcion emitir_registro_clase(c, k) {
     sea nombre = literal(c, comillas(__cargar64(k)))
     sea padre = 0 - 1
@@ -6165,6 +7685,18 @@ funcion emitir_registro_clase(c, k) {
     sea i = 0
     mientras (i < vec_largo(metodos)) {
         vec_agregar(nombres, literal(c, comillas(__cargar64(vec_obtener(metodos, i)))))
+        i = i + 1
+    }
+    sea tipados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(k + 136))) {
+        vec_agregar(tipados, literal(c, comillas(vec_obtener(__cargar64(k + 136), i))))
+        i = i + 1
+    }
+    sea privados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(k + 120))) {
+        vec_agregar(privados, literal(c, comillas(vec_obtener(__cargar64(k + 120), i))))
         i = i + 1
     }
     sea datos = ctx_datos(c)
@@ -6181,6 +7713,23 @@ funcion emitir_registro_clase(c, k) {
         bytes_le(datos, __cargar64(m + 16), 8)
         i = i + 1
     }
+    // miembros privados (dyn_privado)
+    bytes_le(datos, vec_largo(privados), 8)
+    i = 0
+    mientras (i < vec_largo(privados)) {
+        dato_puntero(c, vec_obtener(privados, i))
+        i = i + 1
+    }
+    vec_liberar(privados)
+    // campos con tipo fijo (dyn_ajustar_campo)
+    bytes_le(datos, vec_largo(tipados), 8)
+    i = 0
+    mientras (i < vec_largo(tipados)) {
+        dato_puntero(c, vec_obtener(tipados, i))
+        bytes_le(datos, vec_obtener(__cargar64(k + 144), i), 8)
+        i = i + 1
+    }
+    vec_liberar(tipados)
     vec_liberar(nombres)
     retornar 0
 }
@@ -6190,12 +7739,21 @@ funcion inicializador_campo(c, k, nombre, con_valor) {
     si (con_valor) { __guardar64(k + 72, 1) }
     sea etiqueta = nueva_etiqueta(c)
     vec_agregar(__cargar64(k + 56), etiqueta)
+    dbg_nombre(c, __cargar64(k))
     sea estado = abrir_funcion(c, etiqueta, un_nombre("esto"))
     cargar_var(c, variable(c, "esto"))
     empujar(c)
     cargar_caja(c, nombre)
     empujar(c)
-    si (con_valor) { expresion(c) } sino { cargar_inmediato(c, 0) }
+    si (con_valor) {
+        sea pos_valor = __cargar64(c + 8)
+        expresion(c)
+        ajustar_fijo(c, tipo_campo_fijo(c, k, nombre), pos_valor)
+    } sino {
+        cargar_inmediato(c, 0)
+        // un campo de tipo fijo sin valor inicial empieza en 0
+        si (es_fijo(tipo_campo_fijo(c, k, nombre))) { cargar_inmediato(c, 1) }
+    }
     empujar(c)
     fijar_indice_rapido(c)
     cerrar_funcion(c, estado)
@@ -6244,7 +7802,9 @@ funcion definicion_clase(c) {
             tomar(c, ";")
         } sino {
             si (tomar(c, "funcion") o tomar(c, "metodo")) {
-                requerir_ident(c)
+                sea nombre_metodo = str_concatenar(nombre, ".")
+                str_agregar(nombre_metodo, requerir_ident(c))
+                dbg_nombre(c, nombre_metodo)
                 sea m = vec_obtener(__cargar64(k + 16), __cargar64(k + 64))
                 __guardar64(k + 64, __cargar64(k + 64) + 1)
                 sea nombres = parametros(c, un_nombre("esto"))
@@ -6252,6 +7812,7 @@ funcion definicion_clase(c) {
                 vec_liberar(nombres)
                 aplicar_defectos(c)
                 aplicar_comprobaciones(c)
+                exigir_retorno(c, nombre_metodo)
                 bloque(c)
                 cerrar_funcion(c, estado)
             } sino {
@@ -6270,6 +7831,7 @@ funcion definicion_clase(c) {
     }
     requerir(c, "}")
     // Inicialización de campos: primero los del padre.
+    dbg_nombre(c, nombre)
     sea estado = abrir_funcion(c, __cargar64(k + 40), un_nombre("esto"))
     sea esto = __cargar64(variable(c, "esto") + 8)
     si (__cargar64(k + 8) != 0) {
@@ -6297,6 +7859,7 @@ funcion definicion_clase(c) {
         vec_agregar(ocultos, str_nuevo(0))
         i = i + 1
     }
+    dbg_nombre(c, nombre)
     estado = abrir_funcion(c, __cargar64(k + 32), ocultos)
     sea objeto = declarar_local(c, str_nuevo(0))
     // Estructura por posición: dyn_estructura_n arma el objeto compacto con
@@ -6361,6 +7924,8 @@ funcion definicion_clase(c) {
                 cargar_caja(c, vec_obtener(campos, i))
                 empujar(c)
                 cargar_local(c, 16 + (n - 1 - i) * 8)
+                fijar_tipo(c, 0)
+                ajustar_fijo(c, tipo_campo_fijo(c, k, vec_obtener(campos, i)), 0 - 1)
                 empujar(c)
                 fijar_indice_rapido(c)
                 i = i + 1
@@ -6386,6 +7951,7 @@ funcion definicion_clase(c) {
 
 // Tabla de todas las clases: [n][registro]*  (al final de los datos).
 funcion emitir_tabla_clases(c) {
+    sea traza = tr_emitir(c)
     sea datos = ctx_datos(c)
     mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
     __guardar64(c + 192, str_largo(datos))
@@ -6398,6 +7964,8 @@ funcion emitir_tabla_clases(c) {
     }
     // Después de la tabla: cuántas variables globales hay (raíces del GC).
     bytes_le(datos, vec_largo(__cargar64(c + 224)), 8)
+    // y la tabla de la traza (o 0)
+    si (traza >= 0) { dato_puntero(c, traza) } sino { bytes_le(datos, 0, 8) }
     retornar 0
 }
 
@@ -6507,6 +8075,7 @@ funcion compilar(c) {
     // punto de entrada; las envolturas C llaman al programa principal.
     sea biblioteca = mem_global(40)
     si (biblioteca == 0) { op_inicio(c, principal) }
+    __guardar64(c + 784, posicion_codigo(c))                   // fin del código de entrada (empaquetar_pe)
     definir_etiqueta(c, principal)
     sea marco = prologo(c)
     si (__cargar64(c + 200) y buscar_funcion(c, "dyn_fijar_ingles") != 0) {
@@ -6517,6 +8086,14 @@ funcion compilar(c) {
     si ((biblioteca == 0 o es_biblioteca_compartida(c)) y buscar_funcion(c, "dyn_gc_iniciar") != 0) {
         llamar_runtime(c, "dyn_gc_iniciar", 0)
     }
+    si (__cargar64(c + 720) != 0 y buscar_funcion(c, "dyn_traza_iniciar") != 0) {
+        llamar_runtime(c, "dyn_traza_iniciar", 0)
+    }
+    // Fallos de memoria (SIGSEGV…) con mensaje y pila: solo en programas (una
+    // biblioteca no toca las señales de quien la carga).
+    si (biblioteca == 0 y es_wasm(c) == 0 y __cargar64(c + 720) != 0 y buscar_funcion(c, "dyn_senales_iniciar") != 0) {
+        llamar_runtime(c, "dyn_senales_iniciar", 0)
+    }
     preparar_cobertura(c)
     mientras (tok_tipo(c) != 5) {
         si (ver(c, "funcion") y tok_tipo_en(c, 1) == 1) {
@@ -6526,6 +8103,8 @@ funcion compilar(c) {
             sentencia(c)
         }
     }
+    // las dueñas del nivel superior se destruyen al terminar el programa
+    limpiar_bloque(c, 0)
     si (mem_global(55) != 0 y buscar_funcion(c, "cobertura_volcar") != 0) { llamar_runtime(c, "cobertura_volcar", 0) }
     cargar_inmediato(c, 0)
     epilogo(c)
@@ -7027,6 +8606,32 @@ funcion empaquetar_pe(c) {
         d = d + 1
     }
     sea fin_iat = rva_datos + str_largo(datos)
+    // Tabla de excepciones (x64): sin ella Windows no puede recorrer la pila
+    // a través del código generado y un fallo dentro de una función de C
+    // mata el proceso sin llamar al filtro (sys_senales_instalar). Dos
+    // entradas: el código de entrada (sin marco) y todo lo demás, con el
+    // marco de toda función (push rbp; mov rbp, rsp).
+    sea rva_pdata = 0
+    sea tam_pdata = 0
+    si (es_arm64(c) == 0) {
+        mientras (str_largo(datos) % 4 != 0) { str_agregar_byte(datos, 0) }
+        sea rva_marco = rva_datos + str_largo(datos)
+        bytes_le(datos, 5764610821653135361, 8)                // UNWIND_INFO: SET_FPREG rbp, PUSH_NONVOL rbp
+        sea rva_hoja = rva_datos + str_largo(datos)
+        bytes_le(datos, 1, 4)                                  // UNWIND_INFO sin códigos
+        rva_pdata = rva_datos + str_largo(datos)
+        sea fin_entrada = __cargar64(c + 784)
+        si (fin_entrada > 0) {
+            bytes_le(datos, rva_seccion, 4)
+            bytes_le(datos, rva_seccion + fin_entrada, 4)
+            bytes_le(datos, rva_hoja, 4)
+            tam_pdata = 12
+        }
+        bytes_le(datos, rva_seccion + fin_entrada, 4)
+        bytes_le(datos, rva_seccion + str_largo(codigo), 4)
+        bytes_le(datos, rva_marco, 4)
+        tam_pdata = tam_pdata + 12
+    }
     sea descriptores = rva_datos + str_largo(datos)
     d = 0
     mientras (d < vec_largo(dlls)) {
@@ -7198,7 +8803,12 @@ funcion empaquetar_pe(c) {
                     si (i == 2 y rsrc != 0) {
                         bytes_le(pe, rva_rsrc, 4)
                         bytes_le(pe, str_largo(rsrc), 4)
-                    } sino { bytes_le(pe, 0, 8) }
+                    } sino {
+                        si (i == 3 y tam_pdata != 0) {
+                            bytes_le(pe, rva_pdata, 4)
+                            bytes_le(pe, tam_pdata, 4)
+                        } sino { bytes_le(pe, 0, 8) }
+                    }
                 }
             }
         }
@@ -8226,6 +9836,8 @@ funcion compilar_programa(fuente, archivos, puntaje) {
         sea previo = ctx_nuevo(tokens)
         __guardar64(previo + 296, mem_global(33))
         __guardar64(previo + 208, archivos)
+        __guardar64(previo + 712, fuente)
+        si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(previo) }
         si (puntaje > 0) { __guardar64(previo + 200, 1) }
         __guardar64(previo + 408, vec_nuevo())
         sea total = 0
@@ -8246,9 +9858,17 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     // Plataforma de destino (global 33): 0 Linux ELF · 1 Windows PE64.
     __guardar64(contexto + 296, mem_global(33))
     __guardar64(contexto + 208, archivos)
+    __guardar64(contexto + 712, fuente)
+    // errores del lexer (texto sin cerrar, número de más de 64 bits)
+    sea q_lex = 0
+    mientras (q_lex < vec_largo(tokens)) {
+        si (__cargar64(vec_obtener(tokens, q_lex)) == 6) { diagnostico(contexto, vec_obtener(tokens, q_lex), __cargar64(vec_obtener(tokens, q_lex) + 8), 0) }
+        q_lex = q_lex + 1
+    }
     si (puntaje > 0) { __guardar64(contexto + 200, 1) }
     __guardar64(contexto + 416, alcanzables)
     dbg_preparar(contexto)
+    si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(contexto) }
     compilar(contexto)
     retornar empaquetar(contexto)
 }
@@ -8907,6 +10527,8 @@ funcion tb_primario(p) {
             mientras (ver(c, ".") y tok_tipo_en(c, 1) == 1) {
                 avanzar(c)
                 sea campo = __cargar64(avanzar(c) + 8)
+                // un campo privado se comprueba en la forma normal
+                si (privado_en_alguna(c, campo) != 0) { retornar tb_fallar(p) }
                 sea uno = vec_nuevo()
                 vec_agregar(uno, e)
                 e = tb_nodo(6, str_concatenar("  campo ", campo), uno, 0)
@@ -15832,15 +17454,25 @@ funcion tb_emitir(c, e) {
     __guardar64(f + 8, dinamica)
     sea saltar_d = saltar_por_encima(c)
     sea nombres = parametros(c, vec_nuevo())
+    dbg_nombre(c, __cargar64(f))
     sea estado = abrir_funcion(c, dinamica, nombres)
     vec_liberar(nombres)
     aplicar_defectos(c)
     aplicar_comprobaciones(c)
+    exigir_retorno(c, __cargar64(f))
     bloque(c)
     cerrar_funcion(c, estado)
     definir_etiqueta(c, saltar_d)
     __guardar64(f + 8, normal)
-    retornar tb_emitir_turbo(c, e, normal, dinamica, inicio)
+    si (__cargar64(c + 720) == 0) { retornar tb_emitir_turbo(c, e, normal, dinamica, inicio) }
+    // el código turbo: misma función, línea de su definición
+    tr_funcion(c, __cargar64(f))
+    tr_anotar(c, __cargar64(vec_obtener(__cargar64(c), inicio) + 16))
+    sea r = tb_emitir_turbo(c, e, normal, dinamica, inicio)
+    sea pila = __cargar64(__cargar64(c + 720) + 32)
+    si (vec_largo(pila) > 0) { tr_funcion(c, vec_obtener(pila, vec_largo(pila) - 1)) } sino { tr_funcion(c, "<principal>") }
+    tr_linea(c)
+    retornar r
 }
 
 // Cierre anónimo sin capturas: funcion(a, b) { … } como expresión. Si es
@@ -16771,7 +18403,176 @@ funcion dbg_preparar(c) {
 
 funcion dbg_nombre(c, nombre) {
     si (dbg_activo(c)) { __guardar64(__cargar64(c + 600) + 32, nombre) }
+    si (__cargar64(c + 720) != 0) { __guardar64(__cargar64(c + 720) + 40, nombre) }
     retornar 0
+}
+
+// ── Traza: errores en ejecución con archivo, línea y función ──────────────
+// Siempre activa en los programas del lenguaje (no cambia el código que se
+// genera: solo anota posiciones). c + 720: [posiciones][líneas][posiciones
+// de función][nombres][pila de nombres][nombre pendiente].
+// Al final queda en datos (tr_emitir) y rt_panico la usa para la pila de
+// llamadas (runtime/io.cfv).
+// ¿Hay código del lenguaje (dialecto 2) en el programa?
+funcion buscar_en_tokens_dialecto(tokens) {
+    sea i = 0
+    mientras (i + 1 < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) {
+            si (numero_literal(lexema_en(tokens, i + 1)) == 2) { retornar 1 }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tr_preparar(c) {
+    si (es_wasm(c)) { retornar 0 }
+    sea d = mem_reservar(48)
+    __guardar64(d, vec_nuevo())
+    __guardar64(d + 8, vec_nuevo())
+    __guardar64(d + 16, vec_nuevo())
+    __guardar64(d + 24, vec_nuevo())
+    __guardar64(d + 32, vec_nuevo())
+    __guardar64(d + 40, 0)
+    __guardar64(c + 720, d)
+    retornar 0
+}
+
+funcion tr_anotar(c, linea) {
+    sea d = __cargar64(c + 720)
+    sea pos = posicion_codigo(c)
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea n = vec_largo(ps)
+    si (n > 0) {
+        si (vec_obtener(ps, n - 1) == pos) {
+            vec_fijar(ls, n - 1, linea)
+            retornar 0
+        }
+        si (vec_obtener(ls, n - 1) == linea) { retornar 0 }
+    }
+    vec_agregar(ps, pos)
+    vec_agregar(ls, linea)
+    retornar 0
+}
+
+// Solo el código del programa (dialecto 2) lleva líneas; el runtime y la
+// biblioteca del lenguaje quedan con línea 0 (no aparecen en la pila).
+funcion tr_linea(c) {
+    si (ctx_modo(c) == 2) { retornar tr_anotar(c, tok_linea(c)) }
+    retornar tr_anotar(c, 0)
+}
+
+funcion tr_funcion(c, nombre) {
+    sea d = __cargar64(c + 720)
+    vec_agregar(__cargar64(d + 16), posicion_codigo(c))
+    vec_agregar(__cargar64(d + 24), nombre)
+    retornar 0
+}
+
+funcion tr_abrir(c) {
+    sea d = __cargar64(c + 720)
+    sea nombre = __cargar64(d + 40)
+    __guardar64(d + 40, 0)
+    si (nombre == 0) { nombre = "<anónima>" }
+    vec_agregar(__cargar64(d + 32), nombre)
+    // el runtime no lleva nombres: su línea es 0 y no aparece en la pila
+    si (ctx_modo(c) != 2) { retornar 0 }
+    tr_funcion(c, nombre)
+    tr_linea(c)
+    retornar 0
+}
+
+funcion tr_cerrar(c) {
+    sea d = __cargar64(c + 720)
+    sea pila = __cargar64(d + 32)
+    si (vec_largo(pila) > 0) { __guardar64(pila, vec_largo(pila) - 1) }
+    si (ctx_modo(c) != 2) { retornar 0 }
+    sea nombre = "<principal>"
+    si (vec_largo(pila) > 0) { nombre = vec_obtener(pila, vec_largo(pila) - 1) }
+    tr_funcion(c, nombre)
+    tr_linea(c)
+    retornar 0
+}
+
+// Tabla en datos (alineada a 8):
+//   [mágico "CFTRAZA1"][dirección de la etiqueta][posición de la etiqueta]
+//   [fin del código][n líneas][n funciones][n archivos][traza_escribir]
+//   líneas: (posición u32, línea global u32)* · funciones: (posición u32,
+//   nombre u32)* · archivos: (primera línea u64, nombre u64)* · nombres
+//   (textos terminados en 0; los desplazamientos son desde aquí).
+funcion tr_emitir(c) {
+    sea d = __cargar64(c + 720)
+    si (d == 0) { retornar 0 - 1 }
+    sea marca = nueva_etiqueta(c)
+    definir_etiqueta(c, marca)
+    sea fin_codigo = posicion_codigo(c)
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea inicio = str_largo(datos)
+    bytes_le(datos, 3549217217945290307, 8)                    // "CFTRAZA1"
+    dato_etiqueta(c, marca)
+    bytes_le(datos, fin_codigo, 8)
+    bytes_le(datos, fin_codigo, 8)
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea fp = __cargar64(d + 16)
+    sea fn = __cargar64(d + 24)
+    sea archivos = __cargar64(c + 208)
+    bytes_le(datos, vec_largo(ps), 8)
+    bytes_le(datos, vec_largo(fp), 8)
+    bytes_le(datos, vec_largo(archivos), 8)
+    // quien escribe la pila (por puntero: rt_panico no depende de dyn.cfv)
+    sea escritor = buscar_funcion(c, "traza_escribir")
+    si (escritor != 0) {
+        referenciar(c, escritor)
+        dato_etiqueta(c, __cargar64(escritor + 8))
+    } sino {
+        bytes_le(datos, 0, 8)
+    }
+    sea i = 0
+    mientras (i < vec_largo(ps)) {
+        bytes_le(datos, vec_obtener(ps, i), 4)
+        bytes_le(datos, vec_obtener(ls, i), 4)
+        i = i + 1
+    }
+    // nombres: cada texto distinto una sola vez
+    sea nombres = str_nuevo(256)
+    sea vistos = vec_nuevo()
+    sea donde = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(fp)) {
+        bytes_le(datos, vec_obtener(fp, i), 4)
+        bytes_le(datos, tr_nombre_en(nombres, vistos, donde, vec_obtener(fn, i)), 4)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        bytes_le(datos, __cargar64(a), 8)
+        bytes_le(datos, tr_nombre_en(nombres, vistos, donde, __cargar64(a + 8)), 8)
+        i = i + 1
+    }
+    str_agregar(datos, nombres)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    retornar inicio
+}
+
+funcion tr_nombre_en(nombres, vistos, donde, nombre) {
+    sea i = vec_largo(vistos) - 1
+    sea tope = 0
+    mientras (i >= 0 y tope < 64) {
+        si (str_igual(vec_obtener(vistos, i), nombre)) { retornar vec_obtener(donde, i) }
+        i = i - 1
+        tope = tope + 1
+    }
+    sea pos = str_largo(nombres)
+    str_agregar(nombres, nombre)
+    str_agregar_byte(nombres, 0)
+    vec_agregar(vistos, nombre)
+    vec_agregar(donde, pos)
+    retornar pos
 }
 
 funcion dbg_linea(c) {

@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.23.0
+VERSION  := 6.24.0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -311,13 +311,13 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
-## Verificador de tipos: 36 errores detectados al compilar y un programa
+## Verificador de tipos: 52 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 36 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 52 errores detectados antes de ejecutar y un programa válido"
 
 ## extern con structs de C por valor (1 a 64 bytes, en registros y en
 ## memoria), float de 32 bits y variádicas contra una biblioteca de C
@@ -385,6 +385,10 @@ release-modo-check: build
 	rm -rf $$dir; \
 	echo "  ✓ --release: hola $$tam bytes, suite completa, benchmark de enteros $$ms ms"
 
+## Errores con ubicación: pila de llamadas al ejecutar, columna y ^ al compilar.
+errores-check: build
+	@sh tests/errores/prueba.sh ./$(TARGET)
+
 ## cforge repl: sesión guardada (sin la línea de versión).
 repl-check: build
 	@set -e; CFORGE_STDLIB=./stdlib ./$(TARGET) repl < tests/repl/entrada.txt 2>&1 | tail -n +2 | diff -u tests/repl/esperado.txt - || { echo "  ✗ cforge repl"; exit 1; }; \
@@ -430,7 +434,7 @@ smoke-test: build
 
 ## Gate único exigido antes de publicar una versión.
 release-check: build nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
 

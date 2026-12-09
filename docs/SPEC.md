@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.23.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.24.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -22,9 +22,15 @@ Nada marcado como 📐 debe aparecer en c-forge.org como si ya existiera.
    formatea y compila. Sin VM, sin intérprete aparte, sin gestor externo.
 2. **Bilingüe.** Toda palabra clave existe en español e inglés y se pueden
    mezclar. Los valores y errores siguen el idioma mayoritario del programa.
-3. **Seguridad por defecto, control cuando se pide.** Memoria determinista sin
-   recolector de basura; lo inseguro se marca explícitamente.
-4. **Lo mejor de cuatro lenguajes:**
+3. **Seguridad por defecto, control cuando se pide.** Sin comportamiento
+   indefinido: recolector de basura, índices comprobados, enteros que no dan
+   la vuelta en silencio y `destruir` determinista para los recursos; lo
+   inseguro se marca explícitamente (`inseguro { }`).
+4. **Lo que escribes es lo que pasa (6.24).** Un tipo anotado, una
+   `interfaz`, un `privado` o un `finalmente` se cumplen siempre: si el
+   programa no los respeta, es un error con archivo y línea, nunca un
+   resultado distinto en silencio.
+5. **Lo mejor de cuatro lenguajes:**
    - de **C**: código nativo y acceso directo a librerías C;
    - de **C++**: abstracciones de costo cero y destrucción determinista (RAII);
    - de **C#**: sintaxis limpia, `async`/`await`, errores ergonómicos;
@@ -46,8 +52,19 @@ Nada marcado como 📐 debe aparecer en c-forge.org como si ya existiera.
   la expresión no tiene sentido ahí: un nombre que no es variable ni función
   conocida o dos nombres seguidos (`"{Binding Nombre}"`, `"{B29F-CA47}"`,
   `"<b>{nombre}</b>"` sin variable `nombre`) quedan literales. `\{` y
-  `\}` siguen siendo llaves literales. Escapes: `\n`, `\t`, `\"`, `\\`.
-- Números decimales (`42`, `3.14`) y con exponente (`1e5`, `2.5e-3`, `6.02E+23`).
+  `\}` siguen siendo llaves literales. Escapes: `\n`, `\t`, `\r`, `\0`,
+  `\e` (escape, 27), `\"`, `\'`, `\/`, `\\`, `\xHH` (un byte), `\uHHHH` y
+  `\u{H…}` (un carácter Unicode, en UTF-8). Cualquier otro escape (`"\q"`)
+  es un error de compilación (hasta la 6.23 se quitaba la barra en silencio).
+- Los nombres pueden llevar letras con tilde y `ñ` (`sea año = 2026`).
+- Números decimales (`42`, `3.14`) y con exponente (`1e5`, `2.5e-3`, `6.02E+23`);
+  enteros en otra base (`0xFF`, `0b1010`, `0o17`, hasta 64 bits) y con `_`
+  entre cifras (`1_000_000`).
+- **Los decimales se muestran completos (6.24):** `mostrar`, `a_texto` y
+  `"" + x` dan el texto más corto que vuelve al mismo decimal
+  (`1234567.891`, `0.30000000000000004` para `0.1 + 0.2`,
+  `0.3333333333333333`). Hasta la 6.23 se cortaban a 6 cifras
+  (`1.23457e+06`). Para menos cifras: `redondear(x, 2)`.
 - **Decimales IEEE 754 (6.0):** un decimal queda decimal (`1.5 * 2` es `3.0`;
   `0.0 + x` es decimal) y los enteros siguen exactos (`6 / 2` es `3`, `7 / 2`
   es `3.5`). `mostrar(3.0)` muestra `3`, `3.0 == 3` es verdadero y donde se
@@ -83,7 +100,9 @@ Tras un `.` las palabras no se traducen (`objeto.in` es un campo llamado `in`).
 `numero`, `texto`, `booleano`, `lista`, `mapa`, `nulo`, funciones y objetos de
 clase.
 
-**Enteros sin límite:** los enteros no se desbordan. Si una suma,
+**Enteros sin límite:** los enteros sin tipo de tamaño fijo (`entero`, o sin
+anotar) no se desbordan. (Los de tamaño fijo, `u8` … `i64`, dan error si el
+valor no cabe: §3.2.) Si una suma,
 resta, multiplicación, `potencia` o un literal no cabe en 64 bits, el
 resultado es un entero grande exacto (`potencia(2, 100)`, `30!`,
 `123456789012345678901234567890`), y vuelve a ser un entero normal cuando
@@ -113,22 +132,64 @@ si (n) { … }          // error de tipos: la condición espera booleano y recib
 Se comprueban: asignaciones y `sea` anotados, argumentos y valores de
 retorno anotados, `+ - * / %` y comparaciones entre tipos incompatibles, y
 condiciones o `no` que no son booleanas. `nulo` es compatible con cualquier
-tipo y `entero` con `numero`. Tipos: `entero`, `numero`, `texto`,
-`booleano`, `lista` (o `T[]`), `mapa`, `nulo`, `funcion` (también en inglés).
+tipo (salvo `*T`, `entero` y los de tamaño fijo) y `entero` con `numero`.
+Tipos: `entero`, `numero`, `texto`, `booleano`, `lista` (o `T[]`), `mapa`,
+`nulo`, `funcion` (también en inglés), los de tamaño fijo (§3.2) y el
+nombre de una clase (`p: Punto`: esa clase o una subclase).
 
-### 3.2 Tipos estáticos 📐
+**También al ejecutar (6.24).** Lo que el compilador no puede saber (un
+valor que sale de una lista, de un mapa o de una llamada sin anotar) se
+comprueba al entrar a la función y al retornar: un parámetro o un resultado
+anotado nunca lleva otro tipo.
 
 ```cfv
-sea edad: i32 = 30
-sea precio: f64 = 9.99
-sea nombre: texto = "Ana"
-sea puntos: lista<i32> = [1, 2, 3]
-sea mapa: mapa<texto, i32> = {"a": 1}
+funcion gritar(t: texto): texto { retornar t + "!" }
+sea datos = [5]
+gritar(datos[0])      // error de tipos: el parámetro t espera texto y recibe numero
 ```
 
-Tipos numéricos de tamaño fijo: `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64`, más
-`isize`/`usize`. El verificador de tipos rechaza el programa antes de
-ejecutarlo; no hay conversiones implícitas con pérdida.
+Un nombre de tipo que no existe (`sea edad: entro = 5`) es un error de
+compilación (`tipo desconocido: entro` y, si hay uno parecido, `¿quisiste
+decir «entero»?`); antes se aceptaba sin comprobar nada. Una función que
+declara qué retorna y no tiene ningún `retornar` tampoco compila.
+
+### 3.2 Enteros de tamaño fijo ✅ (6.24)
+
+```cfv
+sea edad: u8 = 30
+sea x: u8 = 300          // error de compilación: 300 no cabe en u8 (de 0 a 255)
+sea n: u8 = 250
+n = n + 10               // error al ejecutar, con línea: desbordamiento: 260 no cabe en u8
+n = envolver(u8, n + 10) // 4: da la vuelta porque se pidió
+n = saturar(u8, n + 300) // 255: el extremo más cercano
+cabe(u8, 256)            // falso
+```
+
+`i8 i16 i32 i64 u8 u16 u32 u64` (`isize`/`usize` son `i64`/`u64`; `byte` es
+`u8`) y `f32`. Las cuentas se hacen con enteros sin límite, así que un
+resultado intermedio nunca desborda (`(a + b) / 2` con `a` y `b` de 200 en
+`u8` da 200); lo que tiene que caber es **lo que se guarda**: en una
+variable, un parámetro, un campo de clase o el resultado de una función con
+uno de estos tipos. Si no cabe:
+
+- un literal → error de compilación;
+- cualquier otro valor → error al ejecutar (capturable), con archivo, línea
+  y pila de llamadas. Nunca da la vuelta ni se corta en silencio.
+
+`envolver(T, v)` (`wrap`) da `v` módulo 2^bits (complemento a dos si `T`
+tiene signo), `saturar(T, v)` (`saturate`) el extremo más cercano y
+`cabe(T, v)` (`fits`) dice si cabe. Un decimal sin parte fraccionaria vale
+como entero (`3.0`); con fracción es un error de tipos. `f32` redondea a
+32 bits al guardar. `f64` es `numero`.
+
+Límites: `lista<u8>` y `mapa<texto, i32>` se aceptan pero los elementos no
+se comprueban; un campo con tipo fijo se comprueba con `objeto.campo = v`,
+no con `objeto["campo"] = v`.
+
+**Cambio (6.24):** hasta la 6.23 estas anotaciones no comprobaban nada
+(`sea x: u8 = 300` guardaba 300) y una función `i64` que se salía de 64
+bits devolvía un entero grande. Ahora es un error; para el entero sin
+límite, `entero` o sin anotar.
 
 **Parámetros `entero` (5.0):** un parámetro anotado `n: entero` se
 comprueba una vez al entrar a la función (si llega otro tipo: `error de
@@ -352,37 +413,77 @@ clase Cuenta {
 }
 ```
 
-### 6.2 Destrucción determinista (RAII) 🛠️
+### 6.2 `interfaz`, `abstracto` y `privado` ✅ (6.24)
 
-Implementada en el núcleo nativo (`bootstrap/core_object_lowering.cfv`,
-verificada por `make backend-core-check`); falta llevarla a `cforge`.
+```cfv
+interfaz Forma {
+    funcion area()
+    funcion escalar(k)
+}
+clase Circulo implementa Forma {
+    privado sea radio = 1
+    funcion area() { retornar 3.14159 * esto.radio * esto.radio }
+}
+// error: la clase Circulo implementa Forma pero le falta el método escalar (1 parámetro)
+```
+
+- Una clase que `implementa` una interfaz (ella o un ancestro) tiene que
+  definir cada método con la misma cantidad de parámetros; si no, error de
+  compilación. Una interfaz puede `extiende` otras. Una clase `abstracto`
+  puede dejar métodos sin definir (los exige la primera subclase que no lo
+  es) y no se puede instanciar.
+- `privado sea x` / `privado funcion f()`: solo el código de esa clase los
+  usa. `objeto.x` desde fuera es un error de compilación si la clase del
+  objeto se conoce (`sea c = Cuenta()`, `c: Cuenta`) y, si no, un error al
+  ejecutar (`«saldo» es privado de la clase Cuenta`). `objeto["x"]` (la
+  clave como dato) no se comprueba.
+
+Hasta la 6.23 `interfaz` y `privado` se leían pero no se exigían.
+
+### 6.3 `destruir` (RAII), `mover` y `finalmente` ✅ (6.24)
 
 ```cfv
 clase Archivo {
-    campo descriptor: i32
-
-    metodo crear(ruta: texto) {
-        este.descriptor = abrir(ruta)
-    }
-
-    metodo destruir() {          // se llama sola al salir del bloque
-        cerrar(este.descriptor)
-    }
+    sea descriptor = 0
+    funcion constructor(ruta) { esto.descriptor = abrir(ruta) }
+    funcion destruir() { cerrar(esto.descriptor) }   // se llama sola
 }
 
 funcion procesar() {
     sea log = Archivo("app.log")
+    sea datos = Archivo("datos.bin")
     escribir(log, "inicio")
-}   // ← aquí se ejecuta log.destruir(), en orden inverso de creación
+}   // ← datos.destruir() y después log.destruir(), en orden inverso
 ```
 
-Reglas (ya verificadas en el núcleo nativo):
-- `destruir` corre en orden LIFO al salir de cada ámbito, también antes de
-  `retornar` y `lanzar`.
-- `mover(x)` transfiere la propiedad; usar `x` después es un error de
-  compilación.
-- `prestar(x)` / `prestar_mut(x)` crean préstamos; no se puede mover ni
-  modificar un valor mientras está prestado.
+Una variable es **dueña** de su objeto cuando se declara con `sea x =
+Clase(…)` o `sea x: Clase = …` y la clase (o un ancestro) tiene `destruir`.
+Reglas:
+
+- `destruir` corre al salir del bloque de la variable, en orden inverso de
+  creación: por el final, con `retornar`, `romper` o `continuar`, y también
+  si un error atraviesa el bloque (después el error sigue su camino). Las
+  dueñas del nivel superior se destruyen al terminar el programa.
+- Corre **una sola vez por objeto**, aunque dos variables lo compartan.
+- `retornar x` entrega el objeto a quien llamó (no se destruye); `mover(x)`
+  lo entrega a otra variable, a una lista o a una función y deja `x` en
+  `nulo` (usar `x` después en el mismo bloque es un error de compilación).
+  Lo que se mueve a algo que no es una dueña ya no se destruye solo.
+- Asignarle otro objeto a una dueña destruye primero el que tenía.
+- Un parámetro, un campo o un elemento de una lista no son dueños. Si un
+  objeto sale del bloque por otra vía (se guarda en una lista sin `mover`,
+  lo captura una función anónima), se destruye igual al salir: quien lo
+  siga usando ve un objeto ya destruido (sus datos siguen ahí; no es un
+  error de memoria).
+- `salir()` termina el programa sin correr los `destruir` pendientes.
+
+`intentar { … } finalmente { … }`: el bloque `finalmente` corre siempre
+que se sale del `intentar` o de su `capturar`: al terminar, con un error,
+y también con `retornar`, `romper` o `continuar` (hasta la 6.23 en esos
+tres casos se saltaba).
+
+Un error que nadie captura se informa donde ocurrió (con su pila de
+llamadas) y después corren los `destruir` y `finalmente` pendientes.
 
 ---
 
@@ -403,7 +504,12 @@ stdlib junto al ejecutable, `~/.cforge/stdlib` y `CFORGE_STDLIB`. Cada módulo
 se carga una sola vez.
 
 📐 Próximo paso: espacios de nombres (`importar "json" como js` →
-`js.parsear(...)`) y paquetes con `cforge.json`.
+`js.parsear(...)`). Hoy todos los módulos comparten un solo espacio de
+nombres.
+
+En el nivel superior, una variable global solo se usa después de su `sea`
+(antes valía `nulo` en silencio); dentro de una función no se comprueba,
+porque no se sabe cuándo se va a llamar.
 
 ---
 
@@ -791,13 +897,52 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 | Comando | Estado |
 |---|---|
 | `cforge archivo.cfv`, `run`, `repl`, `check`, `test`, `fmt`, `new`, `init`, `doctor` | ✅ |
-| `cforge build archivo.cfv -o app` (requiere hoy gcc o clang) | ✅ |
-| `cforge build` con compilador 100 % C-Forge | ✅ |
+| `cforge build archivo.cfv -o app` (compilador 100 % C-Forge, sin gcc ni clang) | ✅ |
 | `cforge add usuario/repo[@v1.2.3 \| @^1.2.0 \| @~1.2.0]`, `cforge.toml` y `cforge.lock` con SHA-256 del árbol | ✅ (5.0) |
 | `cforge test archivo.cfv --coverage` (cobertura de líneas) | ✅ (5.0) |
 | `cforge doc archivo\|carpeta [-o x.md\|x.html]` (desde los comentarios `///`) | ✅ (5.0) |
 | LSP completo (diagnósticos, autocompletado, ir a definición) | ✅ |
 | `cforge build -g` (DWARF, símbolos y CFI) y `cforge depurar archivo.cfv` (gdb/lldb) en Linux x86-64 y ARM64 | ✅ (6.0) |
+
+### 12.0 Errores con ubicación ✅ (6.24)
+
+**Al compilar:** archivo, línea y columna, la línea de código con `^` bajo
+el lugar exacto y, si hay un nombre parecido, la sugerencia.
+
+```
+[C-Forge] cuentas.cfv:3:13: variable desconocida totl
+    3 |     mostrar(totl)
+      |             ^^^^ ¿quisiste decir «total»?
+```
+
+**Al ejecutar:** el mensaje y la pila de llamadas (función, archivo y
+línea), en todos los ejecutables (también `--release`), sin costo mientras
+no hay error: es una tabla en los datos del programa (unos 10 KB más en un
+"hola" de `--release`).
+
+```
+[C-Forge] división por cero
+    en dividir (calc.cfv:3)
+    en promedio (calc.cfv:8)
+    en <principal> (calc.cfv:13)
+```
+
+- Los mensajes dicen qué pasó con los datos del caso: `índice 7 fuera de
+  rango: la lista tiene 2 elementos (índices 0 a 1)`, `clave inexistente
+  «nombr»; ¿quisiste decir «nombre»?`, `no se puede llamar al método «f»: el
+  valor es nulo`.
+- Con recursión sin fin se muestran los 10 marcos de arriba, cuántos hay
+  en medio y los 2 de abajo.
+- Un fallo de memoria dentro de una función de C (`extern`) ya no es un
+  "Segmentation fault" mudo: `fallo de memoria (SIGSEGV): acceso a memoria
+  inválida dentro de una función de C (extern)` y la pila de C-Forge que la
+  llamó. El proceso termina igual que antes (misma señal o código).
+- En un programa escrito en inglés los errores salen en inglés (`division
+  by zero`, `at divide (calc.cfv:3)`); al compilar, `CFORGE_IDIOMA=en` o
+  `es` lo fija.
+- Límites: en WebAssembly no hay pila de llamadas (solo el mensaje); las
+  funciones turbo no aparecen como marcos propios; `e` en `capturar (e)`
+  sigue siendo el mensaje en español.
 
 ### 12.1 Depuración ✅ (6.0)
 

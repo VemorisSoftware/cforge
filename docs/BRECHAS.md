@@ -6,8 +6,9 @@
 
 ## Español
 
-Análisis del **9 de diciembre de 2026** sobre **C-Forge 6.23.0** (commit
-`1c1329d`). Es solo análisis: este documento no cambia código. Go, Zig, Swift,
+Mapa y marcador oficial de lo que le falta a C-Forge. Análisis original del
+**9 de diciembre de 2026** sobre la 6.23.0; **actualizado con la 6.24.0**
+(las filas que cambiaron dicen "6.24"). Go, Zig, Swift,
 Java y C# aparecen solo cuando tienen algo que les falta tanto a C++ como a Rust.
 
 **Leyenda.** ✅ mejor que C++ y Rust · 🟰 igual · 🟡 parcial · ❌ falta.
@@ -22,23 +23,26 @@ medí dice **sin medir**.
 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
-| Tipos estáticos | 🟡 | Tipado gradual con inferencia local (SPEC §3.1b): `sea s: texto = 5` → `error de tipos: la variable s espera texto y recibe entero`. Lo que viene de una llamada sin anotación, un índice o un campo sigue siendo dinámico. | grande | alto |
-| Enteros de tamaño fijo (`u8`, `i32`…) | ❌ | SPEC §3.2 está marcada 📐 (diseño). Prueba: `sea x: u8 = 300` imprime `300`, y `sea x: i32 = 3000000000` imprime `3000000000`. | mediano | alto |
-| Enteros sin desborde | ✅ | `9223372036854775807 + 1` → `9223372036854775808` (pasa solo a entero grande). En C++ es UB y en Rust hace panic o da la vuelta. | — | — |
+| Tipos estáticos | 🟡 | Tipado gradual con inferencia local. **6.24:** los parámetros y resultados anotados también se comprueban al ejecutar (`tests/cfv/67_lo_que_escribes.cfv`: `el parámetro t espera texto y recibe numero`), un tipo que no existe es un error (`tipo desconocido: entro`) y `x: Clase` es un tipo. Sigue siendo gradual: sin anotación, dinámico; `nulo` cabe en casi todo tipo anotado; `lista<u8>` no comprueba los elementos. | grande | alto |
+| Enteros de tamaño fijo (`u8`, `i32`…) | ✅ (6.24) | `sea x: u8 = 300` → `300 no cabe en u8 (de 0 a 255)` al compilar; `x = x + 10` con 250 → `desbordamiento: 260 no cabe en u8` con línea; `envolver`, `saturar`, `cabe` (`tests/cfv/67`, `tests/tipos/error_40`). Mejor que C++ (UB o da la vuelta) y que Rust en release (da la vuelta): aquí siempre es error, y los intermedios no desbordan. Costo: una comprobación al guardar; sin medir contra `u8` de Rust. | — | — |
+| Enteros sin desborde | ✅ | Sin tipo de tamaño fijo, `9223372036854775807 + 1` → `9223372036854775808` (pasa solo a entero grande). En C++ es UB y en Rust hace panic o da la vuelta. Con tipo fijo, error (fila anterior). | — | — |
 | Genéricos | 🟡 | `funcion maximo(comptime T, a: T, b: T)` se comprueba en cada llamada: `maximo(entero, "a", 9)` → `error de tipos: el argumento 2 de maximo espera entero`. `clase Caja<T>` compila, pero T no se comprueba. No hay restricciones del tipo `T: Ord`. | mediano | alto |
-| Traits e interfaces | ❌ | `interfaz Forma { funcion area() }` + `clase C implementa Forma` **sin** `area` compila y corre (imprime `1`): la interfaz no se exige. | mediano | alto |
+| Traits e interfaces | 🟡 (6.24) | `interfaz` se exige: `la clase Circulo implementa Forma pero le falta el método escalar (1 parámetro)` (`tests/tipos/error_37`, `error_38`). Falta frente a Rust: métodos por defecto en la interfaz, interfaces como restricción de genéricos (`T: Forma`) e implementar una interfaz para un tipo ajeno. | mediano | alto |
 | Herencia | 🟰 (C++) | `clase B extends A` hereda `f()` (imprime `1`). Rust no tiene herencia. | — | — |
 | Sobrecarga de operadores | ❌ | Un método `sumar` / `operador_mas` en una clase no cambia `+`: `se esperaba un número: valor de tipo mapa`. C++ y Rust la tienen. | chico | medio |
 | Sobrecarga de funciones | 🟡 | `función definida dos veces: f`. C++ la tiene; Rust no. | — | bajo |
 | Macros | ❌ | `macro doble(x)` → `variable desconocida macro`. Rust tiene macros higiénicas y derive; C++ tiene el preprocesador. `comptime` cubre una parte. | mediano | medio |
 | Metaprogramación / comptime | ✅ | `comptime(expr)` y `comptime { }` ejecutan cualquier código del lenguaje al compilar (SPEC §3.3b). Es más general que `constexpr` y `const fn`, al nivel de Zig. No hay reflexión ni `derive` (Rust: serde). | mediano | medio |
-| Pattern matching | 🟡 | `coincidir` con variantes, valores y `_`, y exhaustivo en `enum` (SPEC §3.5). **No tiene** guardas (`n si n > 3` → `variable desconocida n`), patrones de lista (`[a, b]`), rangos (`1..10`) ni desestructurar en `sea` (`sea [a, b] = …` → `se esperaba un nombre`). Tampoco hay tuplas. | mediano | medio |
+| Pattern matching | 🟡 | `coincidir` con variantes, valores y `_`, y exhaustivo en `enum` (SPEC §3.5). **No tiene** guardas, patrones de lista, rangos ni desestructurar en `sea`. Tampoco hay tuplas. | mediano | medio |
 | async | 🟡 | `async`/`await` funciona (prueba: `1`), pero cada tarea es un hilo del sistema (SPEC §9.2): no hay máquina de estados (Rust) ni corrutinas (C++20). Para miles de conexiones pesa más; sin medir. *Go:* goroutines baratas integradas, algo que les falta a C++ y Rust. | grande | medio |
-| Manejo de errores | ✅ | `Ok`/`Error`, `?` y `coincidir` (como Rust) **y** `intentar`/`capturar` (como C++), los dos en el mismo lenguaje (SPEC §3.4). | — | — |
-| Módulos | 🟡 | Un solo espacio de nombres global. `importar "json" como js` → `variable desconocida como` (SPEC §7, 📐). `privado sea x` no se exige (prueba: `A().x` imprime `1`). | mediano | alto |
-| Destructores (RAII) | ❌ | SPEC §6.2 🛠️ dice que falta llevarlos a `cforge`. Prueba: `destruir()` no se llama al salir del bloque. | mediano | alto |
-| Textos Unicode | 🟡 | `longitud("ñandú")` → `7` (cuenta bytes) y `texto_mayusculas("ñandú")` → `ñANDú`. `stdlib/unicode.cfv` sí tiene NFC, grafemas y plegado de caso. Rust trabaja en UTF-8 por carácter; C++ cuenta bytes, como nosotros. | chico | medio |
+| Manejo de errores | ✅ | `Ok`/`Error`, `?` y `coincidir` (como Rust) **y** `intentar`/`capturar`/`finalmente` (como C++/Java), los dos en el mismo lenguaje. **6.24:** `finalmente` corre también con `retornar`, `romper` y `continuar` (antes se saltaba: era un fallo silencioso). | — | — |
+| Módulos | 🟡 | Un solo espacio de nombres global; `importar "json" como js` no existe (plan: 6.25). **6.24:** `privado` se exige (`«llave» es privado de la clase Caja`, `tests/tipos/error_39`). | mediano | alto |
+| Destructores (RAII) | ✅ (6.24) | `destruir` corre al salir del bloque, en orden inverso, con `retornar`, `romper`, `continuar` y errores, una vez por objeto; `mover(x)` y `retornar x` entregan (`tests/cfv/67`, en x86-64, ARM64, RISC-V y WASM). Diferencia con C++/Rust: solo las variables `sea x = Clase(…)` / `x: Clase` son dueñas (no los campos ni los elementos de una lista), y un objeto compartido sin `mover` se destruye igual (no hay borrow checker que lo impida). | — | — |
+| Textos Unicode | 🟡 | `longitud("ñandú")` → `7` y `"año"[1]` es medio carácter: longitud, índice y `para` cuentan bytes (límite `textos-bytes`). **6.24:** nombres con ñ y tildes, `\\u{…}`. Pendiente decidir: ¿caracteres por defecto (como Swift) con bytes explícitos? Cambia programas existentes. | mediano | alto |
 | Palabras clave en español e inglés | ✅ | SPEC §2. Ningún otro lenguaje de sistemas lo tiene. | — | medio |
+| Argumentos que faltan | 🟡 (hallazgo 6.24) | `f(1)` con `funcion f(a, b)` compila y `b` vale `nulo` (así se escriben los opcionales; 3 144 llamadas de la biblioteca y las pruebas lo usan, medido con `CFORGE_TIPOS_INFORME=1`). C++, Rust, Go y Swift lo rechazan salvo que el parámetro declare un valor por defecto. Migración: exigir `= valor` para poder omitir. | mediano | alto |
+| Campos sin declarar | 🟡 (hallazgo 6.24) | `esto.nmobre = x` crea un campo nuevo en silencio (los objetos son mapas). Leer un campo que no existe sí es un error (`el objeto A no tiene el campo «x»`). | mediano | medio |
+| Precisión de la matemática | 🟡 (hallazgo 6.24) | Al mostrar los decimales completos se ve que `exp(1)` da `2.7182818284590446` (lo correcto es `…045`): las funciones propias (exp, tan, log…) tienen hasta 1 ulp de error. Las de C y Rust (libm) redondean bien en estos casos. | mediano | medio |
 
 ### 2. Memoria y seguridad
 
@@ -48,7 +52,7 @@ medí dice **sin medir**.
 | GC frente a ownership | 🟡 | Recolector mark-sweep generacional (`runtime/mem.cfv`). Con hilos detiene a todos y hace recolecciones completas (límite `recolector-hilos`). Las pausas, sin medir. | grande | medio |
 | Modo sin GC | ❌ | Solo el dialecto nativo interno (`__reservar`) va sin recolector; un programa de usuario no puede. Esto cierra la puerta a kernels, tiempo real y microcontroladores. | grande | alto |
 | `unsafe` | 🟰 | `inseguro { }` con punteros verificados (SPEC §3.3 y §13). | — | — |
-| Carreras de datos | 🟡 | Se detectan al compilar. Prueba: `la tarea modifica «x», que también usa quien la lanza` y `la tarea se lanza en un ciclo y modifica «xs»`. Pero los cierres guardados en variables no se siguen (SPEC §9.3); Rust lo garantiza con `Send`/`Sync`. *Go:* detector de carreras en ejecución (`-race`) integrado. | mediano | alto |
+| Carreras de datos | 🟡 | Se detectan al compilar (`tests/tipos/error_29` a `36`), pero los cierres guardados en variables no se siguen (SPEC §9.3); Rust lo garantiza con `Send`/`Sync`. *Go:* detector de carreras en ejecución (`-race`) integrado. | mediano | alto |
 | Atómicos | ❌ | No hay atómicos para el usuario (no aparece `atomic`/`atomico` en `stdlib/` fuera de los shaders); solo `protegido`, canales y mutex. | chico | medio |
 
 ### 3. Rendimiento
@@ -61,7 +65,7 @@ medí dice **sin medir**.
 | SIMD | 🟡 | Tipo `simd` explícito, solo de decimales, con SSE2/NEON (SPEC §3.6). No hay SIMD de enteros ni AVX, y en WASM es un bucle. | mediano | medio |
 | LTO | 🟰 | Programa completo por diseño, y `--release` elimina el código que no se usa. | — | — |
 | Tiempo de compilación | ✅ probable | El compilador (20 archivos, 34 292 líneas) se compila a sí mismo en **0,45 s** (`time`, Linux x86-64). La comparación con un proyecto C++/Rust del mismo tamaño está sin medir. | — | alto |
-| Tamaño del binario | ✅ | Hola mundo estático: C-Forge `--release` **33 880 B**, C `gcc -O2 -static` 785 328 B, Rust `rustc -O` sin símbolos 342 512 B (dinámico con glibc). Sin `--release`, C-Forge 679 160 B. | — | medio |
+| Tamaño del binario | ✅ | Hola mundo estático: C-Forge `--release` **44 448 B** en la 6.24 (33 880 en la 6.23: la tabla de la pila de llamadas suma ~10 KB), C `gcc -O2 -static` 785 328 B, Rust `rustc -O` sin símbolos 342 512 B (dinámico con glibc). | — | medio |
 | WASM | 🟡 | Enteros < 2× Rust wasm (6.22). Las listas, decimales y objetos van en la máquina emulada: mayúsculas de 300 KB es 13× JS (límite `webassembly`). | grande | medio |
 
 ### 4. Plataformas
@@ -117,8 +121,8 @@ medí dice **sin medir**.
 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
-| Al compilar | 🟡 | Dan archivo y línea: `tipoerr.cfv:2: error de tipos: el argumento 1 de f espera texto y recibe entero`. No muestran la línea con un marcador `^` ni la columna, y no sugieren nada: `mostrr(1)` → `función desconocida mostrr`, sin "¿quisiste decir mostrar?". Rust es la referencia aquí. | chico | alto |
-| En ejecución | ❌ | Sin línea ni traza: `1 / 0` → `[C-Forge] división por cero`, y un `lanzar` no capturado → `error no capturado: boom`. Rust da archivo:línea y backtrace; C++ suele dar solo un cierre. | mediano | alto |
+| Al compilar | ✅ (6.24) | `c_variable.cfv:3:13: variable desconocida totl`, la línea de código, `^^^^` y `¿quisiste decir «total»?` (`tests/errores/`, en CI en Linux, macOS y Windows). Al nivel de Rust en lo básico; le faltan las notas secundarias ("declarada aquí") y los arreglos automáticos de rustc. Los errores de carreras de datos aún van sin columna. | chico | medio |
+| En ejecución | ✅ (6.24) | Archivo, línea, función y pila de llamadas en todos los ejecutables, sin costo hasta que hay un error (`tests/errores/division.esperado`); mensajes con los datos (`índice 7 fuera de rango: la lista tiene 2 elementos`); un fallo dentro de C dice desde qué línea de C-Forge se llamó (`tests/ffi/fallo.cfv`); en inglés si el programa está en inglés. Rust necesita `RUST_BACKTRACE=1` y símbolos; C++ no lo trae. Límite: sin pila en WASM. | — | — |
 
 ### 9. Ecosistema
 
@@ -127,7 +131,7 @@ medí dice **sin medir**.
 | Paquetes de terceros | ❌ | 0 en el registro. crates.io y vcpkg/conan tienen miles. | grande | alto |
 | Comunidad y adopción | ❌ | GitHub (API, hoy): 0 estrellas, 0 forks, 1 contribuidor y 996 commits desde el 20 de julio de 2026. | grande | alto |
 | Documentación y tutoriales | 🟡 | SPEC, sitio y guía; la documentación completa está solo en español (límite `docs-ingles`). No hay libro ni curso como "The Rust Book". | mediano | alto |
-| Estabilidad del lenguaje | ❌ | No hay ediciones ni una garantía de compatibilidad escrita. La 6.23.0 cambió el significado de `float` en `extern` en una versión menor. `SECURITY.md` todavía habla de la rama `3.2.x` y de CodeQL para C++. *Swift:* ABI estable entre versiones, algo que tampoco tienen C++ (de facto) ni Rust. | chico | alto |
+| Estabilidad del lenguaje | ❌ | No hay ediciones ni garantía de compatibilidad escrita (plan: 6.25). La 6.23 cambió `float` en `extern` y la 6.24 vuelve errores cosas que antes pasaban (con tabla de migración en el changelog). `SECURITY.md` sigue hablando de la rama `3.2.x`. | chico | alto |
 
 ### 10. Seguridad del proyecto
 
@@ -143,16 +147,21 @@ medí dice **sin medir**.
 
 | # | Prioridad | Esfuerzo | Impacto |
 |---|---|---|---|
-| 1 | Errores en ejecución con archivo, línea y traza (la tabla de líneas ya existe para `-g`). | mediano | alto |
+| 1 | ~~Errores en ejecución con archivo, línea y traza.~~ ✅ 6.24 | — | — |
 | 2 | Política de compatibilidad escrita (ediciones, qué puede romper una versión menor) y `SECURITY.md` al día. | chico | alto |
 | 3 | Firmar los binarios publicados (atestación de GitHub/Sigstore + SBOM); después, Authenticode y notarización. | chico | alto |
 | 4 | Medir el código dinámico (mapas, JSON, closures, objetos) contra Rust y C++ en el benchmark del CI. | chico | alto |
-| 5 | Errores de compilación con columna, marcador `^` y "¿quisiste decir…?". | chico | alto |
-| 6 | Exigir `interfaz` (métodos que faltan = error) y `privado`. | mediano | alto |
+| 5 | ~~Errores de compilación con columna, marcador `^` y "¿quisiste decir…?".~~ ✅ 6.24 | — | — |
+| 6 | ~~Exigir `interfaz` y `privado`.~~ ✅ 6.24 | — | — |
 | 7 | Espacios de nombres: `importar "x" como y`. | mediano | alto |
 | 8 | Callbacks de C. | mediano | alto |
-| 9 | RAII (`destruir`) en `cforge`. | mediano | alto |
-| 10 | Exigir los enteros de tamaño fijo (`u8`…`i64`). | mediano | alto |
+| 9 | ~~RAII (`destruir`) en `cforge`.~~ ✅ 6.24 | — | — |
+| 10 | ~~Exigir los enteros de tamaño fijo (`u8`…`i64`).~~ ✅ 6.24 | — | — |
+
+Quedan del top 10: 2 (compatibilidad), 3 (firmas), 4 (medir lo dinámico),
+7 (`importar … como`) y 8 (callbacks de C). Nuevos, encontrados en la 6.24:
+textos por caracteres en vez de bytes, argumentos que faltan sin valor por
+defecto, campos sin declarar y la precisión de las funciones matemáticas.
 
 Siguen después, por ser grandes: modo sin GC y destino freestanding, un
 optimizador general, async sin un hilo por tarea, el registro con paquetes de
@@ -173,8 +182,9 @@ terceros, la comunidad y la auditoría externa.
 
 ## English
 
-Analysis as of **December 9, 2026** of **C-Forge 6.23.0** (commit `1c1329d`).
-Analysis only: this document changes no code. Go, Zig, Swift, Java and C# are
+The official map and scoreboard of what C-Forge is missing. Original
+analysis of 6.23.0 on **December 9, 2026**; **updated with 6.24.0** (rows
+that changed say "6.24"). Go, Zig, Swift, Java and C# are
 mentioned only where they have something both C++ and Rust lack.
 
 **Legend.** ✅ better than C++ and Rust · 🟰 same · 🟡 partial · ❌ missing.
@@ -189,11 +199,11 @@ says **not measured**.
 
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
-| Static types | 🟡 | Gradual typing with local inference (SPEC §3.1b): `sea s: texto = 5` → type error. Values from an unannotated call, an index or a field stay dynamic. | large | high |
-| Fixed-size integers (`u8`, `i32`…) | ❌ | SPEC §3.2 is marked 📐 (design). Test: `sea x: u8 = 300` prints `300`, and `sea x: i32 = 3000000000` prints `3000000000`. | medium | high |
-| Integers that never overflow | ✅ | `9223372036854775807 + 1` → `9223372036854775808` (becomes a big integer automatically). In C++ this is UB; in Rust it panics or wraps. | — | — |
+| Static types | 🟡 | Gradual typing with local inference. **6.24:** annotated parameters and results are also checked at run time (`tests/cfv/67_lo_que_escribes.cfv`), a type that does not exist is an error (`tipo desconocido: entro`) and `x: Clase` is a type. Still gradual: unannotated means dynamic; `nulo` fits almost every annotated type; `lista<u8>` does not check its elements. | large | high |
+| Fixed-size integers (`u8`, `i32`…) | ✅ (6.24) | `sea x: u8 = 300` → compile error `300 no cabe en u8 (de 0 a 255)`; `x = x + 10` at 250 → run-time `desbordamiento: 260 no cabe en u8` with its line; `envolver` (wrap), `saturar` (saturate), `cabe` (fits) (`tests/cfv/67`, `tests/tipos/error_40`). Better than C++ (UB or wraps) and than Rust in release (wraps): always an error here, and intermediates never overflow. Cost: one check per store; not measured against Rust `u8`. | — | — |
+| Integers that never overflow | ✅ | Without a fixed-size type, `9223372036854775807 + 1` → `9223372036854775808` (becomes a big integer automatically). In C++ this is UB; in Rust it panics or wraps. With a fixed-size type it is an error (previous row). | — | — |
 | Generics | 🟡 | `comptime T` functions are checked on every call: `maximo(entero, "a", 9)` → type error. `clase Caja<T>` compiles, but T is not checked. There are no bounds like `T: Ord`. | medium | high |
-| Traits and interfaces | ❌ | `interfaz Forma { funcion area() }` + `clase C implementa Forma` **without** `area` compiles and runs (prints `1`): the interface is not enforced. | medium | high |
+| Traits and interfaces | 🟡 (6.24) | `interfaz` is enforced: `la clase Circulo implementa Forma pero le falta el método escalar (1 parámetro)` (`tests/tipos/error_37`, `error_38`). Still missing vs Rust: default methods, interfaces as generic bounds (`T: Forma`) and implementing an interface for a foreign type. | medium | high |
 | Inheritance | 🟰 (C++) | `clase B extends A` inherits `f()` (prints `1`). Rust has no inheritance. | — | — |
 | Operator overloading | ❌ | A `sumar` / `operador_mas` method on a class does not change `+`: `se esperaba un número`. C++ and Rust have it. | small | medium |
 | Function overloading | 🟡 | `función definida dos veces: f`. C++ has it; Rust does not. | — | low |
@@ -201,11 +211,14 @@ says **not measured**.
 | Metaprogramming / comptime | ✅ | `comptime(expr)` and `comptime { }` run any code of the language at compile time (SPEC §3.3b). That is more general than `constexpr` and `const fn`, on par with Zig. There is no reflection or `derive` (Rust: serde). | medium | medium |
 | Pattern matching | 🟡 | `coincidir` with variants, values and `_`, exhaustive on `enum`s (SPEC §3.5). It has **no** guards, list patterns, ranges or destructuring `sea` (`sea [a, b] = …` → error). There are no tuples either. | medium | medium |
 | async | 🟡 | `async`/`await` works, but each task is an OS thread (SPEC §9.2): no state machines (Rust) or coroutines (C++20). That is heavier for thousands of connections; not measured. *Go:* cheap built-in goroutines, which both C++ and Rust lack. | large | medium |
-| Error handling | ✅ | `Ok`/`Error`, `?` and `coincidir` (like Rust) **and** `intentar`/`capturar` (like C++), both in the same language (SPEC §3.4). | — | — |
-| Modules | 🟡 | A single global namespace. `importar "json" como js` → error (SPEC §7, 📐). `privado sea x` is not enforced (`A().x` prints `1`). | medium | high |
-| Destructors (RAII) | ❌ | SPEC §6.2 🛠️ says they still have to be brought into `cforge`. Test: `destruir()` is not called when the block ends. | medium | high |
-| Unicode text | 🟡 | `longitud("ñandú")` → `7` (counts bytes) and `texto_mayusculas("ñandú")` → `ñANDú`. `stdlib/unicode.cfv` does have NFC, graphemes and case folding. Rust works in UTF-8 per character; C++ counts bytes, like us. | small | medium |
+| Error handling | ✅ | `Ok`/`Error`, `?` and `coincidir` (like Rust) **and** `intentar`/`capturar`/`finalmente` (like C++/Java), both in the same language. **6.24:** `finalmente` also runs on `retornar`, `romper` and `continuar` (it used to be skipped: a silent bug). | — | — |
+| Modules | 🟡 | A single global namespace; `importar "json" como js` does not exist (planned: 6.25). **6.24:** `privado` is enforced (`tests/tipos/error_39`). | medium | high |
+| Destructors (RAII) | ✅ (6.24) | `destruir` runs on scope exit, in reverse order, on `retornar`, `romper`, `continuar` and errors, once per object; `mover(x)` and `retornar x` hand the object over (`tests/cfv/67`, on x86-64, ARM64, RISC-V and WASM). Difference from C++/Rust: only `sea x = Clase(…)` / `x: Clase` variables are owners (not fields or list elements), and an object shared without `mover` is still destroyed (no borrow checker prevents it). | — | — |
+| Unicode text | 🟡 | `longitud("ñandú")` → `7` and `"año"[1]` is half a character: length, indexing and `para` count bytes (limit `textos-bytes`). **6.24:** names with ñ and accents, `\\u{…}`. To decide: characters by default (like Swift) with explicit bytes? It changes existing programs. | medium | high |
 | Spanish and English keywords | ✅ | SPEC §2. No other systems language has this. | — | medium |
+| Missing arguments | 🟡 (found in 6.24) | `f(1)` with `funcion f(a, b)` compiles and `b` is `nulo` (that is how optional parameters are written; 3,144 calls in the library and tests rely on it, measured with `CFORGE_TIPOS_INFORME=1`). C++, Rust, Go and Swift reject it unless the parameter declares a default. Migration: require `= value` to allow omitting. | medium | high |
+| Undeclared fields | 🟡 (found in 6.24) | `esto.nmobre = x` silently creates a new field (objects are maps). Reading a missing field is an error. | medium | medium |
+| Math precision | 🟡 (found in 6.24) | Printing full decimals shows that `exp(1)` gives `2.7182818284590446` (correct: `…045`): the in-house functions (exp, tan, log…) are off by up to 1 ulp. C and Rust (libm) round these correctly. | medium | medium |
 
 ### 2. Memory and safety
 
@@ -215,7 +228,7 @@ says **not measured**.
 | GC vs ownership | 🟡 | Generational mark-sweep collector (`runtime/mem.cfv`). With threads it stops every thread and runs only full collections (limit `recolector-hilos`). Pauses not measured. | large | medium |
 | GC-free mode | ❌ | Only the internal native dialect (`__reservar`) runs without a GC; user programs cannot. This rules out kernels, real-time and microcontrollers. | large | high |
 | `unsafe` | 🟰 | `inseguro { }` with checked pointers. | — | — |
-| Data races | 🟡 | Detected at compile time. Tests: "the task modifies «x», which the launcher also uses" and "the task is launched in a loop and modifies «xs»". But closures stored in variables are not followed (SPEC §9.3); Rust guarantees this with `Send`/`Sync`. *Go:* built-in runtime race detector (`-race`). | medium | high |
+| Data races | 🟡 | Detected at compile time (`tests/tipos/error_29` to `36`), but closures stored in variables are not followed (SPEC §9.3); Rust guarantees this with `Send`/`Sync`. *Go:* built-in runtime race detector (`-race`). | medium | high |
 | Atomics | ❌ | No user-facing atomics; only `protegido`, channels and mutexes. | small | medium |
 
 ### 3. Performance
@@ -228,7 +241,7 @@ says **not measured**.
 | SIMD | 🟡 | Explicit `simd` type, floats only, with SSE2/NEON. No integer SIMD or AVX, and in WASM it is a plain loop. | medium | medium |
 | LTO | 🟰 | Whole-program by design, and `--release` removes unused code. | — | — |
 | Compile time | ✅ likely | The compiler (20 files, 34,292 lines) compiles itself in **0.45 s** (`time`, Linux x86-64). A same-size C++/Rust comparison is not measured. | — | high |
-| Binary size | ✅ | Static hello world: C-Forge `--release` **33,880 B**, C `gcc -O2 -static` 785,328 B, stripped Rust `rustc -O` 342,512 B (dynamic, glibc). Without `--release`, C-Forge is 679,160 B. | — | medium |
+| Binary size | ✅ | Static hello world: C-Forge `--release` **44,448 B** in 6.24 (33,880 in 6.23: the call-stack table adds ~10 KB), C `gcc -O2 -static` 785,328 B, stripped Rust `rustc -O` 342,512 B (dynamic, glibc). | — | medium |
 | WASM | 🟡 | Integers < 2× Rust wasm (6.22). Lists, floats and objects run in the emulated machine: uppercasing 300 KB is 13× JS. | large | medium |
 
 ### 4. Platforms
@@ -284,8 +297,8 @@ says **not measured**.
 
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
-| At compile time | 🟡 | They give file and line (`tipoerr.cfv:2: error de tipos: …`), but no source snippet, column or `^` marker, and no "did you mean": `mostrr(1)` → unknown function. Rust is the benchmark here. | small | high |
-| At run time | ❌ | No line and no trace: `1 / 0` → `[C-Forge] división por cero`, and an uncaught throw → `error no capturado: boom`. Rust gives file:line and a backtrace; C++ often gives only a crash. | medium | high |
+| At compile time | ✅ (6.24) | `c_variable.cfv:3:13: variable desconocida totl`, the source line, `^^^^` and `¿quisiste decir «total»?` (`tests/errores/`, in CI on Linux, macOS and Windows; in English for programs written in English). On par with Rust for the basics; it lacks rustc's secondary notes ("declared here") and automatic fixes. Data-race errors still have no column. | small | medium |
+| At run time | ✅ (6.24) | File, line, function and call stack in every executable, at no cost until an error happens (`tests/errores/division.esperado`); messages carry the data (`índice 7 fuera de rango: la lista tiene 2 elementos`); a crash inside C says which C-Forge line called it (`tests/ffi/fallo.cfv`); in English when the program is in English. Rust needs `RUST_BACKTRACE=1` and symbols; C++ ships nothing. Limit: no stack in WASM. | — | — |
 
 ### 9. Ecosystem
 
@@ -294,7 +307,7 @@ says **not measured**.
 | Third-party packages | ❌ | 0 in the registry. crates.io and vcpkg/conan have thousands. | large | high |
 | Community and adoption | ❌ | GitHub (API, today): 0 stars, 0 forks, 1 contributor and 996 commits since July 20, 2026. | large | high |
 | Docs and tutorials | 🟡 | SPEC, site and guide; the full documentation is only in Spanish (limit `docs-ingles`). There is no book or course like "The Rust Book". | medium | high |
-| Language stability | ❌ | No editions or written compatibility guarantee. 6.23.0 changed the meaning of `float` in `extern` in a minor version. `SECURITY.md` still mentions the `3.2.x` branch and CodeQL for C++. *Swift:* a stable ABI across versions, which neither C++ (de facto) nor Rust has. | small | high |
+| Language stability | ❌ | No editions or written compatibility guarantee (planned: 6.25). 6.23 changed `float` in `extern` and 6.24 turns things that used to pass into errors (with a migration table in the changelog). `SECURITY.md` still mentions the `3.2.x` branch. | small | high |
 
 ### 10. Project security
 
@@ -310,16 +323,21 @@ says **not measured**.
 
 | # | Priority | Effort | Impact |
 |---|---|---|---|
-| 1 | Runtime errors with file, line and trace (the line table already exists for `-g`). | medium | high |
+| 1 | ~~Runtime errors with file, line and trace.~~ ✅ 6.24 | — | — |
 | 2 | A written compatibility policy (editions, what a minor version may break) and an up-to-date `SECURITY.md`. | small | high |
 | 3 | Sign the release binaries (GitHub/Sigstore attestation + SBOM); later, Authenticode and notarization. | small | high |
 | 4 | Measure dynamic code (maps, JSON, closures, objects) against Rust and C++ in the CI benchmark. | small | high |
-| 5 | Compile errors with a column, a `^` marker and "did you mean…?". | small | high |
-| 6 | Enforce `interfaz` (missing methods are an error) and `privado`. | medium | high |
+| 5 | ~~Compile errors with a column, a `^` marker and "did you mean…?".~~ ✅ 6.24 | — | — |
+| 6 | ~~Enforce `interfaz` and `privado`.~~ ✅ 6.24 | — | — |
 | 7 | Namespaces: `importar "x" como y`. | medium | high |
 | 8 | C callbacks. | medium | high |
-| 9 | RAII (`destruir`) in `cforge`. | medium | high |
-| 10 | Enforce fixed-size integers (`u8`…`i64`). | medium | high |
+| 9 | ~~RAII (`destruir`) in `cforge`.~~ ✅ 6.24 | — | — |
+| 10 | ~~Enforce fixed-size integers (`u8`…`i64`).~~ ✅ 6.24 | — | — |
+
+Left from the top 10: 2 (compatibility), 3 (signatures), 4 (measuring dynamic
+code), 7 (`importar … como`) and 8 (C callbacks). New, found in 6.24: text by
+characters instead of bytes, missing arguments without a default, undeclared
+fields, and the precision of the math functions.
 
 The large items come next: a GC-free mode and a freestanding target, a general
 optimizer, async without one thread per task, a registry with third-party
