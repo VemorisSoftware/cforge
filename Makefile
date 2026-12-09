@@ -385,6 +385,10 @@ release-modo-check: build
 	rm -rf $$dir; \
 	echo "  ✓ --release: hola $$tam bytes, suite completa, benchmark de enteros $$ms ms"
 
+## Errores con ubicación: pila de llamadas al ejecutar, columna y ^ al compilar.
+errores-check: build
+	@sh tests/errores/prueba.sh ./$(TARGET)
+
 ## cforge repl: sesión guardada (sin la línea de versión).
 repl-check: build
 	@set -e; CFORGE_STDLIB=./stdlib ./$(TARGET) repl < tests/repl/entrada.txt 2>&1 | tail -n +2 | diff -u tests/repl/esperado.txt - || { echo "  ✗ cforge repl"; exit 1; }; \
@@ -430,7 +434,7 @@ smoke-test: build
 
 ## Gate único exigido antes de publicar una versión.
 release-check: build nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
 
