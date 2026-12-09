@@ -1,7 +1,9 @@
 // benchmarks/wasm_js/medir.mjs — la misma función en C-Forge (wasm), en
 // JavaScript puro y en Rust (wasm32), llamadas desde Node.js.
 //   node medir.mjs cf/funciones.mjs [rust.wasm]
-// Cada caso: 1 calentamiento y la mediana de 5 corridas (ms).
+// Cada caso: calentamiento (al menos 3 llamadas y 500 ms, igual para las
+// tres versiones: V8 compila primero rápido y optimiza después en segundo
+// plano) y la mediana de 7 corridas (ms).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import * as js from "./funciones.mjs";
@@ -26,11 +28,12 @@ if (rutaRust) {
 }
 
 function medir(f) {
-  f();
+  const inicio = performance.now();
+  for (let i = 0; i < 200 && (i < 3 || performance.now() - inicio < 500); i++) f();
   const t = [];
-  for (let i = 0; i < 5; i++) { const a = performance.now(); f(); t.push(performance.now() - a); }
+  for (let i = 0; i < 7; i++) { const a = performance.now(); f(); t.push(performance.now() - a); }
   t.sort((x, y) => x - y);
-  return t[2];
+  return t[3];
 }
 
 const datos = new Uint8Array(1 << 20).map((_, i) => (i * 7 + 3) & 255);

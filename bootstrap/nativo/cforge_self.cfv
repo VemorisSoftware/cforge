@@ -5851,6 +5851,13 @@ funcion saltar_definicion(c) {
 
 funcion definicion_funcion_cuerpo(c, f) {
     si (tc_intentar(c, f)) { retornar 0 }
+    si (es_wasm(c)) {
+        sea w = tbw_de(c, f)
+        si (w != 0) {
+            tbw_emitir(c, w)
+            retornar 0
+        }
+    }
     sea turbo = tb_de(c, f)
     si (turbo != 0) {
         sea inicio = __cargar64(c + 8)
@@ -8969,15 +8976,17 @@ funcion tb_analizar_con(c, crudo) {
             // sin tipo: se especula que es un entero (si no lo es, la
             // entrada normal usa la forma dinámica)
             si (tomar(c, ":")) {
-                si (tomar(c, "i64") == 0) { tb_fallar(p) retornar p }
+                si (tomar(c, "i64") == 0 y (crudo != 0 o (tomar(c, "entero") == 0 y tomar(c, "bytes") == 0 y tomar(c, "texto") == 0))) { tb_fallar(p) retornar p }
             }
             si (ver(c, "=")) { tb_fallar(p) retornar p }              // valores por defecto: no
             si (tomar(c, ",") == 0) { seguir = 0 }
         }
     }
     si (tomar(c, ")") == 0) { tb_fallar(p) retornar p }
+    // tipos anotados: la entrada revisa que lleguen enteros (o textos); si
+    // no, la forma dinámica da el error de tipo de siempre
     si (tomar(c, ":")) {
-        si (tomar(c, "i64") == 0) { tb_fallar(p) retornar p }
+        si (tomar(c, "i64") == 0 y (crudo != 0 o tomar(c, "entero") == 0)) { tb_fallar(p) retornar p }
     }
     si (vec_largo(nombres) > 12) { tb_fallar(p) retornar p }
     __guardar64(p + 48, tb_bloque(p))
@@ -9867,7 +9876,8 @@ funcion tb_tabla(c) {
     __guardar64(c + 480, tabla)
     __guardar64(c + 488, __cargar64(c + 40))
     __guardar64(c + 496, 0)                                          // rutina de orden (por pasada)
-    si (es_wasm(c) o es_riscv(c) o mem_global(40) != 0) { retornar tabla }
+    si (es_wasm(c)) { retornar tbw_tabla(c, tabla) }                 // funciones wasm reales (gen_wasm.cfv)
+    si (es_riscv(c) o mem_global(40) != 0) { retornar tabla }
     si (variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido()) { retornar tabla }
     sea tokens = __cargar64(c)
     sea guardado = __cargar64(c + 8)

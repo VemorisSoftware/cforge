@@ -2,6 +2,38 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.22.0 — 2026-12-09
+
+<!-- web
+perf | WebAssembly con funciones reales | Las funciones que entran al modo turbo (enteros, booleanas como condición, textos y bytes leídos con byte_en) se compilan a funciones wasm de verdad, con enteros sin caja y control de flujo estructurado. En Node.js: fib 3,3 → 1,3 ms, primos 26,5 → 5,1 ms, adler 64,7 → 4,4 ms y 100 000 llamadas desde JavaScript 34,1 → 1,1 ms. | WebAssembly with real functions | Functions that enter turbo mode (integers, booleans as conditions, texts and bytes read with byte_en) compile to real wasm functions, with unboxed integers and structured control flow. In Node.js: fib 3.3 → 1.3 ms, primes 26.5 → 5.1 ms, adler 64.7 → 4.4 ms and 100,000 calls from JavaScript 34.1 → 1.1 ms.
+perf | Tipos anotados en el modo turbo | Una función con parámetros `entero`, `texto` o `bytes` y resultado `entero` ya puede entrar al modo turbo (antes la anotación lo impedía). | Annotated types in turbo mode | A function with `entero`, `texto` or `bytes` parameters and an `entero` result can now enter turbo mode (the annotation used to prevent it).
+-->
+
+### WebAssembly: funciones wasm reales
+
+- `gen_wasm.cfv` compila las funciones del modo turbo (el mismo analizador
+  e inferencia que en nativo) a funciones wasm propias: parámetros y
+  locales `i64`, `block` / `loop` / `if` en vez del despacho por bloques,
+  llamadas directas entre ellas y `retornar f(…) + x` como ciclo con
+  acumulador. Entran las funciones con enteros, booleanas como condición
+  y textos o `bytes` leídos con `byte_en` y `longitud` (sin copia). Las
+  que usan listas, decimales u objetos siguen en la máquina emulada.
+- Lo que la forma rápida no puede hacer igual (desborde de 64 bits,
+  división no exacta o por cero, índice fuera del texto, más de 3000
+  llamadas anidadas) se repite con la forma dinámica, que da el resultado
+  o el error de siempre.
+- `#[Exportar]` con solo enteros: JavaScript llama directo a la función
+  wasm (`tbj_nombre`, con números de JavaScript); si un argumento no es
+  entero o el resultado pasa de 2^53, usa el puente de siempre.
+- Modo turbo (nativo y wasm): los parámetros anotados `entero`, `texto` o
+  `bytes` y el resultado `entero` ya no impiden entrar.
+- `benchmarks/wasm_js/medir.mjs`: calentamiento de al menos 3 llamadas y
+  500 ms para las tres versiones (V8 optimiza en segundo plano) y la
+  mediana de 7.
+- Nueva prueba `tests/cfv/66_turbo_bordes.cfv` (desbordes, división,
+  recursión profunda y mutua, romper / continuar, fallas en llamadas
+  anidadas). La suite completa corre también en WebAssembly.
+
 ## 6.21.0 — 2026-12-09
 
 <!-- web

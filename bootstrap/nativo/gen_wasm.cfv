@@ -807,6 +807,53 @@ funcion empaquetar_wasm(c) {
     }
     sea imps = w_importaciones(c)
     sea primera_funcion = 1 + vec_largo(imps)                  // el trampolín
+    // Turbo en wasm: auxiliares (2), funciones turbo y sus entradas tbj_.
+    sea base_tbw = primera_funcion + 1 + trozos + 1
+    sea turbo_w = vec_nuevo()
+    sea tabla_w = __cargar64(c + 480)
+    si (tabla_w != 0) {
+        sea q = 0
+        mientras (q < vec_largo(tabla_w)) {
+            si (__cargar64(vec_obtener(tabla_w, q) + 40) == 1) { vec_agregar(turbo_w, vec_obtener(tabla_w, q)) }
+            q = q + 1
+        }
+    }
+    sea cuerpos_w = vec_nuevo()
+    vec_agregar(cuerpos_w, tbw_aux_producto_bien())
+    vec_agregar(cuerpos_w, tbw_aux_division())
+    sea q = 0
+    mientras (q < vec_largo(turbo_w)) {
+        sea ew = vec_obtener(turbo_w, q)
+        sea cw = __cargar64(ew + 224)
+        sea pw = __cargar64(ew + 232)
+        sea j = 0
+        mientras (j < vec_largo(pw)) {
+            sea r = vec_obtener(pw, j)
+            w_parchear5(cw, __cargar64(r), base_tbw + __cargar64(r + 8))
+            j = j + 1
+        }
+        vec_agregar(cuerpos_w, cw)
+        q = q + 1
+    }
+    // Llamadas de la máquina emulada a las funciones turbo (parche 38).
+    i = 0
+    mientras (i < vec_largo(arreglos)) {
+        sea a = vec_obtener(arreglos, i)
+        si (__cargar64(a + 8) == 38) { w_parchear5(codigo, __cargar64(a), base_tbw + __cargar64(a + 16)) }
+        i = i + 1
+    }
+    sea js_w = vec_nuevo()
+    q = 0
+    mientras (q < vec_largo(turbo_w)) {
+        sea ew = vec_obtener(turbo_w, q)
+        si (tbw_solo_enteros(ew)) {
+            sea rj = tbw_cuerpo_js(__cargar64(ew + 24), 2 + __cargar64(ew + 216))
+            w_parchear5(vec_obtener(rj, 0), vec_obtener(rj, 1), base_tbw + vec_obtener(rj, 2))
+            vec_agregar(js_w, ew)
+            vec_agregar(cuerpos_w, vec_obtener(rj, 0))
+        }
+        q = q + 1
+    }
     // Trozo k: (pc) → pc siguiente (-1: volver a JavaScript).
     sea cuerpos = vec_nuevo()
     sea k = 0
@@ -968,7 +1015,7 @@ funcion empaquetar_wasm(c) {
     // Tipos: 0 ejecutar (3 → 1) · 1 sys (7 → 1) · 2 + k: k parámetros → 1 ·
     // 12 trozo (i32 → i32).
     sea tipos = str_nuevo(256)
-    w_uleb_str(tipos, 14)
+    w_uleb_str(tipos, 28)
     w_tipo_i64(tipos, 3)
     w_tipo_i64(tipos, 7)
     k = 0
@@ -983,6 +1030,33 @@ funcion empaquetar_wasm(c) {
     str_agregar_byte(tipos, 96)
     w_uleb_str(tipos, 3) str_agregar_byte(tipos, 127) str_agregar_byte(tipos, 127) str_agregar_byte(tipos, 127)
     w_uleb_str(tipos, 1) str_agregar_byte(tipos, 127)
+    // 14 + n: tbj_ con n parámetros (f64… → f64)
+    k = 0
+    mientras (k < 7) {
+        str_agregar_byte(tipos, 96)
+        w_uleb_str(tipos, k)
+        sea kk = 0
+        mientras (kk < k) {
+            str_agregar_byte(tipos, 124)
+            kk = kk + 1
+        }
+        w_uleb_str(tipos, 1) str_agregar_byte(tipos, 124)
+        k = k + 1
+    }
+    // 21 + n: función turbo (profundidad i32, n enteros i64) → i64
+    k = 0
+    mientras (k < 7) {
+        str_agregar_byte(tipos, 96)
+        w_uleb_str(tipos, k + 1)
+        str_agregar_byte(tipos, 127)
+        sea kk = 0
+        mientras (kk < k) {
+            str_agregar_byte(tipos, 126)
+            kk = kk + 1
+        }
+        w_uleb_str(tipos, 1) str_agregar_byte(tipos, 126)
+        k = k + 1
+    }
     w_seccion(m, 1, tipos)
     sea imports = str_nuevo(256)
     w_uleb_str(imports, 1 + vec_largo(imps))
@@ -1002,7 +1076,7 @@ funcion empaquetar_wasm(c) {
     }
     w_seccion(m, 2, imports)
     sea funciones = str_nuevo(64)
-    w_uleb_str(funciones, 2 + trozos)
+    w_uleb_str(funciones, 2 + trozos + vec_largo(cuerpos_w))
     w_uleb_str(funciones, 0)
     k = 0
     mientras (k < trozos) {
@@ -1010,6 +1084,18 @@ funcion empaquetar_wasm(c) {
         k = k + 1
     }
     w_uleb_str(funciones, 13)
+    w_uleb_str(funciones, 4)
+    w_uleb_str(funciones, 4)
+    k = 0
+    mientras (k < vec_largo(turbo_w)) {
+        w_uleb_str(funciones, 21 + __cargar64(vec_obtener(turbo_w, k) + 24))
+        k = k + 1
+    }
+    k = 0
+    mientras (k < vec_largo(js_w)) {
+        w_uleb_str(funciones, 14 + __cargar64(vec_obtener(js_w, k) + 24))
+        k = k + 1
+    }
     w_seccion(m, 3, funciones)
     sea memoria = str_nuevo(16)
     w_uleb_str(memoria, 1)
@@ -1019,7 +1105,7 @@ funcion empaquetar_wasm(c) {
     // Globales: 16 registros (mutables) y el fin de datos y globales (el
     // cargador pone la pila y el montículo después).
     sea globales = str_nuevo(256)
-    w_uleb_str(globales, 18)
+    w_uleb_str(globales, 20)
     k = 0
     mientras (k < 16) {
         str_agregar_byte(globales, 126)
@@ -1039,9 +1125,26 @@ funcion empaquetar_wasm(c) {
     str_agregar_byte(globales, 65)
     w_sleb_str(globales, 5000)
     str_agregar_byte(globales, 11)
+    // 18: falló (turbo en wasm) · 19: profundidad de llamadas turbo
+    k = 0
+    mientras (k < 2) {
+        str_agregar_byte(globales, 127)
+        str_agregar_byte(globales, 1)
+        str_agregar_byte(globales, 65)
+        w_sleb_str(globales, 0)
+        str_agregar_byte(globales, 11)
+        k = k + 1
+    }
     w_seccion(m, 6, globales)
     sea exportaciones = str_nuevo(64)
-    w_uleb_str(exportaciones, 4)
+    w_uleb_str(exportaciones, 4 + vec_largo(js_w))
+    k = 0
+    mientras (k < vec_largo(js_w)) {
+        w_nombre(exportaciones, str_concatenar("tbj_", __cargar64(vec_obtener(js_w, k))))
+        str_agregar_byte(exportaciones, 0)
+        w_uleb_str(exportaciones, base_tbw + 2 + vec_largo(turbo_w) + k)
+        k = k + 1
+    }
     w_nombre(exportaciones, "llamar_js")
     str_agregar_byte(exportaciones, 0)
     w_uleb_str(exportaciones, primera_funcion + 1 + trozos)
@@ -1056,7 +1159,7 @@ funcion empaquetar_wasm(c) {
     w_uleb_str(exportaciones, 16)
     w_seccion(m, 7, exportaciones)
     sea seccion_codigo = str_nuevo(str_largo(codigo) + 4096)
-    w_uleb_str(seccion_codigo, 2 + trozos)
+    w_uleb_str(seccion_codigo, 2 + trozos + vec_largo(cuerpos_w))
     w_uleb_str(seccion_codigo, str_largo(t))
     str_agregar(seccion_codigo, t)
     k = 0
@@ -1068,6 +1171,12 @@ funcion empaquetar_wasm(c) {
     }
     w_uleb_str(seccion_codigo, str_largo(lj))
     str_agregar(seccion_codigo, lj)
+    k = 0
+    mientras (k < vec_largo(cuerpos_w)) {
+        w_uleb_str(seccion_codigo, str_largo(vec_obtener(cuerpos_w, k)))
+        str_agregar(seccion_codigo, vec_obtener(cuerpos_w, k))
+        k = k + 1
+    }
     w_seccion(m, 10, seccion_codigo)
     sea seccion_datos = str_nuevo(str_largo(datos) + 16)
     w_uleb_str(seccion_datos, 1)
@@ -1154,4 +1263,893 @@ funcion w_cargador(c, imps) {
     str_agregar(g, w_tabla_externas(imps))
     str_agregar(g, ";\n")
     retornar g
+}
+
+// ── Turbo en WebAssembly: funciones wasm reales con enteros sin caja ──
+// Las mismas funciones que el modo turbo nativo (mismo analizador e
+// inferencia: tb_analizar_funcion y tb_validar) se compilan a funciones
+// wasm de verdad: parámetros y locales i64, control de flujo estructurado
+// (block / loop / if) y llamadas directas entre ellas. Subconjunto: enteros,
+// booleanas como condición, y textos o bytes que se leen con byte_en y
+// longitud. Nada de listas, decimales ni valores del lenguaje: esas
+// funciones siguen en la máquina emulada.
+//
+// Si algo no se puede hacer igual que la forma dinámica (desborde, división
+// no exacta o por cero, índice fuera del texto, más de 3000 llamadas
+// anidadas) se enciende la global 18 ("falló"); quien llamó desde la
+// máquina emulada la apaga y repite con la forma dinámica, que da el
+// resultado o el error de siempre. Cada función turbo recibe primero su
+// profundidad (i32): pasada de 3000, falla (la pila de wasm es chica).
+//
+// Funciones del módulo tras llamar_js: 0 producto vigilado · 1 división
+// exacta · 2.. una por función turbo · después, para las de solo enteros,
+// "tbj_nombre" (f64… → f64) para llamarlas desde JavaScript sin el puente
+// (NaN: usar el camino normal).
+
+funcion tbw_fallo_global() { retornar 18 }
+funcion tbw_prof_global() { retornar 19 }
+funcion tbw_limite() { retornar 3000 }
+
+funcion tbw_b(s, b) { str_agregar_byte(s, b) retornar 0 }
+funcion tbw_get(s, l) { str_agregar_byte(s, 32) w_uleb_str(s, l) retornar 0 }
+funcion tbw_set(s, l) { str_agregar_byte(s, 33) w_uleb_str(s, l) retornar 0 }
+funcion tbw_tee(s, l) { str_agregar_byte(s, 34) w_uleb_str(s, l) retornar 0 }
+funcion tbw_i64(s, v) { str_agregar_byte(s, 66) w_sleb_str(s, v) retornar 0 }
+funcion tbw_i32(s, v) { str_agregar_byte(s, 65) w_sleb_str(s, v) retornar 0 }
+// [i32 en la pila] si es distinto de 0: falló (la pila no cambia de tipo)
+funcion tbw_si_falla(s) {
+    str_agregar_byte(s, 4) str_agregar_byte(s, 64)
+    tbw_i32(s, 1)
+    str_agregar_byte(s, 36) w_uleb_str(s, tbw_fallo_global())
+    str_agregar_byte(s, 11)
+    retornar 0
+}
+
+// Estado del generador de una función: +0 código · +8 nombres · +16 locales
+// de cada nombre · +24 siguiente local · +32 bloques abiertos · +40 ciclos
+// (nivel del block de salida) · +48 parámetros texto · +56 tabla · +64
+// llamadas a parchear (posición, función relativa).
+funcion tbw_gen_nuevo(tabla, params, textos) {
+    sea g = mem_reservar(112)
+    __guardar64(g + 88, 0)
+    __guardar64(g + 96, 0)
+    __guardar64(g + 104, 0)
+    __guardar64(g + 72, vec_nuevo())
+    __guardar64(g + 80, vec_nuevo())
+    __guardar64(g, str_nuevo(256))
+    __guardar64(g + 8, vec_nuevo())
+    __guardar64(g + 16, vec_nuevo())
+    __guardar64(g + 24, vec_largo(params) + 1)
+    __guardar64(g + 32, 0)
+    __guardar64(g + 40, vec_nuevo())
+    __guardar64(g + 48, textos)
+    __guardar64(g + 56, tabla)
+    __guardar64(g + 64, vec_nuevo())
+    sea i = 0
+    mientras (i < vec_largo(params)) {
+        vec_agregar(__cargar64(g + 8), vec_obtener(params, i))
+        vec_agregar(__cargar64(g + 16), i + 1)
+        i = i + 1
+    }
+    retornar g
+}
+
+funcion tbw_s(g) { retornar __cargar64(g) }
+funcion tbw_temporal(g) {
+    sea l = __cargar64(g + 24)
+    __guardar64(g + 24, l + 1)
+    retornar l
+}
+funcion tbw_local(g, nombre) {
+    sea v = __cargar64(g + 8)
+    sea i = vec_largo(v) - 1
+    mientras (i >= 0) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar vec_obtener(__cargar64(g + 16), i) }
+        i = i - 1
+    }
+    rt_panico(str_concatenar("wasm turbo: variable desconocida ", nombre))
+    retornar 0
+}
+funcion tbw_abrir(g, op, tipo) {
+    str_agregar_byte(tbw_s(g), op) str_agregar_byte(tbw_s(g), tipo)
+    __guardar64(g + 32, __cargar64(g + 32) + 1)
+    retornar __cargar64(g + 32) - 1
+}
+funcion tbw_cerrar(g) {
+    str_agregar_byte(tbw_s(g), 11)
+    __guardar64(g + 32, __cargar64(g + 32) - 1)
+    retornar 0
+}
+funcion tbw_else(g) { str_agregar_byte(tbw_s(g), 5) retornar 0 }
+// br al nivel (0: el block del resultado)
+funcion tbw_br(g, op, nivel) {
+    str_agregar_byte(tbw_s(g), op)
+    w_uleb_str(tbw_s(g), __cargar64(g + 32) - 1 - nivel)
+    retornar 0
+}
+funcion tbw_es_texto(g, nombre) { retornar tb_declarada(__cargar64(g + 48), nombre) }
+// local con el largo del texto (la de los datos es la siguiente)
+funcion tbw_largo(g, nombre) {
+    sea v = __cargar64(g + 72)
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar vec_obtener(__cargar64(g + 80), i) }
+        i = i + 1
+    }
+    rt_panico(str_concatenar("wasm turbo: texto desconocido ", nombre))
+    retornar 0
+}
+
+// Llamada a la función relativa k (parche de 5 bytes).
+funcion tbw_llamar(g, k) {
+    sea s = tbw_s(g)
+    str_agregar_byte(s, 16)
+    sea r = mem_reservar(16)
+    __guardar64(r, str_largo(s))
+    __guardar64(r + 8, k)
+    vec_agregar(__cargar64(g + 64), r)
+    str_agregar_byte(s, 128) str_agregar_byte(s, 128) str_agregar_byte(s, 128) str_agregar_byte(s, 128) str_agregar_byte(s, 0)
+    retornar 0
+}
+
+// Si falló: salir con 0 (la pila queda igual).
+funcion tbw_salir_si_fallo(g) {
+    sea s = tbw_s(g)
+    str_agregar_byte(s, 35) w_uleb_str(s, tbw_fallo_global())
+    tbw_abrir(g, 4, 64)
+    tbw_i64(s, 0)
+    tbw_br(g, 12, 0)
+    tbw_cerrar(g)
+    retornar 0
+}
+
+// a + b / a - b con desborde vigilado (operandos en las locales a y b).
+funcion tbw_suma_vigilada(g, op, a, b) {
+    sea s = tbw_s(g)
+    sea r = tbw_temporal(g)
+    tbw_get(s, a) tbw_get(s, b)
+    si (op == 1) { tbw_b(s, 124) } sino { tbw_b(s, 125) }
+    tbw_set(s, r)
+    si (op == 1) {
+        // ((a ^ r) & (b ^ r)) < 0
+        tbw_get(s, a) tbw_get(s, r) tbw_b(s, 133)
+        tbw_get(s, b) tbw_get(s, r) tbw_b(s, 133)
+    } sino {
+        // ((a ^ b) & (a ^ r)) < 0
+        tbw_get(s, a) tbw_get(s, b) tbw_b(s, 133)
+        tbw_get(s, a) tbw_get(s, r) tbw_b(s, 133)
+    }
+    tbw_b(s, 131) tbw_i64(s, 0) tbw_b(s, 83)
+    tbw_si_falla(s)
+    tbw_get(s, r)
+    retornar 0
+}
+
+funcion tbw_literal_de(e) {
+    si (__cargar64(e) == 1) { retornar 1 }
+    retornar 0
+}
+
+funcion tbw_expr(g, e) {
+    sea s = tbw_s(g)
+    sea t = __cargar64(e)
+    si (t == 1) { retornar tbw_i64(s, __cargar64(e + 8)) }
+    si (t == 2) { retornar tbw_get(s, tbw_local(g, __cargar64(e + 8))) }
+    si (t == 4) {
+        sea a = tbw_temporal(g)
+        sea b = tbw_temporal(g)
+        tbw_i64(s, 0) tbw_set(s, a)
+        tbw_expr(g, __cargar64(e + 8)) tbw_set(s, b)
+        retornar tbw_suma_vigilada(g, 2, a, b)
+    }
+    si (t == 35) {
+        // longitud(t): el largo del texto (leído al entrar)
+        retornar tbw_get(s, tbw_largo(g, __cargar64(__cargar64(e + 8) + 8)))
+    }
+    si (t == 32) {
+        // byte_en(t, i): fuera de 0 <= i < largo falla (y lee el byte 0:
+        // todo texto termina en un 0, así que siempre hay uno)
+        sea largo = tbw_largo(g, __cargar64(e + 8))
+        sea i = tbw_temporal(g)
+        tbw_expr(g, __cargar64(e + 16)) tbw_set(s, i)
+        tbw_get(s, i) tbw_get(s, largo) tbw_b(s, 90)                    // i64.ge_u
+        tbw_si_falla(s)
+        tbw_get(s, largo + 1)
+        tbw_get(s, i) tbw_i64(s, 0) tbw_get(s, i) tbw_get(s, largo) tbw_b(s, 84) tbw_b(s, 27)   // select
+        tbw_b(s, 124) tbw_b(s, 167)
+        tbw_b(s, 49) tbw_b(s, 0) w_uleb_str(s, 0)                       // i64.load8_u
+        retornar 0
+    }
+    si (t == 6) {
+        sea otra = tb_buscar(__cargar64(g + 56), __cargar64(e + 8))
+        sea args = __cargar64(e + 16)
+        tbw_get(s, 0) tbw_i32(s, 1) tbw_b(s, 106)                       // profundidad + 1
+        sea k = 0
+        mientras (k < vec_largo(args)) {
+            tbw_expr(g, vec_obtener(args, k))
+            k = k + 1
+        }
+        // si falló, sigue con un 0: el resultado no se usa y la próxima
+        // llamada o vuelta de ciclo sale enseguida
+        retornar tbw_llamar(g, 2 + __cargar64(otra + 216))
+    }
+    si (t == 3) {
+        sea op = __cargar64(e + 8)
+        sea izq = __cargar64(e + 16)
+        sea der = __cargar64(e + 24)
+        si (op == 1 y __cargar64(der) == 32) {
+            // + un byte (0..255): desborda solo si a > MAX - 255
+            sea a = tbw_temporal(g)
+            tbw_expr(g, izq) tbw_tee(s, a)
+            tbw_expr(g, der) tbw_b(s, 124)
+            tbw_get(s, a) tbw_i64(s, 9223372036854775807 - 255) tbw_b(s, 85)
+            tbw_si_falla(s)
+            retornar 0
+        }
+        si ((op == 1 o op == 2) y __cargar64(der) == 1) {
+            // con un literal: una sola comparación
+            sea k = __cargar64(der + 8)
+            sea a = tbw_temporal(g)
+            tbw_expr(g, izq) tbw_tee(s, a)
+            tbw_i64(s, k)
+            si (op == 1) { tbw_b(s, 124) } sino { tbw_b(s, 125) }
+            si (op == 2) { k = 0 - k }
+            si (k > 0) {
+                tbw_get(s, a) tbw_i64(s, 9223372036854775807 - k) tbw_b(s, 85)    // a > MAX - k
+                tbw_si_falla(s)
+            }
+            si (k < 0) {
+                tbw_get(s, a) tbw_i64(s, (0 - 9223372036854775807 - 1) - k) tbw_b(s, 83)  // a < MIN - k
+                tbw_si_falla(s)
+            }
+            retornar 0
+        }
+        si (op == 5 y __cargar64(der) == 1) {
+            sea k = __cargar64(der + 8)
+            tbw_expr(g, izq)
+            si (k == 0) {
+                tbw_b(s, 26)
+                tbw_i32(s, 1) tbw_si_falla(s)
+                retornar tbw_i64(s, 0)
+            }
+            si (k > 0 y k < 2147483648) {
+                // x en 32 bits sin signo (lo común): i32.rem_u, como Rust con u32
+                sea x = tbw_temporal(g)
+                tbw_tee(s, x) tbw_i64(s, 32) tbw_b(s, 136) tbw_b(s, 80)
+                tbw_abrir(g, 4, 126)
+                tbw_get(s, x) tbw_b(s, 167) tbw_i32(s, k) tbw_b(s, 112) tbw_b(s, 173)
+                tbw_else(g)
+                tbw_get(s, x) tbw_i64(s, k) tbw_b(s, 129)
+                tbw_cerrar(g)
+                retornar 0
+            }
+            tbw_i64(s, k) tbw_b(s, 129)                                  // i64.rem_s (no atrapa)
+            retornar 0
+        }
+        sea a = tbw_temporal(g)
+        sea b = tbw_temporal(g)
+        tbw_expr(g, izq) tbw_set(s, a)
+        tbw_expr(g, der) tbw_set(s, b)
+        si (op == 1 o op == 2) { retornar tbw_suma_vigilada(g, op, a, b) }
+        si (op == 3) {
+            // si los dos caben en 32 bits no hay desborde; si no, la función 0
+            tbw_get(s, a) tbw_b(s, 196) tbw_get(s, a) tbw_b(s, 81)
+            tbw_get(s, b) tbw_b(s, 196) tbw_get(s, b) tbw_b(s, 81)
+            tbw_b(s, 113)
+            tbw_abrir(g, 4, 126)
+            tbw_get(s, a) tbw_get(s, b) tbw_b(s, 126)
+            tbw_else(g)
+            tbw_get(s, a) tbw_get(s, b)
+            tbw_llamar(g, 0)
+            tbw_cerrar(g)
+            retornar 0
+        }
+        si (op == 4) {
+            tbw_get(s, a) tbw_get(s, b)
+            retornar tbw_llamar(g, 1)
+        }
+        si (op == 5) {
+            // b = 0: falla · los dos en 32 bits sin signo: i32.rem_u · si no, rem_s
+            tbw_get(s, b) tbw_b(s, 80)
+            tbw_abrir(g, 4, 126)
+            tbw_i32(s, 1) tbw_si_falla(s)
+            tbw_i64(s, 0)
+            tbw_else(g)
+            tbw_get(s, a) tbw_get(s, b) tbw_b(s, 132) tbw_i64(s, 32) tbw_b(s, 136) tbw_b(s, 80)
+            tbw_abrir(g, 4, 126)
+            tbw_get(s, a) tbw_b(s, 167) tbw_get(s, b) tbw_b(s, 167) tbw_b(s, 112) tbw_b(s, 173)
+            tbw_else(g)
+            tbw_get(s, a) tbw_get(s, b) tbw_b(s, 129)
+            tbw_cerrar(g)
+            tbw_cerrar(g)
+            retornar 0
+        }
+    }
+    rt_panico("wasm turbo: expresión no admitida")
+    retornar 0
+}
+
+// Condición: deja un i32 (0 / 1).
+funcion tbw_cond(g, e) {
+    sea s = tbw_s(g)
+    sea t = __cargar64(e)
+    si (t == 10) {
+        tbw_expr(g, __cargar64(e + 16))
+        tbw_expr(g, __cargar64(e + 24))
+        sea cc = __cargar64(e + 8)
+        si (cc == 12) { tbw_b(s, 83) }
+        si (cc == 13) { tbw_b(s, 89) }
+        si (cc == 14) { tbw_b(s, 87) }
+        si (cc == 15) { tbw_b(s, 85) }
+        si (cc == 4) { tbw_b(s, 81) }
+        si (cc == 5) { tbw_b(s, 82) }
+        retornar 0
+    }
+    si (t == 13) {
+        tbw_cond(g, __cargar64(e + 16))
+        retornar tbw_b(s, 69)
+    }
+    si (t == 11 o t == 12) {
+        tbw_cond(g, __cargar64(e + 16))
+        tbw_abrir(g, 4, 127)
+        si (t == 11) { tbw_cond(g, __cargar64(e + 24)) } sino { tbw_i32(s, 1) }
+        tbw_else(g)
+        si (t == 11) { tbw_i32(s, 0) } sino { tbw_cond(g, __cargar64(e + 24)) }
+        tbw_cerrar(g)
+        retornar 0
+    }
+    rt_panico("wasm turbo: condición no admitida")
+    retornar 0
+}
+
+funcion tbw_bloque(g, v) {
+    sea marca = vec_largo(__cargar64(g + 8))
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        tbw_sentencia(g, vec_obtener(v, i))
+        i = i + 1
+    }
+    __guardar64(__cargar64(g + 8), marca)
+    __guardar64(__cargar64(g + 16), marca)
+    retornar 0
+}
+
+funcion tbw_sentencia(g, st) {
+    sea s = tbw_s(g)
+    sea t = __cargar64(st)
+    si (t == 20) {
+        tbw_expr(g, __cargar64(st + 16))
+        sea l = tbw_temporal(g)
+        tbw_set(s, l)
+        vec_agregar(__cargar64(g + 8), __cargar64(st + 8))
+        vec_agregar(__cargar64(g + 16), l)
+        retornar 0
+    }
+    si (t == 21) {
+        tbw_expr(g, __cargar64(st + 16))
+        retornar tbw_set(s, tbw_local(g, __cargar64(st + 8)))
+    }
+    si (t == 24) {
+        sea acc = __cargar64(g + 96)
+        sea ex = __cargar64(st + 8)
+        si (acc == 0) {
+            tbw_expr(g, ex)
+            retornar tbw_br(g, 12, 0)
+        }
+        // con acumulador: f(args) + Y (o Y + f(args)) es una vuelta más
+        sea propia = tbw_llamada_propia(g, ex)
+        si (propia != 0) {
+            sea y = __cargar64(ex + 24)
+            si (propia == __cargar64(ex + 24)) { y = __cargar64(ex + 16) }
+            sea ly = tbw_temporal(g)
+            tbw_expr(g, y) tbw_set(s, ly)
+            tbw_suma_vigilada(g, 1, acc, ly) tbw_set(s, acc)
+            sea args = __cargar64(propia + 16)
+            sea temps = vec_nuevo()
+            sea k = 0
+            mientras (k < vec_largo(args)) {
+                sea lt = tbw_temporal(g)
+                tbw_expr(g, vec_obtener(args, k)) tbw_set(s, lt)
+                vec_agregar(temps, lt)
+                k = k + 1
+            }
+            k = 0
+            mientras (k < vec_largo(args)) {
+                tbw_get(s, vec_obtener(temps, k)) tbw_set(s, k + 1)
+                k = k + 1
+            }
+            retornar tbw_br(g, 12, __cargar64(g + 104))
+        }
+        sea lx = tbw_temporal(g)
+        tbw_expr(g, ex) tbw_set(s, lx)
+        tbw_suma_vigilada(g, 1, acc, lx)
+        retornar tbw_br(g, 12, 0)
+    }
+    si (t == 27) {
+        tbw_expr(g, __cargar64(st + 8))
+        retornar tbw_b(s, 26)
+    }
+    si (t == 22) {
+        tbw_cond(g, __cargar64(st + 8))
+        tbw_abrir(g, 4, 64)
+        tbw_bloque(g, __cargar64(st + 16))
+        si (__cargar64(st + 24) != 0) {
+            tbw_else(g)
+            tbw_bloque(g, __cargar64(st + 24))
+        }
+        retornar tbw_cerrar(g)
+    }
+    si (t == 23) {
+        sea salida = tbw_abrir(g, 2, 64)
+        vec_agregar(__cargar64(g + 40), salida)
+        tbw_abrir(g, 3, 64)
+        // falló (un desborde pudo dejar el ciclo sin fin): salir
+        str_agregar_byte(s, 35) w_uleb_str(s, tbw_fallo_global())
+        tbw_br(g, 13, salida)
+        tbw_cond(g, __cargar64(st + 8))
+        tbw_b(s, 69)
+        tbw_br(g, 13, salida)
+        tbw_bloque(g, __cargar64(st + 16))
+        tbw_br(g, 12, salida + 1)
+        tbw_cerrar(g)
+        tbw_cerrar(g)
+        sea ciclos = __cargar64(g + 40)
+        __guardar64(ciclos, vec_largo(ciclos) - 1)
+        retornar 0
+    }
+    si (t == 25 o t == 26) {
+        sea ciclos = __cargar64(g + 40)
+        sea salida = vec_obtener(ciclos, vec_largo(ciclos) - 1)
+        si (t == 25) { retornar tbw_br(g, 12, salida) }
+        retornar tbw_br(g, 12, salida + 1)
+    }
+    rt_panico("wasm turbo: sentencia no admitida")
+    retornar 0
+}
+
+// f(args) + Y o Y + f(args) con f la función que se compila: la llamada.
+funcion tbw_llamada_propia(g, e) {
+    si (__cargar64(e) != 3 o __cargar64(e + 8) != 1) { retornar 0 }
+    sea nombre = __cargar64(g + 88)
+    sea a = __cargar64(e + 16)
+    sea b = __cargar64(e + 24)
+    si (__cargar64(a) == 6 y str_igual(__cargar64(a + 8), nombre)) { retornar a }
+    si (__cargar64(b) == 6 y str_igual(__cargar64(b + 8), nombre)) { retornar b }
+    retornar 0
+}
+
+funcion tbw_hay_cola(g, v) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea st = vec_obtener(v, i)
+        sea t = __cargar64(st)
+        si (t == 24 y tbw_llamada_propia(g, __cargar64(st + 8)) != 0) { retornar 1 }
+        si (t == 22) {
+            si (tbw_hay_cola(g, __cargar64(st + 16))) { retornar 1 }
+            si (__cargar64(st + 24) != 0 y tbw_hay_cola(g, __cargar64(st + 24))) { retornar 1 }
+        }
+        si (t == 23 y tbw_hay_cola(g, __cargar64(st + 16))) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ¿Cabe e en el subconjunto? (después de tb_validar)
+funcion tbw_ok_expr(e, textos, tabla) {
+    sea t = __cargar64(e)
+    si (t == 1 o t == 2) { retornar 1 }
+    si (t == 3) { retornar __cargar64(e + 8) >= 1 y __cargar64(e + 8) <= 5 y tbw_ok_expr(__cargar64(e + 16), textos, tabla) y tbw_ok_expr(__cargar64(e + 24), textos, tabla) }
+    si (t == 4) { retornar tbw_ok_expr(__cargar64(e + 8), textos, tabla) }
+    si (t == 32) { retornar __cargar64(e + 24) == 1 y tb_declarada(textos, __cargar64(e + 8)) y tbw_ok_expr(__cargar64(e + 16), textos, tabla) }
+    si (t == 35) { retornar __cargar64(__cargar64(e + 8)) == 2 y tb_declarada(textos, __cargar64(__cargar64(e + 8) + 8)) }
+    si (t == 6) {
+        sea otra = tb_buscar(tabla, __cargar64(e + 8))
+        si (otra == 0) { retornar 0 }
+        sea args = __cargar64(e + 16)
+        sea k = 0
+        mientras (k < vec_largo(args)) {
+            sea a = vec_obtener(args, k)
+            si (tb_bit(__cargar64(otra + 208), k)) {
+                si (__cargar64(a) != 2 o tb_declarada(textos, __cargar64(a + 8)) == 0) { retornar 0 }
+            } sino si (tb_bit(__cargar64(otra + 88), k) o tbw_ok_expr(a, textos, tabla) == 0) { retornar 0 }
+            k = k + 1
+        }
+        retornar 1
+    }
+    retornar 0
+}
+
+funcion tbw_ok_cond(e, textos, tabla) {
+    sea t = __cargar64(e)
+    si (t == 10) { retornar __cargar64(e + 8) != 0 - 1 y tbw_ok_expr(__cargar64(e + 16), textos, tabla) y tbw_ok_expr(__cargar64(e + 24), textos, tabla) }
+    si (t == 13) { retornar tbw_ok_cond(__cargar64(e + 16), textos, tabla) }
+    si (t == 11 o t == 12) { retornar tbw_ok_cond(__cargar64(e + 16), textos, tabla) y tbw_ok_cond(__cargar64(e + 24), textos, tabla) }
+    retornar 0
+}
+
+funcion tbw_ok_bloque(v, textos, tabla, en_ciclo) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea st = vec_obtener(v, i)
+        sea t = __cargar64(st)
+        sea ok = 0
+        si (t == 20 o t == 21) { ok = tbw_ok_expr(__cargar64(st + 16), textos, tabla) }
+        si (t == 24) { ok = tbw_ok_expr(__cargar64(st + 8), textos, tabla) }
+        si (t == 27) { ok = __cargar64(__cargar64(st + 8)) == 6 y tbw_ok_expr(__cargar64(st + 8), textos, tabla) }
+        si (t == 22) {
+            ok = tbw_ok_cond(__cargar64(st + 8), textos, tabla) y tbw_ok_bloque(__cargar64(st + 16), textos, tabla, en_ciclo)
+            si (ok y __cargar64(st + 24) != 0) { ok = tbw_ok_bloque(__cargar64(st + 24), textos, tabla, en_ciclo) }
+        }
+        si (t == 23) { ok = tbw_ok_cond(__cargar64(st + 8), textos, tabla) y tbw_ok_bloque(__cargar64(st + 16), textos, tabla, 1) }
+        si (t == 25 o t == 26) { ok = en_ciclo }
+        si (ok == 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+
+funcion tbw_textos(p) {
+    sea r = vec_nuevo()
+    sea params = __cargar64(p + 40)
+    sea i = 0
+    mientras (i < vec_largo(params)) {
+        si (tb_es_param_texto(p, vec_obtener(params, i))) { vec_agregar(r, vec_obtener(params, i)) }
+        i = i + 1
+    }
+    retornar r
+}
+
+// ¿Algún parámetro es lista (que no sea texto)?
+funcion tbw_hay_listas(p) {
+    sea params = __cargar64(p + 40)
+    sea i = 0
+    mientras (i < vec_largo(params)) {
+        sea pn = vec_obtener(params, i)
+        si (tb_es_param_lista(p, pn) y tb_es_param_texto(p, pn) == 0) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Tabla de funciones turbo en wasm (una vez por pasada; la llama tb_tabla).
+// Entrada (240 bytes, como las del turbo nativo): +0 nombre · +8 función ·
+// +24 aridad · +32 cursor · +40 activa · +88 / +208 máscaras · +216 número
+// relativo · +224 cuerpo wasm · +232 parches.
+funcion tbw_tabla(c, tabla) {
+    si (variable_entorno_es(c, "CFORGE_TURBO", "0") o dbg_pedido() o mem_global(40) != 0) { retornar tabla }
+    sea tokens = __cargar64(c)
+    sea guardado = __cargar64(c + 8)
+    sea profundidad = 0
+    sea i = 0
+    mientras (i + 2 < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        sea lex = __cargar64(t + 8)
+        si (__cargar64(t) != 3) {
+            si (str_igual(lex, "{")) { profundidad = profundidad + 1 }
+            si (str_igual(lex, "}")) { profundidad = profundidad - 1 }
+            si (profundidad == 0 y str_igual(lex, "funcion") y __cargar64(vec_obtener(tokens, i + 1)) == 1 y str_igual(lexema_en(tokens, i + 2), "(")) {
+                sea nombre = lexema_en(tokens, i + 1)
+                sea f = buscar_funcion(c, nombre)
+                si (f != 0 y __cargar64(f + 24) == 2 y tb_buscar(tabla, nombre) == 0) {
+                    __guardar64(c + 8, i + 2)
+                    sea p = tb_analizar_funcion(c)
+                    sea ok = tb_fallo(p) == 0
+                    si (ok) { ok = tb_termina(__cargar64(p + 48)) y vec_largo(__cargar64(p + 40)) <= 6 }
+                    si (ok) { ok = tb_validar(__cargar64(p + 48), tb_nombres_iniciales(p)) }
+                    si (ok) { ok = tbv_hay(p) == 0 y tbw_hay_listas(p) == 0 }
+                    si (ok == 0) { tb_informe(c, "wasm no: ", nombre) }
+                    si (ok) {
+                        sea e = mem_reservar(240)
+                        mem_llenar(e, 0, 240)
+                        __guardar64(e, nombre)
+                        __guardar64(e + 8, f)
+                        __guardar64(e + 24, vec_largo(__cargar64(p + 40)))
+                        __guardar64(e + 32, i + 2)
+                        __guardar64(e + 40, 1)
+                        vec_agregar(tabla, e)
+                        tb_mascaras(e, p, 0)
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    // Punto fijo: el cuerpo entero en el subconjunto (las llamadas, a
+    // funciones de la tabla que siguen activas).
+    sea cambio = 1
+    mientras (cambio) {
+        cambio = 0
+        sea k = 0
+        mientras (k < vec_largo(tabla)) {
+            sea e = vec_obtener(tabla, k)
+            si (__cargar64(e + 40) == 1) {
+                __guardar64(c + 8, __cargar64(e + 32))
+                sea p = tb_analizar_funcion(c)
+                sea activas = vec_nuevo()
+                sea j = 0
+                mientras (j < vec_largo(tabla)) {
+                    si (__cargar64(vec_obtener(tabla, j) + 40) == 1) { vec_agregar(activas, vec_obtener(tabla, j)) }
+                    j = j + 1
+                }
+                si (tbw_ok_bloque(__cargar64(p + 48), tbw_textos(p), activas, 0) == 0) {
+                    tb_informe(c, "wasm subconjunto: ", __cargar64(e))
+                    __guardar64(e + 40, 0)
+                    cambio = 1
+                }
+            }
+            k = k + 1
+        }
+    }
+    // Números relativos y cuerpos.
+    sea n = 0
+    sea k = 0
+    mientras (k < vec_largo(tabla)) {
+        sea e = vec_obtener(tabla, k)
+        si (__cargar64(e + 40) == 1) {
+            __guardar64(e + 216, n)
+            n = n + 1
+        }
+        k = k + 1
+    }
+    k = 0
+    mientras (k < vec_largo(tabla)) {
+        sea e = vec_obtener(tabla, k)
+        si (__cargar64(e + 40) == 1) {
+            __guardar64(c + 8, __cargar64(e + 32))
+            sea p = tb_analizar_funcion(c)
+            tbw_cuerpo(e, p, tabla)
+            tb_informe(c, "wasm sí: ", __cargar64(e))
+        }
+        k = k + 1
+    }
+    __guardar64(c + 8, guardado)
+    retornar tabla
+}
+
+funcion tbw_cuerpo(e, p, tabla) {
+    sea params = __cargar64(p + 40)
+    sea g = tbw_gen_nuevo(tabla, params, tbw_textos(p))
+    sea s = tbw_s(g)
+    // ya falló (algo anterior) o demasiadas llamadas anidadas: salir
+    tbw_get(s, 0) tbw_i32(s, tbw_limite()) tbw_b(s, 75)               // i32.gt_u
+    str_agregar_byte(s, 35) w_uleb_str(s, tbw_fallo_global())
+    tbw_b(s, 114)
+    tbw_abrir(g, 4, 64)
+    tbw_i32(s, 1)
+    str_agregar_byte(s, 36) w_uleb_str(s, tbw_fallo_global())
+    tbw_i64(s, 0)
+    tbw_b(s, 15)
+    tbw_cerrar(g)
+    // textos: largo y datos en locales (no cambian durante la llamada)
+    sea textos = __cargar64(g + 48)
+    sea q = 0
+    mientras (q < vec_largo(textos)) {
+        sea tx = tbw_local(g, vec_obtener(textos, q))
+        sea l = tbw_temporal(g)
+        tbw_temporal(g)
+        vec_agregar(__cargar64(g + 72), vec_obtener(textos, q))
+        vec_agregar(__cargar64(g + 80), l)
+        tbw_get(s, tx) tbw_b(s, 167) tbw_b(s, 41) tbw_b(s, 3) w_uleb_str(s, 0) tbw_set(s, l)
+        tbw_get(s, tx) tbw_b(s, 167) tbw_b(s, 53) tbw_b(s, 2) w_uleb_str(s, 16) tbw_set(s, l + 1)   // i64.load32_u
+        q = q + 1
+    }
+    // block del resultado: "retornar" es un br a él
+    __guardar64(g + 88, __cargar64(e))
+    tbw_abrir(g, 2, 126)
+    si (tbw_hay_cola(g, __cargar64(p + 48))) {
+        // retornar f(…) + Y: un ciclo con acumulador (la mitad de las
+        // llamadas; como el modo turbo nativo y como hace LLVM)
+        __guardar64(g + 96, tbw_temporal(g))
+        __guardar64(g + 104, tbw_abrir(g, 3, 64))
+        str_agregar_byte(s, 35) w_uleb_str(s, tbw_fallo_global())
+        tbw_abrir(g, 4, 64)
+        tbw_i64(s, 0)
+        tbw_br(g, 12, 0)
+        tbw_cerrar(g)
+        tbw_bloque(g, __cargar64(p + 48))
+        tbw_cerrar(g)
+    } sino {
+        tbw_bloque(g, __cargar64(p + 48))
+    }
+    tbw_i64(s, 0)
+    tbw_cerrar(g)
+    tbw_b(s, 11)
+    // Locales: las que no son parámetros, todas i64.
+    sea extra = __cargar64(g + 24) - vec_largo(params) - 1
+    sea cab = str_nuevo(16)
+    si (extra > 0) {
+        w_uleb_str(cab, 1)
+        w_uleb_str(cab, extra)
+        str_agregar_byte(cab, 126)
+    } sino {
+        w_uleb_str(cab, 0)
+    }
+    sea cuerpo = str_nuevo(str_largo(cab) + str_largo(s))
+    str_agregar(cuerpo, cab)
+    str_agregar(cuerpo, s)
+    sea parches = __cargar64(g + 64)
+    sea j = 0
+    mientras (j < vec_largo(parches)) {
+        sea r = vec_obtener(parches, j)
+        __guardar64(r, __cargar64(r) + str_largo(cab))
+        j = j + 1
+    }
+    __guardar64(e + 224, cuerpo)
+    __guardar64(e + 232, parches)
+    retornar 0
+}
+
+// ¿Todos sus parámetros son enteros? (se exporta "tbj_nombre" para JavaScript)
+funcion tbw_solo_enteros(e) { retornar __cargar64(e + 208) == 0 }
+
+funcion tbw_de(c, f) {
+    si (dinamico(c) == 0) { retornar 0 }
+    sea tabla = tb_tabla(c)
+    sea i = 0
+    mientras (i < vec_largo(tabla)) {
+        sea e = vec_obtener(tabla, i)
+        si (__cargar64(e + 8) == f y __cargar64(e + 40) == 1) { retornar e }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Emite la función: la forma dinámica (aparte) y, en su etiqueta normal, la
+// entrada: revisa los argumentos (enteros chicos o textos), llama a la
+// función wasm y vuelve con el entero etiquetado; si algo no sirve o falló,
+// salta a la forma dinámica con la misma pila.
+funcion tbw_emitir(c, e) {
+    sea f = __cargar64(e + 8)
+    sea normal = __cargar64(f + 8)
+    sea dinamica = nueva_etiqueta(c)
+    __guardar64(f + 8, dinamica)
+    sea saltar_d = saltar_por_encima(c)
+    sea nombres = parametros(c, vec_nuevo())
+    sea estado = abrir_funcion(c, dinamica, nombres)
+    vec_liberar(nombres)
+    aplicar_defectos(c)
+    aplicar_comprobaciones(c)
+    bloque(c)
+    cerrar_funcion(c, estado)
+    definir_etiqueta(c, saltar_d)
+    __guardar64(f + 8, normal)
+    sea saltar = saltar_por_encima(c)
+    definir_etiqueta(c, normal)
+    sea n = __cargar64(e + 24)
+    // registros de paso (se pueden pisar: la función llamada los pisaría)
+    sea regs = vec_nuevo()
+    vec_agregar(regs, 1) vec_agregar(regs, 2) vec_agregar(regs, 6)
+    vec_agregar(regs, 7) vec_agregar(regs, 8) vec_agregar(regs, 9)
+    e1(c, 2) e1(c, 64)                                              // block: falla
+    sea i = 0
+    mientras (i < n) {
+        sea r = vec_obtener(regs, i)
+        w_get(c, w_reg(4)) w_dir(c) w_load(c, 8 + 8 * (n - 1 - i)) w_set(c, w_reg(r))
+        si (tb_bit(__cargar64(e + 208), i)) {
+            // texto: puntero (bit 0 en 0, >= 8) con tipo 1; pasa el texto crudo
+            w_get(c, w_reg(r)) w_const(c, 1) e1(c, 131) e1(c, 80) e1(c, 69)
+            e1(c, 13) w_uleb(c, 0)
+            w_get(c, w_reg(r)) w_const(c, 8) e1(c, 84)
+            e1(c, 13) w_uleb(c, 0)
+            w_get(c, w_reg(r)) w_dir(c) w_load(c, 0) w_const(c, 1) e1(c, 82)
+            e1(c, 13) w_uleb(c, 0)
+            w_get(c, w_reg(r)) w_dir(c) w_load(c, 8) w_set(c, w_reg(r))
+        } sino {
+            // entero chico: bit 0 en 1; sin etiqueta
+            w_get(c, w_reg(r)) w_const(c, 1) e1(c, 131) e1(c, 80)
+            e1(c, 13) w_uleb(c, 0)
+            w_get(c, w_reg(r)) w_const(c, 1) e1(c, 135) w_set(c, w_reg(r))
+        }
+        i = i + 1
+    }
+    e1(c, 65) w_sleb(c, 0)                                          // profundidad 0
+    i = 0
+    mientras (i < n) {
+        w_get(c, w_reg(vec_obtener(regs, i)))
+        i = i + 1
+    }
+    e1(c, 16)
+    w_hueco(c, 38, 2 + __cargar64(e + 216))
+    w_set(c, w_t1())
+    // falló: apagar la marca y repetir con la dinámica
+    e1(c, 35) w_uleb(c, tbw_fallo_global())
+    e1(c, 4) e1(c, 64)
+    e1(c, 65) w_sleb(c, 0)
+    e1(c, 36) w_uleb(c, tbw_fallo_global())
+    e1(c, 12) w_uleb(c, 1)
+    e1(c, 11)
+    // a ← r·2 + 1 si cabe en 63 bits (si no, la dinámica da el entero grande)
+    w_get(c, w_t1()) w_const(c, 1) e1(c, 134) w_const(c, 1) e1(c, 135) w_get(c, w_t1()) e1(c, 82)
+    e1(c, 13) w_uleb(c, 0)
+    w_get(c, w_t1()) w_const(c, 1) e1(c, 134) w_const(c, 1) e1(c, 132) w_set(c, w_reg(0))
+    // ret: pc ← pop
+    w_sacar(c, 15)
+    w_get(c, w_reg(15)) w_dir(c) w_set(c, w_pc())
+    w_br_despacho(c, 1)
+    e1(c, 11)
+    op_saltar(c, dinamica)
+    definir_etiqueta(c, saltar)
+    retornar 0
+}
+
+// Funciones auxiliares del módulo (relativas 0 y 1).
+funcion tbw_aux_producto_bien() {
+    // locales: 0 a · 1 b · 2 r
+    sea s = str_nuevo(160)
+    w_uleb_str(s, 1) w_uleb_str(s, 1) str_agregar_byte(s, 126)
+    tbw_get(s, 0) tbw_b(s, 80) tbw_get(s, 1) tbw_b(s, 80) tbw_b(s, 114)
+    tbw_b(s, 4) tbw_b(s, 64) tbw_i64(s, 0) tbw_b(s, 15) tbw_b(s, 11)
+    tbw_get(s, 0) tbw_i64(s, 0 - 1) tbw_b(s, 81)
+    tbw_b(s, 4) tbw_b(s, 64)
+    tbw_get(s, 1) tbw_i64(s, 0 - 9223372036854775807 - 1) tbw_b(s, 81) tbw_si_falla(s)
+    tbw_i64(s, 0) tbw_get(s, 1) tbw_b(s, 125) tbw_b(s, 15)
+    tbw_b(s, 11)
+    tbw_get(s, 0) tbw_get(s, 1) tbw_b(s, 126) tbw_set(s, 2)
+    tbw_get(s, 2) tbw_get(s, 0) tbw_b(s, 127) tbw_get(s, 1) tbw_b(s, 82) tbw_si_falla(s)
+    tbw_get(s, 2)
+    tbw_b(s, 11)
+    retornar s
+}
+
+funcion tbw_aux_division() {
+    // locales: 0 a · 1 b · 2 r. Exacta, o falla (la dinámica da un decimal).
+    sea s = str_nuevo(160)
+    w_uleb_str(s, 1) w_uleb_str(s, 1) str_agregar_byte(s, 126)
+    tbw_get(s, 1) tbw_b(s, 80)
+    tbw_get(s, 0) tbw_i64(s, 0 - 9223372036854775807 - 1) tbw_b(s, 81)
+    tbw_get(s, 1) tbw_i64(s, 0 - 1) tbw_b(s, 81) tbw_b(s, 113)
+    tbw_b(s, 114)
+    tbw_b(s, 4) tbw_b(s, 64)
+    tbw_i32(s, 1) tbw_si_falla(s)
+    tbw_i64(s, 0) tbw_b(s, 15)
+    tbw_b(s, 11)
+    tbw_get(s, 0) tbw_get(s, 1) tbw_b(s, 127) tbw_set(s, 2)
+    tbw_get(s, 2) tbw_get(s, 1) tbw_b(s, 126) tbw_get(s, 0) tbw_b(s, 82) tbw_si_falla(s)
+    tbw_get(s, 2)
+    tbw_b(s, 11)
+    retornar s
+}
+
+// tbj_nombre(f64…) → f64: enteros exactos de JavaScript; NaN si un
+// argumento no es entero, si falló o si el resultado pasa de 2^53.
+funcion tbw_cuerpo_js(n, k) {
+    sea s = str_nuevo(128)
+    w_uleb_str(s, 1) w_uleb_str(s, n + 1) str_agregar_byte(s, 126)
+    sea i = 0
+    mientras (i < n) {
+        tbw_get(s, i) tbw_b(s, 252) tbw_b(s, 6) tbw_tee(s, n + i)
+        tbw_b(s, 185) tbw_get(s, i) tbw_b(s, 98)                      // f64.ne
+        tbw_b(s, 4) tbw_b(s, 64)
+        tbw_b(s, 68) bytes_le(s, 9221120237041090560, 8) tbw_b(s, 15)
+        tbw_b(s, 11)
+        i = i + 1
+    }
+    tbw_i32(s, 0)                                                     // profundidad 0
+    i = 0
+    mientras (i < n) {
+        tbw_get(s, n + i)
+        i = i + 1
+    }
+    // la llamada: parche relativo k (5 bytes)
+    tbw_b(s, 16)
+    sea pos = str_largo(s)
+    tbw_b(s, 128) tbw_b(s, 128) tbw_b(s, 128) tbw_b(s, 128) tbw_b(s, 0)
+    tbw_set(s, n + n)
+    str_agregar_byte(s, 35) w_uleb_str(s, tbw_fallo_global())
+    tbw_b(s, 4) tbw_b(s, 64)
+    tbw_i32(s, 0) str_agregar_byte(s, 36) w_uleb_str(s, tbw_fallo_global())
+    tbw_b(s, 68) bytes_le(s, 9221120237041090560, 8) tbw_b(s, 15)
+    tbw_b(s, 11)
+    tbw_get(s, n + n) tbw_i64(s, 9007199254740992) tbw_b(s, 124)
+    tbw_i64(s, 18014398509481984) tbw_b(s, 86)                           // i64.gt_u
+    tbw_b(s, 4) tbw_b(s, 64)
+    tbw_b(s, 68) bytes_le(s, 9221120237041090560, 8) tbw_b(s, 15)
+    tbw_b(s, 11)
+    tbw_get(s, n + n) tbw_b(s, 185)
+    tbw_b(s, 11)
+    sea r = vec_nuevo()
+    vec_agregar(r, s)
+    vec_agregar(r, pos)
+    vec_agregar(r, k)
+    retornar r
 }
