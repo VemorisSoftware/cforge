@@ -495,7 +495,10 @@ funcion saltar_tipo(c) {
         }
         si (opcional) { t = 13 } sino { si (puntero) { t = 12 } }
         saltar_genericos(c)
-        tomar(c, "?")
+        // T?: el tipo o nulo (6.25). Sin "?", un tipo anotado no acepta nulo.
+        si (tomar(c, "?")) {
+            si (t != 0 y t != 12 y t != 13 y t != 6 y t != 20) { t = 1000000 + t }
+        }
         mientras (ver(c, "[") y str_igual(tok_siguiente_lexema(c), "]")) {
             avanzar(c)
             avanzar(c)
@@ -567,6 +570,7 @@ funcion tipo_por_nombre(n) {
 }
 
 funcion nombre_de_tipo(t) {
+    si (t >= 1000000) { retornar str_concatenar(nombre_de_tipo(t - 1000000), "?") }
     si (t == 1 o t == 11) { retornar "entero" }
     si (t == 9) { retornar "numero" }
     si (t == 2) { retornar "texto" }
@@ -733,6 +737,8 @@ funcion ajustar_fijo(c, tipo, desde) {
 }
 funcion tipo_actual(c) { retornar __cargar64(c + 328) }
 funcion fijar_tipo(c, t) {
+    // un opcional (T?) puede ser nulo: para las expresiones es "desconocido"
+    si (t >= 1000000) { t = 0 }
     __guardar64(c + 328, t)
     retornar 0
 }
@@ -742,13 +748,22 @@ funcion tipos_compatibles(esperado, real) {
     // puntero u opcional; nunca como número, texto, lista o booleano.
     // 100000 + índice: de esa clase exacta (Clase(…)); 200000 + índice:
     // declarado "x: Clase" (esa clase o una subclase).
+    // T? (1000000 + T): nulo o lo que acepte T.
+    si (real >= 1000000) { real = 0 }
+    si (esperado >= 1000000) {
+        si (real == 6) { retornar 1 }
+        esperado = esperado - 1000000
+    }
     si (real >= 100000) { retornar esperado == 0 o esperado == 5 o esperado == 12 o esperado == 13 o esperado >= 100000 }
-    si (esperado >= 100000) { retornar real == 0 o real == 6 o real == 5 o real == 12 o real == 13 }
+    si (esperado >= 100000) { retornar real == 0 o real == 5 o real == 12 o real == 13 }
     // *T nunca recibe nulo ni un opcional sin comprobar; un opcional solo
     // se usa donde se acepta cualquier cosa o otro opcional.
     si (esperado == 12 y (real == 6 o real == 13)) { retornar 0 }
     si (real == 13 y esperado != 0 y esperado != 13) { retornar 0 }
-    si (esperado == 0 o real == 0 o real == 6) { retornar 1 }
+    si (esperado == 0 o real == 0) { retornar 1 }
+    // nulo solo entra donde no hay tipo, en un opcional o en un genérico
+    // (6.25): "sea t: texto = nulo" es un error; "sea t: texto? = nulo", no.
+    si (real == 6) { retornar esperado == 6 o esperado == 13 o esperado == 20 }
     // Punteros y opcionales: referencias (objetos, listas, mapas, funciones).
     si (esperado == 12 o esperado == 13) { retornar real == 12 o real == 13 o real == 4 o real == 5 o real == 7 }
     si (real == 12) { retornar 0 }
@@ -766,6 +781,11 @@ funcion exigir_tipo(c, esperado, real, que) {
         str_agregar(m, nombre_de_tipo(esperado))
         str_agregar(m, " y recibe ")
         str_agregar(m, nombre_de_tipo(real))
+        si (real == 6 y esperado != 12) {
+            sea ayuda = str_concatenar("para aceptar nulo, declara el tipo opcional: ", nombre_de_tipo(esperado))
+            str_agregar(ayuda, "?")
+            error_previo(c, m, ayuda)
+        }
         error_tipos(c, m)
     }
     retornar 0
@@ -1004,7 +1024,10 @@ funcion tipo_en_tokens(tokens, k) {
     sea fin = fin_genericos(tokens, k + 1)
     si (fin >= 0) { k = fin }
     k = k + 1
-    si (k < vec_largo(tokens) y es_simbolo(vec_obtener(tokens, k), "?")) { k = k + 1 }
+    si (k < vec_largo(tokens) y es_simbolo(vec_obtener(tokens, k), "?")) {
+        si (tipo != 0 y marca == 0 y tipo != 6 y tipo != 20) { tipo = 1000000 + tipo }   // T?
+        k = k + 1
+    }
     si (k + 1 < vec_largo(tokens) y es_simbolo(vec_obtener(tokens, k), "[") y es_simbolo(vec_obtener(tokens, k + 1), "]")) { tipo = 4 }
     retornar tipo
 }
@@ -2436,6 +2459,34 @@ funcion privado_en_alguna(c, nombre) {
     retornar 0
 }
 
+// objeto[clave] con [pila + 8] objeto y [pila] clave: si alguna clase del
+// programa tiene miembros privados y la clave no es un entero, se comprueba
+// al ejecutar que no sea un miembro privado de la clase del objeto
+// (dyn_privado_clave). Dentro de la clase que lo declara, se permite.
+funcion comprobar_privado_indice(c) {
+    si (dinamico(c) == 0) { retornar 0 }
+    sea clases = __cargar64(c + 160)
+    sea alguna = 0
+    sea i = 0
+    mientras (i < vec_largo(clases) y alguna == 0) {
+        si (vec_largo(__cargar64(vec_obtener(clases, i) + 120)) > 0) { alguna = 1 }
+        i = i + 1
+    }
+    si (alguna == 0) { retornar 0 }
+    sea listo = nueva_etiqueta(c)
+    op_cargar(c, 0, 4, 0)
+    op_y_uno(c)
+    op_saltar_si_no_cero(c, listo)                             // índice entero: una lista
+    op_empujar_pila(c, 8)
+    op_empujar_pila(c, 8)
+    sea actual = __cargar64(c + 168)
+    si (actual != 0) { cargar_caja(c, __cargar64(actual)) } sino { cargar_inmediato(c, 0) }
+    empujar(c)
+    llamar_runtime(c, "dyn_privado_clave", 3)
+    definir_etiqueta(c, listo)
+    retornar 0
+}
+
 // Clase exacta del tipo (el valor salió de Clase(…)), o 0.
 funcion clase_de_tipo(c, tipo) {
     si (tipo < 100000 o tipo >= 200000) { retornar 0 }
@@ -2446,6 +2497,7 @@ funcion clase_de_tipo(c, tipo) {
 
 // Clase exacta o declarada ("x: Clase": puede ser una subclase), o 0.
 funcion clase_declarada(c, tipo) {
+    si (tipo >= 1000000) { tipo = tipo - 1000000 }
     si (tipo < 100000) { retornar 0 }
     sea i = tipo - 100000
     si (tipo >= 200000) { i = tipo - 200000 }
@@ -4879,6 +4931,7 @@ funcion sufijos(c) {
             expresion(c)
             empujar(c)
             requerir(c, "]")
+            comprobar_privado_indice(c)
             // m[k] ?? valor: una clave ausente (o un índice fuera de rango)
             // da nulo en vez de error, para que ?? elija el valor por defecto.
             si (dinamico(c) y ver(c, "?") y str_igual(tok_siguiente_lexema(c), "?")) {
@@ -6771,6 +6824,7 @@ funcion asignacion_indice(c) {
             cargar_caja(c, campo)
         }
         empujar(c)
+        si (campo == 0) { comprobar_privado_indice(c) }
         si (ver(c, "[") o ver(c, ".")) {
             indice_rapido(c)
         } sino {
@@ -7442,8 +7496,19 @@ funcion parametro(c, nombres) {
     si (ver(c, "comptime") y tok_tipo_en(c, 1) == 1) { avanzar(c) }
     sea nombre = requerir_ident(c)
     vec_agregar(nombres, nombre)
-    vec_agregar(__cargar64(c + 344), saltar_tipo(c))
+    sea tipo_p = saltar_tipo(c)
+    vec_agregar(__cargar64(c + 344), tipo_p)
     si (tomar(c, "=")) {
+        // "x: texto = nulo": el valor por defecto no cabe en el tipo
+        si (dinamico(c) y tipo_p != 0 y tipo_p < 1000000 y tipo_p != 13 y tipo_p != 6 y tipo_p != 20 y (ver(c, "nulo") o ver(c, "null"))) {
+            sea mp = str_concatenar("error de tipos: el parámetro ", nombre)
+            str_agregar(mp, " espera ")
+            str_agregar(mp, nombre_de_tipo(tipo_p))
+            str_agregar(mp, " y su valor por defecto es nulo")
+            sea ap = str_concatenar("declara el tipo opcional: ", nombre_de_tipo(tipo_p))
+            str_agregar(ap, "?")
+            error_en(c, mp)
+        }
         sea d = mem_reservar(16)
         __guardar64(d, nombre)
         __guardar64(d + 8, __cargar64(c + 8))
@@ -7504,11 +7569,20 @@ funcion aplicar_comprobaciones(c) {
 // los de tamaño fijo): 2 texto · 3 booleano · 4 lista · 5 mapa · 7 funcion ·
 // 9 numero · una clase. nulo vale para todos (para "puede faltar" está ?T).
 funcion tipo_exigible(t) { retornar t == 2 o t == 3 o t == 4 o t == 5 o t == 7 o t == 9 o t >= 100000 }
+// T? con T entero o de tamaño fijo: se exige "numero o nulo".
+funcion tipo_base_exigible(t) {
+    si (t < 1000000) { retornar t }
+    t = t - 1000000
+    si (t == 1 o t == 11 o es_fijo(t)) { retornar 9 }
+    retornar t
+}
 
 // El valor del registro a tiene que ser del tipo anotado: en línea si lo es
 // (el caso normal); si no, dyn_exigir_tipo da el error (o deja pasar nulo).
 // El registro a conserva el valor.
 funcion exigir_valor(c, tipo, que) {
+    sea opcional = tipo >= 1000000
+    tipo = tipo_base_exigible(tipo)
     si (dinamico(c) == 0 o tipo_exigible(tipo) == 0) { retornar 0 }
     sea bien = nueva_etiqueta(c)
     sea lento = nueva_etiqueta(c)
@@ -7551,9 +7625,9 @@ funcion exigir_valor(c, tipo, que) {
         empujar(c)
         cargar_texto_crudo(c, que)
         empujar(c)
-        llamar_runtime(c, "dyn_exigir_clase", 3)
+        si (opcional) { llamar_runtime(c, "dyn_exigir_clase_opc", 3) } sino { llamar_runtime(c, "dyn_exigir_clase", 3) }
     } sino {
-        cargar_inmediato(c, tipo)
+        si (opcional) { cargar_inmediato(c, tipo + 100) } sino { cargar_inmediato(c, tipo) }
         empujar(c)
         cargar_texto_crudo(c, que)
         empujar(c)

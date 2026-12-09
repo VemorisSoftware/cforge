@@ -406,7 +406,12 @@ funcion dyn_parametro_mal(v, nombre, esperado) {
 // 4 lista · 5 mapa · 7 funcion · 9 numero): el valor si es de ese tipo (o
 // nulo); si no, error de tipos.
 funcion dyn_exigir_tipo(v, tipo, que) {
-    si (v == 0) { retornar v }
+    // tipo + 100: opcional (T?), acepta nulo. Sin "?", nulo es un error.
+    si (tipo >= 100) {
+        si (v == 0) { retornar v }
+        tipo = tipo - 100
+    }
+    si (v == 0) { dyn_error_nulo_en_tipo(tipo, 0, que) }
     sea t = dyn_tipo(v)
     si (tipo == 2 y t == 1) { retornar v }
     si (tipo == 3 y t == 5) { retornar v }
@@ -428,9 +433,34 @@ funcion dyn_exigir_tipo(v, tipo, que) {
     retornar v
 }
 
+// "error de tipos: el parámetro t espera texto y recibe nulo (para aceptar
+// nulo, declara el tipo opcional: texto?)"
+funcion dyn_error_nulo_en_tipo(tipo, clase, que) {
+    sea nombre = "numero"
+    si (tipo == 2) { nombre = "texto" }
+    si (tipo == 3) { nombre = "booleano" }
+    si (tipo == 4) { nombre = "lista" }
+    si (tipo == 5) { nombre = "mapa" }
+    si (tipo == 7) { nombre = "funcion" }
+    si (clase != 0) { nombre = clase }
+    sea m = str_concatenar("error de tipos: ", que)
+    str_agregar(m, " espera ")
+    str_agregar(m, nombre)
+    str_agregar(m, " y recibe nulo (para aceptar nulo, declara el tipo opcional: ")
+    str_agregar(m, nombre)
+    str_agregar(m, "?)")
+    dyn_error(m)
+    retornar 0
+}
+
+funcion dyn_exigir_clase_opc(v, clase, que) {
+    si (v == 0) { retornar v }
+    retornar dyn_exigir_clase(v, clase, que)
+}
+
 // Lo mismo para "x: Clase": un objeto de esa clase o de una subclase.
 funcion dyn_exigir_clase(v, clase, que) {
-    si (v == 0) { retornar v }
+    si (v == 0) { dyn_error_nulo_en_tipo(0, clase, que) }
     sea recibido = dyn_nombre_tipo(v)
     si (dyn_tipo(v) == 3) {
         sea e = map_obtener_o(dyn_dato(v), "__clase", 0)
@@ -1340,10 +1370,40 @@ funcion dyn_error_indice(i, largo, que) {
     retornar 0
 }
 
+// objeto["nombre"] (la clave como dato): un miembro privado solo se usa
+// dentro de la clase que lo declara (actual = su nombre, o nulo fuera).
+funcion dyn_privado_clave(objeto, clave, actual) {
+    si (dyn_tipo(objeto) != 3 o dyn_tipo(clave) != 1) { retornar 0 }
+    sea m = dyn_dato(objeto)
+    si (dyn_mapa_es_instancia(m) == 0) { retornar 0 }
+    sea clase = dyn_valor_clase(m)
+    si (dyn_tipo(clase) != 1) { retornar 0 }
+    sea buscado = dyn_dato(clave)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), buscado)) {
+                si (dyn_tipo(actual) == 1) { si (str_igual(dyn_dato(actual), __cargar64(r))) { retornar 0 } }
+                sea e = str_concatenar("«", buscado)
+                str_agregar(e, "» es privado de la clase ")
+                str_agregar(e, __cargar64(r))
+                dyn_error(e)
+            }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar 0
+}
+
 // Una instancia es un mapa cuya primera clave es "__clase".
 funcion dyn_mapa_es_instancia(m) {
-    si (map_tamano(m) == 0) { retornar 0 }
+    si (map_entradas(m) == 0) { retornar 0 }
     sea k = map_clave_en(m, 0)
+    si (k == 0) { retornar 0 }                                 // lápida de una clave quitada
     si (str_largo(k) != 7) { retornar 0 }
     retornar str_igual(k, "__clase")
 }
