@@ -169,7 +169,7 @@ funcion f_logaritmo(x) {
     retornar __f64_suma(__f64_mul(f_(2), suma), __f64_mul(f_(e), f_ln2()))
 }
 
-// ── Formato de números (como %g con 6 cifras, igual que el intérprete) ───
+// ── Formato de números (el texto más corto que no pierde datos) ──────────
 
 // Un decimal sin parte fraccionaria y menor que 1e18 se muestra con todas
 // sus cifras, como un entero (mostrar(3.0) es "3"; desde la 6.0 los
@@ -184,7 +184,28 @@ funcion dyn_formato_g(r, bits) {
             retornar 0
         }
     }
-    retornar dyn_formato_cifras(r, bits, 6)
+    // inf y nan: sin vuelta atrás que probar
+    si (__y_bits(__desplazar_der(bits, 52), 2047) == 2047) { retornar dyn_formato_cifras(r, bits, 6) }
+    // El texto más corto (15, 16 o 17 cifras) que vuelve al mismo decimal:
+    // mostrar(1234567.891) es "1234567.891" y 0.1 + 0.2, "0.30000000000000004"
+    // (hasta la 6.23 se cortaba a 6 cifras, como %g, y se perdían datos).
+    sea cifras = 15
+    // los subnormales tienen menos precisión: su texto más corto puede
+    // tener menos de 15 cifras que no terminan en ceros (5e-324)
+    si (__y_bits(__desplazar_der(bits, 52), 2047) == 0) { cifras = 1 }
+    mientras (cifras < 17) {
+        sea t = str_nuevo(32)
+        dyn_formato_cifras(t, bits, cifras)
+        sea de_vuelta = a_numero(dyn_texto(t))
+        si (dyn_tipo(de_vuelta) == 4) {
+            si (dyn_dato(de_vuelta) == bits) {
+                str_agregar(r, t)
+                retornar 0
+            }
+        }
+        cifras = cifras + 1
+    }
+    retornar dyn_formato_cifras(r, bits, 17)
 }
 
 // Número con cifras significativas: 6 para mostrar (como %g), 15 para JSON

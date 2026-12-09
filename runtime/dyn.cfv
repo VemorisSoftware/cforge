@@ -360,6 +360,149 @@ funcion dyn_parametro_numero(v, nombre) {
     retornar dyn_parametro_mal(v, nombre, "decimal")
 }
 
+// ── Enteros de tamaño fijo (i8 … u64) y f32 ──────────────────────────────
+// Tipos del compilador: 31 i8 · 32 i16 · 33 i32 · 34 i64 · 35 u8 · 36 u16 ·
+// 37 u32 · 38 u64 · 39 f32. Las cuentas se hacen con enteros sin límite; al
+// guardar en una variable, parámetro, campo o resultado con uno de estos
+// tipos el valor tiene que caber: si no, error (nunca da la vuelta solo).
+// envolver(T, v) y saturar(T, v) lo piden explícitamente.
+funcion dyn_fijo_nombre(tipo) {
+    si (tipo == 31) { retornar "i8" }
+    si (tipo == 32) { retornar "i16" }
+    si (tipo == 33) { retornar "i32" }
+    si (tipo == 34) { retornar "i64" }
+    si (tipo == 35) { retornar "u8" }
+    si (tipo == 36) { retornar "u16" }
+    si (tipo == 37) { retornar "u32" }
+    si (tipo == 38) { retornar "u64" }
+    retornar "f32"
+}
+
+funcion dyn_fijo_bits(tipo) {
+    si (tipo == 31 o tipo == 35) { retornar 8 }
+    si (tipo == 32 o tipo == 36) { retornar 16 }
+    si (tipo == 33 o tipo == 37) { retornar 32 }
+    retornar 64
+}
+
+// 2^k como valor del lenguaje (entero grande si no cabe).
+funcion dyn_dos_a_la(k) {
+    si (k < 62) { retornar dyn_entero(__desplazar_izq(1, k)) }
+    retornar dyn_mul(dyn_entero(__desplazar_izq(1, 31)), dyn_entero(__desplazar_izq(1, k - 31)))
+}
+
+funcion dyn_fijo_minimo(tipo) {
+    si (tipo >= 35) { retornar dyn_entero(0) }
+    retornar dyn_neg(dyn_dos_a_la(dyn_fijo_bits(tipo) - 1))
+}
+
+funcion dyn_fijo_maximo(tipo) {
+    si (tipo >= 35) { retornar dyn_resta(dyn_dos_a_la(dyn_fijo_bits(tipo)), dyn_entero(1)) }
+    retornar dyn_resta(dyn_dos_a_la(dyn_fijo_bits(tipo) - 1), dyn_entero(1))
+}
+
+// ¿v (entero chico o grande) cabe en el tipo?
+funcion dyn_fijo_cabe(v, tipo) {
+    si (__y_bits(v, 1) == 1) {
+        sea n = dyn_valor_entero(v)
+        si (tipo == 34) { retornar 1 }
+        si (tipo == 38) { retornar n >= 0 }
+        si (tipo == 31) { retornar n >= 0 - 128 y n <= 127 }
+        si (tipo == 32) { retornar n >= 0 - 32768 y n <= 32767 }
+        si (tipo == 33) { retornar n >= 0 - 2147483648 y n <= 2147483647 }
+        si (tipo == 35) { retornar n >= 0 y n <= 255 }
+        si (tipo == 36) { retornar n >= 0 y n <= 65535 }
+        retornar n >= 0 y n <= 4294967295
+    }
+    retornar dyn_comparar(v, dyn_fijo_minimo(tipo)) >= 0 y dyn_comparar(v, dyn_fijo_maximo(tipo)) <= 0
+}
+
+funcion dyn_fijo_entero(v, tipo, que) {
+    sea e = dyn_entero_exacto(v)
+    si (dyn_gr_es_entero(e)) { retornar e }
+    sea m = str_concatenar(que, ": ")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, " espera un entero y recibe ")
+    si (dyn_es_numero(v)) { str_agregar(m, dyn_a_str(v)) } sino { str_agregar(m, dyn_nombre_tipo(v)) }
+    dyn_error(m)
+    retornar 0
+}
+
+// Valor que se guarda en algo de tipo fijo: el mismo si cabe, error si no.
+funcion dyn_ajustar(v, tipo) {
+    si (tipo == 39) {
+        si (dyn_es_numero(v) == 0) { dyn_error_tipo("error de tipos: f32 espera un número", v) }
+        retornar dyn_desde_f32_c(dyn_f32_c(v))
+    }
+    sea e = dyn_fijo_entero(v, tipo, "error de tipos")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    sea m = str_concatenar("desbordamiento: ", dyn_a_str(e))
+    str_agregar(m, " no cabe en ")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, " (de ")
+    str_agregar(m, dyn_a_str(dyn_fijo_minimo(tipo)))
+    str_agregar(m, " a ")
+    str_agregar(m, dyn_a_str(dyn_fijo_maximo(tipo)))
+    str_agregar(m, "); usa envolver(")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, ", …) o saturar(")
+    str_agregar(m, dyn_fijo_nombre(tipo))
+    str_agregar(m, ", …) si es lo que quieres")
+    dyn_error(m)
+    retornar 0
+}
+
+// envolver(T, v): v módulo 2^bits (complemento a dos si T tiene signo).
+funcion dyn_envolver(v, tipo) {
+    sea e = dyn_fijo_entero(v, tipo, "envolver")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    sea bits = dyn_fijo_bits(tipo)
+    sea modulo = dyn_dos_a_la(bits)
+    sea r = dyn_mod(e, modulo)
+    si (dyn_comparar(r, dyn_entero(0)) < 0) { r = dyn_suma(r, modulo) }
+    si (tipo < 35) { si (dyn_comparar(r, dyn_fijo_maximo(tipo)) > 0) { r = dyn_resta(r, modulo) } }
+    retornar r
+}
+
+// saturar(T, v): el extremo más cercano si v no cabe.
+funcion dyn_saturar(v, tipo) {
+    sea e = dyn_fijo_entero(v, tipo, "saturar")
+    si (dyn_fijo_cabe(e, tipo)) { retornar e }
+    si (dyn_comparar(e, dyn_fijo_minimo(tipo)) < 0) { retornar dyn_fijo_minimo(tipo) }
+    retornar dyn_fijo_maximo(tipo)
+}
+
+// cabe(T, v): ¿v es un entero que cabe en T?
+funcion dyn_cabe(v, tipo) {
+    sea e = dyn_entero_exacto(v)
+    si (dyn_gr_es_entero(e) == 0) { retornar dyn_bool(0) }
+    retornar dyn_bool(dyn_fijo_cabe(e, tipo))
+}
+
+// objeto.clave = valor cuando alguna clase declara "clave" con un tipo fijo
+// y el compilador no conoce la clase del objeto: se ajusta si la clase del
+// objeto (o un ancestro) lo declara. Registro de clase: … [n privados]
+// [nombre]* [n tipados]([nombre][tipo])*.
+funcion dyn_ajustar_campo(objeto, clave, valor) {
+    si (dyn_tipo(objeto) != 3 o dyn_tipo(clave) != 1) { retornar valor }
+    sea clase = map_obtener_o(dyn_dato(objeto), "__clase", 0)
+    si (dyn_tipo(clase) != 1) { retornar valor }
+    sea buscado = dyn_dato(clave)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        p = p + 8 + __cargar64(p) * 8
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 16), buscado)) { retornar dyn_ajustar(valor, __cargar64(p + 16 + i * 16)) }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar valor
+}
+
 funcion dyn_ambos_enteros(a, b) {
     retornar __y_bits(__y_bits(a, b), 1) == 1
 }

@@ -444,7 +444,9 @@ funcion saltar_tipo(c) {
         // *T: puntero que nunca es nulo (12).
         sea opcional = tomar(c, "?")
         sea puntero = tomar(c, "*")
-        t = tipo_por_nombre(requerir_ident(c))
+        sea nombre_tipo = requerir_ident(c)
+        t = tipo_por_nombre(nombre_tipo)
+        si (t == 0) { comprobar_nombre_tipo(c, nombre_tipo) }
         si (opcional) { t = 13 } sino { si (puntero) { t = 12 } }
         saltar_genericos(c)
         tomar(c, "?")
@@ -457,6 +459,51 @@ funcion saltar_tipo(c) {
     retornar t
 }
 
+// Un nombre de tipo que no es del lenguaje tiene que ser una clase, un
+// enum, una interfaz, un struct de C o un tipo genérico (T, o comptime T):
+// antes "sea x: entro = 5" se aceptaba en silencio, sin comprobar nada.
+funcion comprobar_nombre_tipo(c, nombre) {
+    si (ctx_modo(c) != 2) { retornar 0 }
+    si (tabla_indice("dinamico=1 dynamic=1 cualquiera=1 any=1 objeto=1 object=1 bytes=1 puntero=1 pointer=1 tarea=1 task=1 canal=1 channel=1 simd=1 mutex=1 Resultado=1 Result=1 Opcion=1 Option=1 tipo=1 type=1 T=1 U=1 V=1 K=1 E=1 R=1", nombre) >= 0) { retornar 0 }
+    si (buscar_clase(c, nombre) != 0 o buscar_enum(c, nombre) != 0 o buscar_interfaz(c, nombre) != 0) { retornar 0 }
+    sea cs = __cargar64(c + 672)
+    sea i = 0
+    mientras (cs != 0 y i < vec_largo(cs)) {
+        si (str_igual(__cargar64(vec_obtener(cs, i)), nombre)) { retornar 0 }
+        i = i + 1
+    }
+    // genéricos de la función o la clase que se está compilando: un nombre
+    // que aparece como "comptime T" o entre < > antes en el mismo archivo
+    sea tokens = __cargar64(c)
+    i = __cargar64(c + 8) - 2
+    sea tope = 0
+    mientras (i > 0 y tope < 4000) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), nombre)) {
+            sea previo = vec_obtener(tokens, i - 1)
+            si (es_ident_lexema(previo, "comptime") o es_simbolo(previo, "<") o (es_simbolo(previo, ",") y i + 1 < vec_largo(tokens) y (es_simbolo(vec_obtener(tokens, i + 1), ">") o es_simbolo(vec_obtener(tokens, i + 1), ",")))) { retornar 0 }
+        }
+        i = i - 1
+        tope = tope + 1
+    }
+    sea estado = mem_reservar(16)
+    __guardar64(estado, 0)
+    __guardar64(estado + 8, 99)
+    sugerencia_palabras(estado, nombre, "numero entero texto booleano lista mapa nulo funcion decimal i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 number int string bool list map")
+    sea clases = __cargar64(c + 160)
+    i = 0
+    mientras (i < vec_largo(clases)) {
+        sugerencia_probar(estado, nombre, __cargar64(vec_obtener(clases, i)))
+        i = i + 1
+    }
+    si (variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
+        rt_escribir_texto(2, str_concatenar("tipo desconocido: ", str_concatenar(nombre, "\n")))
+        retornar 0
+    }
+    error_previo(c, str_concatenar("tipo desconocido: ", nombre), sugerencia_texto(estado))
+    retornar 0
+}
+
 // ── Tipos estáticos ───────────────────────────────────────────────────────
 // 0 desconocido · 1 entero · 9 numero · 2 texto · 3 booleano · 4 lista ·
 // 5 mapa · 6 nulo · 7 funcion. Lo desconocido (dinámico) es compatible con
@@ -464,7 +511,7 @@ funcion saltar_tipo(c) {
 
 // Nombres de tipo de las anotaciones (español e inglés) y su código.
 funcion vocab_tipos() {
-    retornar "numero=9 número=9 number=9 flotante=9 float=9 doble=9 double=9 decimal=9 entero=11 int=11 integer=11 largo=11 long=11 entero32=11 texto=2 string=2 cadena=2 str=2 booleano=3 bool=3 boolean=3 logico=3 lista=4 list=4 arreglo=4 array=4 mapa=5 map=5 dict=5 diccionario=5 nulo=6 null=6 vacio=6 void=6 funcion=7 function=7 fn=7"
+    retornar "numero=9 número=9 number=9 flotante=9 float=9 doble=9 double=9 decimal=9 f64=9 entero=11 int=11 integer=11 largo=11 long=11 i8=31 i16=32 i32=33 i64=34 u8=35 u16=36 u32=37 u64=38 f32=39 isize=34 usize=38 byte=35 entero8=31 entero16=32 entero32=33 entero64=34 natural8=35 natural16=36 natural32=37 natural64=38 texto=2 string=2 cadena=2 str=2 booleano=3 bool=3 boolean=3 logico=3 lista=4 list=4 arreglo=4 array=4 mapa=5 map=5 dict=5 diccionario=5 nulo=6 null=6 vacio=6 void=6 funcion=7 function=7 fn=7"
 }
 
 funcion tipo_por_nombre(n) {
@@ -485,14 +532,159 @@ funcion nombre_de_tipo(t) {
     si (t == 12) { retornar "puntero *T" }
     si (t == 13) { retornar "opcional ?T" }
     si (t == 20) { retornar "tipo (comptime)" }
+    si (es_fijo(t)) { retornar fijo_nombre(t) }
     si (t >= 100000) { retornar "objeto" }
     retornar "desconocido"
 }
 
 // 1: entero probado (literal o variable que solo recibe enteros: el código
 // puede omitir las comprobaciones) · 11: entero declarado (anotación).
-funcion es_numerico(t) { retornar t == 1 o t == 9 o t == 11 }
-funcion es_entero(t) { retornar t == 1 o t == 11 }
+funcion es_numerico(t) { retornar t == 1 o t == 9 o t == 11 o es_fijo(t) }
+funcion es_entero(t) { retornar t == 1 o t == 11 o (t >= 31 y t <= 38) }
+// Enteros de tamaño fijo (31 i8 · 32 i16 · 33 i32 · 34 i64 · 35 u8 · 36 u16 ·
+// 37 u32 · 38 u64) y f32 (39): lo que se guarda en ellos tiene que caber.
+funcion es_fijo(t) { retornar t >= 31 y t <= 39 }
+funcion fijo_nombre(t) {
+    si (t == 31) { retornar "i8" }
+    si (t == 32) { retornar "i16" }
+    si (t == 33) { retornar "i32" }
+    si (t == 34) { retornar "i64" }
+    si (t == 35) { retornar "u8" }
+    si (t == 36) { retornar "u16" }
+    si (t == 37) { retornar "u32" }
+    si (t == 38) { retornar "u64" }
+    retornar "f32"
+}
+// Extremos de los tipos de hasta 32 bits (los de 64 se comprueban al ejecutar).
+funcion fijo_minimo(t) {
+    si (t == 31) { retornar 0 - 128 }
+    si (t == 32) { retornar 0 - 32768 }
+    si (t == 33) { retornar 0 - 2147483648 }
+    retornar 0
+}
+funcion fijo_maximo(t) {
+    si (t == 31) { retornar 127 }
+    si (t == 32) { retornar 32767 }
+    si (t == 33) { retornar 2147483647 }
+    si (t == 35) { retornar 255 }
+    si (t == 36) { retornar 65535 }
+    retornar 4294967295
+}
+funcion fijo_chico(t) { retornar t == 31 o t == 32 o t == 33 o t == 35 o t == 36 o t == 37 }
+
+// ¿Los tokens [desde, cursor) son solo un entero literal, con o sin "-"?
+// Devuelve 0, o 1 con el valor en c + 744 (o 2: demasiado grande para 62 bits).
+funcion literal_entero_en(c, desde) {
+    si (desde < 0) { retornar 0 }
+    sea tokens = __cargar64(c)
+    sea hasta = __cargar64(c + 8)
+    sea signo = 1
+    sea j = desde
+    si (hasta - j == 2 y es_simbolo(vec_obtener(tokens, j), "-")) {
+        signo = 0 - 1
+        j = j + 1
+    }
+    si (hasta - j != 1) { retornar 0 }
+    sea t = vec_obtener(tokens, j)
+    si (__cargar64(t) != 2 o posicion_exponente(__cargar64(t + 8)) >= 0) { retornar 0 }
+    si (str_largo(__cargar64(t + 8)) > 18) {
+        __guardar64(c + 744, signo * 4611686018427387903)
+        retornar 2
+    }
+    __guardar64(c + 744, signo * numero_literal(__cargar64(t + 8)))
+    retornar 1
+}
+
+// El valor del registro a se va a guardar en algo de tipo fijo "tipo". La
+// expresión empezó en el token "desde" (-1: no se sabe). Un literal que no
+// cabe es un error de compilación; lo demás se comprueba al ejecutar
+// (dyn_ajustar), en línea si es un entero chico que cabe.
+funcion ajustar_fijo(c, tipo, desde) {
+    si (dinamico(c) == 0 o es_fijo(tipo) == 0) { retornar 0 }
+    sea real = tipo_actual(c)
+    si (real == tipo) { retornar 0 }
+    sea lit = literal_entero_en(c, desde)
+    si (lit != 0 y tipo != 39) {
+        sea v = __cargar64(c + 744)
+        sea fuera = 0
+        si (fijo_chico(tipo)) { fuera = lit == 2 o v < fijo_minimo(tipo) o v > fijo_maximo(tipo) }
+        si (tipo == 38) { fuera = v < 0 }
+        si (fuera) {
+            sea m = str_concatenar(__cargar64(vec_obtener(__cargar64(c), __cargar64(c + 8) - 1) + 8), " no cabe en ")
+            si (v < 0) { m = str_concatenar("-", m) }
+            str_agregar(m, fijo_nombre(tipo))
+            si (fijo_chico(tipo)) {
+                str_agregar(m, " (de ")
+                str_agregar(m, str_desde_entero(fijo_minimo(tipo)))
+                str_agregar(m, " a ")
+                str_agregar(m, str_desde_entero(fijo_maximo(tipo)))
+                str_agregar(m, ")")
+            } sino {
+                str_agregar(m, " (no admite negativos)")
+            }
+            sea ayuda = str_concatenar("usa un tipo más grande, o envolver(", fijo_nombre(tipo))
+            str_agregar(ayuda, ", …) / saturar(")
+            str_agregar(ayuda, fijo_nombre(tipo))
+            str_agregar(ayuda, ", …)")
+            error_previo(c, m, ayuda)
+        }
+        si (lit == 1) {
+            fijar_tipo(c, tipo)
+            retornar 0
+        }
+    }
+    // de un tipo fijo a otro más ancho: ya cabe
+    si (fijo_chico(real) y fijo_chico(tipo)) {
+        si (fijo_minimo(real) >= fijo_minimo(tipo) y fijo_maximo(real) <= fijo_maximo(tipo)) {
+            fijar_tipo(c, tipo)
+            retornar 0
+        }
+    }
+    si (fijo_chico(real) y (tipo == 34 o (tipo == 38 y real >= 35))) {
+        fijar_tipo(c, tipo)
+        retornar 0
+    }
+    sea fin = nueva_etiqueta(c)
+    si (tipo != 39 y es_wasm(c) == 0) {
+        sea lento = nueva_etiqueta(c)
+        sea bien = nueva_etiqueta(c)
+        op_mov(c, 2, 0)
+        op_y_uno(c)
+        op_saltar_si_cero(c, lento)                            // no es un entero chico
+        si (tipo == 34) {
+            op_saltar(c, bien)
+        } sino {
+            op_mov(c, 0, 2)
+            si (tipo == 38) {
+                op_constante_rcx(c, 1)
+                op_saltar_si_mayor_igual(c, bien)              // etiquetado y no negativo
+            } sino {
+                // (2n + 1) - (2·mín + 1) < 2·(máx - mín) + 1, sin signo
+                op_constante_rcx(c, 2 * fijo_minimo(tipo) + 1)
+                op_aritmetica(c, 2)
+                op_constante_rcx(c, 2 * (fijo_maximo(tipo) - fijo_minimo(tipo)) + 1)
+                op_saltar_si_menor_sin_signo(c, bien)
+            }
+        }
+        definir_etiqueta(c, lento)
+        op_mov(c, 0, 2)
+        empujar(c)
+        cargar_inmediato(c, tipo)
+        empujar(c)
+        llamar_runtime(c, "dyn_ajustar", 2)
+        op_saltar(c, fin)
+        definir_etiqueta(c, bien)
+        op_mov(c, 0, 2)
+    } sino {
+        empujar(c)
+        cargar_inmediato(c, tipo)
+        empujar(c)
+        llamar_runtime(c, "dyn_ajustar", 2)
+    }
+    definir_etiqueta(c, fin)
+    fijar_tipo(c, tipo)
+    retornar 0
+}
 funcion tipo_actual(c) { retornar __cargar64(c + 328) }
 funcion fijar_tipo(c, t) {
     __guardar64(c + 328, t)
@@ -515,14 +707,8 @@ funcion tipos_compatibles(esperado, real) {
     retornar esperado == real
 }
 
-// Error de tipos en la línea de la expresión recién compilada.
-funcion error_tipos(c, mensaje) {
-    sea m = ubicacion(c, linea_previa(c))
-    str_agregar(m, ": ")
-    str_agregar(m, mensaje)
-    rt_panico(m)
-    retornar 0
-}
+// Error de tipos en la expresión recién compilada (su último token).
+funcion error_tipos(c, mensaje) { retornar error_previo(c, mensaje, 0) }
 
 funcion exigir_tipo(c, esperado, real, que) {
     si (dinamico(c) y tipos_compatibles(esperado, real) == 0) {
@@ -2069,6 +2255,59 @@ funcion verificar_interfaces(c) {
 }
 
 // ── privado ────────────────────────────────────────────────────
+// Tipo fijo del campo "nombre" en la clase k o un ancestro (0: no lo tiene).
+funcion tipo_campo_fijo(c, k, nombre) {
+    sea vueltas = 0
+    mientras (k != 0 y vueltas < 64) {
+        sea v = __cargar64(k + 136)
+        sea i = 0
+        mientras (i < vec_largo(v)) {
+            si (str_igual(vec_obtener(v, i), nombre)) { retornar vec_obtener(__cargar64(k + 144), i) }
+            i = i + 1
+        }
+        si (__cargar64(k + 8) == 0) { k = 0 } sino { k = buscar_clase(c, __cargar64(k + 8)) }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+funcion campo_fijo_en_alguna(c, nombre) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        sea v = __cargar64(vec_obtener(clases, i) + 136)
+        sea j = 0
+        mientras (j < vec_largo(v)) {
+            si (str_igual(vec_obtener(v, j), nombre)) { retornar 1 }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// objeto.campo = valor con el valor en el registro a, y en la pila
+// [pila + 8] objeto y [pila] clave. tipo_objeto: tipo estático del objeto
+// (0: desconocido); es_esto: el objeto es "esto" dentro de una clase.
+funcion ajustar_campo(c, campo, tipo_objeto, es_esto, desde) {
+    si (dinamico(c) == 0 o campo == 0) { retornar 0 }
+    si (campo_fijo_en_alguna(c, campo) == 0) { retornar 0 }
+    sea k = clase_de_tipo(c, tipo_objeto)
+    si (k == 0 y es_esto) { k = __cargar64(c + 168) }
+    si (k != 0) {
+        ajustar_fijo(c, tipo_campo_fijo(c, k, campo), desde)
+        retornar 0
+    }
+    // clase desconocida al compilar: dyn_ajustar_campo(objeto, clave, valor)
+    empujar(c)
+    op_empujar_pila(c, 16)
+    op_empujar_pila(c, 16)
+    op_empujar_pila(c, 16)
+    llamar_runtime(c, "dyn_ajustar_campo", 3)
+    op_liberar_pila(c, 8)
+    retornar 0
+}
+
 // ¿La clase k declara "nombre" como privado?
 funcion privado_en(k, nombre) {
     sea v = __cargar64(k + 120)
@@ -2142,7 +2381,9 @@ funcion comprobar_privado(c, nombre, tipo) {
 // devuelve la posición de su '}' final.
 funcion registrar_clase(c, i) {
     sea tokens = __cargar64(c)
-    sea k = mem_reservar(136)
+    sea k = mem_reservar(152)
+    __guardar64(k + 136, vec_nuevo())                          // campos con tipo fijo: nombres
+    __guardar64(k + 144, vec_nuevo())                          // y sus tipos
     __guardar64(k + 96, vec_nuevo())                           // interfaces que implementa
     __guardar64(k + 104, i > 0 y str_igual(lexema_en(tokens, i - 1), "abstracto"))
     __guardar64(k + 112, vec_obtener(tokens, i + 1))           // token del nombre (errores)
@@ -2210,10 +2451,19 @@ funcion registrar_clase(c, i) {
             } sino {
                 si (str_igual(lex, "sea") o str_igual(lex, "campo")) {
                     vec_agregar(__cargar64(k + 24), __cargar64(siguiente + 8))
+                    // sea x: u8 = …
+                    si (es_simbolo(vec_obtener(tokens, j + 2), ":") y es_fijo(tipo_por_nombre(lexema_en(tokens, j + 3)))) {
+                        vec_agregar(__cargar64(k + 136), __cargar64(siguiente + 8))
+                        vec_agregar(__cargar64(k + 144), tipo_por_nombre(lexema_en(tokens, j + 3)))
+                    }
                     j = j + 1
                 } sino {
                     si (__cargar64(k + 48) y __cargar64(siguiente) == 4 y str_igual(__cargar64(siguiente + 8), ":")) {
                         vec_agregar(__cargar64(k + 24), lex)
+                        si (es_fijo(tipo_por_nombre(lexema_en(tokens, j + 2)))) {
+                            vec_agregar(__cargar64(k + 136), lex)
+                            vec_agregar(__cargar64(k + 144), tipo_por_nombre(lexema_en(tokens, j + 2)))
+                        }
                         j = j + 2
                     }
                 }
@@ -2229,6 +2479,7 @@ funcion registrar_clase(c, i) {
 // valores por defecto, de 1 a 4 campos: con "__clase", un objeto compacto)
 funcion clase_directa(c, k) {
     si (k == 0 o __cargar64(k + 48) == 0 o __cargar64(k + 8) != 0 o __cargar64(k + 72) != 0) { retornar 0 }
+    si (vec_largo(__cargar64(k + 136)) > 0) { retornar 0 }      // campos con tipo fijo: se comprueban al asignar
     si (metodo_en_cadena(c, k, "constructor") != 0) { retornar 0 }
     sea n = vec_largo(__cargar64(k + 24))
     retornar n >= 1 y n <= 4
@@ -3410,6 +3661,33 @@ funcion llamada(c, nombre) {
         operador_rapido(c, "cociente", "cociente")
         fijar_tipo(c, 0)
         retornar 0
+    }
+    // envolver(u8, v) · saturar(u8, v) · cabe(u8, v) (wrap / saturate / fits)
+    si (dinamico(c) y buscar_funcion(c, nombre) == 0 y ver(c, "(") y tok_tipo_en(c, 1) == 1 y ver_en(c, 2, ",")) {
+        sea op_fijo = 0
+        si (str_igual(nombre, "envolver") o str_igual(nombre, "wrap")) { op_fijo = 1 }
+        si (str_igual(nombre, "saturar") o str_igual(nombre, "saturate")) { op_fijo = 2 }
+        si (str_igual(nombre, "cabe") o str_igual(nombre, "fits")) { op_fijo = 3 }
+        sea tipo_op = tipo_por_nombre(lexema_en(__cargar64(c), __cargar64(c + 8) + 1))
+        si (op_fijo != 0) {
+            si (tipo_op < 31 o tipo_op > 38) {
+                avanzar(c)
+                error_en(c, str_concatenar(nombre, ": el primer argumento es un tipo entero de tamaño fijo (i8, i16, i32, i64, u8, u16, u32 o u64)"))
+            }
+            avanzar(c)
+            avanzar(c)
+            avanzar(c)
+            expresion(c)
+            requerir(c, ")")
+            empujar(c)
+            cargar_inmediato(c, tipo_op)
+            empujar(c)
+            si (op_fijo == 1) { llamar_runtime(c, "dyn_envolver", 2) }
+            si (op_fijo == 2) { llamar_runtime(c, "dyn_saturar", 2) }
+            si (op_fijo == 3) { llamar_runtime(c, "dyn_cabe", 2) }
+            si (op_fijo == 3) { fijar_tipo(c, 3) } sino { fijar_tipo(c, tipo_op) }
+            retornar 0
+        }
     }
     sea f = funcion_llamable(c, nombre)
     si (__cargar64(f + 32)) {
@@ -5890,13 +6168,19 @@ funcion asignacion_indice(c) {
     sea seguir = 1
     sea campo = 0
     sea tipo_objeto = tipo_variable(c, nombre)
+    sea tipo_ultimo = 0
+    sea es_esto = str_igual(nombre, "esto") y __cargar64(c + 168) != 0
+    sea esto_ultimo = 0
     mientras (seguir) {
         si (ver(c, ".") y tok_tipo_en(c, 1) == 1) {
             avanzar(c)
             comprobar_privado(c, __cargar64(avanzar(c) + 8), tipo_objeto)
             __guardar64(c + 8, __cargar64(c + 8) - 2)
         }
+        tipo_ultimo = tipo_objeto
+        esto_ultimo = es_esto
         tipo_objeto = 0
+        es_esto = 0
         empujar(c)
         si (tomar(c, "[")) {
             expresion(c)
@@ -5915,7 +6199,9 @@ funcion asignacion_indice(c) {
         }
     }
     si (tomar(c, "=")) {
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
+        ajustar_campo(c, campo, tipo_ultimo, esto_ultimo, pos_valor)
     } sino {
         sea lex = __cargar64(avanzar(c) + 8)
         requerir(c, "=")
@@ -5925,6 +6211,8 @@ funcion asignacion_indice(c) {
         empujar(c)
         expresion(c)
         aplicar_operador(c, lex)
+        fijar_tipo(c, 0)
+        ajustar_campo(c, campo, tipo_ultimo, esto_ultimo, 0 - 1)
     }
     empujar(c)
     si (campo != 0 y dinamico(c) y es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
@@ -6106,11 +6394,13 @@ funcion sentencia(c) {
             retornar 0
         }
         si (ver(c, "funcion") y str_igual(tok_siguiente_lexema(c), "(")) { dbg_nombre(c, nombre) }
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
         sea tipo_var = anotado
         si (dinamico(c)) {
             sea que = str_concatenar("la variable ", nombre)
             exigir_tipo(c, anotado, tipo_actual(c), que)
+            ajustar_fijo(c, anotado, pos_valor)
             // Sin anotación: el tipo del valor, si nunca se vuelve a asignar.
             si (anotado == 0 y tipo_actual(c) != 6 y reasignada(c, nombre, posicion_nombre, es_global) == 0) { tipo_var = tipo_actual(c) }
             // Entero probado que solo recibe enteros: sigue siendo entero probado.
@@ -6266,7 +6556,14 @@ funcion sentencia(c) {
         si (ver(c, "}") o ver(c, ";")) {
             cargar_inmediato(c, 0)
             fijar_tipo(c, 6)
-        } sino { expresion(c) }
+        } sino {
+            sea pos_valor = __cargar64(c + 8)
+            expresion(c)
+            si (es_fijo(__cargar64(c + 360))) {
+                exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno")
+                ajustar_fijo(c, __cargar64(c + 360), pos_valor)
+            }
+        }
         si (__cargar64(c + 360) != 6) { exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno") }
         tomar(c, ";")
         si (__cargar64(c + 240) > 0) {
@@ -6312,8 +6609,10 @@ funcion sentencia(c) {
     si (tok_tipo(c) == 1 y str_igual(tok_siguiente_lexema(c), "=")) {
         sea nombre = __cargar64(avanzar(c) + 8)
         avanzar(c)
+        sea pos_valor = __cargar64(c + 8)
         expresion(c)
         exigir_tipo(c, tipo_variable(c, nombre), tipo_actual(c), str_concatenar("la variable ", nombre))
+        ajustar_fijo(c, tipo_variable(c, nombre), pos_valor)
         guardar_var(c, variable(c, nombre))
         tomar(c, ";")
         retornar 0
@@ -6337,6 +6636,10 @@ funcion sentencia(c) {
         __guardar64(c + 392, 0)
         tipo_binario(c, lex, tipo_variable(c, nombre), tr)
         exigir_tipo(c, tipo_variable(c, nombre), tipo_actual(c), str_concatenar("la variable ", nombre))
+        si (es_fijo(tipo_variable(c, nombre))) {
+            fijar_tipo(c, 0)
+            ajustar_fijo(c, tipo_variable(c, nombre), 0 - 1)
+        }
         guardar_var(c, d)
         tomar(c, ";")
         retornar 0
@@ -6433,7 +6736,7 @@ funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
         si (i >= ocultos y i - ocultos < vec_largo(tipos_param)) {
             __guardar64(c + 368, vec_obtener(tipos_param, i - ocultos))
             sea t = vec_obtener(tipos_param, i - ocultos)
-            si (dinamico(c) y t == 11) {
+            si (dinamico(c) y (t == 11 o es_fijo(t))) {
                 sea e = mem_reservar(16)
                 __guardar64(e, vec_obtener(nombres, i))
                 __guardar64(e + 8, t)
@@ -6538,6 +6841,15 @@ funcion aplicar_comprobaciones(c) {
         sea a = variable(c, nombre)
         sea lit = str_concatenar("\"", nombre)
         str_agregar(lit, "\"")
+        si (es_fijo(__cargar64(e + 8))) {
+            // tipo fijo: el argumento tiene que caber
+            cargar_var(c, a)
+            fijar_tipo(c, 0)
+            ajustar_fijo(c, __cargar64(e + 8), 0 - 1)
+            guardar_var(c, a)
+            i = i + 1
+            continuar
+        }
         si (__cargar64(e + 8) == 11) {
             sea listo = nueva_etiqueta(c)
             cargar_var(c, a)
@@ -6725,6 +7037,7 @@ funcion dato_etiqueta(c, etiqueta) {
 
 // Registro de clase en datos (lo lee runtime/dyn.cfv):
 // [nombre][padre o 0][n métodos]([nombre][código][aridad])*[n privados][nombre]*
+// [n campos de tipo fijo]([nombre][tipo])*
 funcion emitir_registro_clase(c, k) {
     sea nombre = literal(c, comillas(__cargar64(k)))
     sea padre = 0 - 1
@@ -6734,6 +7047,12 @@ funcion emitir_registro_clase(c, k) {
     sea i = 0
     mientras (i < vec_largo(metodos)) {
         vec_agregar(nombres, literal(c, comillas(__cargar64(vec_obtener(metodos, i)))))
+        i = i + 1
+    }
+    sea tipados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(k + 136))) {
+        vec_agregar(tipados, literal(c, comillas(vec_obtener(__cargar64(k + 136), i))))
         i = i + 1
     }
     sea privados = vec_nuevo()
@@ -6764,6 +7083,15 @@ funcion emitir_registro_clase(c, k) {
         i = i + 1
     }
     vec_liberar(privados)
+    // campos con tipo fijo (dyn_ajustar_campo)
+    bytes_le(datos, vec_largo(tipados), 8)
+    i = 0
+    mientras (i < vec_largo(tipados)) {
+        dato_puntero(c, vec_obtener(tipados, i))
+        bytes_le(datos, vec_obtener(__cargar64(k + 144), i), 8)
+        i = i + 1
+    }
+    vec_liberar(tipados)
     vec_liberar(nombres)
     retornar 0
 }
@@ -6773,12 +7101,21 @@ funcion inicializador_campo(c, k, nombre, con_valor) {
     si (con_valor) { __guardar64(k + 72, 1) }
     sea etiqueta = nueva_etiqueta(c)
     vec_agregar(__cargar64(k + 56), etiqueta)
+    dbg_nombre(c, __cargar64(k))
     sea estado = abrir_funcion(c, etiqueta, un_nombre("esto"))
     cargar_var(c, variable(c, "esto"))
     empujar(c)
     cargar_caja(c, nombre)
     empujar(c)
-    si (con_valor) { expresion(c) } sino { cargar_inmediato(c, 0) }
+    si (con_valor) {
+        sea pos_valor = __cargar64(c + 8)
+        expresion(c)
+        ajustar_fijo(c, tipo_campo_fijo(c, k, nombre), pos_valor)
+    } sino {
+        cargar_inmediato(c, 0)
+        // un campo de tipo fijo sin valor inicial empieza en 0
+        si (es_fijo(tipo_campo_fijo(c, k, nombre))) { cargar_inmediato(c, 1) }
+    }
     empujar(c)
     fijar_indice_rapido(c)
     cerrar_funcion(c, estado)
@@ -6855,6 +7192,7 @@ funcion definicion_clase(c) {
     }
     requerir(c, "}")
     // Inicialización de campos: primero los del padre.
+    dbg_nombre(c, nombre)
     sea estado = abrir_funcion(c, __cargar64(k + 40), un_nombre("esto"))
     sea esto = __cargar64(variable(c, "esto") + 8)
     si (__cargar64(k + 8) != 0) {
@@ -6882,6 +7220,7 @@ funcion definicion_clase(c) {
         vec_agregar(ocultos, str_nuevo(0))
         i = i + 1
     }
+    dbg_nombre(c, nombre)
     estado = abrir_funcion(c, __cargar64(k + 32), ocultos)
     sea objeto = declarar_local(c, str_nuevo(0))
     // Estructura por posición: dyn_estructura_n arma el objeto compacto con
@@ -6946,6 +7285,8 @@ funcion definicion_clase(c) {
                 cargar_caja(c, vec_obtener(campos, i))
                 empujar(c)
                 cargar_local(c, 16 + (n - 1 - i) * 8)
+                fijar_tipo(c, 0)
+                ajustar_fijo(c, tipo_campo_fijo(c, k, vec_obtener(campos, i)), 0 - 1)
                 empujar(c)
                 fijar_indice_rapido(c)
                 i = i + 1
