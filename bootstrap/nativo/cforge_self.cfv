@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(672)
-    mem_llenar(c, 0, 672)                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(704)
+    mem_llenar(c, 0, 704)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -897,6 +897,9 @@ funcion registrar_funciones(c) {
             sea global = __cargar64(vec_obtener(tokens, i + 1) + 8)
             si (indice_global(c, global) < 0) { vec_agregar(__cargar64(c + 224), global) }
         }
+        si (modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "extern") y i + 2 < vec_largo(tokens) y str_igual(lexema_en(tokens, i + 1), "estructura") y __cargar64(vec_obtener(tokens, i + 2)) == 1) {
+            i = registrar_estructura_c(c, i)
+        }
         si (modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "extern") y __cargar64(vec_obtener(tokens, i + 1)) == 3) {
             registrar_externa(c, i)
             i = i + 2
@@ -1329,16 +1332,133 @@ funcion str_buscar_en(pajar, aguja) {
     retornar 0 - 1
 }
 
+// ── Structs de C por valor ────────────────────────────────────────────
+// extern estructura Punto { x: numero, y: numero }: la forma en memoria de
+// un struct de C (alineación natural). Registro: +0 nombre · +8 tamaño ·
+// +16 alineación · +24 campos (vec de [nombre][tipo][desplazamiento]) ·
+// +32 descriptor en los datos (dyn_struct_a_c / dyn_struct_desde_c).
+// Tipos de campo: 1 int8 · 2 int16 · 3 int32 · 4 int64 · 5 float · 6 double
+// · 7 puntero · 8 bool · 9 uint8 · 10 uint16 · 11 uint32.
+funcion vocab_campos_c() {
+    retornar "entero8=1 int8=1 char=1 entero16=2 int16=2 short=2 entero=3 entero32=3 int=3 int32=3 largo=4 entero64=4 long=4 int64=4 size_t=4 float=5 float32=5 f32=5 decimal32=5 numero=6 doble=6 double=6 f64=6 flotante=6 puntero=7 pointer=7 booleano=8 bool=8 byte=9 uint8=9 uint16=10 uint32=11"
+}
+
+funcion tamano_campo_c(t) {
+    si (t == 1 o t == 8 o t == 9) { retornar 1 }
+    si (t == 2 o t == 10) { retornar 2 }
+    si (t == 3 o t == 5 o t == 11) { retornar 4 }
+    retornar 8
+}
+
+funcion campo_flotante_c(t) { retornar t == 5 o t == 6 }
+
+funcion indice_estructura_c(c, nombre) {
+    sea v = __cargar64(c + 672)
+    si (v == 0) { retornar 0 - 1 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(__cargar64(vec_obtener(v, i)), nombre)) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+funcion estructura_c(c, clase) { retornar vec_obtener(__cargar64(c + 672), clase - 100) }
+
+// tokens[i] = "extern", i + 1 "estructura", i + 2 nombre, "{" campos "}".
+// Devuelve el índice del "}".
+funcion registrar_estructura_c(c, i) {
+    sea tokens = __cargar64(c)
+    si (__cargar64(c + 672) == 0) { __guardar64(c + 672, vec_nuevo()) }
+    sea nombre = lexema_en(tokens, i + 2)
+    sea j = i + 3
+    si (str_igual(lexema_en(tokens, j), "{") == 0) { rt_panico(str_concatenar("extern estructura: falta { en ", nombre)) }
+    j = j + 1
+    sea campos = vec_nuevo()
+    sea desplazamiento = 0
+    sea alineacion = 1
+    mientras (j < vec_largo(tokens) y str_igual(lexema_en(tokens, j), "}") == 0) {
+        sea campo = lexema_en(tokens, j)
+        si (str_igual(lexema_en(tokens, j + 1), ":") == 0) { rt_panico(str_concatenar("extern estructura: falta el tipo del campo ", campo)) }
+        sea tipo = tabla_numero(vocab_campos_c(), lexema_en(tokens, j + 2))
+        si (tipo < 0) { rt_panico(str_concatenar("extern estructura: tipo de campo no soportado: ", lexema_en(tokens, j + 2))) }
+        sea t = tamano_campo_c(tipo)
+        desplazamiento = __y_bits(desplazamiento + t - 1, 0 - t)
+        si (t > alineacion) { alineacion = t }
+        sea r = mem_reservar(24)
+        __guardar64(r, campo)
+        __guardar64(r + 8, tipo)
+        __guardar64(r + 16, desplazamiento)
+        vec_agregar(campos, r)
+        desplazamiento = desplazamiento + t
+        j = j + 3
+        si (str_igual(lexema_en(tokens, j), ",") o str_igual(lexema_en(tokens, j), ";")) { j = j + 1 }
+    }
+    si (vec_largo(campos) == 0) { rt_panico(str_concatenar("extern estructura sin campos: ", nombre)) }
+    sea tamano = __y_bits(desplazamiento + alineacion - 1, 0 - alineacion)
+    si (tamano > 64) { rt_panico(str_concatenar("extern estructura: hasta 64 bytes por valor (usa un puntero): ", nombre)) }
+    sea e = mem_reservar(40)
+    __guardar64(e, nombre)
+    __guardar64(e + 8, tamano)
+    __guardar64(e + 16, alineacion)
+    __guardar64(e + 24, campos)
+    __guardar64(e + 32, 0 - 1)
+    vec_agregar(__cargar64(c + 672), e)
+    retornar j
+}
+
+// Descriptor del struct en los datos (una vez por struct).
+funcion descriptor_estructura_c(c, e) {
+    si (__cargar64(e + 32) >= 0) { retornar __cargar64(e + 32) }
+    sea campos = __cargar64(e + 24)
+    sea cajas = vec_nuevo()
+    sea k = 0
+    mientras (k < vec_largo(campos)) {
+        vec_agregar(cajas, literal_caja(c, comillas(__cargar64(vec_obtener(campos, k)))))
+        k = k + 1
+    }
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea inicio = str_largo(datos)
+    bytes_le(datos, __cargar64(e + 8), 8)
+    bytes_le(datos, vec_largo(campos), 8)
+    k = 0
+    mientras (k < vec_largo(campos)) {
+        sea f = vec_obtener(campos, k)
+        sea puntero = mem_reservar(16)
+        __guardar64(puntero, str_largo(datos))
+        __guardar64(puntero + 8, vec_obtener(cajas, k))
+        vec_agregar(__cargar64(c + 112), puntero)
+        bytes_le(datos, 0, 8)
+        bytes_le(datos, __cargar64(f + 16), 8)
+        bytes_le(datos, __cargar64(f + 8), 8)
+        k = k + 1
+    }
+    __guardar64(e + 32, inicio)
+    retornar inicio
+}
+
+// Variádicas de libc conocidas: cuántos argumentos fijos tienen (si la
+// declaración no marca "..."). -1: no es variádica.
+funcion variadica_conocida(simbolo) {
+    si (str_igual(simbolo, "printf") o str_igual(simbolo, "scanf") o str_igual(simbolo, "wprintf")) { retornar 1 }
+    si (str_igual(simbolo, "sprintf") o str_igual(simbolo, "fprintf") o str_igual(simbolo, "sscanf") o str_igual(simbolo, "fscanf") o str_igual(simbolo, "dprintf") o str_igual(simbolo, "asprintf")) { retornar 2 }
+    si (str_igual(simbolo, "snprintf")) { retornar 3 }
+    retornar 0 - 1
+}
+
 // Clase de un tipo C: 0 entero de 64 bits (largo, puntero) · 1 flotante
 // (numero) · 2 texto (char*) · 3 booleano · 4 nulo · 5 entero de 32 bits
 // Tipos de extern "c" y su clase.
 funcion vocab_tipos_c() {
-    retornar "numero=1 flotante=1 doble=1 number=1 double=1 float=1 texto=2 cadena=2 string=2 booleano=3 bool=3 boolean=3 nulo=4 vacio=4 void=4 null=4 entero=5 int=5 largo=0 puntero=0 long=0 pointer=0 size_t=0"
+    retornar "numero=1 flotante=1 doble=1 number=1 double=1 f64=1 float=6 float32=6 f32=6 decimal32=6 texto=2 cadena=2 string=2 booleano=3 bool=3 boolean=3 nulo=4 vacio=4 void=4 null=4 entero=5 int=5 largo=0 puntero=0 long=0 pointer=0 size_t=0"
 }
 
 funcion clase_tipo(c, tipo) {
     sea k = tabla_numero(vocab_tipos_c(), tipo)
     si (k >= 0) { retornar k }
+    sea st = indice_estructura_c(c, tipo)
+    si (st >= 0) { retornar 100 + st }
     error_en(c, str_concatenar("tipo C no soportado en extern: ", tipo))
     retornar 0
 }
@@ -1365,18 +1485,26 @@ funcion declaracion_externa(c) {
         si (__cargar64(original + 24) >= 0) { asegurar_externa(c, original) }
         retornar 0
     }
-    // Firma: tipos de los parámetros y del resultado.
+    // Firma: tipos de los parámetros y del resultado. "..." marca dónde
+    // empiezan los argumentos variádicos (printf(fmt: texto, ..., x: numero)).
     sea tipos = vec_nuevo()
+    sea desde = 0 - 1
     requerir(c, "(")
     si (ver(c, ")") == 0) {
         sea seguir = 1
         mientras (seguir) {
-            requerir_ident(c)
-            requerir(c, ":")
-            vec_agregar(tipos, clase_tipo(c, requerir_ident(c)))
+            si (ver(c, ".")) {
+                requerir(c, ".") requerir(c, ".") requerir(c, ".")
+                desde = vec_largo(tipos)
+            } sino {
+                requerir_ident(c)
+                requerir(c, ":")
+                vec_agregar(tipos, clase_tipo(c, requerir_ident(c)))
+            }
             seguir = tomar(c, ",")
         }
     }
+    si (desde < 0) { desde = variadica_conocida(__cargar64(e)) }
     requerir(c, ")")
     sea resultado = 4
     si (tomar(c, ":")) { resultado = clase_tipo(c, requerir_ident(c)) }
@@ -1406,18 +1534,67 @@ funcion declaracion_externa(c) {
         cargar_local(c, 16 + (n - 1 - i) * 8)
         empujar(c)
         si (clase == 1) { llamar_runtime(c, "dyn_a_f64", 1) }
+        si (clase == 6) { llamar_runtime(c, "dyn_f32_c", 1) }
         si (clase == 2) { llamar_runtime(c, "dyn_texto_c", 1) }
         si (clase == 0 o clase == 3 o clase == 4 o clase == 5) { llamar_runtime(c, "dyn_entero_c", 1) }
+        si (clase >= 100) {
+            // struct por valor: sus bytes en un búfer (la local guarda la dirección)
+            sea st = estructura_c(c, clase)
+            sea valor = declarar_local(c, str_nuevo(0))
+            guardar_local(c, valor)
+            cargar_inmediato(c, __y_bits(__cargar64(st + 8) + 23, 0 - 16))
+            empujar(c)
+            llamar_runtime(c, "dyn_struct_buffer", 1)
+            sea b = declarar_local(c, str_nuevo(0))
+            guardar_local(c, b)
+            cargar_local(c, valor)
+            empujar(c)
+            op_direccion(c, 1, descriptor_estructura_c(c, st))
+            empujar(c)
+            cargar_local(c, b)
+            empujar(c)
+            llamar_runtime(c, "dyn_struct_a_c", 3)
+        }
         sea d = declarar_local(c, str_nuevo(0))
         guardar_local(c, d)
         vec_agregar(convertidos, d)
         i = i + 1
     }
+    // struct devuelto: búfer para el resultado
+    __guardar64(c + 680, 0 - 1)
+    si (resultado >= 100) {
+        cargar_inmediato(c, __y_bits(__cargar64(estructura_c(c, resultado) + 8) + 23, 0 - 16))
+        empujar(c)
+        llamar_runtime(c, "dyn_struct_buffer", 1)
+        sea dr = declarar_local(c, str_nuevo(0))
+        guardar_local(c, dr)
+        __guardar64(c + 680, dr)
+    }
+    __guardar64(c + 688, desde)
     __guardar64(c + 448, resultado)
     // RISC-V: las variádicas (printf, scanf…) reciben los decimales en
     // registros enteros (c + 616).
     __guardar64(c + 616, str_buscar_en(__cargar64(e), "printf") >= 0 o str_buscar_en(__cargar64(e), "scanf") >= 0)
     op_llamada_externa(c, casilla, tipos, convertidos)
+    sea dret = __cargar64(c + 680)
+    si (resultado >= 100) {
+        cargar_local(c, dret)
+        empujar(c)
+        op_direccion(c, 1, descriptor_estructura_c(c, estructura_c(c, resultado)))
+        empujar(c)
+        llamar_runtime(c, "dyn_struct_desde_c", 2)
+        sea vr = declarar_local(c, str_nuevo(0))
+        guardar_local(c, vr)
+        cargar_local(c, dret)
+        empujar(c)
+        llamar_runtime(c, "dyn_struct_liberar", 1)
+        cargar_local(c, vr)
+    }
+    si (resultado == 6) {
+        op_resultado_flotante(c)
+        empujar(c)
+        llamar_runtime(c, "dyn_desde_f32_c", 1)
+    }
     si (resultado == 1) {
         op_resultado_flotante(c)
         empujar(c)
@@ -1441,6 +1618,27 @@ funcion declaracion_externa(c) {
         booleano_dinamico(c)
     }
     si (resultado == 4) { cargar_inmediato(c, 0) }
+    // los búferes de los structs pasados ya no se usan
+    sea hay_structs = 0
+    i = 0
+    mientras (i < n) {
+        si (vec_obtener(tipos, i) >= 100) { hay_structs = 1 }
+        i = i + 1
+    }
+    si (hay_structs) {
+        sea vres = declarar_local(c, str_nuevo(0))
+        guardar_local(c, vres)
+        i = 0
+        mientras (i < n) {
+            si (vec_obtener(tipos, i) >= 100) {
+                cargar_local(c, vec_obtener(convertidos, i))
+                empujar(c)
+                llamar_runtime(c, "dyn_struct_liberar", 1)
+            }
+            i = i + 1
+        }
+        cargar_local(c, vres)
+    }
     epilogo(c)
     cerrar_funcion(c, estado)
     vec_liberar(ocultos)
@@ -2225,6 +2423,24 @@ funcion intrinseco(c, nombre) {
         // ejecuta funcion(arg) en su pila y termina; devuelve el tid.
         si (argumentos(c) != 4) { error_en(c, "__hilo recibe 4 argumentos") }
         op_hilo(c)
+        retornar 1
+    }
+    si (str_igual(nombre, "__ccall_f64")) {
+        // __ccall_f64(funcion, a1..a12): como __ccall, pero devuelve los bits
+        // del double que la función deja en xmm0 / d0 / fa0.
+        sea n = argumentos(c)
+        si (n < 1 o n > 13) { error_en(c, "__ccall_f64 recibe de 1 a 13 argumentos") }
+        op_ccall(c, n)
+        op_resultado_flotante(c)
+        retornar 1
+    }
+    si (str_igual(nombre, "__ccall_mix") o str_igual(nombre, "__ccall_mix_f64")) {
+        // __ccall_mix(funcion, e1..e6, x1..x8): e a los registros enteros de
+        // argumentos y x (bits de double o de float) a los vectoriales, en
+        // orden. En Windows x64 (por posición) e5 y e6 van a la pila.
+        si (argumentos(c) != 15) { error_en(c, "__ccall_mix recibe 15 argumentos") }
+        op_ccall_mix(c)
+        si (str_igual(nombre, "__ccall_mix_f64")) { op_resultado_flotante(c) }
         retornar 1
     }
     si (str_igual(nombre, "__ccall")) {
@@ -5450,6 +5666,12 @@ funcion sentencia(c) {
         tomar(c, ";")
         retornar 0
     }
+    si (ver(c, "extern") y tok_tipo_en(c, 1) == 1 y str_igual(lexema_en(__cargar64(c), __cargar64(c + 8) + 1), "estructura")) {
+        // extern estructura: solo declara la forma en C (ya registrada)
+        saltar_hasta(c, "}")
+        requerir(c, "}")
+        retornar 0
+    }
     si (dinamico(c) y ver(c, "extern") y tok_tipo_en(c, 1) == 3) {
         declaracion_externa(c)
         retornar 0
@@ -8407,7 +8629,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?

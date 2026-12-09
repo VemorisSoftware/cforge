@@ -398,63 +398,109 @@ funcion rv_ccall(c, n) {
     retornar rv_mv(c, 2, 27)
 }
 
-// extern: argumentos convertidos (locales del marco s0) a a0..a7 / fa0..fa7;
-// los que sobran, a la pila de C. Variádicas: todo en registros enteros.
+// __ccall_mix(f, e1..e6, x1..x8): e a a0..a5 y x a fa0..fa7.
+funcion rv_ccall_mix(c) {
+    rv_mv(c, 31, 2)                                                 // t6 = sp
+    rv_sumar_inm(c, 27, 31, 120)                                    // s11 = sp sin los argumentos
+    rv_tipo_i(c, 0 - 16, 31, 7, 2, 19)                              // sp alineado
+    sea j = 0
+    mientras (j < 6) {
+        rv_memoria(c, 0, 10 + j, 31, (13 - j) * 8)
+        j = j + 1
+    }
+    j = 0
+    mientras (j < 8) {
+        rv_memoria(c, 0, 30, 31, (7 - j) * 8)
+        rv_fmv_d_x(c, 10 + j, 30)
+        j = j + 1
+    }
+    rv_memoria(c, 0, 6, 31, 14 * 8)                                 // t1 = funcion
+    rv_jalr(c, 1, 6, 0)
+    retornar rv_mv(c, 2, 27)
+}
+
+// extern según el plan (gen.cfv, lp64d): piezas de la pila primero (sp
+// alineado a 16), luego a0..a7 / fa0..fa7. t5 guarda el búfer de un struct.
+funcion rv_fmv_w_x(c, f, x) { retornar rv_tipo_r(c, 120, 0, x, 0, f, 83) }
+
+// Carga la pieza en el registro entero t (clase 0/3) o en ft (clase 1/2).
+funcion rv_cargar_pieza(c, p, t) {
+    sea clase = __cargar64(p)
+    sea modo = __cargar64(p + 24)
+    sea off = __cargar64(p + 32)
+    sea d = __cargar64(p + 16)
+    si (modo == 0) {
+        si (clase == 1) {
+            rv_memoria(c, 0, 30, 8, d)
+            retornar rv_fmv_d_x(c, t, 30)
+        }
+        si (clase == 2) {
+            rv_memoria(c, 0, 30, 8, d)
+            retornar rv_fmv_w_x(c, t, 30)
+        }
+        retornar rv_memoria(c, 0, t, 8, d)
+    }
+    rv_memoria(c, 0, 30, 8, d)                                      // t5 ← búfer
+    si (clase == 1) { retornar rv_tipo_i(c, off, 30, 3, t, 7) }     // fld
+    si (clase == 2) { retornar rv_tipo_i(c, off, 30, 2, t, 7) }     // flw
+    si (modo == 1) { retornar rv_ld(c, t, 30, off) }
+    si (modo == 2) { retornar rv_tipo_i(c, off, 30, 6, t, 3) }      // lwu
+    si (modo == 6) { retornar rv_tipo_i(c, off, 30, 2, t, 3) }      // lw
+    si (modo == 7) { retornar rv_tipo_i(c, off, 30, 4, t, 3) }      // lbu
+    si (modo == 8) { retornar rv_tipo_i(c, off, 30, 0, t, 3) }      // lb
+    si (modo == 9) { retornar rv_tipo_i(c, off, 30, 5, t, 3) }      // lhu
+    retornar rv_tipo_i(c, off, 30, 1, t, 3)                          // lh
+}
+
 funcion rv_llamada_externa(c, casilla, tipos, convertidos) {
-    sea n = vec_largo(tipos)
-    sea variadica = __cargar64(c + 616)
-    sea en_pila = vec_nuevo()
-    sea enteros = 0
-    sea flotantes = 0
-    sea i = 0
-    mientras (i < n) {
-        si (vec_obtener(tipos, i) == 1 y variadica == 0) {
-            si (flotantes > 7) {
-                si (enteros > 7) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
-            } sino { flotantes = flotantes + 1 }
-        } sino {
-            si (enteros > 7) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
-        }
-        i = i + 1
-    }
-    sea k = vec_largo(en_pila)
-    sea reserva = __y_bits(k * 8 + 15, 0 - 16)
+    sea plan = ffi_plan(c, tipos, convertidos, __cargar64(c + 448), __cargar64(c + 680), __cargar64(c + 688))
+    sea piezas = __cargar64(plan)
+    sea reserva = __y_bits(__cargar64(plan + 8) + 15, 0 - 16)
     rv_mv(c, 27, 2)
-    rv_sumar_inm(c, 30, 2, 0 - reserva)
-    rv_tipo_i(c, 0 - 16, 30, 7, 2, 19)                              // sp alineado
-    i = 0
-    mientras (i < k) {
-        rv_memoria(c, 0, 30, 8, vec_obtener(convertidos, vec_obtener(en_pila, i)))
-        rv_sd(c, 30, 2, i * 8)
+    rv_sumar_inm(c, 29, 2, 0 - reserva)
+    rv_tipo_i(c, 0 - 16, 29, 7, 2, 19)                              // sp alineado (t4)
+    sea i = 0
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        si (__cargar64(p) == 3) {
+            rv_cargar_pieza(c, p, 31)
+            rv_sd(c, 31, 2, __cargar64(p + 8))
+        }
         i = i + 1
     }
-    enteros = 0
-    flotantes = 0
     i = 0
-    mientras (i < n) {
-        sea d = vec_obtener(convertidos, i)
-        sea apilado = 0
-        sea q = 0
-        mientras (q < k) {
-            si (vec_obtener(en_pila, q) == i) { apilado = 1 }
-            q = q + 1
-        }
-        si (apilado == 0) {
-            si (vec_obtener(tipos, i) == 1 y variadica == 0 y flotantes < 8) {
-                rv_memoria(c, 0, 30, 8, d)
-                rv_fmv_d_x(c, 10 + flotantes, 30)                   // fa_k
-                flotantes = flotantes + 1
-            } sino {
-                rv_memoria(c, 0, 10 + enteros, 8, d)
-                enteros = enteros + 1
-            }
-        }
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        sea clase = __cargar64(p)
+        si (clase == 0) { rv_cargar_pieza(c, p, 10 + __cargar64(p + 8)) }
+        si (clase == 1 o clase == 2) { rv_cargar_pieza(c, p, 10 + __cargar64(p + 8)) }
         i = i + 1
     }
     rv_adr(c, 6, 1, casilla)
     rv_ld(c, 6, 6, 0)
     rv_jalr(c, 1, 6, 0)
-    retornar rv_mv(c, 2, 27)
+    rv_mv(c, 2, 27)
+    sea res = __cargar64(plan + 24)
+    si (vec_largo(res) > 0) {
+        rv_memoria(c, 0, 30, 8, __cargar64(c + 680))
+        i = 0
+        mientras (i < vec_largo(res)) {
+            sea r = vec_obtener(res, i)
+            sea t = 10 + __cargar64(r + 8)
+            sea off = __cargar64(r + 16)
+            si (__cargar64(r) == 0) {
+                sea w = __cargar64(r + 24)
+                si (w == 8) { rv_sd(c, t, 30, off) }
+                si (w == 4) { rv_tipo_s(c, off, t, 30, 2, 35) }        // sw
+                si (w == 2) { rv_tipo_s(c, off, t, 30, 1, 35) }        // sh
+                si (w == 1) { rv_tipo_s(c, off, t, 30, 0, 35) }        // sb
+            }
+            si (__cargar64(r) == 1) { rv_tipo_s(c, off, t, 30, 3, 39) }    // fsd
+            si (__cargar64(r) == 2) { rv_tipo_s(c, off, t, 30, 2, 39) }    // fsw
+            i = i + 1
+        }
+    }
+    retornar 0
 }
 
 // ── Arreglos ──────────────────────────────────────────────────────────────

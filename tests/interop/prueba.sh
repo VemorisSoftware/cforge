@@ -24,7 +24,16 @@ F
     sed -n 7,8p java.txt | tr '\n' ' ' | grep -q '^2 \[uno, dos\] $'
     grep -q 'capturado: java: Saludo.falla: java.lang.IllegalStateException: roto' java.txt
     grep -q 'capturado: java: FindClass NoExiste: java.lang.NoClassDefFoundError: NoExiste' java.txt
-    echo "  ✓ Java (JNI): estáticos, objetos, long, String y excepciones"
+    sed -n 11,15p java.txt > java.tipos
+    cat > java.tipos.esperado <<'F'
+[falso, -100, 66, 30000]
+[-2000000000, 8000000000000, 2.5, 2.5]
+4.25
+1.41421
+[6, 4.5]
+F
+    diff -u java.tipos.esperado java.tipos
+    echo "  ✓ Java (JNI): estáticos, objetos, todos los primitivos (double y float incluidos), String y excepciones"
 else
     echo "  - Java: sin JDK, se salta"
 fi
@@ -39,7 +48,14 @@ if command -v dotnet >/dev/null 2>&1; then
     sed -n 1,2p dotnet.txt | tr '\n' ' ' | grep -q '^42 2432902008176640000 $'
     grep -q '^Hola Javier desde C# ' dotnet.txt
     grep -q 'capturado: dotnet: no se encontró Calc, Calc.NoExiste' dotnet.txt
-    echo "  ✓ C# (.NET): [UnmanagedCallersOnly], long y textos UTF-8"
+    sed -n 5,7p dotnet.txt > dotnet.tipos
+    cat > dotnet.tipos.esperado <<'F'
+[2.5, 1.5, 6.875]
+[250, -100, 30000, 66]
+[-2000000000, 8000000000000, verdadero]
+F
+    diff -u dotnet.tipos.esperado dotnet.tipos
+    echo "  ✓ C# (.NET): [UnmanagedCallersOnly], todos los primitivos (double y float incluidos) y textos UTF-8"
 else
     echo "  - C#: sin .NET, se salta"
 fi

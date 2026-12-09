@@ -428,6 +428,32 @@ mostrar(sqlite3_libversion())       // 3.45.1
 | `puntero` / `pointer` | `void*` |
 | `booleano` / `bool` | `int` (0 / 1) |
 | `vacio` / `void` | `void` |
+| `float` / `float32` / `f32` | `float` (32 bits; desde la 6.23 — antes `float` era `double`) |
+| una `extern estructura` | el struct, por valor |
+
+Structs de C por valor (6.23):
+
+```cfv
+extern estructura Punto { x: double, y: double }
+extern "geo" funcion punto_medio(a: Punto, b: Punto): Punto
+
+sea m = punto_medio({"x": 0, "y": 0}, {"x": 4, "y": 2})
+mostrar(m.x)                        // 2
+```
+
+Campos: `int8` / `entero8`, `int16`, `int32` / `entero`, `int64` / `largo`,
+`uint8` / `byte`, `uint16`, `uint32`, `float`, `double` / `numero`,
+`puntero` y `bool`, con la alineación de C. Se pasa un mapa u objeto con
+esos campos y vuelve un mapa. Va en registros o en memoria según la ABI
+(System V, Windows x64, AAPCS64 y RISC-V lp64d), de 1 a 64 bytes.
+
+Variádicas: `...` marca dónde empiezan los argumentos variables (la
+llamada declara sus tipos); `printf`, `sprintf`, `snprintf`, `fprintf` y
+`scanf` se reconocen solas.
+
+```cfv
+extern "libc" funcion sprintf(buf: puntero, fmt: texto, ..., x: numero, n: entero): entero
+```
 
 - Usa la ABI de C de cada plataforma: System V AMD64 (Linux, macOS Intel),
   AAPCS64 (macOS Apple Silicon) y Microsoft x64 (Windows).
@@ -444,7 +470,7 @@ mostrar(sqlite3_libversion())       // 3.45.1
 <!-- /limites -->
 
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
-automáticamente; estructuras C por valor y callbacks.
+automáticamente; callbacks.
 
 📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
 opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).

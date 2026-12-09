@@ -400,6 +400,52 @@ funcion x64_ccall_windows(c, n) {
     retornar 0
 }
 
+// __ccall_mix(f, e1..e6, x1..x8): en la pila del lenguaje f es el más
+// profundo y x8 el de arriba ([r12 + 8·(13 - i)] es el argumento i).
+funcion x64_ccall_mix(c) {
+    e3(c, 73, 137, 228)                                        // mov r12, rsp
+    si (es_windows(c)) {
+        e3(c, 72, 129, 236)                                    // sub rsp, 56
+        e32(c, 56)
+        e4(c, 72, 131, 228, 240)                               // and rsp, -16
+        x64_cargar32(c, 0, 12, 8 * 9)                          // e5
+        x64_guardar32(c, 4, 32, 0)
+        x64_cargar32(c, 0, 12, 8 * 8)                          // e6
+        x64_guardar32(c, 4, 40, 0)
+        x64_cargar32(c, 1, 12, 8 * 13)
+        x64_cargar32(c, 2, 12, 8 * 12)
+        x64_cargar32(c, 8, 12, 8 * 11)
+        x64_cargar32(c, 9, 12, 8 * 10)
+        sea k = 0
+        mientras (k < 4) {
+            e5(c, 243, 65, 15, 126, 132 + k * 8) e1(c, 36)     // movq xmmK, [r12 + d]
+            e32(c, 8 * (7 - k))
+            k = k + 1
+        }
+    } sino {
+        e4(c, 72, 131, 228, 240)                               // and rsp, -16
+        x64_cargar32(c, 7, 12, 8 * 13)
+        x64_cargar32(c, 6, 12, 8 * 12)
+        x64_cargar32(c, 2, 12, 8 * 11)
+        x64_cargar32(c, 1, 12, 8 * 10)
+        x64_cargar32(c, 8, 12, 8 * 9)
+        x64_cargar32(c, 9, 12, 8 * 8)
+        sea k = 0
+        mientras (k < 8) {
+            e5(c, 243, 65, 15, 126, 132 + k * 8) e1(c, 36)     // movq xmmK, [r12 + d]
+            e32(c, 8 * (7 - k))
+            k = k + 1
+        }
+        e1(c, 184) e32(c, 8)                                   // mov eax, 8
+    }
+    x64_cargar32(c, 11, 12, 8 * 14)                            // r11 = función
+    e3(c, 65, 255, 211)                                        // call r11
+    e3(c, 76, 137, 228)                                        // mov rsp, r12
+    e3(c, 72, 129, 196)                                        // add rsp, 120
+    e32(c, 120)
+    retornar 0
+}
+
 // call [GOT] de la importación i (macOS: puntero que llena dyld), System V.
 funcion x64_llamar_importada(c, indice, n) {
     x64_sacar_sysv(c, n)
@@ -441,102 +487,101 @@ funcion x64_llamar_iat(c, indice, n) {
     retornar 0
 }
 
-// Llamada externa (extern) con la ABI System V: los argumentos ya
-// convertidos (en locales) van a rdi..r9 o xmm0..7; los que sobran (desde
-// el séptimo entero o el noveno flotante), en orden, a la pila alineada a
-// 16, en ranuras de 8 bytes. Resultado en rax/xmm0.
-funcion x64_llamada_externa(c, casilla, tipos, convertidos) {
-    sea n = vec_largo(tipos)
-    sea en_pila = vec_nuevo()
-    sea enteros = 0
-    sea flotantes = 0
-    sea i = 0
-    mientras (i < n) {
-        si (vec_obtener(tipos, i) == 1) {
-            si (flotantes > 7) { vec_agregar(en_pila, i) } sino { flotantes = flotantes + 1 }
-        } sino {
-            si (enteros > 5) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
-        }
-        i = i + 1
-    }
-    sea k = vec_largo(en_pila)
-    e3(c, 73, 137, 228)                                        // mov r12, rsp
-    si (k > 0) {
-        e3(c, 72, 129, 236)                                    // sub rsp, 8k + 8
-        e32(c, 8 * k + 8)
-    }
-    e4(c, 72, 131, 228, 240)                                   // and rsp, -16
-    i = 0
-    mientras (i < k) {
-        cargar_local(c, vec_obtener(convertidos, vec_obtener(en_pila, i)))
-        x64_guardar32(c, 4, 8 * i, 0)                          // mov [rsp + 8i], rax
-        i = i + 1
-    }
-    enteros = 0
-    flotantes = 0
-    i = 0
-    mientras (i < n) {
-        si (vec_obtener(tipos, i) == 1) {
-            si (flotantes < 8) {
-                cargar_local(c, vec_obtener(convertidos, i))
-                e5(c, 102, 72, 15, 110, 192 + flotantes * 8)   // movq xmmN, rax
-            }
-            flotantes = flotantes + 1
-        } sino {
-            si (enteros < 6) {
-                cargar_local(c, vec_obtener(convertidos, i))
-                si (enteros == 0) { x64_mov(c, 7, 0) }
-                si (enteros == 1) { x64_mov(c, 6, 0) }
-                si (enteros == 2) { x64_mov(c, 2, 0) }
-                si (enteros == 3) { x64_mov(c, 1, 0) }
-                si (enteros == 4) { x64_mov(c, 8, 0) }
-                si (enteros == 5) { x64_mov(c, 9, 0) }
-            }
-            enteros = enteros + 1
-        }
-        i = i + 1
-    }
-    si (flotantes > 8) { flotantes = 8 }
-    e1(c, 184)                                                 // mov eax, flotantes
-    e32(c, flotantes)
-    x64_mem_abs(c, 0, 255, 2, 1, casilla)                                         // call [GOT]
-    e3(c, 76, 137, 228)                                        // mov rsp, r12
+// Llamada externa (extern) según el plan (gen.cfv: System V o Windows x64):
+// primero las piezas de la pila (alineada a 16), luego los registros;
+// cada pieza se carga en rax y se mueve. Resultado en rax/xmm0 (o en el
+// búfer del struct devuelto).
+funcion x64_cargar_pieza(c, p) {
+    cargar_local(c, __cargar64(p + 16))
+    sea modo = __cargar64(p + 24)
+    sea off = __cargar64(p + 32)
+    si (modo == 1) { e3(c, 72, 139, 128) e32(c, off) }                // mov rax, [rax + off]
+    si (modo == 2) { e2(c, 139, 128) e32(c, off) }                    // mov eax, [rax + off]
+    si (modo == 6) { e3(c, 72, 99, 128) e32(c, off) }                 // movsxd rax, [rax + off]
+    si (modo == 7) { e4(c, 72, 15, 182, 128) e32(c, off) }            // movzx rax, byte
+    si (modo == 8) { e4(c, 72, 15, 190, 128) e32(c, off) }            // movsx rax, byte
+    si (modo == 9) { e4(c, 72, 15, 183, 128) e32(c, off) }            // movzx rax, word
+    si (modo == 10) { e4(c, 72, 15, 191, 128) e32(c, off) }           // movsx rax, word
     retornar 0
 }
 
-// Llamada externa con la ABI x64 de Windows: los argumentos ya convertidos
-// (en locales) van por posición a rcx/rdx/r8/r9 o xmm0-3, el resto a la pila
-// tras 32 bytes de sombra; rsp alineado a 16.
-funcion x64_llamada_externa_windows(c, casilla, tipos, convertidos) {
-    sea n = vec_largo(tipos)
-    sea extra = 0
-    si (n > 4) { extra = n - 4 }
-    e3(c, 73, 137, 228)                                        // mov r12, rsp
-    e3(c, 72, 129, 236)                                        // sub rsp, 32 + 8·extra + 8
-    e32(c, 40 + 8 * extra)
-    e4(c, 72, 131, 228, 240)                                   // and rsp, -16
-    sea i = 4
-    mientras (i < n) {
-        cargar_local(c, vec_obtener(convertidos, i))
-        x64_guardar32(c, 4, 32 + 8 * (i - 4), 0)
-        i = i + 1
+funcion x64_registro_entero(c, k) {
+    si (es_windows(c)) {
+        si (k == 0) { retornar 1 }
+        si (k == 1) { retornar 2 }
+        si (k == 2) { retornar 8 }
+        retornar 9
     }
-    i = 0
-    mientras (i < n y i < 4) {
-        cargar_local(c, vec_obtener(convertidos, i))
-        si (vec_obtener(tipos, i) == 1) {
-            e5(c, 102, 72, 15, 110, 192 + i * 8)               // movq xmm_i, rax
-        } sino {
-            si (i == 0) { x64_mov(c, 1, 0) }
-            si (i == 1) { x64_mov(c, 2, 0) }
-            si (i == 2) { x64_mov(c, 8, 0) }
-            si (i == 3) { x64_mov(c, 9, 0) }
+    si (k == 0) { retornar 7 }
+    si (k == 1) { retornar 6 }
+    si (k == 2) { retornar 2 }
+    si (k == 3) { retornar 1 }
+    si (k == 4) { retornar 8 }
+    retornar 9
+}
+
+funcion x64_llamada_externa(c, casilla, tipos, convertidos) {
+    sea plan = ffi_plan(c, tipos, convertidos, __cargar64(c + 448), __cargar64(c + 680), __cargar64(c + 688))
+    sea piezas = __cargar64(plan)
+    sea pila = __cargar64(plan + 8)
+    e3(c, 73, 137, 228)                                        // mov r12, rsp
+    e3(c, 72, 129, 236)                                        // sub rsp, pila + 8
+    e32(c, pila + 8)
+    e4(c, 72, 131, 228, 240)                                   // and rsp, -16
+    sea i = 0
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        si (__cargar64(p) == 3) {
+            x64_cargar_pieza(c, p)
+            x64_guardar32(c, 4, __cargar64(p + 8), 0)          // mov [rsp + off], rax
         }
         i = i + 1
     }
-    x64_mem_abs(c, 0, 255, 2, 1, casilla)                                         // call [casilla]
+    i = 0
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        sea clase = __cargar64(p)
+        si (clase == 0) {
+            x64_cargar_pieza(c, p)
+            x64_mov(c, x64_registro_entero(c, __cargar64(p + 8)), 0)
+        }
+        si (clase == 1 o clase == 2) {
+            x64_cargar_pieza(c, p)
+            e5(c, 102, 72, 15, 110, 192 + __cargar64(p + 8) * 8)   // movq xmmN, rax
+        }
+        i = i + 1
+    }
+    si (es_windows(c) == 0) {
+        e1(c, 184)                                             // mov eax, vectoriales (variádicas)
+        e32(c, __cargar64(plan + 16))
+    }
+    x64_mem_abs(c, 0, 255, 2, 1, casilla)                      // call [casilla]
     e3(c, 76, 137, 228)                                        // mov rsp, r12
+    // struct devuelto en registros: al búfer
+    sea res = __cargar64(plan + 24)
+    si (vec_largo(res) > 0) {
+        e3(c, 73, 137, 195)                                    // mov r11, rax
+        e3(c, 73, 137, 210)                                    // mov r10, rdx
+        cargar_local(c, __cargar64(c + 680))
+        i = 0
+        mientras (i < vec_largo(res)) {
+            sea r = vec_obtener(res, i)
+            sea off = __cargar64(r + 16)
+            si (__cargar64(r) == 0) {
+                si (__cargar64(r + 8) == 0) { e3(c, 76, 137, 152) } sino { e3(c, 76, 137, 144) }   // mov [rax + off], r11 / r10
+                e32(c, off)
+            } sino {
+                e4(c, 102, 15, 214, 128 + __cargar64(r + 8) * 8)   // movq [rax + off], xmmN
+                e32(c, off)
+            }
+            i = i + 1
+        }
+    }
     retornar 0
+}
+
+funcion x64_llamada_externa_windows(c, casilla, tipos, convertidos) {
+    retornar x64_llamada_externa(c, casilla, tipos, convertidos)
 }
 
 // Entrada del ejecutable: guarda rsp (argc/argv), llama al programa y termina.
