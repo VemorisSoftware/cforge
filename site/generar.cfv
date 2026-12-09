@@ -527,6 +527,148 @@ funcion sin_publicar(raiz, idioma) {
     retornar unir(html, "\n")
 }
 
+// ── Límites, fechas y archivos para máquinas (llms.txt, version.json…) ──
+// Todo sale de VERSION_ESTABLE, capabilities.json, SPEC y releases.json: la
+// web, SPEC y llms.txt no pueden contradecirse (generar.cfv --check falla).
+
+sea URL_SITIO = "https://c-forge.org"
+sea URL_REPO = "https://github.com/VemorisSoftware/cforge"
+
+funcion capacidades(raiz) { retornar cfv_json_parsear(leer_archivo(raiz + "/capabilities.json")) }
+
+// Límites de una capacidad (texto con `código` de markdown).
+funcion limites_de(raiz, capacidad, idioma) {
+    sea r = []
+    para l en capacidades(raiz)["limits"] {
+        si (capacidad == "todos" o l["capability"] == capacidad) { agregar(r, l[idioma]) }
+    }
+    retornar r
+}
+
+// {{limites:capacidad}}: aviso HTML con los límites de capabilities.json.
+funcion limites_html(raiz, capacidad, idioma) {
+    sea titulo = "Límites actuales:"
+    si (idioma == "en") { titulo = "Current limits:" }
+    sea items = []
+    para t en limites_de(raiz, capacidad, idioma) { agregar(items, "<li>" + md_en_linea(t) + "</li>") }
+    si (longitud(items) == 0) { retornar "" }
+    si (capacidad == "todos") { retornar "<ul>" + unir(items, "") + "</ul>" }
+    retornar "<div class=\"aviso\"><b>" + titulo + "</b><ul>" + unir(items, "") + "</ul></div>"
+}
+
+// DD-MM-AAAA de AAAA-MM-DD.
+funcion fecha_corta(f) {
+    sea p = texto_dividir(f, "-")
+    retornar p[2] + "-" + p[1] + "-" + p[0]
+}
+
+// SPEC: el bloque entre <!-- limites:id --> y <!-- /limites --> sale de
+// capabilities.json. Devuelve el SPEC al día.
+funcion spec_sincronizado(raiz) {
+    sea spec = leer_archivo(raiz + "/docs/SPEC.md")
+    sea partes = []
+    sea resto = spec
+    sea i = texto_indice(resto, "<!-- limites:")
+    mientras (i >= 0) {
+        sea fin_marca = texto_indice(subcadena(resto, i, longitud(resto)), "-->") + i
+        sea id = texto_recortar(subcadena(resto, i + 13, fin_marca))
+        sea cierre = texto_indice(subcadena(resto, fin_marca, longitud(resto)), "<!-- /limites -->") + fin_marca
+        si (cierre < fin_marca) { lanzar "SPEC: falta <!-- /limites --> para " + id }
+        agregar(partes, subcadena(resto, 0, fin_marca + 3))
+        sea lineas = []
+        para t en limites_de(raiz, id, "es") { agregar(lineas, "- " + t) }
+        agregar(partes, "\n" + unir(lineas, "\n") + "\n")
+        resto = subcadena(resto, cierre, longitud(resto))
+        i = texto_indice(resto, "<!-- limites:")
+        si (i == 0) { i = texto_indice(subcadena(resto, 1, longitud(resto)), "<!-- limites:") + 1 }
+    }
+    agregar(partes, resto)
+    retornar unir(partes, "")
+}
+
+funcion cabecera_txt(raiz, rel) {
+    retornar "Versión actual: " + version(raiz) + " · Actualizado: " + rel["date"] + "\n"
+}
+
+// llms.txt: resumen para IA, de capabilities.json.
+funcion llms_txt(raiz, rel) {
+    sea caps = capacidades(raiz)
+    sea r = [cabecera_txt(raiz, rel)]
+    agregar(r, "# C-Forge\n")
+    agregar(r, "> C-Forge es un lenguaje de programación en español, 100 % autoalojado (compilador, runtime y biblioteca escritos en C-Forge), que compila a código nativo (Linux x64/ARM64/RISC-V, macOS Intel/Apple Silicon, Windows x64/ARM64) y a WebAssembly. Repositorio: " + URL_REPO + "\n")
+    agregar(r, "Fuente de verdad: este archivo se genera en cada versión desde capabilities.json (" + URL_REPO + "/blob/main/capabilities.json) y docs/SPEC.md. La versión publicada y sus descargas están en " + URL_SITIO + "/version.json. Si otra copia de c-forge.org dice otra cosa, vale la más nueva.\n")
+    agregar(r, "## Capacidades (estado verificado en CI)\n")
+    para c en caps["capabilities"] {
+        agregar(r, "- " + c["name"] + " [" + c["status"] + "]: " + c["scope"])
+    }
+    agregar(r, "\n## Límites actuales\n")
+    para l en caps["limits"] { agregar(r, "- " + l["es"]) }
+    agregar(r, "\n## Documentación\n")
+    agregar(r, "- Especificación: " + URL_REPO + "/blob/main/docs/SPEC.md")
+    agregar(r, "- Novedades: " + URL_REPO + "/blob/main/CHANGELOG.md")
+    agregar(r, "- Aprender: " + URL_SITIO + "/aprende")
+    agregar(r, "- Todo en un archivo: " + URL_SITIO + "/llms-full.txt")
+    agregar(r, "- Versión y descargas (JSON): " + URL_SITIO + "/version.json")
+    retornar unir(r, "\n") + "\n"
+}
+
+// llms-full.txt: llms.txt, las capacidades en inglés y el SPEC completo.
+funcion llms_full_txt(raiz, rel) {
+    sea caps = capacidades(raiz)
+    sea r = [llms_txt(raiz, rel)]
+    agregar(r, "## Capabilities (English)\n")
+    para c en caps["capabilities"] { agregar(r, "- " + c["name_en"] + " [" + c["status"] + "]: " + c["scope_en"]) }
+    agregar(r, "\n## Current limits (English)\n")
+    para l en caps["limits"] { agregar(r, "- " + l["en"]) }
+    agregar(r, "\n---\n\n# docs/SPEC.md\n")
+    agregar(r, spec_sincronizado(raiz))
+    retornar unir(r, "\n")
+}
+
+// version.json: versión publicada, fecha y descargas.
+funcion version_json(raiz, rel) {
+    sea v = version(raiz)
+    sea base = URL_REPO + "/releases/download/v" + v + "/"
+    sea descargas = {}
+    para clave en claves(rel["platforms"]) {
+        sea archivos = rel["platforms"][clave]["files"]
+        para tipo en claves(archivos) { descargas[clave + "_" + tipo] = base + archivos[tipo] }
+    }
+    retornar cfv_json_bonito({
+        "name": "C-Forge",
+        "version": v,
+        "date": rel["date"],
+        "release": URL_REPO + "/releases/tag/v" + v,
+        "changelog": URL_REPO + "/blob/main/CHANGELOG.md",
+        "capabilities": URL_REPO + "/blob/main/capabilities.json",
+        "install": {"unix": "curl -fsSL " + URL_SITIO + "/install.sh | sh", "windows": "irm " + URL_SITIO + "/install.ps1 | iex"},
+        "downloads": descargas
+    }) + "\n"
+}
+
+// sitemap.xml: cada página con la fecha de la versión publicada (las
+// páginas se regeneran en cada versión).
+funcion sitemap_xml(rel, paginas) {
+    sea r = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"]
+    para p en paginas {
+        si (p[1] != "404.html") {
+            sea ruta = texto_reemplazar(p[1], ".html", "")
+            si (ruta == "index") { ruta = "" }
+            si (acaba(ruta, "/index")) { ruta = subcadena(ruta, 0, longitud(ruta) - 5) }
+            agregar(r, "  <url><loc>" + URL_SITIO + "/" + ruta + "</loc><lastmod>" + rel["date"] + "</lastmod></url>")
+        }
+    }
+    para extra en ["llms.txt", "llms-full.txt", "version.json"] {
+        agregar(r, "  <url><loc>" + URL_SITIO + "/" + extra + "</loc><lastmod>" + rel["date"] + "</lastmod></url>")
+    }
+    agregar(r, "</urlset>")
+    retornar unir(r, "\n") + "\n"
+}
+
+funcion robots_txt() {
+    retornar "User-agent: *\nAllow: /\n\nSitemap: " + URL_SITIO + "/sitemap.xml\n"
+}
+
 funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
     plantilla = expandir_parciales(sitio, plantilla, idioma)
     sea reemplazos = {
@@ -539,7 +681,8 @@ funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
         "novedades": novedades(sitio, idioma),
         "modulos": "" + contar_cfv(raiz + "/stdlib"),
         "pruebas": "" + contar_cfv(raiz + "/tests/cfv"),
-        "fecha": fecha(version_actual(sitio), idioma)
+        "fecha": fecha(version_actual(sitio), idioma),
+        "actualizado": fecha_corta(version_actual(sitio)["date"])
     }
     sea partes = []
     sea pos = 0
@@ -560,6 +703,9 @@ funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
                     si (clave == "mascota") {
                         agregar(partes, texto_recortar(leer_archivo(sitio + "/plantillas/mascota.svg")))
                     } sino {
+                    si (comienza(clave, "limites:")) {
+                        agregar(partes, limites_html(raiz, subcadena(clave, 8, longitud(clave)), idioma))
+                    } sino {
                     si (comienza(clave, "mascota:")) {
                         // Forge con un accesorio de plantillas/accesorios/ (lentes, birrete, casco...).
                         sea svg = texto_recortar(leer_archivo(sitio + "/plantillas/mascota.svg"))
@@ -568,6 +714,7 @@ funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
                     } sino {
                         si (no tiene_clave(reemplazos, clave)) { lanzar "marcador desconocido: {{" + clave + "}}" }
                         agregar(partes, reemplazos[clave])
+                    }
                     }
                     }
                 }
@@ -644,6 +791,27 @@ para p en PAGINAS {
         si (texto_indice(p[1], "/") >= 0) { crear_carpeta(sitio + "/" + texto_dividir(p[1], "/")[0]) }
         escribir_archivo(destino, resultado)
         mostrar("  GEN  site/" + p[1])
+    }
+}
+// Archivos para máquinas y SPEC: de VERSION_ESTABLE, capabilities.json,
+// SPEC y releases.json.
+sea rel = version_actual(sitio)
+sea GENERADOS = [
+    [raiz + "/docs/SPEC.md", "docs/SPEC.md", spec_sincronizado(raiz)],
+    [sitio + "/llms.txt", "llms.txt", llms_txt(raiz, rel)],
+    [sitio + "/llms-full.txt", "llms-full.txt", llms_full_txt(raiz, rel)],
+    [sitio + "/version.json", "version.json", version_json(raiz, rel)],
+    [sitio + "/sitemap.xml", "sitemap.xml", sitemap_xml(rel, PAGINAS)],
+    [sitio + "/robots.txt", "robots.txt", robots_txt()]
+]
+para gen en GENERADOS {
+    si (comprobar) {
+        si (no existe_archivo(gen[0]) o leer_archivo(gen[0]) != gen[2]) { agregar(desactualizadas, gen[1]) }
+    } sino {
+        si (no existe_archivo(gen[0]) o leer_archivo(gen[0]) != gen[2]) {
+            escribir_archivo(gen[0], gen[2])
+            mostrar("  GEN  " + gen[1])
+        }
     }
 }
 si (longitud(desactualizadas) > 0) {

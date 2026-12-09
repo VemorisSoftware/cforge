@@ -1,20 +1,56 @@
+Versión actual: 6.19.0 · Actualizado: 2026-12-09
+
 # C-Forge
 
-> C-Forge es un lenguaje de programación en español, 100 % autoalojado (compilador, runtime y biblioteca escritos en C-Forge), que compila a código nativo (Linux x64/ARM64, macOS Intel/Apple Silicon, Windows x64) y a WebAssembly. Repositorio: https://github.com/VemorisSoftware/cforge
+> C-Forge es un lenguaje de programación en español, 100 % autoalojado (compilador, runtime y biblioteca escritos en C-Forge), que compila a código nativo (Linux x64/ARM64/RISC-V, macOS Intel/Apple Silicon, Windows x64/ARM64) y a WebAssembly. Repositorio: https://github.com/VemorisSoftware/cforge
 
-## Interoperabilidad (verificada en CI)
+Fuente de verdad: este archivo se genera en cada versión desde capabilities.json (https://github.com/VemorisSoftware/cforge/blob/main/capabilities.json) y docs/SPEC.md. La versión publicada y sus descargas están en https://c-forge.org/version.json. Si otra copia de c-forge.org dice otra cosa, vale la más nueva.
 
-- C: `cforge bindgen cabecera.h --lib nombre -o modulo.cfv` genera funciones `extern`, constantes y enums desde una cabecera C. Probado con zlib (86 funciones) y SQLite (329).
-- Rust, C++, Zig: mediante su interfaz C (`extern "C"`), con el mismo `cforge bindgen`.
-- JavaScript / npm: `extern "npm:paquete" funcion f(x: texto): texto` en programas compilados con `--target wasm` (Node.js: node_modules; navegador: empaquetador o esm.sh).
-- TypeScript: `cforge bindgen paquete/index.d.ts --lib paquete` genera las declaraciones `extern "npm:…"`.
-- Java: `importar "java"`; `java_iniciar(classpath)`, `java_estatico(clase, metodo, firma_jni, args)`, `java_nuevo`, `java_metodo`. La JVM corre dentro del proceso (JNI).
-- C# / .NET: `importar "dotnet"`; `dotnet_iniciar()`, `dotnet_funcion(dll, "Espacio.Clase, Ensamblado", "Metodo")` para métodos `[UnmanagedCallersOnly]`, `dotnet_llamar` y `dotnet_llamar_texto` (hostfxr).
-- HTML / CSS: `importar "navegador"` (DOM, eventos con datos, arrastrar y soltar, `nav_css`) y `cforge build --target wasm --html`.
-- Límites actuales: float de 32 bits, structs por valor, métodos de Java/C# que devuelven double y C++ sin interfaz C.
+## Capacidades (estado verificado en CI)
+
+- Compilador nativo de C-Forge [verified-stable]: Compilador autoalojado escrito en C-Forge que emite código máquina directo: funciones, closures, clases, excepciones, colecciones, hilos y extern.
+- CLI autónomo [verified-stable]: run, build (--target, --lib, --release), check, test, fmt, repl, init/new, add, remove, install, lsp, xcode-init, doctor, versión y ayuda en el CLI nativo.
+- Biblioteca estándar en C-Forge [verified-stable]: Los 485 módulos .cfv de stdlib/ compilan con el compilador nativo y los 485 tienen prueba automática (480 directa; bindgen, puente, tls, mezcla_mp3 y mezcla_vorbis, a través de cforge bindgen, HTTPS y mezcla) (apple solo en macOS e iOS); las suites del lenguaje y las pruebas de red, WebSocket, db, PostgreSQL, MySQL 8, MariaDB, gráficos, juego, SDL y gl pasan en CI.
+- JSON nativo [verified-stable]: Parseo y serialización en el runtime del lenguaje.
+- Librerías C (extern) [verified-stable]: extern carga librerías C y llama sus funciones con la ABI System V, Windows x64, AAPCS64 (Linux, macOS, iOS y Windows ARM64) y RISC-V lp64d. Admite varias firmas de un símbolo (como "símbolo") y punteros de 64 bits exactos. Sin límite práctico de parámetros: los que no caben en registros van por la pila.
+- Red y HTTP [verified-stable]: Servidor y cliente HTTP/1.1 (chunked, redirecciones), HTTPS con OpenSSL (Linux, macOS) y Schannel (Windows) con verificación de certificados, WebSocket RFC 6455 (cliente y servidor), TCP, UDP y DNS propio; probado en CI en los tres sistemas.
+- Bases de datos [verified-stable]: SQLite con sentencias preparadas en caché, parámetros ?N y :nombre, BLOB, transacciones anidadas con SAVEPOINT, pool de conexiones, WAL y claves foráneas, e identificadores validados contra inyección; clientes nativos de PostgreSQL (SCRAM-SHA-256) y MySQL 8 / MariaDB (caching_sha2_password completo con RSA) sin libpq ni libmysqlclient. Probado en CI contra servidores reales y en Linux, macOS y Windows.
+- Criptografía [verified-stable]: C-Forge puro, sin OpenSSL ni libsodium: SHA-256/384/512, BLAKE2b, BLAKE3 (con clave y derivación), HMAC, HKDF, PBKDF2, Argon2id (RFC 9106), ChaCha20-Poly1305 y XChaCha20-Poly1305 (RFC 8439), AES-256-GCM, X25519 (RFC 7748), Ed25519 (RFC 8032), RSA-OAEP, comparación en tiempo constante y borrado de secretos. API segura sin nonces manuales (crypto_cerrar/abrir), contraseñas en formato PHC y JWT. Probado contra los vectores oficiales en Linux, macOS y Windows. No está auditado externamente: para banca o datos regulados hace falta una auditoría independiente.
+- Gráficos y videojuegos [verified-stable]: Escrito en C-Forge, sin SDL_image, SDL_ttf, stb ni FreeType: PNG (todos los tipos, Adam7; lectura y escritura), JPEG baseline y progresivo, BMP, zlib/gzip, fuentes TrueType con antialiasing, render 2D y 3D por software (mallas, cámara, luz, texturas con perspectiva, z-buffer, modelos OBJ), física 2D de cuerpos rígidos (círculos y polígonos que rotan, SAT, fricción, rebote, raycast) y 3D (esferas, cajas, planos), audio WAV con mezclador y salida por SDL2, y OpenGL 3.3 con texturas y modelos iluminados. El render y el audio dan el mismo resultado bit a bit en Linux, macOS, Windows y WebAssembly. Fuera de alcance: JPEG aritmético, fuentes OTF con CFF, GPOS, OGG/MP3, rotación de cajas en 3D.
+- Compilador autoalojado [verified-stable]: El compilador se compila a sí mismo desde la semilla: Stage 2 = Stage 3 byte por byte, y el resultado es idéntico al compilado en Windows, macOS Intel y Apple Silicon.
+- Backends nativos [verified-stable]: ELF x86-64 y AArch64, PE32+ x86-64 y Mach-O x86-64 y ARM64 (PIE con firma ad-hoc), más bibliotecas .a para macOS e iOS, sin ensamblador ni enlazador externos.
+- macOS, Linux y Windows [verified-stable]: El compilador, el CLI y la suite completa pasan en CI en Linux x64 y ARM64 (qemu), Windows x64, macOS Intel y Apple Silicon; las bibliotecas para iOS corren en el simulador. Linux RISC-V 64 (qemu, el compilador se compila a sí mismo) y Android ARM64/x64 (ejecutables de consola) desde 6.0.
+- Integración con editores [verified-stable]: Servidor de lenguaje (cforge lsp: diagnósticos, autocompletado, definición, información, formateo), cforge fmt, extensión de VS Code (.vsix) e integración con Xcode (cforge xcode-init).
+- Gestor de paquetes autónomo [verified-stable]: cforge init, add usuario/repo[@ref], remove e install con cforge.toml, cforge.lock y caché global de descargas de GitHub.
+- Tipos estáticos [verified-stable]: Verificador gradual con inferencia local en check, build y el LSP: variables, argumentos, retornos, operadores, *T / ?T, genéricos comptime T y enum con coincidir exhaustivo.
+- Memoria acotada (recolector de basura) [verified-stable]: Recolector mark-sweep propio sobre el asignador del runtime; el CI exige < 50 MB en un ciclo de 2 millones de iteraciones y pasa toda la suite en modo estrés.
+- Modo --release [verified-stable]: Enteros en línea y eliminación de código muerto: "hola" < 60 KB y el benchmark de enteros verificados en CI.
+- comptime y punteros seguros [verified-stable]: comptime(expr) y comptime { } se ejecutan al compilar y quedan como literales; *T nunca nulo y ?T comprobado antes de usarse.
+- WebAssembly (--target wasm) [experimental]: Backend gen_wasm.cfv con cargador ES module para navegador y Node.js, extern "js", llamadas desde JavaScript y stdlib/navegador.cfv (DOM, eventos, lienzo, partículas WebGL2 y lienzos de graficos.cfv). 29 de 30 suites del lenguaje más las de gráficos y juego dan la misma salida que en nativo; cada .wasm se valida en CI. Saltos directos dentro de cada bloque de código y paso periódico al trampolín para que V8 optimice: cerca de 3× del nativo (primos + fib(30): 73 ms nativo, 215 ms en Node.js). Sin hilos reales (las tareas corren completas) ni extern de C. Experimental: funciones #[Exportar] con tipos desde JavaScript y TypeScript (--wasm, --npm); cada llamada cuesta ~0,3 µs y el código es 3,4–19,5× más lento que Rust wasm (benchmarks/wasm_js).
+- Bancos y producción crítica [not-certified]: Requiere auditoría profesional independiente, threat model, builds reproducibles y firmados, LTS, recuperación ante fallos y cumplimiento regulatorio.
+- Interoperabilidad con otros lenguajes [verified-stable]: C (cforge bindgen desde cabeceras .h), C++ (cforge bindgen geo.hpp e importar "cpp:geo": clases, sobrecargas, std::string, std::vector y excepciones), Rust (cforge bindgen rust:crate e importar "rust:crate": structs, métodos, Result, Option y pánicos), Go (cforge bindgen go:paquete e importar "go:paquete": funciones, structs con métodos, slices, error y pánicos), Zig (cforge bindgen zig:archivo.zig: funciones, structs, slices, errores y Allocator), Lua y LuaJIT (importar "lua", API C), WebAssembly (cforge bindgen wasm:lib.wasm e importar "wasi", intérprete propio con WASI), FFI dinámico (c_biblioteca, c_simbolo, c_llamar), JavaScript/npm (extern "npm:…", WebAssembly), TypeScript (cforge bindgen desde .d.ts), Java (JNI: importar "java"), C#/.NET (hostfxr: importar "dotnet") y HTML/CSS (importar "navegador").
+
+## Límites actuales
+
+- Modo turbo (enteros y decimales sin caja en registros): todavía no acepta textos ni bytes como parámetro; esas funciones siguen dinámicas.
+- Estructuras de 3 o 4 campos usan dos bloques de memoria (las de hasta 2, uno), y las funciones turbo no escriben campos.
+- Con hilos, la recolección detiene a todos los hilos y solo hay recolecciones completas; un hilo en un ciclo largo que no reserva ni espera la retrasa (tras 100 ms se deja para después).
+- WebAssembly es experimental: corre 3,4–19,5× más lento que Rust wasm y no tiene hilos reales.
+- Todos los módulos de la biblioteca estándar tienen prueba automática, pero algunas solo cubren los casos principales.
+- Sin auditoría de seguridad externa todavía: no lo recomendamos para banca u otros sistemas críticos certificados.
+- No hay registro central de paquetes en línea: las bibliotecas se importan desde la stdlib, archivos locales o de otros lenguajes.
+- La documentación completa está en español; en inglés están el sitio y la guía.
+- Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
+- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
+- Structs de C por valor: todavía no (sí por puntero).
+- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+- Métodos de Java y C# que devuelven `double`: todavía no.
+- Plantillas de C++ y genéricos de Rust: `cforge bindgen` los omite.
 
 ## Documentación
 
 - Especificación: https://github.com/VemorisSoftware/cforge/blob/main/docs/SPEC.md
 - Novedades: https://github.com/VemorisSoftware/cforge/blob/main/CHANGELOG.md
-- Aprender: https://c-forge.org/aprende.html
+- Aprender: https://c-forge.org/aprende
+- Todo en un archivo: https://c-forge.org/llms-full.txt
+- Versión y descargas (JSON): https://c-forge.org/version.json

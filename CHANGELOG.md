@@ -2,6 +2,34 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.20.0 — 2026-12-09
+
+<!-- web
+fix | Límites sin contradicciones | Los límites que muestra la web (aprende, estado) y SPEC se generan desde capabilities.json; generar.cfv --check falla si no coinciden. Aprende ya no dice «hasta 8 parámetros»: no hay límite práctico. | Limits without contradictions | The limits shown on the site (learn, status) and in SPEC are generated from capabilities.json; generar.cfv --check fails if they differ. Learn no longer says "up to 8 parameters": there is no practical limit.
+new | Archivos para IA y caché | llms.txt y llms-full.txt se generan en cada versión desde VERSION_ESTABLE, capabilities.json y SPEC. Nuevos /version.json (versión, fecha y descargas, con CORS), sitemap.xml y robots.txt, todos sin caché. | Files for AI and caching | llms.txt and llms-full.txt are generated on every release from VERSION_ESTABLE, capabilities.json and SPEC. New /version.json (version, date and downloads, with CORS), sitemap.xml and robots.txt, all uncached.
+new | Versión en cada página | El pie de cada página dice «C-Forge vX · actualizado el DD-MM-AAAA», generado solo. | Version on every page | Every page footer says "C-Forge vX · updated on DD-MM-YYYY", generated automatically.
+-->
+
+### Sitio y archivos para máquinas
+
+- `capabilities.json` tiene una lista `limits` (`id`, `capability`, `es`,
+  `en`). De ahí salen los límites de aprende, estado, el bloque de SPEC
+  entre `<!-- limites:c-ffi -->` y `<!-- /limites -->`, y `llms.txt`.
+  `generar.cfv --check` falla si alguno no coincide.
+- `llms.txt` empieza con `Versión actual: X · Actualizado: fecha` y lista
+  capacidades y límites de `capabilities.json`; `llms-full.txt` suma la
+  versión en inglés y el SPEC completo. Se regeneran en cada versión.
+- `/version.json`: versión, fecha, enlaces de descarga e instalación.
+  `sitemap.xml` usa como `lastmod` la fecha de la versión publicada;
+  `robots.txt` apunta a él.
+- `_headers`: `*.txt`, `*.json` y `*.xml` sin caché; `version.json` y los
+  `*.json` con `Access-Control-Allow-Origin: *`.
+- El pie de cada página muestra `C-Forge vX · actualizado el DD-MM-AAAA`.
+- `site/revisar_publicado.sh` revisa además el pie, `llms.txt`,
+  `llms-full.txt`, `version.json`, `sitemap.xml`, `robots.txt` y los
+  encabezados de caché y CORS después de publicar.
+- Estado: «Lo que viene» actualizado (seguía diciendo 6.11).
+
 ## 6.19.0 — 2026-12-09
 
 <!-- web
