@@ -1286,7 +1286,8 @@ funcion buscar_funcion_runtime(c, nombre) {
 // dinámico define una función con el nombre de una del lenguaje (puente),
 // la del programa tiene prioridad, como en el intérprete.
 funcion registrar_funcion(c, nombre, parametros, modo) {
-    sea f = mem_reservar(80)
+    sea f = mem_reservar(88)
+    __guardar64(f + 80, parametros)                            // argumentos obligatorios
     __guardar64(f + 72, 0)                                     // la del runtime que ésta tapa
     __guardar64(f + 64, 0)                                     // línea global de la definición
     __guardar64(f + 32, 0)
@@ -1365,6 +1366,7 @@ funcion registrar_funciones(c) {
             sea fin_gen = fin_genericos(tokens, abre)
             si (fin_gen >= 0) { abre = fin_gen + 1 }
             sea f = registrar_funcion(c, nombre, contar_parametros(tokens, abre + 1), modo)
+            __guardar64(f + 80, contar_requeridos(tokens, abre + 1))
             __guardar64(f + 64, __cargar64(t + 16))
             __guardar64(f + 32, es_variadica(tokens, abre + 1))
             si (modo >= 2) {
@@ -1641,6 +1643,41 @@ funcion contar_parametros(tokens, j) {
     retornar parametros
 }
 
+// Argumentos obligatorios de una firma: hasta el último parámetro sin valor
+// por defecto (j apunta al token siguiente a '(').
+funcion contar_requeridos(tokens, j) {
+    sea parametros = 0
+    sea requeridos = 0
+    sea sin_defecto = 0
+    sea angulos = 0
+    sea nivel = 1
+    mientras (nivel > 0) {
+        sea u = vec_obtener(tokens, j)
+        sea ul = __cargar64(u + 8)
+        si (__cargar64(u) == 5) { nivel = 0 } sino {
+            si (__cargar64(u) == 4 y str_igual(ul, "(")) { nivel = nivel + 1 }
+            si (__cargar64(u) == 4 y str_igual(ul, ")")) { nivel = nivel - 1 }
+            si (nivel == 1 y es_simbolo(u, "<")) { angulos = angulos + 1 }
+            si (nivel == 1 y es_simbolo(u, ">")) { angulos = angulos - 1 }
+            si (nivel == 1 y angulos == 0 y __cargar64(u) == 1) {
+                sea previo = lexema_en(tokens, j - 1)
+                si (str_igual(previo, "(") o str_igual(previo, ",") o str_igual(previo, ".")) {
+                    si (sin_defecto) { requeridos = parametros }
+                    parametros = parametros + 1
+                    sin_defecto = 1
+                }
+            }
+            si (nivel == 1 y es_simbolo(u, "=")) {
+                sin_defecto = 0
+                j = fin_valor_defecto(tokens, j + 1) - 1
+            }
+            j = j + 1
+        }
+    }
+    si (sin_defecto) { requeridos = parametros }
+    retornar requeridos
+}
+
 // ── Funciones externas (extern "lib" funcion f(x: tipo): tipo) ─────────────
 // El ejecutable se enlaza dinámicamente con la biblioteca (PT_INTERP,
 // PT_DYNAMIC, símbolos débiles y GOT). Una envoltura convierte los valores
@@ -1687,7 +1724,8 @@ funcion registrar_externa(c, i) {
     __guardar64(e + 32, 0)
     vec_agregar(__cargar64(c + 256), e)
     casillas_dl(c)
-    sea f = mem_reservar(80)                                   // mismo tamaño que registrar_funcion
+    sea f = mem_reservar(88)                                   // mismo tamaño que registrar_funcion
+    __guardar64(f + 80, contar_parametros(tokens, i + 5))
     __guardar64(f + 64, 0)
     __guardar64(f + 72, 0)
     __guardar64(f + 32, 0)
@@ -2666,7 +2704,8 @@ funcion finalizar_clases(c) {
         si (buscar_funcion(c, __cargar64(k)) != 0) {
             rt_panico(str_concatenar("nombre usado por una clase y una función: ", __cargar64(k)))
         }
-        sea f = mem_reservar(80)                               // mismo tamaño que registrar_funcion
+        sea f = mem_reservar(88)                               // mismo tamaño que registrar_funcion
+        __guardar64(f + 80, aridad)
         __guardar64(f + 64, 0)
         __guardar64(f + 72, 0)
         __guardar64(f + 32, 0)
@@ -3608,13 +3647,28 @@ funcion referenciar(c, f) {
 
 funcion emitir_llamada(c, f, n) {
     referenciar(c, f)
-    // En el lenguaje dinámico los argumentos que faltan valen nulo.
-    si (dinamico(c) y n < __cargar64(f + 16) y ctx_modo(c) == 2 y variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
-        sea inf = str_concatenar("faltan argumentos: ", __cargar64(f))
-        str_agregar(inf, " modo ")
-        str_agregar(inf, str_desde_entero(__cargar64(f + 24)))
-        str_agregar(inf, "\n")
-        rt_escribir_texto(2, inf)
+    // Un argumento solo se puede omitir si su parámetro tiene valor por
+    // defecto (6.25): entonces llega nulo y la función pone el valor.
+    si (dinamico(c) y n < __cargar64(f + 80)) {
+        si (variable_entorno_es(c, "CFORGE_TIPOS_INFORME", "1")) {
+            sea inf = str_concatenar("faltan argumentos: ", __cargar64(f))
+            str_agregar(inf, " modo ")
+            str_agregar(inf, str_desde_entero(__cargar64(f + 24)))
+            str_agregar(inf, " n ")
+            str_agregar(inf, str_desde_entero(n))
+            str_agregar(inf, " linea ")
+            str_agregar(inf, str_desde_entero(__cargar64(f + 64)))
+            str_agregar(inf, "\n")
+            rt_escribir_texto(2, inf)
+        } sino {
+            sea falta = str_concatenar("faltan argumentos: ", __cargar64(f))
+            str_agregar(falta, " espera ")
+            si (__cargar64(f + 80) != __cargar64(f + 16)) { str_agregar(falta, "al menos ") }
+            str_agregar(falta, str_desde_entero(__cargar64(f + 80)))
+            str_agregar(falta, " y recibe ")
+            str_agregar(falta, str_desde_entero(n))
+            error_previo(c, falta, "para poder omitir un argumento, el parámetro necesita un valor por defecto: funcion f(x, y = 0)")
+        }
     }
     si (dinamico(c) y n < __cargar64(f + 16)) {
         mientras (n < __cargar64(f + 16)) {
