@@ -9,6 +9,7 @@ jobs:
   cruzado:
     name: Compilación cruzada Linux → Windows
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: cforge.exe y pruebas para Windows
@@ -26,6 +27,7 @@ jobs:
   cruzado-arm64:
     name: Compilación cruzada Linux → Windows ARM64
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: cforge.exe y pruebas para Windows ARM64
@@ -39,6 +41,7 @@ jobs:
     name: Windows ARM64 (Stage 2 = Stage 3)
     needs: cruzado-arm64
     runs-on: windows-11-arm
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -98,6 +101,20 @@ jobs:
           cd tests/depurar && ../../dist-windows-arm64/cforge.exe build -g programa.cfv -o p.exe && test "$(./p.exe | tr -d '\r')" = "30"
           echo "✓ ejecutable ARM64 con DWARF corre"
 
+      - name: "Fallo dentro de una función de C, mensaje y pila de C-Forge (ARM64)"
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          cp tests/ffi/fallo_windows.cfv . && ./dist-windows-arm64/cforge.exe build fallo_windows.cfv -o fallo_windows.exe
+          rc=0; ./fallo_windows.exe > fallo.txt 2>&1 || rc=$?
+          tr -d '\r' < fallo.txt; echo "código de salida: $rc"
+          [ $rc -ne 0 ]
+          grep -q "dentro de una función de C (extern)" fallo.txt
+          grep -q "en medir (fallo_windows.cfv:7)" fallo.txt
+          grep -q "en principal (fallo_windows.cfv:11)" fallo.txt
+          grep -q "en <principal> (fallo_windows.cfv:14)" fallo.txt
+          ! grep -q "no se llega" fallo.txt
+          echo "✓ fallo dentro de C en Windows ARM64 real"
+
       - name: Hilos y cforge build en Windows ARM64
         run: |
           export CFORGE_STDLIB="$PWD/stdlib"
@@ -131,6 +148,7 @@ jobs:
     name: Windows x64 (Stage 2 = Stage 3)
     needs: cruzado
     runs-on: windows-latest
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -205,6 +223,20 @@ jobs:
 
       - name: extern con structs de C por valor, float y variádicas (Windows x64)
         run: CC=gcc sh tests/ffi/prueba.sh ./dist-windows/cforge.exe
+
+      - name: "Fallo dentro de una función de C, mensaje y pila de C-Forge (x64)"
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          cp tests/ffi/fallo_windows.cfv . && ./dist-windows/cforge.exe build fallo_windows.cfv -o fallo_windows.exe
+          rc=0; ./fallo_windows.exe > fallo.txt 2>&1 || rc=$?
+          tr -d '\r' < fallo.txt; echo "código de salida: $rc"
+          [ $rc -ne 0 ]
+          grep -q "dentro de una función de C (extern)" fallo.txt
+          grep -q "en medir (fallo_windows.cfv:7)" fallo.txt
+          grep -q "en principal (fallo_windows.cfv:11)" fallo.txt
+          grep -q "en <principal> (fallo_windows.cfv:14)" fallo.txt
+          ! grep -q "no se llega" fallo.txt
+          echo "✓ fallo dentro de C en Windows x64 real"
 
       - name: Suite del lenguaje con cforge.exe
         run: |
@@ -298,7 +330,10 @@ jobs:
       - name: SDL2.dll oficial (libsdl-org) para los ejemplos gráficos
         run: |
           curl -sSL -o sdl2.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9-win32-x64.zip
-          unzip -o -q sdl2.zip SDL2.dll -d dist-windows/
+          # unzip falta en algunas imágenes del runner: Expand-Archive siempre está
+          mkdir -p sdl2tmp
+          unzip -o -q sdl2.zip -d sdl2tmp 2>/dev/null || powershell -NoProfile -Command "Expand-Archive -Force sdl2.zip sdl2tmp"
+          cp sdl2tmp/SDL2.dll dist-windows/
           ls -la dist-windows/SDL2.dll
 
       - name: ejemplos/ con cforge.exe (servidor HTTP con Winsock, SDL2)

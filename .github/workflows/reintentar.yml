@@ -1,0 +1,39 @@
+name: Reintentar jobs sin runner
+
+# GitHub cancela un job cuando no consigue runner ("The job was not acquired
+# by Runner…", frecuente en macOS). Ese job no falló: se relanza solo, hasta
+# dos veces, para que ninguna plataforma quede sin probar. Un job que falló
+# de verdad no se relanza.
+on:
+  workflow_run:
+    workflows:
+      - "macOS nativo (Mach-O x86-64 y ARM64, 100 % C-Forge)"
+      - "Windows nativo (PE64 100 % C-Forge)"
+      - "CI — C-Forge"
+      - "Herramientas (LSP, fmt y extensión de VS Code)"
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  reintentar:
+    name: Relanzar los jobs cancelados por falta de runner
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Relanzar si hay jobs cancelados y ninguno fallado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion) \(.name)"' | tee jobs.txt
+          if grep -q '^failure ' jobs.txt; then echo "Hay jobs que fallaron de verdad: no se relanza."; exit 0; fi
+          if grep -q '^cancelled ' jobs.txt; then
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+            echo "✓ relanzados los jobs cancelados (intento ${{ github.event.workflow_run.run_attempt }} de 3)"
+          else
+            echo "Nada que relanzar."
+          fi

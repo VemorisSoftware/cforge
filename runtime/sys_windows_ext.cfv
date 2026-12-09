@@ -491,11 +491,13 @@ funcion sys_senales_instalar(manejador, previo) {
     sea pila = sys_mapear(65536)
     si (pila > 0) { mem_fijar_global(58, pila + 65536 - 64) }
     __winapi("kernel32.dll", "SetUnhandledExceptionFilter", manejador)
-    si (__plataforma() == 9) { retornar 0 }
     // x64: el filtro de arriba atiende los fallos dentro de una función de
-    // C (Windows recorre la pila con la tabla de excepciones del ejecutable).
-    // Un fallo en el propio código de C-Forge se informa antes de que
-    // Windows recorra nada (manejador vectorial, el último de la lista).
+    // C (Windows recorre la pila con la tabla de excepciones del ejecutable)
+    // y el manejador vectorial, los del propio código de C-Forge.
+    // ARM64: la pila del lenguaje va en x28 y Windows no puede recorrerla,
+    // así que el manejador vectorial (el último de la lista) atiende los dos
+    // casos. Límite: un fallo dentro de una función de C que esa misma
+    // función atendería con __try se informa como fatal.
     __winapi("kernel32.dll", "AddVectoredExceptionHandler", 0, previo)
     retornar 0
 }
@@ -510,11 +512,18 @@ funcion sys_senal_ajena(dato) {
     si (sys_senal_fatal(__y_bits(__cargar64(__cargar64(dato)), 4294967295))) { retornar 0 }
     retornar 1
 }
-// 1 si es un fallo y ocurrió en código de C-Forge (x64).
+// 1 si es un fallo que hay que informar ya, antes de que Windows recorra la
+// pila: ocurrió en código de C-Forge o, en ARM64, dentro de una función de C
+// llamada desde C-Forge (casilla 46).
 funcion sys_senal_propia(dato, traza) {
-    si (__plataforma() == 9 o traza == 0) { retornar 0 }
+    si (traza == 0) { retornar 0 }
     si (sys_senal_fatal(__y_bits(__cargar64(__cargar64(dato)), 4294967295)) == 0) { retornar 0 }
-    sea pos = __cargar64(__cargar64(dato + 8) + 248) - (__cargar64(traza + 8) - __cargar64(traza + 16))
+    sea pc = __cargar64(__cargar64(dato + 8) + 248)
+    si (__plataforma() == 9) {
+        si (mem_global(46) != 0) { retornar 1 }
+        pc = __cargar64(__cargar64(dato + 8) + 264)
+    }
+    sea pos = pc - (__cargar64(traza + 8) - __cargar64(traza + 16))
     si (pos < 0 o pos >= __cargar64(traza + 24)) { retornar 0 }
     retornar 1
 }
