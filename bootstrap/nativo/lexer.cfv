@@ -1,17 +1,22 @@
 // bootstrap/nativo/lexer.cfv — lexer de C-Forge en el dialecto nativo.
 // Mismas reglas que bootstrap/core_lexer.cfv (verificado en make nativo-check).
-// Token: [tipo][lexema][línea]. Tipos: 1 IDENT, 2 NUMBER, 3 STRING, 4 SYMBOL, 5 EOF.
+// Token: [tipo][lexema][línea][columna]. Tipos: 1 IDENT, 2 NUMBER, 3 STRING,
+// 4 SYMBOL, 5 EOF. La columna cuenta bytes desde 1 (0: token sintético).
 
 funcion es_espacio(c) { retornar c == 32 o c == 9 o c == 13 }
 funcion es_digito(c) { retornar c >= 48 y c <= 57 }
-funcion es_letra(c) { retornar (c >= 97 y c <= 122) o (c >= 65 y c <= 90) o c == 95 }
+// Los bytes de UTF-8 (>= 128) son letras: nombres con ñ y tildes.
+funcion es_letra(c) { retornar (c >= 97 y c <= 122) o (c >= 65 y c <= 90) o c == 95 o c >= 128 }
 funcion es_identificador(c) { retornar es_letra(c) o es_digito(c) }
 
-funcion token_nuevo(tipo, lexema, linea) {
-    sea t = mem_reservar(24)
+funcion token_nuevo(tipo, lexema, linea) { retornar token_en(tipo, lexema, linea, 0) }
+
+funcion token_en(tipo, lexema, linea, columna) {
+    sea t = mem_reservar(32)
     __guardar64(t, tipo)
     __guardar64(t + 8, lexema)
     __guardar64(t + 16, linea)
+    __guardar64(t + 24, columna)
     retornar t
 }
 
@@ -28,10 +33,12 @@ funcion tokenizar(fuente) {
     sea n = str_largo(fuente)
     sea pos = 0
     sea linea = 1
+    sea base = 0 - 1                                           // posición antes del inicio de la línea
     mientras (pos < n) {
         sea c = str_byte(fuente, pos)
         si (c == 10) {
             linea = linea + 1
+            base = pos
             pos = pos + 1
         } sino {
             si (es_espacio(c)) {
@@ -43,7 +50,7 @@ funcion tokenizar(fuente) {
                     si (es_letra(c)) {
                         sea inicio = pos
                         mientras (pos < n y es_identificador(str_byte(fuente, pos))) { pos = pos + 1 }
-                        vec_agregar(tokens, token_nuevo(1, str_rebanar(fuente, inicio, pos), linea))
+                        vec_agregar(tokens, token_en(1, str_rebanar(fuente, inicio, pos), linea, inicio - base))
                     } sino {
                         si (es_digito(c)) {
                             sea inicio = pos
@@ -57,10 +64,11 @@ funcion tokenizar(fuente) {
                                     mientras (pos < n y es_digito(str_byte(fuente, pos))) { pos = pos + 1 }
                                 }
                             }
-                            vec_agregar(tokens, token_nuevo(2, str_rebanar(fuente, inicio, pos), linea))
+                            vec_agregar(tokens, token_en(2, str_rebanar(fuente, inicio, pos), linea, inicio - base))
                         } sino {
                             si (c == 34) {
                                 sea linea_texto = linea
+                                sea columna_texto = pos - base
                                 sea inicio = pos
                                 pos = pos + 1
                                 sea cerrado = 0
@@ -73,12 +81,15 @@ funcion tokenizar(fuente) {
                                         si (parte == 34) {
                                             cerrado = 1
                                         } sino {
-                                            si (parte == 10) { linea = linea + 1 }
+                                            si (parte == 10) {
+                                                linea = linea + 1
+                                                base = pos - 1
+                                            }
                                         }
                                     }
                                 }
                                 si (cerrado == 0) { rt_panico("texto sin cerrar") }
-                                vec_agregar(tokens, token_nuevo(3, str_rebanar(fuente, inicio, pos), linea_texto))
+                                vec_agregar(tokens, token_en(3, str_rebanar(fuente, inicio, pos), linea_texto, columna_texto))
                             } sino {
                                 sea inicio = pos
                                 pos = pos + 1
@@ -86,7 +97,7 @@ funcion tokenizar(fuente) {
                                     sea d = str_byte(fuente, pos)
                                     si (d == 61 y (c == 61 o c == 33 o c == 62 o c == 60)) { pos = pos + 1 }
                                 }
-                                vec_agregar(tokens, token_nuevo(4, str_rebanar(fuente, inicio, pos), linea))
+                                vec_agregar(tokens, token_en(4, str_rebanar(fuente, inicio, pos), linea, inicio - base))
                             }
                         }
                     }
@@ -94,6 +105,6 @@ funcion tokenizar(fuente) {
             }
         }
     }
-    vec_agregar(tokens, token_nuevo(5, str_nuevo(0), linea))
+    vec_agregar(tokens, token_en(5, str_nuevo(0), linea, pos - base))
     retornar tokens
 }

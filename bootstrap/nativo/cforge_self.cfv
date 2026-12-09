@@ -57,8 +57,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(704)
-    mem_llenar(c, 0, 704)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(800)                                   // 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
+    mem_llenar(c, 0, 800)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     // c + 464: posición del código antes de apilar el operando izquierdo;
@@ -200,14 +200,227 @@ funcion ubicacion(c, linea) {
     retornar m
 }
 
-funcion error_en(c, mensaje) {
-    sea m = ubicacion(c, tok_linea(c))
+funcion error_en(c, mensaje) { retornar diagnostico(c, tok_actual(c), mensaje, 0) }
+
+// Error en el token anterior (el nombre recién leído) con una ayuda opcional.
+funcion error_previo(c, mensaje, ayuda) {
+    sea i = __cargar64(c + 8)
+    si (i > 0) { i = i - 1 }
+    retornar diagnostico(c, vec_obtener(__cargar64(c), i), mensaje, ayuda)
+}
+
+// Error sobre el nombre: el token más cercano (hacia atrás) con ese lexema.
+funcion error_nombre(c, nombre, mensaje, ayuda) {
+    sea tokens = __cargar64(c)
+    sea i = __cargar64(c + 8)
+    sea k = 0
+    mientras (k < 6 y i - k >= 0) {
+        sea t = vec_obtener(tokens, i - k)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), nombre)) { retornar diagnostico(c, t, mensaje, ayuda) }
+        k = k + 1
+    }
+    retornar diagnostico(c, tok_actual(c), mensaje, ayuda)
+}
+
+// Texto de la línea global l de la fuente concatenada (sin el fin de línea).
+funcion linea_de_fuente(fuente, l) {
+    sea n = str_largo(fuente)
+    sea pos = 0
+    sea actual = 1
+    mientras (pos < n y actual < l) {
+        si (str_byte(fuente, pos) == 10) { actual = actual + 1 }
+        pos = pos + 1
+    }
+    sea fin = pos
+    mientras (fin < n y str_byte(fuente, fin) != 10 y str_byte(fuente, fin) != 13) { fin = fin + 1 }
+    retornar str_rebanar(fuente, pos, fin)
+}
+
+// Mensaje de error de compilación:
+//   archivo.cfv:3:13: variable desconocida totl
+//       3 |     mostrar(totl)
+//         |             ^^^^ ¿quisiste decir «total»?
+// Sin la fuente o sin columna (token sintético): "(cerca de 'x')".
+funcion diagnostico(c, t, mensaje, ayuda) {
+    sea linea = __cargar64(t + 16)
+    sea columna = __cargar64(t + 24)
+    sea fuente = __cargar64(c + 712)
+    sea m = ubicacion(c, linea)
+    si (columna > 0 y fuente != 0) {
+        str_agregar_byte(m, 58)
+        str_agregar(m, str_desde_entero(columna))
+    }
     str_agregar(m, ": ")
     str_agregar(m, mensaje)
-    str_agregar(m, " (cerca de '")
-    str_agregar(m, tok_lexema(c))
-    str_agregar(m, "')")
+    si (columna <= 0 o fuente == 0) {
+        str_agregar(m, " (cerca de '")
+        str_agregar(m, __cargar64(t + 8))
+        str_agregar(m, "')")
+        si (ayuda != 0) {
+            str_agregar(m, "\n  ")
+            str_agregar(m, ayuda)
+        }
+        rt_panico(m)
+    }
+    sea texto = linea_de_fuente(fuente, linea)
+    // número de línea local (el que va después de "archivo:")
+    sea local = linea
+    sea archivos = __cargar64(c + 208)
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        si (__cargar64(vec_obtener(archivos, i)) <= linea) {
+            local = linea - __cargar64(vec_obtener(archivos, i)) + 1
+            i = 0
+        }
+        i = i - 1
+    }
+    sea num = str_desde_entero(local)
+    str_agregar(m, "\n")
+    sea k = str_largo(num)
+    mientras (k < 5) { str_agregar_byte(m, 32) k = k + 1 }
+    str_agregar(m, num)
+    str_agregar(m, " | ")
+    str_agregar(m, texto)
+    str_agregar(m, "\n      | ")
+    // bajo el token: los tabuladores se copian para que el ^ quede alineado
+    k = 0
+    mientras (k < columna - 1 y k < str_largo(texto)) {
+        sea b = str_byte(texto, k)
+        si (b == 9) { str_agregar_byte(m, 9) } sino {
+            // un carácter UTF-8 de varios bytes ocupa una columna
+            si (b < 128 o b >= 192) { str_agregar_byte(m, 32) }
+        }
+        k = k + 1
+    }
+    sea lex = __cargar64(t + 8)
+    sea ancho = 0
+    k = 0
+    mientras (k < str_largo(lex)) {
+        sea b = str_byte(lex, k)
+        si (b == 10) { k = str_largo(lex) } sino {
+            si (b < 128 o b >= 192) { ancho = ancho + 1 }
+        }
+        k = k + 1
+    }
+    si (ancho < 1) { ancho = 1 }
+    k = 0
+    mientras (k < ancho) { str_agregar_byte(m, 94) k = k + 1 }
+    si (ayuda != 0) {
+        str_agregar_byte(m, 32)
+        str_agregar(m, ayuda)
+    }
     rt_panico(m)
+    retornar 0
+}
+
+// Distancia de edición entre a y b (Levenshtein con transposición), con tope:
+// si pasa de tope devuelve tope + 1.
+funcion distancia_edicion(a, b, tope) {
+    sea na = str_largo(a)
+    sea nb = str_largo(b)
+    si (na - nb > tope o nb - na > tope) { retornar tope + 1 }
+    sea previa2 = mem_reservar((nb + 1) * 8)
+    sea previa = mem_reservar((nb + 1) * 8)
+    sea fila = mem_reservar((nb + 1) * 8)
+    sea j = 0
+    mientras (j <= nb) { __guardar64(previa + j * 8, j) j = j + 1 }
+    sea i = 1
+    mientras (i <= na) {
+        __guardar64(fila, i)
+        sea minimo = i
+        j = 1
+        mientras (j <= nb) {
+            sea costo = 1
+            si (str_byte(a, i - 1) == str_byte(b, j - 1)) { costo = 0 }
+            sea v = __cargar64(previa + (j - 1) * 8) + costo
+            si (__cargar64(previa + j * 8) + 1 < v) { v = __cargar64(previa + j * 8) + 1 }
+            si (__cargar64(fila + (j - 1) * 8) + 1 < v) { v = __cargar64(fila + (j - 1) * 8) + 1 }
+            si (i > 1 y j > 1 y str_byte(a, i - 1) == str_byte(b, j - 2) y str_byte(a, i - 2) == str_byte(b, j - 1)) {
+                si (__cargar64(previa2 + (j - 2) * 8) + 1 < v) { v = __cargar64(previa2 + (j - 2) * 8) + 1 }
+            }
+            __guardar64(fila + j * 8, v)
+            si (v < minimo) { minimo = v }
+            j = j + 1
+        }
+        si (minimo > tope) {
+            mem_liberar(previa2) mem_liberar(previa) mem_liberar(fila)
+            retornar tope + 1
+        }
+        sea tmp = previa2
+        previa2 = previa
+        previa = fila
+        fila = tmp
+        i = i + 1
+    }
+    sea r = __cargar64(previa + nb * 8)
+    mem_liberar(previa2) mem_liberar(previa) mem_liberar(fila)
+    retornar r
+}
+
+// Estado de la búsqueda de "¿quisiste decir…?": [mejor nombre][distancia].
+funcion sugerencia_probar(estado, nombre, candidato) {
+    si (str_largo(candidato) == 0 o str_byte(candidato, 0) == 95 o str_igual(nombre, candidato)) { retornar 0 }
+    sea tope = str_largo(nombre) / 3
+    si (tope < 1) { tope = 1 }
+    si (tope > 3) { tope = 3 }
+    si (__cargar64(estado + 8) <= tope) { tope = __cargar64(estado + 8) - 1 }
+    si (tope < 0) { retornar 0 }
+    sea d = distancia_edicion(nombre, candidato, tope)
+    si (d <= tope) {
+        __guardar64(estado, candidato)
+        __guardar64(estado + 8, d)
+    }
+    retornar 0
+}
+
+funcion sugerencia_texto(estado) {
+    si (__cargar64(estado) == 0) { retornar 0 }
+    sea m = str_concatenar("¿quisiste decir «", __cargar64(estado))
+    str_agregar(m, "»?")
+    retornar m
+}
+
+// Nombre parecido entre las variables visibles (si variables) y las funciones
+// que el programa puede llamar; 0 si no hay ninguno cercano.
+funcion sugerir_nombre(c, nombre, variables) {
+    sea estado = mem_reservar(16)
+    __guardar64(estado, 0)
+    __guardar64(estado + 8, 99)
+    si (variables) {
+        sea locales = __cargar64(c + 56)
+        sea i = vec_largo(locales) - 1
+        mientras (i >= 0) {
+            sugerencia_probar(estado, nombre, __cargar64(vec_obtener(locales, i)))
+            i = i - 1
+        }
+        sea globales = __cargar64(c + 224)
+        i = 0
+        mientras (i < vec_largo(globales)) {
+            sugerencia_probar(estado, nombre, vec_obtener(globales, i))
+            i = i + 1
+        }
+    }
+    sea funciones = __cargar64(c + 48)
+    sea i = 0
+    mientras (i < vec_largo(funciones)) {
+        sea f = vec_obtener(funciones, i)
+        si (__cargar64(f + 24) != 0 y funcion_publica(c, f)) { sugerencia_probar(estado, nombre, __cargar64(f)) }
+        i = i + 1
+    }
+    sugerencia_palabras(estado, nombre, "sea funcion retornar si sino mientras para en intentar capturar lanzar clase estructura interfaz extiende implementa esto importar romper continuar verdadero falso nulo mostrar afirmar coincidir enum")
+    si (__cargar64(c + 200)) { sugerencia_palabras(estado, nombre, "let function return if else while for in try catch throw class struct interface extends implements this import break continue true false null print assert match") }
+    retornar sugerencia_texto(estado)
+}
+
+funcion sugerencia_palabras(estado, nombre, palabras) {
+    sea n = str_largo(palabras)
+    sea i = 0
+    mientras (i < n) {
+        sea f = i
+        mientras (f < n y str_byte(palabras, f) != 32) { f = f + 1 }
+        sugerencia_probar(estado, nombre, str_rebanar(palabras, i, f))
+        i = f + 1
+    }
     retornar 0
 }
 
@@ -1463,6 +1676,26 @@ funcion clase_tipo(c, tipo) {
     retornar 0
 }
 
+// Casilla 46 (368): marco de C-Forge mientras corre una función de C. Si C
+// falla (SIGSEGV…), dyn_senal sabe desde qué línea se la llamó.
+funcion marcar_entrada_c(c) {
+    si (es_wasm(c) o dinamico(c) == 0) { retornar 0 }
+    op_mov(c, 0, 5)
+    op_guardar_global(c, 368)
+    retornar 0
+}
+
+// Deja el resultado (registro a) como estaba.
+funcion marcar_salida_c(c) {
+    si (es_wasm(c) o dinamico(c) == 0) { retornar 0 }
+    empujar(c)
+    cargar_inmediato(c, 0)
+    op_guardar_global(c, 368)
+    op_cargar(c, 0, 4, 0)
+    op_liberar_pila(c, 8)
+    retornar 0
+}
+
 funcion declaracion_externa(c) {
     // --release: una función con declaraciones extern siempre se emite.
     si (__cargar64(c + 408) != 0 y __cargar64(c + 400) >= 0) {
@@ -1575,7 +1808,9 @@ funcion declaracion_externa(c) {
     // RISC-V: las variádicas (printf, scanf…) reciben los decimales en
     // registros enteros (c + 616).
     __guardar64(c + 616, str_buscar_en(__cargar64(e), "printf") >= 0 o str_buscar_en(__cargar64(e), "scanf") >= 0)
+    marcar_entrada_c(c)
     op_llamada_externa(c, casilla, tipos, convertidos)
+    marcar_salida_c(c)
     sea dret = __cargar64(c + 680)
     si (resultado >= 100) {
         cargar_local(c, dret)
@@ -1985,7 +2220,7 @@ funcion resolver(c, nombre) {
 
 funcion variable(c, nombre) {
     sea r = resolver(c, nombre)
-    si (r == 0) { error_en(c, str_concatenar("variable desconocida ", nombre)) }
+    si (r == 0) { error_nombre(c, nombre, str_concatenar("variable desconocida ", nombre), sugerir_nombre(c, nombre, 1)) }
     retornar r
 }
 
@@ -2231,6 +2466,50 @@ funcion intrinseco(c, nombre) {
         op_direccion(c, 4, __cargar64(c + 312))
         retornar 1
     }
+    si (str_igual(nombre, "__trampolin_senal")) {
+        // __trampolin_senal("f"): dirección de una entrada con la convención
+        // de C (manejador de señales o filtro de excepciones de Windows) que
+        // llama a f(primer argumento de C). f no vuelve.
+        requerir(c, "(")
+        sea fs = buscar_funcion(c, decodificar_literal(__cargar64(avanzar(c) + 8)))
+        requerir(c, ")")
+        si (fs == 0) { error_en(c, "__trampolin_senal: función desconocida") }
+        referenciar(c, fs)
+        sea saltar_s = saltar_por_encima(c)
+        sea entrada_s = nueva_etiqueta(c)
+        definir_etiqueta(c, entrada_s)
+        // f(a, b, c) con los tres primeros argumentos de C
+        si (es_arm64(c) o es_riscv(c)) {
+            si (es_arm64(c)) {
+                // x28 (pila del lenguaje) puede estar en uso por el código de
+                // C interrumpido: se cambia por la de emergencia (casilla 58)
+                op_mov(c, 9, 0)
+                op_cargar_global(c, 464)
+                op_mov(c, 4, 0)
+                op_mov(c, 0, 9)
+            }
+            op_mov(c, 10, 1)
+            op_mov(c, 11, 2)
+            empujar(c)
+            op_mov(c, 0, 10)
+            empujar(c)
+            op_mov(c, 0, 11)
+            empujar(c)
+        } sino {
+            si (es_wasm(c) == 0) {
+                si (es_windows(c)) {
+                    e1(c, 81)  e1(c, 82)  e2(c, 65, 80)             // push rcx; push rdx; push r8
+                } sino {
+                    e1(c, 87)  e1(c, 86)  e1(c, 82)                 // push rdi; push rsi; push rdx
+                }
+            }
+        }
+        op_llamar(c, __cargar64(fs + 8))
+        op_saltar(c, entrada_s)
+        definir_etiqueta(c, saltar_s)
+        op_direccion(c, 4, entrada_s)
+        retornar 1
+    }
     si (str_igual(nombre, "__plataforma")) {
         // Plataforma de destino del ejecutable (ver el campo 296).
         argumentos(c)
@@ -2391,6 +2670,13 @@ funcion intrinseco(c, nombre) {
     si (str_igual(nombre, "__pila")) {
         argumentos(c)
         op_mov(c, 0, 4)
+        retornar 1
+    }
+    si (str_igual(nombre, "__marco")) {
+        // puntero de marco de la función actual: [marco] = marco de quien
+        // llamó, [marco + 8] = dirección de retorno (todas las arquitecturas)
+        argumentos(c)
+        op_mov(c, 0, 5)
         retornar 1
     }
     si (str_igual(nombre, "__guardar_registros")) {
@@ -2565,16 +2851,21 @@ funcion llamada_winapi(c) {
     retornar 0
 }
 
+funcion funcion_publica(c, f) {
+    si (__cargar64(f + 24) == 1) { retornar runtime_es_publica(__cargar64(f)) }
+    retornar 1
+}
+
 funcion funcion_llamable(c, nombre) {
     sea f = buscar_funcion(c, nombre)
     si (f == 0 y alias_funcion(nombre) != 0) { f = buscar_funcion(c, alias_funcion(nombre)) }
-    si (f == 0) { error_en(c, str_concatenar("función desconocida ", nombre)) }
+    si (f == 0) { error_nombre(c, nombre, str_concatenar("función desconocida ", nombre), sugerir_nombre(c, nombre, 1)) }
     si (dinamico(c) y __cargar64(f + 24) == 0) {
-        error_en(c, str_concatenar("función interna del runtime: ", nombre))
+        error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
     }
     // Un programa solo llama a las funciones públicas del runtime del lenguaje.
     si (ctx_modo(c) == 2 y __cargar64(f + 24) == 1 y runtime_es_publica(__cargar64(f)) == 0) {
-        error_en(c, str_concatenar("función interna del runtime: ", nombre))
+        error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
     }
     retornar f
 }
@@ -4164,7 +4455,7 @@ funcion primaria_dinamica(c) {
             fijar_tipo(c, 7)
             retornar 0
         }
-        error_en(c, str_concatenar("variable desconocida ", nombre))
+        error_nombre(c, nombre, str_concatenar("variable desconocida ", nombre), sugerir_nombre(c, nombre, 1))
         retornar 0
     }
     error_en(c, "expresión inválida")
@@ -5510,6 +5801,7 @@ funcion instrumentar_linea(c) {
 funcion sentencia(c) {
     si (mem_global(55) != 0) { instrumentar_linea(c) }
     si (dbg_activo(c)) { dbg_linea(c) }
+    si (__cargar64(c + 720) != 0) { tr_linea(c) }
     si (tomar(c, ";")) { retornar 0 }
     si (tomar(c, "__dialecto")) {
         __guardar64(c + 104, numero_literal(__cargar64(avanzar(c) + 8)))
@@ -5534,11 +5826,13 @@ funcion sentencia(c) {
         si (es_global == 0 y dinamico(c) y __cargar64(__cargar64(c + 216) + 8) y ver(c, "funcion") y str_igual(tok_siguiente_lexema(c), "(")) {
             cargar_inmediato(c, 0)
             declarar_usuario(c, nombre)
+            dbg_nombre(c, nombre)
             expresion(c)
             guardar_var(c, variable(c, nombre))
             tomar(c, ";")
             retornar 0
         }
+        si (ver(c, "funcion") y str_igual(tok_siguiente_lexema(c), "(")) { dbg_nombre(c, nombre) }
         expresion(c)
         sea tipo_var = anotado
         si (dinamico(c)) {
@@ -5850,6 +6144,7 @@ funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
     __guardar64(c + 248, 0)
     definir_etiqueta(c, etiqueta)
     si (dbg_activo(c)) { dbg_abrir(c) }
+    si (__cargar64(c + 720) != 0) { tr_abrir(c) }
     __guardar64(estado + 24, prologo(c))
     comprobar_pila(c)
     sea n = vec_largo(nombres)
@@ -5903,6 +6198,7 @@ funcion cerrar_funcion(c, estado) {
     epilogo(c)
     cerrar_marco(c, __cargar64(estado + 24))
     si (dbg_activo(c)) { dbg_cerrar(c) }
+    si (__cargar64(c + 720) != 0) { tr_cerrar(c) }
     __guardar64(__cargar64(c + 56), __cargar64(estado))
     __guardar64(c + 64, __cargar64(estado + 8))
     __guardar64(c + 88, __cargar64(estado + 16))
@@ -6244,7 +6540,9 @@ funcion definicion_clase(c) {
             tomar(c, ";")
         } sino {
             si (tomar(c, "funcion") o tomar(c, "metodo")) {
-                requerir_ident(c)
+                sea nombre_metodo = str_concatenar(nombre, ".")
+                str_agregar(nombre_metodo, requerir_ident(c))
+                dbg_nombre(c, nombre_metodo)
                 sea m = vec_obtener(__cargar64(k + 16), __cargar64(k + 64))
                 __guardar64(k + 64, __cargar64(k + 64) + 1)
                 sea nombres = parametros(c, un_nombre("esto"))
@@ -6386,6 +6684,7 @@ funcion definicion_clase(c) {
 
 // Tabla de todas las clases: [n][registro]*  (al final de los datos).
 funcion emitir_tabla_clases(c) {
+    sea traza = tr_emitir(c)
     sea datos = ctx_datos(c)
     mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
     __guardar64(c + 192, str_largo(datos))
@@ -6398,6 +6697,8 @@ funcion emitir_tabla_clases(c) {
     }
     // Después de la tabla: cuántas variables globales hay (raíces del GC).
     bytes_le(datos, vec_largo(__cargar64(c + 224)), 8)
+    // y la tabla de la traza (o 0)
+    si (traza >= 0) { dato_puntero(c, traza) } sino { bytes_le(datos, 0, 8) }
     retornar 0
 }
 
@@ -6516,6 +6817,14 @@ funcion compilar(c) {
     // Las .so también: su envoltura marca la base de la pila (global 63).
     si ((biblioteca == 0 o es_biblioteca_compartida(c)) y buscar_funcion(c, "dyn_gc_iniciar") != 0) {
         llamar_runtime(c, "dyn_gc_iniciar", 0)
+    }
+    si (__cargar64(c + 720) != 0 y buscar_funcion(c, "dyn_traza_iniciar") != 0) {
+        llamar_runtime(c, "dyn_traza_iniciar", 0)
+    }
+    // Fallos de memoria (SIGSEGV…) con mensaje y pila: solo en programas (una
+    // biblioteca no toca las señales de quien la carga).
+    si (biblioteca == 0 y es_wasm(c) == 0 y __cargar64(c + 720) != 0 y buscar_funcion(c, "dyn_senales_iniciar") != 0) {
+        llamar_runtime(c, "dyn_senales_iniciar", 0)
     }
     preparar_cobertura(c)
     mientras (tok_tipo(c) != 5) {
@@ -8226,6 +8535,8 @@ funcion compilar_programa(fuente, archivos, puntaje) {
         sea previo = ctx_nuevo(tokens)
         __guardar64(previo + 296, mem_global(33))
         __guardar64(previo + 208, archivos)
+        __guardar64(previo + 712, fuente)
+        si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(previo) }
         si (puntaje > 0) { __guardar64(previo + 200, 1) }
         __guardar64(previo + 408, vec_nuevo())
         sea total = 0
@@ -8246,9 +8557,11 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     // Plataforma de destino (global 33): 0 Linux ELF · 1 Windows PE64.
     __guardar64(contexto + 296, mem_global(33))
     __guardar64(contexto + 208, archivos)
+    __guardar64(contexto + 712, fuente)
     si (puntaje > 0) { __guardar64(contexto + 200, 1) }
     __guardar64(contexto + 416, alcanzables)
     dbg_preparar(contexto)
+    si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(contexto) }
     compilar(contexto)
     retornar empaquetar(contexto)
 }
@@ -15832,6 +16145,7 @@ funcion tb_emitir(c, e) {
     __guardar64(f + 8, dinamica)
     sea saltar_d = saltar_por_encima(c)
     sea nombres = parametros(c, vec_nuevo())
+    dbg_nombre(c, __cargar64(f))
     sea estado = abrir_funcion(c, dinamica, nombres)
     vec_liberar(nombres)
     aplicar_defectos(c)
@@ -15840,7 +16154,15 @@ funcion tb_emitir(c, e) {
     cerrar_funcion(c, estado)
     definir_etiqueta(c, saltar_d)
     __guardar64(f + 8, normal)
-    retornar tb_emitir_turbo(c, e, normal, dinamica, inicio)
+    si (__cargar64(c + 720) == 0) { retornar tb_emitir_turbo(c, e, normal, dinamica, inicio) }
+    // el código turbo: misma función, línea de su definición
+    tr_funcion(c, __cargar64(f))
+    tr_anotar(c, __cargar64(vec_obtener(__cargar64(c), inicio) + 16))
+    sea r = tb_emitir_turbo(c, e, normal, dinamica, inicio)
+    sea pila = __cargar64(__cargar64(c + 720) + 32)
+    si (vec_largo(pila) > 0) { tr_funcion(c, vec_obtener(pila, vec_largo(pila) - 1)) } sino { tr_funcion(c, "<principal>") }
+    tr_linea(c)
+    retornar r
 }
 
 // Cierre anónimo sin capturas: funcion(a, b) { … } como expresión. Si es
@@ -16771,7 +17093,176 @@ funcion dbg_preparar(c) {
 
 funcion dbg_nombre(c, nombre) {
     si (dbg_activo(c)) { __guardar64(__cargar64(c + 600) + 32, nombre) }
+    si (__cargar64(c + 720) != 0) { __guardar64(__cargar64(c + 720) + 40, nombre) }
     retornar 0
+}
+
+// ── Traza: errores en ejecución con archivo, línea y función ──────────────
+// Siempre activa en los programas del lenguaje (no cambia el código que se
+// genera: solo anota posiciones). c + 720: [posiciones][líneas][posiciones
+// de función][nombres][pila de nombres][nombre pendiente].
+// Al final queda en datos (tr_emitir) y rt_panico la usa para la pila de
+// llamadas (runtime/io.cfv).
+// ¿Hay código del lenguaje (dialecto 2) en el programa?
+funcion buscar_en_tokens_dialecto(tokens) {
+    sea i = 0
+    mientras (i + 1 < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) {
+            si (numero_literal(lexema_en(tokens, i + 1)) == 2) { retornar 1 }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tr_preparar(c) {
+    si (es_wasm(c)) { retornar 0 }
+    sea d = mem_reservar(48)
+    __guardar64(d, vec_nuevo())
+    __guardar64(d + 8, vec_nuevo())
+    __guardar64(d + 16, vec_nuevo())
+    __guardar64(d + 24, vec_nuevo())
+    __guardar64(d + 32, vec_nuevo())
+    __guardar64(d + 40, 0)
+    __guardar64(c + 720, d)
+    retornar 0
+}
+
+funcion tr_anotar(c, linea) {
+    sea d = __cargar64(c + 720)
+    sea pos = posicion_codigo(c)
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea n = vec_largo(ps)
+    si (n > 0) {
+        si (vec_obtener(ps, n - 1) == pos) {
+            vec_fijar(ls, n - 1, linea)
+            retornar 0
+        }
+        si (vec_obtener(ls, n - 1) == linea) { retornar 0 }
+    }
+    vec_agregar(ps, pos)
+    vec_agregar(ls, linea)
+    retornar 0
+}
+
+// Solo el código del programa (dialecto 2) lleva líneas; el runtime y la
+// biblioteca del lenguaje quedan con línea 0 (no aparecen en la pila).
+funcion tr_linea(c) {
+    si (ctx_modo(c) == 2) { retornar tr_anotar(c, tok_linea(c)) }
+    retornar tr_anotar(c, 0)
+}
+
+funcion tr_funcion(c, nombre) {
+    sea d = __cargar64(c + 720)
+    vec_agregar(__cargar64(d + 16), posicion_codigo(c))
+    vec_agregar(__cargar64(d + 24), nombre)
+    retornar 0
+}
+
+funcion tr_abrir(c) {
+    sea d = __cargar64(c + 720)
+    sea nombre = __cargar64(d + 40)
+    __guardar64(d + 40, 0)
+    si (nombre == 0) { nombre = "<anónima>" }
+    vec_agregar(__cargar64(d + 32), nombre)
+    // el runtime no lleva nombres: su línea es 0 y no aparece en la pila
+    si (ctx_modo(c) != 2) { retornar 0 }
+    tr_funcion(c, nombre)
+    tr_linea(c)
+    retornar 0
+}
+
+funcion tr_cerrar(c) {
+    sea d = __cargar64(c + 720)
+    sea pila = __cargar64(d + 32)
+    si (vec_largo(pila) > 0) { __guardar64(pila, vec_largo(pila) - 1) }
+    si (ctx_modo(c) != 2) { retornar 0 }
+    sea nombre = "<principal>"
+    si (vec_largo(pila) > 0) { nombre = vec_obtener(pila, vec_largo(pila) - 1) }
+    tr_funcion(c, nombre)
+    tr_linea(c)
+    retornar 0
+}
+
+// Tabla en datos (alineada a 8):
+//   [mágico "CFTRAZA1"][dirección de la etiqueta][posición de la etiqueta]
+//   [fin del código][n líneas][n funciones][n archivos][traza_escribir]
+//   líneas: (posición u32, línea global u32)* · funciones: (posición u32,
+//   nombre u32)* · archivos: (primera línea u64, nombre u64)* · nombres
+//   (textos terminados en 0; los desplazamientos son desde aquí).
+funcion tr_emitir(c) {
+    sea d = __cargar64(c + 720)
+    si (d == 0) { retornar 0 - 1 }
+    sea marca = nueva_etiqueta(c)
+    definir_etiqueta(c, marca)
+    sea fin_codigo = posicion_codigo(c)
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea inicio = str_largo(datos)
+    bytes_le(datos, 3549217217945290307, 8)                    // "CFTRAZA1"
+    dato_etiqueta(c, marca)
+    bytes_le(datos, fin_codigo, 8)
+    bytes_le(datos, fin_codigo, 8)
+    sea ps = __cargar64(d)
+    sea ls = __cargar64(d + 8)
+    sea fp = __cargar64(d + 16)
+    sea fn = __cargar64(d + 24)
+    sea archivos = __cargar64(c + 208)
+    bytes_le(datos, vec_largo(ps), 8)
+    bytes_le(datos, vec_largo(fp), 8)
+    bytes_le(datos, vec_largo(archivos), 8)
+    // quien escribe la pila (por puntero: rt_panico no depende de dyn.cfv)
+    sea escritor = buscar_funcion(c, "traza_escribir")
+    si (escritor != 0) {
+        referenciar(c, escritor)
+        dato_etiqueta(c, __cargar64(escritor + 8))
+    } sino {
+        bytes_le(datos, 0, 8)
+    }
+    sea i = 0
+    mientras (i < vec_largo(ps)) {
+        bytes_le(datos, vec_obtener(ps, i), 4)
+        bytes_le(datos, vec_obtener(ls, i), 4)
+        i = i + 1
+    }
+    // nombres: cada texto distinto una sola vez
+    sea nombres = str_nuevo(256)
+    sea vistos = vec_nuevo()
+    sea donde = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(fp)) {
+        bytes_le(datos, vec_obtener(fp, i), 4)
+        bytes_le(datos, tr_nombre_en(nombres, vistos, donde, vec_obtener(fn, i)), 4)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        bytes_le(datos, __cargar64(a), 8)
+        bytes_le(datos, tr_nombre_en(nombres, vistos, donde, __cargar64(a + 8)), 8)
+        i = i + 1
+    }
+    str_agregar(datos, nombres)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    retornar inicio
+}
+
+funcion tr_nombre_en(nombres, vistos, donde, nombre) {
+    sea i = vec_largo(vistos) - 1
+    sea tope = 0
+    mientras (i >= 0 y tope < 64) {
+        si (str_igual(vec_obtener(vistos, i), nombre)) { retornar vec_obtener(donde, i) }
+        i = i - 1
+        tope = tope + 1
+    }
+    sea pos = str_largo(nombres)
+    str_agregar(nombres, nombre)
+    str_agregar_byte(nombres, 0)
+    vec_agregar(vistos, nombre)
+    vec_agregar(donde, pos)
+    retornar pos
 }
 
 funcion dbg_linea(c) {
