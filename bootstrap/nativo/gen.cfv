@@ -670,6 +670,12 @@ funcion op_ccall(c, n) {
     si (es_windows(c)) { retornar x64_ccall_windows(c, n) }
     retornar x64_ccall(c, n)
 }
+funcion op_ccall_mix(c) {
+    si (es_riscv(c)) { retornar rv_ccall_mix(c) }
+    si (es_wasm(c)) { retornar w_no_disponible(c, 1002, 15) }
+    si (es_arm64(c)) { retornar a64_ccall_mix(c) }
+    retornar x64_ccall_mix(c)
+}
 funcion op_llamar_importada(c, indice, n) {
     si (es_riscv(c)) { retornar rv_sin_c(c) }
     si (es_wasm(c)) { retornar w_no_disponible(c, 1003, n) }
@@ -769,4 +775,473 @@ funcion op_resto_constante(c, d) {
     e3(c, 72, 41, 193)                                             // sub rcx, rax
     e3(c, 72, 137, 200)                                            // mov rax, rcx
     retornar 0
+}
+
+// ── extern: plan de la llamada según la ABI ─────────────────────────────
+// Los argumentos ya convertidos están en locales: un valor crudo (entero,
+// puntero, bits de un double o de un float) o, para un struct por valor, la
+// dirección de un búfer con sus bytes. El plan dice a qué registro o lugar
+// de la pila va cada pieza y de dónde sale.
+// Pieza: +0 clase (0 entero · 1 double · 2 float · 3 pila) · +8 registro o
+// desplazamiento en la pila · +16 local · +24 modo (0 el valor de la local ·
+// 1 8 bytes del búfer · 2 4 bytes sin signo · 6 4 bytes con signo · 7 1
+// byte sin signo · 8 1 byte con signo · 9 2 bytes sin signo · 10 2 bytes
+// con signo · 11 la dirección del búfer) · +32 desplazamiento en el búfer.
+// Plan: +0 piezas · +8 bytes de pila · +16 registros vectoriales usados ·
+// +24 piezas del resultado ([clase][registro][desplazamiento]) · +32
+// registro del resultado indirecto (-1 ninguno; 108 = x8 en ARM64).
+
+funcion ffi_pieza(plan, clase, indice, local, modo, desp) {
+    sea p = mem_reservar(48)
+    __guardar64(p + 40, 8)                                          // bytes en la pila
+    __guardar64(p, clase)
+    __guardar64(p + 8, indice)
+    __guardar64(p + 16, local)
+    __guardar64(p + 24, modo)
+    __guardar64(p + 32, desp)
+    vec_agregar(__cargar64(plan), p)
+    retornar p
+}
+
+funcion ffi_pieza_resultado(plan, clase, registro, desp) {
+    sea p = mem_reservar(32)
+    __guardar64(p + 24, 8)                                          // bytes (enteros)
+    __guardar64(p, clase)
+    __guardar64(p + 8, registro)
+    __guardar64(p + 16, desp)
+    vec_agregar(__cargar64(plan + 24), p)
+    retornar p
+}
+
+// Una ranura de 8 bytes en la pila de C.
+funcion ffi_apilar(plan, local, modo, desp) {
+    sea off = __y_bits(__cargar64(plan + 8) + 7, 0 - 8)
+    ffi_pieza(plan, 3, off, local, modo, desp)
+    __guardar64(plan + 8, off + 8)
+    retornar 0
+}
+
+// macOS ARM64: un argumento fijo en la pila ocupa su tamaño natural
+// (int y float, 4 bytes), no una ranura de 8.
+funcion ffi_apilar_a64(c, plan, clase, local, variadica) {
+    si (es_macos(c) == 0 o variadica) { retornar ffi_apilar(plan, local, 0, 0) }
+    sea t = 8
+    si (clase == 3 o clase == 5 o clase == 6) { t = 4 }
+    sea off = __y_bits(__cargar64(plan + 8) + t - 1, 0 - t)
+    sea p = ffi_pieza(plan, 3, off, local, 0, 0)
+    __guardar64(p + 40, t)
+    __guardar64(plan + 8, off + t)
+    retornar 0
+}
+
+funcion ffi_alinear8(plan) {
+    __guardar64(plan + 8, __y_bits(__cargar64(plan + 8) + 7, 0 - 8))
+    retornar 0
+}
+
+// Struct entero copiado en la pila (ranuras de 8 bytes).
+funcion ffi_apilar_struct(plan, local, tamano) {
+    sea k = 0
+    mientras (k < tamano) {
+        ffi_apilar(plan, local, 1, k)
+        k = k + 8
+    }
+    retornar 0
+}
+
+// Modo de lectura de un campo entero de un struct (para piezas aplanadas).
+funcion ffi_modo_campo(t) {
+    si (t == 1) { retornar 8 }
+    si (t == 9 o t == 8) { retornar 7 }
+    si (t == 2) { retornar 10 }
+    si (t == 10) { retornar 9 }
+    si (t == 3) { retornar 6 }
+    si (t == 11 o t == 5) { retornar 2 }
+    retornar 1
+}
+
+// System V: clase de cada octeto (0 INTEGER, 1 SSE) o 0 si va en memoria.
+funcion ffi_sysv_clases(st) {
+    sea tamano = __cargar64(st + 8)
+    si (tamano > 16) { retornar 0 }
+    sea r = vec_nuevo()
+    sea n = (tamano + 7) / 8
+    sea k = 0
+    mientras (k < n) {
+        sea sse = 1
+        sea campos = __cargar64(st + 24)
+        sea j = 0
+        mientras (j < vec_largo(campos)) {
+            sea f = vec_obtener(campos, j)
+            sea off = __cargar64(f + 16)
+            si (off >= k * 8 y off < k * 8 + 8 y campo_flotante_c(__cargar64(f + 8)) == 0) { sse = 0 }
+            j = j + 1
+        }
+        vec_agregar(r, sse)
+        k = k + 1
+    }
+    retornar r
+}
+
+// AAPCS64: struct homogéneo de 1 a 4 decimales del mismo tipo (HFA): el
+// tipo (5 float, 6 double) o 0.
+funcion ffi_hfa(st) {
+    sea campos = __cargar64(st + 24)
+    si (vec_largo(campos) > 4) { retornar 0 }
+    sea t = __cargar64(vec_obtener(campos, 0) + 8)
+    si (campo_flotante_c(t) == 0) { retornar 0 }
+    sea j = 1
+    mientras (j < vec_largo(campos)) {
+        si (__cargar64(vec_obtener(campos, j) + 8) != t) { retornar 0 }
+        j = j + 1
+    }
+    retornar t
+}
+
+funcion ffi_plan_nuevo() {
+    sea plan = mem_reservar(40)
+    __guardar64(plan, vec_nuevo())
+    __guardar64(plan + 8, 0)
+    __guardar64(plan + 16, 0)
+    __guardar64(plan + 24, vec_nuevo())
+    __guardar64(plan + 32, 0 - 1)
+    retornar plan
+}
+
+// Plan de la llamada. resultado: clase del resultado; dret: local con el
+// búfer del struct devuelto (si lo hay); desde: primer argumento variádico
+// (-1 si no es variádica).
+funcion ffi_plan(c, tipos, convertidos, resultado, dret, desde) {
+    si (es_riscv(c)) { retornar ffi_plan_rv(c, tipos, convertidos, resultado, dret, desde) }
+    si (es_arm64(c)) { retornar ffi_plan_a64(c, tipos, convertidos, resultado, dret, desde) }
+    si (es_windows(c)) { retornar ffi_plan_win(c, tipos, convertidos, resultado, dret, desde) }
+    retornar ffi_plan_sysv(c, tipos, convertidos, resultado, dret, desde)
+}
+
+// clase de registro de un campo decimal: 2 float · 1 double
+funcion ffi_clase_campo(t) {
+    si (t == 5) { retornar 2 }
+    retornar 1
+}
+
+funcion ffi_es_flotante(clase) { retornar clase == 1 o clase == 6 }
+funcion ffi_clase_fp(clase) {
+    si (clase == 6) { retornar 2 }
+    retornar 1
+}
+
+// System V AMD64 (Linux y macOS Intel).
+funcion ffi_plan_sysv(c, tipos, convertidos, resultado, dret, desde) {
+    sea plan = ffi_plan_nuevo()
+    sea enteros = 0
+    sea sse = 0
+    si (resultado >= 100) {
+        sea st = estructura_c(c, resultado)
+        sea cl = ffi_sysv_clases(st)
+        si (cl == 0) {
+            // en memoria: el búfer va como primer argumento oculto (rdi)
+            ffi_pieza(plan, 0, 0, dret, 0, 0)
+            enteros = 1
+        } sino {
+            sea ri = 0
+            sea rs = 0
+            sea k = 0
+            mientras (k < vec_largo(cl)) {
+                si (vec_obtener(cl, k) == 0) {
+                    ffi_pieza_resultado(plan, 0, ri, k * 8)
+                    ri = ri + 1
+                } sino {
+                    ffi_pieza_resultado(plan, 1, rs, k * 8)
+                    rs = rs + 1
+                }
+                k = k + 1
+            }
+        }
+    }
+    sea i = 0
+    mientras (i < vec_largo(tipos)) {
+        sea clase = vec_obtener(tipos, i)
+        sea d = vec_obtener(convertidos, i)
+        si (ffi_es_flotante(clase)) {
+            si (sse < 8) {
+                ffi_pieza(plan, ffi_clase_fp(clase), sse, d, 0, 0)
+                sse = sse + 1
+            } sino { ffi_apilar(plan, d, 0, 0) }
+        } sino si (clase >= 100) {
+            sea st = estructura_c(c, clase)
+            sea cl = ffi_sysv_clases(st)
+            sea ni = 0
+            sea ns = 0
+            si (cl != 0) {
+                sea k = 0
+                mientras (k < vec_largo(cl)) {
+                    si (vec_obtener(cl, k) == 0) { ni = ni + 1 } sino { ns = ns + 1 }
+                    k = k + 1
+                }
+            }
+            si (cl == 0 o enteros + ni > 6 o sse + ns > 8) {
+                ffi_apilar_struct(plan, d, __cargar64(st + 8))
+            } sino {
+                sea k = 0
+                mientras (k < vec_largo(cl)) {
+                    si (vec_obtener(cl, k) == 0) {
+                        ffi_pieza(plan, 0, enteros, d, 1, k * 8)
+                        enteros = enteros + 1
+                    } sino {
+                        ffi_pieza(plan, 1, sse, d, 1, k * 8)
+                        sse = sse + 1
+                    }
+                    k = k + 1
+                }
+            }
+        } sino {
+            si (enteros < 6) {
+                ffi_pieza(plan, 0, enteros, d, 0, 0)
+                enteros = enteros + 1
+            } sino { ffi_apilar(plan, d, 0, 0) }
+        }
+        i = i + 1
+    }
+    __guardar64(plan + 16, sse)
+    retornar plan
+}
+
+// Windows x64: por posición; un struct de 1, 2, 4 u 8 bytes va como entero
+// y otro, por referencia a una copia. Las variádicas llevan los decimales
+// también en el registro entero de su posición.
+funcion ffi_plan_win(c, tipos, convertidos, resultado, dret, desde) {
+    sea plan = ffi_plan_nuevo()
+    __guardar64(plan + 8, 32)                                     // sombra
+    sea pos = 0
+    si (resultado >= 100) {
+        sea t = __cargar64(estructura_c(c, resultado) + 8)
+        si (t == 1 o t == 2 o t == 4 o t == 8) {
+            ffi_pieza_resultado(plan, 0, 0, 0)
+        } sino {
+            ffi_pieza(plan, 0, 0, dret, 0, 0)
+            pos = 1
+        }
+    }
+    sea i = 0
+    mientras (i < vec_largo(tipos)) {
+        sea clase = vec_obtener(tipos, i)
+        sea d = vec_obtener(convertidos, i)
+        sea modo = 0
+        si (clase >= 100) {
+            sea t = __cargar64(estructura_c(c, clase) + 8)
+            si (t == 1 o t == 2 o t == 4 o t == 8) { modo = 1 }
+        }
+        si (pos < 4) {
+            si (ffi_es_flotante(clase)) {
+                ffi_pieza(plan, ffi_clase_fp(clase), pos, d, 0, 0)
+                si (desde >= 0 y i >= desde) { ffi_pieza(plan, 0, pos, d, 0, 0) }
+            } sino {
+                ffi_pieza(plan, 0, pos, d, modo, 0)
+            }
+        } sino {
+            ffi_apilar(plan, d, modo, 0)
+        }
+        pos = pos + 1
+        i = i + 1
+    }
+    retornar plan
+}
+
+// AAPCS64 (Linux, macOS y Windows ARM64). En macOS las variádicas van todas
+// a la pila (ranuras de 8 bytes); en Windows ARM64, los decimales
+// variádicos van en registros enteros.
+funcion ffi_plan_a64(c, tipos, convertidos, resultado, dret, desde) {
+    sea plan = ffi_plan_nuevo()
+    sea ngrn = 0
+    sea nsrn = 0
+    si (resultado >= 100) {
+        sea st = estructura_c(c, resultado)
+        sea h = ffi_hfa(st)
+        sea t = __cargar64(st + 8)
+        si (h != 0) {
+            sea n = vec_largo(__cargar64(st + 24))
+            sea k = 0
+            mientras (k < n) {
+                ffi_pieza_resultado(plan, ffi_clase_campo(h), k, k * tamano_campo_c(h))
+                k = k + 1
+            }
+        } sino si (t <= 16) {
+            ffi_pieza_resultado(plan, 0, 0, 0)
+            si (t > 8) { ffi_pieza_resultado(plan, 0, 1, 8) }
+        } sino {
+            __guardar64(plan + 32, 108)
+            ffi_pieza(plan, 0, 108, dret, 0, 0)
+        }
+    }
+    sea i = 0
+    mientras (i < vec_largo(tipos)) {
+        sea clase = vec_obtener(tipos, i)
+        sea d = vec_obtener(convertidos, i)
+        sea variadica = desde >= 0 y i >= desde
+        si (variadica y es_macos(c)) {
+            si (clase >= 100) {
+                sea st = estructura_c(c, clase)
+                si (__cargar64(st + 8) > 16 y ffi_hfa(st) == 0) { ffi_apilar(plan, d, 0, 0) } sino { ffi_apilar_struct(plan, d, __cargar64(st + 8)) }
+            } sino { ffi_apilar(plan, d, 0, 0) }
+        } sino si (ffi_es_flotante(clase) y (variadica == 0 o es_windows(c) == 0)) {
+            si (nsrn < 8) {
+                ffi_pieza(plan, ffi_clase_fp(clase), nsrn, d, 0, 0)
+                nsrn = nsrn + 1
+            } sino { ffi_apilar_a64(c, plan, clase, d, variadica) }
+        } sino si (clase >= 100) {
+            sea st = estructura_c(c, clase)
+            sea h = ffi_hfa(st)
+            sea t = __cargar64(st + 8)
+            si (h != 0 y variadica == 0) {
+                sea n = vec_largo(__cargar64(st + 24))
+                si (nsrn + n <= 8) {
+                    sea k = 0
+                    mientras (k < n) {
+                        si (h == 5) { ffi_pieza(plan, 2, nsrn, d, 2, k * 4) } sino { ffi_pieza(plan, 1, nsrn, d, 1, k * 8) }
+                        nsrn = nsrn + 1
+                        k = k + 1
+                    }
+                } sino {
+                    nsrn = 8
+                    ffi_alinear8(plan) ffi_apilar_struct(plan, d, t)
+                }
+            } sino si (t > 16) {
+                // por referencia a una copia
+                si (ngrn < 8) {
+                    ffi_pieza(plan, 0, ngrn, d, 0, 0)
+                    ngrn = ngrn + 1
+                } sino { ffi_apilar(plan, d, 0, 0) }
+            } sino {
+                sea n = (t + 7) / 8
+                si (ngrn + n <= 8) {
+                    sea k = 0
+                    mientras (k < n) {
+                        ffi_pieza(plan, 0, ngrn, d, 1, k * 8)
+                        ngrn = ngrn + 1
+                        k = k + 1
+                    }
+                } sino {
+                    ngrn = 8
+                    ffi_alinear8(plan) ffi_apilar_struct(plan, d, t)
+                }
+            }
+        } sino {
+            si (ngrn < 8) {
+                ffi_pieza(plan, 0, ngrn, d, 0, 0)
+                ngrn = ngrn + 1
+            } sino { ffi_apilar_a64(c, plan, clase, d, variadica) }
+        }
+        i = i + 1
+    }
+    retornar plan
+}
+
+// RISC-V lp64d: structs de hasta 16 bytes aplanados (uno o dos campos con
+// decimales van a registros fa), los demás en registros enteros o por
+// referencia; las variádicas, en registros enteros.
+funcion ffi_rv_aplanado(st) {
+    // 0: no · 1: un decimal · 2: dos decimales · 3: decimal + entero · 4: entero + decimal
+    sea campos = __cargar64(st + 24)
+    sea n = vec_largo(campos)
+    si (n > 2) { retornar 0 }
+    sea t0 = __cargar64(vec_obtener(campos, 0) + 8)
+    si (n == 1) {
+        si (campo_flotante_c(t0)) { retornar 1 }
+        retornar 0
+    }
+    sea t1 = __cargar64(vec_obtener(campos, 1) + 8)
+    si (campo_flotante_c(t0) y campo_flotante_c(t1)) { retornar 2 }
+    si (campo_flotante_c(t0)) { retornar 3 }
+    si (campo_flotante_c(t1)) { retornar 4 }
+    retornar 0
+}
+
+funcion ffi_plan_rv(c, tipos, convertidos, resultado, dret, desde) {
+    sea plan = ffi_plan_nuevo()
+    sea ngrn = 0
+    sea nfrn = 0
+    si (resultado >= 100) {
+        sea st = estructura_c(c, resultado)
+        sea forma = ffi_rv_aplanado(st)
+        sea campos = __cargar64(st + 24)
+        sea t = __cargar64(st + 8)
+        si (forma == 1 o forma == 2) {
+            sea k = 0
+            mientras (k < vec_largo(campos)) {
+                sea f = vec_obtener(campos, k)
+                ffi_pieza_resultado(plan, ffi_clase_campo(__cargar64(f + 8)), k, __cargar64(f + 16))
+                k = k + 1
+            }
+        } sino si (forma == 3 o forma == 4) {
+            sea fd = vec_obtener(campos, forma - 3)
+            sea fe = vec_obtener(campos, 4 - forma)
+            ffi_pieza_resultado(plan, ffi_clase_campo(__cargar64(fd + 8)), 0, __cargar64(fd + 16))
+            sea pe = ffi_pieza_resultado(plan, 0, 0, __cargar64(fe + 16))
+            __guardar64(pe + 24, tamano_campo_c(__cargar64(fe + 8)))
+        } sino si (t <= 16) {
+            ffi_pieza_resultado(plan, 0, 0, 0)
+            si (t > 8) { ffi_pieza_resultado(plan, 0, 1, 8) }
+        } sino {
+            ffi_pieza(plan, 0, 0, dret, 0, 0)
+            ngrn = 1
+        }
+    }
+    sea i = 0
+    mientras (i < vec_largo(tipos)) {
+        sea clase = vec_obtener(tipos, i)
+        sea d = vec_obtener(convertidos, i)
+        sea variadica = desde >= 0 y i >= desde
+        si (ffi_es_flotante(clase) y variadica == 0 y nfrn < 8) {
+            ffi_pieza(plan, ffi_clase_fp(clase), nfrn, d, 0, 0)
+            nfrn = nfrn + 1
+        } sino si (clase >= 100) {
+            sea st = estructura_c(c, clase)
+            sea forma = 0
+            si (variadica == 0) { forma = ffi_rv_aplanado(st) }
+            sea campos = __cargar64(st + 24)
+            sea t = __cargar64(st + 8)
+            sea nf = 0
+            si (forma == 1) { nf = 1 }
+            si (forma == 2) { nf = 2 }
+            si (forma == 3 o forma == 4) { nf = 1 }
+            sea ne = 0
+            si (forma == 3 o forma == 4) { ne = 1 }
+            si (forma != 0 y nfrn + nf <= 8 y ngrn + ne <= 8) {
+                sea k = 0
+                mientras (k < vec_largo(campos)) {
+                    sea f = vec_obtener(campos, k)
+                    sea tf = __cargar64(f + 8)
+                    si (campo_flotante_c(tf)) {
+                        si (tf == 5) { ffi_pieza(plan, 2, nfrn, d, 2, __cargar64(f + 16)) } sino { ffi_pieza(plan, 1, nfrn, d, 1, __cargar64(f + 16)) }
+                        nfrn = nfrn + 1
+                    } sino {
+                        ffi_pieza(plan, 0, ngrn, d, ffi_modo_campo(tf), __cargar64(f + 16))
+                        ngrn = ngrn + 1
+                    }
+                    k = k + 1
+                }
+            } sino si (t > 16) {
+                si (ngrn < 8) {
+                    ffi_pieza(plan, 0, ngrn, d, 0, 0)
+                    ngrn = ngrn + 1
+                } sino { ffi_apilar(plan, d, 0, 0) }
+            } sino {
+                sea k = 0
+                mientras (k < t) {
+                    si (ngrn < 8) {
+                        ffi_pieza(plan, 0, ngrn, d, 1, k)
+                        ngrn = ngrn + 1
+                    } sino { ffi_apilar(plan, d, 1, k) }
+                    k = k + 8
+                }
+            }
+        } sino {
+            si (ngrn < 8) {
+                ffi_pieza(plan, 0, ngrn, d, 0, 0)
+                ngrn = ngrn + 1
+            } sino { ffi_apilar(plan, d, 0, 0) }
+        }
+        i = i + 1
+    }
+    retornar plan
 }

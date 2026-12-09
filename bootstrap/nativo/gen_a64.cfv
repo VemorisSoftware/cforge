@@ -400,46 +400,85 @@ funcion a64_ccall(c, n) {
     retornar 0
 }
 
-// extern: argumentos convertidos (locales) a x0..x7 / d0..d7; los que
-// sobran, en orden, a la pila de C (sp) en ranuras de 8 bytes.
+// __ccall_mix(f, e1..e6, x1..x8): x8..x1 a d7..d0, e6..e1 a x5..x0.
+funcion a64_ccall_mix(c) {
+    sea k = 7
+    mientras (k >= 0) {
+        a64_sacar_fis(c, 16)
+        a64(c, 2657550848 + k)                                         // fmov dK, x16
+        k = k - 1
+    }
+    k = 5
+    mientras (k >= 0) {
+        a64_sacar_fis(c, k)
+        k = k - 1
+    }
+    a64_sacar_fis(c, 16)
+    retornar a64(c, 3594453504)                                        // blr x16
+}
+
+// extern según el plan (gen.cfv, AAPCS64): las piezas de la pila primero
+// (sp alineado a 16), luego los registros x0..x7 / v0..v7 y x8 (resultado
+// indirecto). Un struct devuelto en registros se copia a su búfer.
+// Carga la pieza en x<t> (entera) o en v<t> (clase 1 double, 2 float).
+funcion a64_cargar_pieza(c, p, t) {
+    sea clase = __cargar64(p)
+    sea modo = __cargar64(p + 24)
+    sea off = __cargar64(p + 32)
+    sea d = __cargar64(p + 16)
+    si (modo == 0) {
+        si (clase == 1) {
+            a64_memoria(c, 0, 16, 29, d)
+            retornar a64(c, 2657550848 + t)                              // fmov d<t>, x16
+        }
+        si (clase == 2) {
+            a64_memoria(c, 0, 16, 29, d)
+            retornar a64(c, 505872896 + t)                                // fmov s<t>, w16
+        }
+        retornar a64_memoria(c, 0, t, 29, d)
+    }
+    a64_memoria(c, 0, 16, 29, d)                                     // x16 ← búfer
+    si (clase == 1) { retornar a64(c, 4248829952 + (off / 8) * 1024 + 16 * 32 + t) }   // ldr d<t>, [x16, #off]
+    si (clase == 2) { retornar a64(c, 3175088128 + (off / 4) * 1024 + 16 * 32 + t) }   // ldr s<t>, [x16, #off]
+    si (modo == 1) { retornar a64(c, 4181721088 + (off / 8) * 1024 + 16 * 32 + t) }   // ldr x<t>
+    si (modo == 2) { retornar a64(c, 3107979264 + (off / 4) * 1024 + 16 * 32 + t) }   // ldr w<t>
+    si (modo == 6) { retornar a64(c, 3112173568 + (off / 4) * 1024 + 16 * 32 + t) }   // ldrsw x<t>
+    si (modo == 7) { retornar a64(c, 960495616 + off * 1024 + 16 * 32 + t) }          // ldrb
+    si (modo == 8) { retornar a64(c, 964689920 + off * 1024 + 16 * 32 + t) }          // ldrsb x
+    si (modo == 9) { retornar a64(c, 2034237440 + (off / 2) * 1024 + 16 * 32 + t) }   // ldrh
+    retornar a64(c, 2038431744 + (off / 2) * 1024 + 16 * 32 + t)                       // ldrsh x
+}
+
 funcion a64_llamada_externa(c, casilla, tipos, convertidos) {
-    sea n = vec_largo(tipos)
-    sea en_pila = vec_nuevo()
-    sea enteros = 0
-    sea flotantes = 0
+    sea plan = ffi_plan(c, tipos, convertidos, __cargar64(c + 448), __cargar64(c + 680), __cargar64(c + 688))
+    sea piezas = __cargar64(plan)
+    sea reserva = __y_bits(__cargar64(plan + 8) + 15, 0 - 16)
+    si (reserva > 4080) { error_en(c, "extern: demasiados argumentos") }
+    si (reserva > 0) { a64(c, 3506439167 + reserva * 1024) }            // sub sp, sp, #reserva
     sea i = 0
-    mientras (i < n) {
-        si (vec_obtener(tipos, i) == 1) {
-            si (flotantes > 7) { vec_agregar(en_pila, i) } sino { flotantes = flotantes + 1 }
-        } sino {
-            si (enteros > 7) { vec_agregar(en_pila, i) } sino { enteros = enteros + 1 }
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        si (__cargar64(p) == 3) {
+            sea q = mem_reservar(48)
+            mem_copiar(q, p, 48)
+            __guardar64(q, 0)
+            a64_cargar_pieza(c, q, 17)
+            si (__cargar64(p + 40) == 4) {
+                a64(c, 3103785969 + (__cargar64(p + 8) / 4) * 1024)    // str w17, [sp, #off]
+            } sino {
+                a64(c, 4177527793 + (__cargar64(p + 8) / 8) * 1024)    // str x17, [sp, #off]
+            }
         }
         i = i + 1
     }
-    sea k = vec_largo(en_pila)
-    sea reserva = __y_bits(k * 8 + 15, 0 - 16)
-    si (reserva > 4080) { error_en(c, "extern: demasiados argumentos") }
-    si (reserva > 0) { a64(c, 3506439167 + reserva * 1024) }            // sub sp, sp, #reserva
     i = 0
-    mientras (i < k) {
-        a64_memoria(c, 0, 17, 29, vec_obtener(convertidos, vec_obtener(en_pila, i)))
-        a64(c, 4177527793 + i * 1024)                                  // str x17, [sp, #8i]
-        i = i + 1
-    }
-    enteros = 0
-    flotantes = 0
-    i = 0
-    mientras (i < n) {
-        sea d = vec_obtener(convertidos, i)
-        si (vec_obtener(tipos, i) == 1) {
-            si (flotantes < 8) {
-                a64_memoria(c, 0, 16, 29, d)
-                a64(c, 2657550848 + flotantes)                         // fmov dN, x16
-            }
-            flotantes = flotantes + 1
-        } sino {
-            si (enteros < 8) { a64_memoria(c, 0, enteros, 29, d) }
-            enteros = enteros + 1
+    mientras (i < vec_largo(piezas)) {
+        sea p = vec_obtener(piezas, i)
+        sea clase = __cargar64(p)
+        si (clase != 3) {
+            sea r = __cargar64(p + 8)
+            si (r == 108) { r = 8 }                                    // x8: resultado indirecto
+            a64_cargar_pieza(c, p, r)
         }
         i = i + 1
     }
@@ -447,6 +486,20 @@ funcion a64_llamada_externa(c, casilla, tipos, convertidos) {
     a64(c, 4181721616)                                                 // ldr x16, [x16]
     a64(c, 3594453504)                                                 // blr x16
     si (reserva > 0) { a64(c, 2432697343 + reserva * 1024) }            // add sp, sp, #reserva
+    sea res = __cargar64(plan + 24)
+    si (vec_largo(res) > 0) {
+        a64_memoria(c, 0, 16, 29, __cargar64(c + 680))                 // x16 ← búfer
+        i = 0
+        mientras (i < vec_largo(res)) {
+            sea r = vec_obtener(res, i)
+            sea t = __cargar64(r + 8)
+            sea off = __cargar64(r + 16)
+            si (__cargar64(r) == 0) { a64(c, 4177526784 + (off / 8) * 1024 + 16 * 32 + t) }    // str x<t>
+            si (__cargar64(r) == 1) { a64(c, 4244635648 + (off / 8) * 1024 + 16 * 32 + t) }    // str d<t>
+            si (__cargar64(r) == 2) { a64(c, 3170893824 + (off / 4) * 1024 + 16 * 32 + t) }    // str s<t>
+            i = i + 1
+        }
+    }
     retornar 0
 }
 
