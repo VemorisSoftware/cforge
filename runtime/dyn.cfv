@@ -227,18 +227,53 @@ funcion dyn_intentar_salir() {
     retornar 0
 }
 
-// Quita el último manejador y salta a su capturar con el valor v.
+// Quita el último manejador y salta a su capturar con el valor v. El bit 0
+// del marco marca un manejador de limpieza (destruir, finalmente): corre y
+// relanza, no captura.
 funcion dyn_saltar_al_manejador(h, v) {
     sea destino = vec_quitar_ultimo(h)
-    sea marco = vec_quitar_ultimo(h)
+    sea marco = __y_bits(vec_quitar_ultimo(h), 0 - 2)
     sea pila = vec_quitar_ultimo(h)
     __saltar(marco, pila, destino, v)
+    retornar 0
+}
+
+// ¿Algún manejador abierto captura el error (no es solo limpieza)?
+funcion dyn_hay_captura(h) {
+    sea i = vec_largo(h) - 2
+    mientras (i >= 0) {
+        si (__y_bits(vec_obtener(h, i), 1) == 0) { retornar 1 }
+        i = i - 3
+    }
+    retornar 0
+}
+
+// Un error que nadie va a capturar se informa donde ocurre (con su pila de
+// llamadas) y después corren las limpiezas pendientes (destruir,
+// finalmente); al terminar, dyn_relanzar cierra el programa. Casilla 38: ya
+// informado.
+funcion dyn_informar_si_nadie_captura(h, mensaje) {
+    si (dyn_hay_captura(h)) { retornar 0 }
+    rt_error_informar(mensaje, __cargar64(__marco()))
+    mem_fijar_global(38, 1)
     retornar 0
 }
 
 funcion dyn_lanzar(v) {
     sea h = dyn_manejadores()
     si (vec_largo(h) == 0) {
+        rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
+    }
+    dyn_informar_si_nadie_captura(h, str_concatenar("error no capturado: ", dyn_a_str(v)))
+    dyn_saltar_al_manejador(h, v)
+    retornar 0
+}
+
+// El error sigue su camino después de una limpieza.
+funcion dyn_relanzar(v) {
+    sea h = dyn_manejadores()
+    si (vec_largo(h) == 0) {
+        si (mem_global(38) == 1) { rt_salir_con_error() }
         rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
     }
     dyn_saltar_al_manejador(h, v)
@@ -251,9 +286,22 @@ funcion dyn_lanzar(v) {
 funcion dyn_error(mensaje) {
     sea h = dyn_manejadores()
     si (vec_largo(h) > 0) {
+        dyn_informar_si_nadie_captura(h, mensaje)
         dyn_saltar_al_manejador(h, dyn_texto(mensaje))
     }
     rt_panico(mensaje)
+    retornar 0
+}
+
+// destruir() del objeto, una sola vez: lo llaman las variables dueñas al
+// salir de su bloque (ver "Limpiezas" en el compilador).
+funcion dyn_destruir(objeto) {
+    si (dyn_tipo(objeto) != 3) { retornar 0 }
+    si (map_buscar(dyn_dato(objeto), "__destruido") >= 0) { retornar 0 }
+    sea codigo = dyn_buscar_metodo(objeto, "destruir", 1)
+    si (codigo == 0) { retornar 0 }
+    dyn_fijar_indice(objeto, dyn_texto("__destruido"), 4)
+    __llamar_dir(codigo, objeto)
     retornar 0
 }
 

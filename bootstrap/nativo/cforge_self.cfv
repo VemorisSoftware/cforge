@@ -200,6 +200,17 @@ funcion ubicacion(c, linea) {
     retornar m
 }
 
+// Número de línea dentro de su archivo (el que sigue a "archivo:").
+funcion linea_local(c, linea) {
+    sea archivos = __cargar64(c + 208)
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        si (__cargar64(vec_obtener(archivos, i)) <= linea) { retornar linea - __cargar64(vec_obtener(archivos, i)) + 1 }
+        i = i - 1
+    }
+    retornar linea
+}
+
 funcion error_en(c, mensaje) { retornar diagnostico(c, tok_actual(c), mensaje, 0) }
 
 // Error en el token anterior (el nombre recién leído) con una ayuda opcional.
@@ -447,6 +458,11 @@ funcion saltar_tipo(c) {
         sea nombre_tipo = requerir_ident(c)
         t = tipo_por_nombre(nombre_tipo)
         si (t == 0) { comprobar_nombre_tipo(c, nombre_tipo) }
+        // x: Clase → esa clase o una subclase (200000 + índice)
+        si (t == 0 y dinamico(c)) {
+            sea k_tipo = buscar_clase(c, nombre_tipo)
+            si (k_tipo != 0) { t = 200000 + __cargar64(k_tipo + 128) }
+        }
         si (opcional) { t = 13 } sino { si (puntero) { t = 12 } }
         saltar_genericos(c)
         tomar(c, "?")
@@ -694,7 +710,10 @@ funcion fijar_tipo(c, t) {
 funcion tipos_compatibles(esperado, real) {
     // Instancia de una clase (100000 + índice): vale como objeto (mapa),
     // puntero u opcional; nunca como número, texto, lista o booleano.
-    si (real >= 100000) { retornar esperado == 0 o esperado == 5 o esperado == 12 o esperado == 13 o esperado == real }
+    // 100000 + índice: de esa clase exacta (Clase(…)); 200000 + índice:
+    // declarado "x: Clase" (esa clase o una subclase).
+    si (real >= 100000) { retornar esperado == 0 o esperado == 5 o esperado == 12 o esperado == 13 o esperado >= 100000 }
+    si (esperado >= 100000) { retornar real == 0 o real == 6 o real == 5 o real == 12 o real == 13 }
     // *T nunca recibe nulo ni un opcional sin comprobar; un opcional solo
     // se usa donde se acepta cualquier cosa o otro opcional.
     si (esperado == 12 y (real == 6 o real == 13)) { retornar 0 }
@@ -2293,10 +2312,19 @@ funcion ajustar_campo(c, campo, tipo_objeto, es_esto, desde) {
     si (dinamico(c) == 0 o campo == 0) { retornar 0 }
     si (campo_fijo_en_alguna(c, campo) == 0) { retornar 0 }
     sea k = clase_de_tipo(c, tipo_objeto)
-    si (k == 0 y es_esto) { k = __cargar64(c + 168) }
     si (k != 0) {
         ajustar_fijo(c, tipo_campo_fijo(c, k, campo), desde)
         retornar 0
+    }
+    // clase declarada o "esto" (puede ser una subclase): si la clase
+    // conocida ya declara el campo, vale para todas
+    k = clase_declarada(c, tipo_objeto)
+    si (k == 0 y es_esto) { k = __cargar64(c + 168) }
+    si (k != 0) {
+        si (tipo_campo_fijo(c, k, campo) != 0) {
+            ajustar_fijo(c, tipo_campo_fijo(c, k, campo), desde)
+            retornar 0
+        }
     }
     // clase desconocida al compilar: dyn_ajustar_campo(objeto, clave, valor)
     empujar(c)
@@ -2340,11 +2368,22 @@ funcion privado_en_alguna(c, nombre) {
     retornar 0
 }
 
+// Clase exacta del tipo (el valor salió de Clase(…)), o 0.
 funcion clase_de_tipo(c, tipo) {
-    si (tipo < 100000) { retornar 0 }
+    si (tipo < 100000 o tipo >= 200000) { retornar 0 }
     sea clases = __cargar64(c + 160)
     si (tipo - 100000 >= vec_largo(clases)) { retornar 0 }
     retornar vec_obtener(clases, tipo - 100000)
+}
+
+// Clase exacta o declarada ("x: Clase": puede ser una subclase), o 0.
+funcion clase_declarada(c, tipo) {
+    si (tipo < 100000) { retornar 0 }
+    sea i = tipo - 100000
+    si (tipo >= 200000) { i = tipo - 200000 }
+    sea clases = __cargar64(c + 160)
+    si (i >= vec_largo(clases)) { retornar 0 }
+    retornar vec_obtener(clases, i)
 }
 
 // objeto.nombre con el objeto en el registro a (se conserva) y su tipo
@@ -2357,7 +2396,7 @@ funcion comprobar_privado(c, nombre, tipo) {
     si (alguna == 0) { retornar 0 }
     sea actual = __cargar64(c + 168)
     si (actual != 0) { si (privado_en(actual, nombre)) { retornar 0 } }
-    sea k = clase_de_tipo(c, tipo)
+    sea k = clase_declarada(c, tipo)
     si (k != 0) {
         sea d = privado_en_cadena(c, k, nombre)
         si (d != 0) {
@@ -2367,7 +2406,9 @@ funcion comprobar_privado(c, nombre, tipo) {
             sea ayuda = str_concatenar("solo se puede usar dentro de ", __cargar64(d))
             error_previo(c, m, ayuda)
         }
-        retornar 0
+        // clase exacta: nada más que comprobar; declarada: una subclase
+        // puede tenerlo privado (se comprueba al ejecutar)
+        si (clase_de_tipo(c, tipo) != 0) { retornar 0 }
     }
     empujar(c)
     cargar_caja(c, nombre)
@@ -3662,6 +3703,29 @@ funcion llamada(c, nombre) {
         fijar_tipo(c, 0)
         retornar 0
     }
+    // mover(x) (move): entrega el objeto de x y deja x en nulo. Si x era
+    // dueña, ya no lo destruye; lo hará quien lo reciba (otra dueña) o nadie.
+    si (dinamico(c) y buscar_funcion(c, nombre) == 0 y (str_igual(nombre, "mover") o str_igual(nombre, "move")) y ver(c, "(") y tok_tipo_en(c, 1) == 1 y ver_en(c, 2, ")")) {
+        avanzar(c)
+        sea nombre_mov = __cargar64(avanzar(c) + 8)
+        avanzar(c)
+        sea a_mov = variable(c, nombre_mov)
+        sea duena_mov = duena_de(c, a_mov)
+        si (duena_mov != 0) {
+            si (__cargar64(duena_mov + 32) != 0) { error_nombre(c, nombre_mov, str_concatenar(nombre_mov, " ya se movió antes"), 0) }
+        }
+        cargar_var(c, a_mov)
+        empujar(c)
+        cargar_inmediato(c, 0)
+        guardar_var(c, a_mov)
+        op_sacar(c, 0)
+        fijar_tipo(c, tipo_variable(c, nombre_mov))
+        si (duena_mov != 0) {
+            __guardar64(duena_mov + 32, __cargar64(c + 232) + 1)
+            __guardar64(duena_mov + 48, linea_local(c, linea_previa(c)))
+        }
+        retornar 0
+    }
     // envolver(u8, v) · saturar(u8, v) · cabe(u8, v) (wrap / saturate / fits)
     si (dinamico(c) y buscar_funcion(c, nombre) == 0 y ver(c, "(") y tok_tipo_en(c, 1) == 1 y ver_en(c, 2, ",")) {
         sea op_fijo = 0
@@ -4522,11 +4586,7 @@ funcion propagar_resultado(c) {
     llamar_runtime(c, "dyn_es_fallo", 1)
     op_saltar_si_cero(c, sigue)
     op_sacar(c, 0)                                                  // pop rax (el fallo)
-    si (__cargar64(c + 240) > 0) {
-        empujar(c)
-        salir_de_intentar(c, __cargar64(c + 240))
-        op_sacar(c, 0)
-    }
+    salir_de_funcion(c, 0)
     epilogo(c)
     definir_etiqueta(c, sigue)
     llamar_runtime(c, "dyn_desenvolver", 1)
@@ -4982,6 +5042,16 @@ funcion primaria_dinamica(c) {
             retornar 0
         }
         si (a != 0) {
+            sea movida = duena_de(c, a)
+            si (movida != 0) {
+                si (__cargar64(movida + 32) != 0) {
+                    sea m_mov = str_concatenar(nombre, " ya no tiene su objeto: se movió con mover(")
+                    str_agregar(m_mov, nombre)
+                    str_agregar(m_mov, ") en la línea ")
+                    str_agregar(m_mov, str_desde_entero(__cargar64(movida + 48)))
+                    error_nombre(c, nombre, m_mov, "asígnale otro objeto antes de usarla")
+                }
+            }
             cargar_var(c, a)
             fijar_tipo(c, tipo_variable(c, nombre))
             si (tipo_actual(c) == 13 y (ver(c, ".") o ver(c, "[") o ver(c, "("))) {
@@ -5948,14 +6018,193 @@ funcion bloque_sin_nivel(c) {
     sea marca_tipos = 0
     si (__cargar64(c + 336) != 0) { marca_tipos = vec_largo(__cargar64(c + 336)) }
     __guardar64(c + 232, __cargar64(c + 232) + 1)
+    sea marca_limpiezas = 0
+    si (__cargar64(c + 752) != 0) { marca_limpiezas = vec_largo(__cargar64(c + 752)) }
     mientras (ver(c, "}") == 0) {
         si (tok_tipo(c) == 5) { error_en(c, "falta '}'") }
         sentencia(c)
     }
+    limpiar_bloque(c, marca_limpiezas)
     requerir(c, "}")
     __guardar64(c + 232, __cargar64(c + 232) - 1)
+    olvidar_movidas(c, __cargar64(c + 232))
     __guardar64(locales, marca)
     si (__cargar64(c + 336) != 0) { __guardar64(__cargar64(c + 336), marca_tipos) }
+    retornar 0
+}
+
+// ── Limpiezas: destruir (RAII) y finalmente ─────────────────────
+// c + 752: limpiezas abiertas en la función actual, de afuera hacia adentro.
+//   [1][acceso de la variable][etiqueta de captura][local del error]
+//      [nivel de bloque donde se movió + 1, o 0][nombre][línea del mover]
+//      una variable dueña: sea x = Clase(…) con destruir (o x: Clase)
+//   [2][token "{" del bloque finalmente]
+// c + 760: cuántas había al empezar el ciclo actual (romper / continuar).
+//
+// destruir() corre una sola vez por objeto (dyn_destruir), en orden inverso,
+// al salir del bloque de la variable: por el final, con retornar, romper o
+// continuar, o si un error lo atraviesa (cada dueña registra un manejador de
+// limpieza: destruye y relanza). finalmente corre en los mismos casos.
+funcion limpiezas(c) {
+    si (__cargar64(c + 752) == 0) { __guardar64(c + 752, vec_nuevo()) }
+    retornar __cargar64(c + 752)
+}
+
+// ¿Un valor de este tipo tiene destructor? (clase con "destruir")
+funcion tipo_con_destructor(c, tipo) {
+    sea k = clase_declarada(c, tipo)
+    si (k == 0) { retornar 0 }
+    retornar metodo_en_cadena(c, k, "destruir") != 0
+}
+
+funcion mismo_acceso(a, b) {
+    si (a == 0 o b == 0) { retornar 0 }
+    retornar __cargar64(a) == __cargar64(b) y __cargar64(a + 8) == __cargar64(b + 8)
+}
+
+// Limpieza de la variable dueña con ese acceso en la función actual, o 0.
+funcion duena_de(c, a) {
+    sea v = __cargar64(c + 752)
+    si (v == 0 o a == 0) { retornar 0 }
+    sea i = vec_largo(v) - 1
+    mientras (i >= 0) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) { si (mismo_acceso(__cargar64(r + 8), a)) { retornar r } }
+        i = i - 1
+    }
+    retornar 0
+}
+
+// La variable recién declarada "nombre" es dueña de su objeto.
+funcion declarar_duena(c, nombre) {
+    sea a = resolver(c, nombre)
+    si (a == 0) { retornar 0 }
+    sea r = mem_reservar(56)
+    __guardar64(r, 1)
+    __guardar64(r + 8, a)
+    __guardar64(r + 16, nueva_etiqueta(c))
+    __guardar64(r + 24, declarar_local(c, str_nuevo(0)))
+    __guardar64(r + 32, 0)
+    __guardar64(r + 40, nombre)
+    __guardar64(r + 48, 0)
+    // manejador de limpieza (marco | 1): si un error atraviesa el bloque
+    op_mov(c, 0, 4)
+    empujar(c)
+    op_mov(c, 0, 5)
+    op_sumar_constante(c, 1)
+    empujar(c)
+    op_direccion(c, 4, __cargar64(r + 16))
+    empujar(c)
+    llamar_runtime(c, "dyn_intentar_entrar", 3)
+    __guardar64(c + 240, __cargar64(c + 240) + 1)
+    vec_agregar(limpiezas(c), r)
+    retornar 0
+}
+
+// dyn_destruir(variable) y variable = nulo (el registro a se pierde).
+funcion emitir_destruir(c, a) {
+    sea fin = nueva_etiqueta(c)
+    cargar_var(c, a)
+    op_saltar_si_cero(c, fin)
+    cargar_var(c, a)
+    empujar(c)
+    cargar_inmediato(c, 0)
+    guardar_var(c, a)
+    llamar_runtime(c, "dyn_destruir", 1)
+    definir_etiqueta(c, fin)
+    retornar 0
+}
+
+// Fin normal de un bloque: cierra las limpiezas abiertas desde "marca".
+funcion limpiar_bloque(c, marca) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    mientras (vec_largo(v) > marca) {
+        sea r = vec_obtener(v, vec_largo(v) - 1)
+        si (__cargar64(r) == 1) {
+            sea fin = nueva_etiqueta(c)
+            llamar_runtime(c, "dyn_intentar_salir", 0)
+            __guardar64(c + 240, __cargar64(c + 240) - 1)
+            emitir_destruir(c, __cargar64(r + 8))
+            op_saltar(c, fin)
+            // un error atravesó el bloque: destruir y seguir con el error
+            definir_etiqueta(c, __cargar64(r + 16))
+            guardar_local(c, __cargar64(r + 24))
+            emitir_destruir(c, __cargar64(r + 8))
+            cargar_local(c, __cargar64(r + 24))
+            empujar(c)
+            llamar_runtime(c, "dyn_relanzar", 1)
+            definir_etiqueta(c, fin)
+        }
+        __guardar64(v, vec_largo(v) - 1)
+    }
+    retornar 0
+}
+
+// Al salir con retornar, romper o continuar: corre las limpiezas desde la
+// más reciente hasta "desde" (sin cerrarlas: el código que sigue en el
+// texto todavía está dentro). excepto: acceso de la variable que se retorna
+// (sale con su objeto, no se destruye). abiertos: manejadores que siguen
+// abiertos al ejecutar (0 con retornar; los del ciclo con romper/continuar).
+// El registro a no se conserva.
+funcion emitir_limpiezas(c, desde, excepto, abiertos) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    sea i = vec_largo(v) - 1
+    mientras (i >= desde) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) {
+            si (mismo_acceso(__cargar64(r + 8), excepto) == 0) { emitir_destruir(c, __cargar64(r + 8)) }
+        } sino {
+            // el bloque finalmente, compilado aquí: dentro de él solo valen
+            // las limpiezas de más afuera
+            sea cursor = __cargar64(c + 8)
+            sea largo = vec_largo(v)
+            sea intentos = __cargar64(c + 240)
+            sea intentos_ciclo = __cargar64(c + 248)
+            sea marca_ciclo = __cargar64(c + 760)
+            __guardar64(v, i)
+            __guardar64(c + 240, abiertos)
+            si (__cargar64(c + 248) > abiertos) { __guardar64(c + 248, abiertos) }
+            si (marca_ciclo > i) { __guardar64(c + 760, i) }
+            __guardar64(c + 8, __cargar64(r + 8))
+            bloque(c)
+            __guardar64(c + 8, cursor)
+            __guardar64(v, largo)
+            __guardar64(c + 240, intentos)
+            __guardar64(c + 248, intentos_ciclo)
+            __guardar64(c + 760, marca_ciclo)
+        }
+        i = i - 1
+    }
+    retornar 0
+}
+
+// retornar: cierra los manejadores abiertos y corre todas las limpiezas de
+// la función, con el valor a devolver guardado en la pila.
+funcion salir_de_funcion(c, excepto) {
+    sea hay = 0
+    si (__cargar64(c + 752) != 0) { hay = vec_largo(__cargar64(c + 752)) > 0 }
+    si (__cargar64(c + 240) > 0 o hay) {
+        empujar(c)
+        salir_de_intentar(c, __cargar64(c + 240))
+        si (hay) { emitir_limpiezas(c, 0, excepto, 0) }
+        op_sacar(c, 0)
+    }
+    retornar 0
+}
+
+// Al dejar un bloque, lo que se movió dentro de él ya no se sabe si se
+// movió (pudo ser en una rama): se deja de avisar al compilar.
+funcion olvidar_movidas(c, nivel) {
+    sea v = __cargar64(c + 752)
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        sea r = vec_obtener(v, i)
+        si (__cargar64(r) == 1) { si (__cargar64(r + 32) > nivel) { __guardar64(r + 32, 0) } }
+        i = i + 1
+    }
     retornar 0
 }
 
@@ -5964,6 +6213,7 @@ funcion saltar_a(c, campo, palabra) {
     sea etiqueta = __cargar64(c + campo)
     si (etiqueta < 0) { error_en(c, str_concatenar(palabra, " fuera de un ciclo")) }
     salir_de_intentar(c, __cargar64(c + 240) - __cargar64(c + 248))
+    emitir_limpiezas(c, __cargar64(c + 760), 0, __cargar64(c + 248))
     op_saltar(c, etiqueta)
     tomar(c, ";")
     retornar 0
@@ -5989,9 +6239,30 @@ funcion bloque_intentar(c) {
     sea valor = declarar_local(c, str_nuevo(0))
     cargar_inmediato(c, 0)
     guardar_local(c, pendiente)
+    // Lo que viene después del cuerpo: ¿capturar? ¿finalmente? (el bloque
+    // finalmente también corre al salir con retornar, romper o continuar:
+    // queda anotado como limpieza mientras duran el cuerpo y el capturar)
+    sea tokens = __cargar64(c)
+    sea j = cierre_de(tokens, __cargar64(c + 8)) + 1
+    sea con_captura = es_ident_lexema(vec_obtener(tokens, j), "capturar")
+    si (con_captura) {
+        j = j + 1
+        mientras (j < vec_largo(tokens) y es_simbolo(vec_obtener(tokens, j), "{") == 0 y __cargar64(vec_obtener(tokens, j)) != 5) { j = j + 1 }
+        j = cierre_de(tokens, j) + 1
+    }
+    sea limpieza = 0
+    si (j + 1 < vec_largo(tokens) y es_ident_lexema(vec_obtener(tokens, j), "finalmente") y es_simbolo(vec_obtener(tokens, j + 1), "{")) {
+        limpieza = mem_reservar(16)
+        __guardar64(limpieza, 2)
+        __guardar64(limpieza + 8, j + 1)
+        vec_agregar(limpiezas(c), limpieza)
+    }
     op_mov(c, 0, 4)                                            // a ← pila
     empujar(c)
     op_mov(c, 0, 5)                                            // a ← marco
+    // sin capturar es solo limpieza (marco | 1): un error que nadie va a
+    // capturar se informa donde ocurrió, antes de correr el finalmente
+    si (con_captura == 0) { op_sumar_constante(c, 1) }
     empujar(c)
     op_direccion(c, 4, captura)
     empujar(c)
@@ -6009,7 +6280,31 @@ funcion bloque_intentar(c) {
         sea locales = __cargar64(c + 56)
         sea marca = vec_largo(locales)
         declarar_usuario(c, nombre)
-        bloque(c)
+        si (limpieza != 0) {
+            // un error dentro del capturar: correr el finalmente y seguir con él
+            sea captura2 = nueva_etiqueta(c)
+            sea bien2 = nueva_etiqueta(c)
+            op_mov(c, 0, 4)
+            empujar(c)
+            op_mov(c, 0, 5)
+            op_sumar_constante(c, 1)
+            empujar(c)
+            op_direccion(c, 4, captura2)
+            empujar(c)
+            llamar_runtime(c, "dyn_intentar_entrar", 3)
+            __guardar64(c + 240, __cargar64(c + 240) + 1)
+            bloque(c)
+            __guardar64(c + 240, __cargar64(c + 240) - 1)
+            llamar_runtime(c, "dyn_intentar_salir", 0)
+            op_saltar(c, bien2)
+            definir_etiqueta(c, captura2)
+            guardar_local(c, valor)
+            cargar_inmediato(c, 1)
+            guardar_local(c, pendiente)
+            definir_etiqueta(c, bien2)
+        } sino {
+            bloque(c)
+        }
         __guardar64(locales, marca)
     } sino {
         guardar_local(c, valor)
@@ -6017,6 +6312,10 @@ funcion bloque_intentar(c) {
         guardar_local(c, pendiente)
     }
     definir_etiqueta(c, despues)
+    si (limpieza != 0) {
+        sea v = limpiezas(c)
+        __guardar64(v, vec_largo(v) - 1)
+    }
     si (tomar(c, "finalmente")) { bloque(c) }
     // Sin capturar: el error sigue su camino después de finalmente.
     sea fin = nueva_etiqueta(c)
@@ -6024,7 +6323,7 @@ funcion bloque_intentar(c) {
     op_saltar_si_cero(c, fin)
     cargar_local(c, valor)
     empujar(c)
-    llamar_runtime(c, "dyn_lanzar", 1)
+    llamar_runtime(c, "dyn_relanzar", 1)
     definir_etiqueta(c, fin)
     retornar 0
 }
@@ -6034,13 +6333,17 @@ funcion cuerpo_ciclo(c, fin, continuar) {
     sea romper_previo = __cargar64(c + 128)
     sea continuar_previo = __cargar64(c + 136)
     sea intentar_previo = __cargar64(c + 248)
+    sea limpiezas_previo = __cargar64(c + 760)
     __guardar64(c + 128, fin)
     __guardar64(c + 136, continuar)
     __guardar64(c + 248, __cargar64(c + 240))
+    __guardar64(c + 760, 0)
+    si (__cargar64(c + 752) != 0) { __guardar64(c + 760, vec_largo(__cargar64(c + 752))) }
     bloque(c)
     __guardar64(c + 128, romper_previo)
     __guardar64(c + 136, continuar_previo)
     __guardar64(c + 248, intentar_previo)
+    __guardar64(c + 760, limpiezas_previo)
     retornar 0
 }
 
@@ -6397,6 +6700,7 @@ funcion sentencia(c) {
         sea pos_valor = __cargar64(c + 8)
         expresion(c)
         sea tipo_var = anotado
+        sea tipo_valor = tipo_actual(c)
         si (dinamico(c)) {
             sea que = str_concatenar("la variable ", nombre)
             exigir_tipo(c, anotado, tipo_actual(c), que)
@@ -6406,6 +6710,12 @@ funcion sentencia(c) {
             // Entero probado que solo recibe enteros: sigue siendo entero probado.
             si ((anotado == 0 o anotado == 11) y tipo_actual(c) == 1 y reasignaciones_enteras(c, nombre, posicion_nombre, es_global)) { tipo_var = 1 }
         }
+        // dueña de un objeto con destruir: su tipo no cambia aunque se reasigne
+        sea es_duena = 0
+        si (dinamico(c)) {
+            si (anotado == 0 y tipo_con_destructor(c, tipo_valor)) { tipo_var = tipo_valor }
+            es_duena = tipo_con_destructor(c, tipo_var)
+        }
         si (dinamico(c) y g >= 0 y __cargar64(c + 232) == 0 y __cargar64(__cargar64(c + 216) + 48) == 1) {
             guardar_var(c, acceso(3, g))
             anotar_tipo_variable(c, nombre, tipo_var)
@@ -6413,6 +6723,7 @@ funcion sentencia(c) {
             __guardar64(c + 368, tipo_var)
             si (dinamico(c)) { declarar_usuario(c, nombre) } sino { guardar_local(c, declarar_local(c, nombre)) }
         }
+        si (es_duena) { declarar_duena(c, nombre) }
         tomar(c, ";")
         retornar 0
     }
@@ -6553,6 +6864,7 @@ funcion sentencia(c) {
         // En el nivel superior no hay función de la que salir: antes salía
         // del programa con un código de salida basura.
         si (__cargar64(c + 456) <= 0) { error_en(c, "retornar fuera de una función") }
+        sea pos_retorno = __cargar64(c + 8)
         si (ver(c, "}") o ver(c, ";")) {
             cargar_inmediato(c, 0)
             fijar_tipo(c, 6)
@@ -6565,12 +6877,13 @@ funcion sentencia(c) {
             }
         }
         si (__cargar64(c + 360) != 6) { exigir_tipo(c, __cargar64(c + 360), tipo_actual(c), "el valor de retorno") }
-        tomar(c, ";")
-        si (__cargar64(c + 240) > 0) {
-            empujar(c)
-            salir_de_intentar(c, __cargar64(c + 240))
-            op_sacar(c, 0)
+        // retornar x con x dueña: el objeto sale de la función, no se destruye
+        sea sale = 0
+        si (__cargar64(c + 8) - pos_retorno == 1 y __cargar64(vec_obtener(__cargar64(c), pos_retorno)) == 1) {
+            sale = resolver(c, lexema_en(__cargar64(c), pos_retorno))
         }
+        tomar(c, ";")
+        salir_de_funcion(c, sale)
         epilogo(c)
         retornar 0
     }
@@ -6613,6 +6926,14 @@ funcion sentencia(c) {
         expresion(c)
         exigir_tipo(c, tipo_variable(c, nombre), tipo_actual(c), str_concatenar("la variable ", nombre))
         ajustar_fijo(c, tipo_variable(c, nombre), pos_valor)
+        sea duena = duena_de(c, resolver(c, nombre))
+        si (duena != 0) {
+            // el objeto que tenía se destruye antes de recibir el nuevo
+            empujar(c)
+            emitir_destruir(c, __cargar64(duena + 8))
+            op_sacar(c, 0)
+            __guardar64(duena + 32, 0)
+        }
         guardar_var(c, variable(c, nombre))
         tomar(c, ";")
         retornar 0
@@ -6688,7 +7009,11 @@ funcion contiene_cierre(c) {
 // etiqueta, emite el prólogo y declara los parámetros. Devuelve el estado.
 funcion abrir_marco(c, etiqueta, nombres, es_cierre) {
     __guardar64(c + 456, __cargar64(c + 456) + 1)
-    sea estado = mem_reservar(96)
+    sea estado = mem_reservar(112)
+    __guardar64(estado + 96, __cargar64(c + 752))               // limpiezas de la función de afuera
+    __guardar64(estado + 104, __cargar64(c + 760))
+    __guardar64(c + 752, 0)
+    __guardar64(c + 760, 0)
     sea tipos_param = __cargar64(c + 344)
     __guardar64(c + 344, vec_nuevo())
     si (__cargar64(c + 336) != 0) { __guardar64(estado + 80, vec_largo(__cargar64(c + 336))) } sino { __guardar64(estado + 80, 0) }
@@ -6786,6 +7111,8 @@ funcion cerrar_funcion(c, estado) {
     __guardar64(c + 248, __cargar64(estado + 72))
     si (__cargar64(c + 336) != 0) { __guardar64(__cargar64(c + 336), __cargar64(estado + 80)) }
     __guardar64(c + 360, __cargar64(estado + 88))
+    __guardar64(c + 752, __cargar64(estado + 96))
+    __guardar64(c + 760, __cargar64(estado + 104))
     mem_liberar(estado)
     retornar 0
 }
@@ -7463,6 +7790,8 @@ funcion compilar(c) {
             sentencia(c)
         }
     }
+    // las dueñas del nivel superior se destruyen al terminar el programa
+    limpiar_bloque(c, 0)
     si (mem_global(55) != 0 y buscar_funcion(c, "cobertura_volcar") != 0) { llamar_runtime(c, "cobertura_volcar", 0) }
     cargar_inmediato(c, 0)
     epilogo(c)
