@@ -1340,6 +1340,68 @@ funcion dyn_error_indice(i, largo, que) {
     retornar 0
 }
 
+// Una instancia es un mapa cuya primera clave es "__clase".
+funcion dyn_mapa_es_instancia(m) {
+    si (map_tamano(m) == 0) { retornar 0 }
+    sea k = map_clave_en(m, 0)
+    si (str_largo(k) != 7) { retornar 0 }
+    retornar str_igual(k, "__clase")
+}
+
+funcion dyn_valor_clase(m) { retornar map_valor_en(m, 0) }
+
+// 1 si la clase (o un ancestro) declara el campo, o si no hay registro de
+// la clase (clases internas). Registro: …[n privados][nombre]*[n tipados]
+// ([nombre][tipo])*[n campos][nombre]*.
+funcion dyn_campo_declarado(clase, clave) {
+    si (dyn_tipo(clase) != 1) { retornar 1 }
+    si (str_largo(clave) > 1) { si (str_byte(clave, 0) == 95 y str_byte(clave, 1) == 95) { retornar 1 } }
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    si (r == 0) { retornar 1 }
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        p = p + 8 + __cargar64(p) * 8
+        p = p + 8 + __cargar64(p) * 16
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), clave)) { retornar 1 }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino {
+            r = dyn_registro_clase(__cargar64(r + 8))
+            si (r == 0) { retornar 1 }
+        }
+    }
+    retornar 0
+}
+
+// "la clase Persona no declara el campo «nmobre»; ¿quisiste decir «nombre»?"
+funcion dyn_error_campo_nuevo(m, clave) {
+    sea r = str_concatenar("la clase ", dyn_dato(map_valor_en(m, 0)))
+    str_agregar(r, " no declara el campo «")
+    str_agregar(r, clave)
+    str_agregar(r, "»")
+    sea claves = dyn_claves_ordenadas(m)
+    sea mejor = 0
+    sea i = 0
+    mientras (i < vec_largo(claves)) {
+        sea k = vec_obtener(claves, i)
+        si (mejor == 0 y dyn_clave_parecida(k, clave)) { mejor = k }
+        i = i + 1
+    }
+    si (mejor != 0) {
+        str_agregar(r, "; ¿quisiste decir «")
+        str_agregar(r, mejor)
+        str_agregar(r, "»?")
+    } sino {
+        str_agregar(r, "; decláralo en la clase: sea ")
+        str_agregar(r, clave)
+    }
+    dyn_error(r)
+    retornar 0
+}
+
 // "clave inexistente «nombr»; ¿quisiste decir «nombre»?" o las claves que hay.
 funcion dyn_error_clave(m, clave) {
     sea r = str_concatenar("clave inexistente «", clave)
@@ -1398,8 +1460,13 @@ funcion dyn_clave_parecida(a, b) {
         ja = ja - 1
         jb = jb - 1
     }
-    // lo que queda en medio: a lo más una letra de cada lado
-    retornar ja - i < 1 y jb - i < 1
+    // lo que queda en medio: a lo más una letra de cada lado…
+    si (ja - i < 1 y jb - i < 1) { retornar 1 }
+    // …o dos letras cambiadas de lugar («edda» por «edad»)
+    si (ja - i == 1 y jb - i == 1) {
+        si (dyn_byte_minuscula(str_byte(a, i)) == dyn_byte_minuscula(str_byte(b, i + 1)) y dyn_byte_minuscula(str_byte(a, i + 1)) == dyn_byte_minuscula(str_byte(b, i))) { retornar 1 }
+    }
+    retornar 0
 }
 
 funcion dyn_byte_minuscula(b) {
@@ -1799,7 +1866,16 @@ funcion dyn_fijar_indice(c, k, v) {
         retornar 0
     }
     si (t == 3) {
-        map_fijar(dyn_dato(c), dyn_clave(k), v)
+        sea m = dyn_dato(c)
+        sea clave = dyn_clave(k)
+        // Un objeto de una clase solo tiene los campos que la clase declara
+        // (6.25): asignar otro es un error, no un campo nuevo en silencio.
+        si (dyn_mapa_es_instancia(m)) {
+            si (map_buscar(m, clave) < 0) {
+                si (dyn_campo_declarado(dyn_valor_clase(m), clave) == 0) { dyn_error_campo_nuevo(m, clave) }
+            }
+        }
+        map_fijar(m, clave, v)
         retornar 0
     }
     si (t == 13) {
