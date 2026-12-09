@@ -213,6 +213,23 @@ funcion linea_local(c, linea) {
 
 funcion error_en(c, mensaje) { retornar diagnostico(c, tok_actual(c), mensaje, 0) }
 
+// Los errores de compilación van en inglés si el programa está escrito en
+// inglés (o con CFORGE_IDIOMA=en; CFORGE_IDIOMA=es los deja en español).
+funcion mensajes_en_ingles(c) {
+    sea idioma = sys_variable_entorno("CFORGE_IDIOMA")
+    si (idioma != 0) {
+        si (str_igual(idioma, "en")) { retornar 1 }
+        si (str_igual(idioma, "es")) { retornar 0 }
+    }
+    retornar __cargar64(c + 200) != 0
+}
+
+// "original=>traducción" por línea, de lo más específico a lo más general
+// (ver str_traducir). Las palabras del lenguaje van con su alias en inglés.
+funcion tabla_ingles() {
+    retornar " (de => (from \n a => to \n(…) { … }» o declara la clase como abstracto=>(…) { … }» or declare the class as abstract\nagrega «funcion =>add «function \nerror de tipos: no se puede llamar a un opcional sin comprobarlo: =>type error: cannot call an optional without checking it: \nerror de tipos: no se puede comparar =>type error: cannot compare \nerror de tipos: no se puede sumar =>type error: cannot add \n' necesita números y recibe =>' needs numbers but got \nerror de tipos: =>type error: \nel argumento =>argument \nel parámetro =>parameter \nla variable =>variable \nel valor de retorno=>the return value\nla condición=>the condition\n puede ser nulo; compruébalo antes de usarlo: si (=> may be null; check it before using it: if (\n espera un entero y recibe => expects an integer but got \n espera => expects \n y recibe => but got \n se usa antes de su declaración (sea => is used before its declaration (let \n = … está más abajo)=> = … comes later)\nvariable desconocida =>unknown variable \nfunción desconocida =>unknown function \nfunción interna del runtime: =>internal runtime function: \ntipo desconocido: =>unknown type: \ninterfaz desconocida: =>unknown interface: \ninterfaz definida dos veces: =>interface defined twice: \nclase padre desconocida: =>unknown parent class: \nclase definida dos veces: =>class defined twice: \nfunción definida dos veces: =>function defined twice: \n¿quisiste decir «=>did you mean «\nla clase =>class \n implementa => implements \n pero le falta el método => but is missing method \n parámetros)=> parameters)\n parámetro)=> parameter)\nel método =>method \n recibe => takes \n parámetros, pero la interfaz => parameters, but interface \n parámetro, pero la interfaz => parameter, but interface \n lo declara con => declares it with \nno se puede crear un objeto de la clase abstracta =>cannot create an object of abstract class \ncrea una de sus subclases=>create one of its subclasses\n» es privado de la clase =>» is private to class \nsolo se puede usar dentro de =>it can only be used inside \n no cabe en => does not fit in \n (no admite negativos)=> (no negative values)\nusa un tipo más grande, o envolver(=>use a bigger type, or wrap(\n, …) / saturar(=>, …) / saturate(\n: el primer argumento es un tipo entero de tamaño fijo=>: the first argument is a fixed-size integer type\n ya no tiene su objeto: se movió con mover(=> no longer has its object: it was moved with move(\n) en la línea =>) on line \nasígnale otro objeto antes de usarla=>assign it another object before using it\n ya se movió antes=> was already moved\nescape desconocido «=>unknown escape «\nescape mal escrito «=>malformed escape «\n» en el texto=>» in the string\n»: se escribe =>»: write \npara una barra invertida escribe «=>for a backslash write «\n»; existen =>»; available: \nclave repetida en el mapa: =>duplicate key in map: \nnúmero de más de 64 bits=>number larger than 64 bits\n declara que retorna => declares it returns \n pero no tiene ningún retornar=> but has no return\nla función =>function \ncantidad de argumentos incorrecta en =>wrong number of arguments in \nexpresión inválida dentro del texto=>invalid expression inside the string\nexpresión inválida=>invalid expression\nse esperaba un nombre=>expected a name\nse esperaban =>expected \nse esperaba =>expected \n argumentos=> arguments\n argumento=> argument\nfalta '}' en la interpolación del texto=>missing '}' in string interpolation\n antes del fin del archivo=> before the end of the file\nfalta =>missing \n en la clase => in class \n en la clase=> in the class\n en la interfaz=> in the interface\n en el atributo=> in the attribute\nretornar fuera de una función=>return outside a function\n fuera de un ciclo=> outside a loop\nmiembro de clase inválido=>invalid class member\nuna clase solo se puede definir fuera de las funciones: =>a class can only be defined outside functions: \nuna función anónima no puede capturar esta variable: =>an anonymous function cannot capture this variable: \nenum solo se puede declarar fuera de las funciones=>enum can only be declared outside functions\ncoincidir: faltan casos de =>match: missing cases of \n (agrégalos o usa _)=> (add them or use _)\ncaso repetido: =>duplicate case: \n no tiene la variante => has no variant \nsobran datos: =>too many fields: \nfaltan datos: =>missing fields: \n lleva => takes \n datos=> fields\n dato=> field\nvariante en varios enum: =>variant in several enums: \n; escribe Enum.Variante=>; write Enum.Variant\ncoincidir mezcla variantes de =>match mixes variants of \nsuper solo existe dentro de una clase con padre=>super only exists inside a class with a parent\nla clase padre no tiene el método =>the parent class has no method \ncarrera de datos: =>data race: \nanidamiento demasiado profundo (más de 1000 niveles)=>nesting too deep (more than 1000 levels)\n (cerca de '=> (near '\nbooleano=>boolean\nentero=>integer\ntexto=>string\nnumero=>number\nlista=>list\nmapa=>map\nnulo=>null\nfuncion=>function\nobjeto=>object\ndesconocido=>unknown\ntexto sin cerrar: falta la comilla de cierre=>unterminated string: missing the closing quote"
+}
+
 // Error en el token anterior (el nombre recién leído) con una ayuda opcional.
 funcion error_previo(c, mensaje, ayuda) {
     sea i = __cargar64(c + 8)
@@ -253,6 +270,10 @@ funcion linea_de_fuente(fuente, l) {
 //         |             ^^^^ ¿quisiste decir «total»?
 // Sin la fuente o sin columna (token sintético): "(cerca de 'x')".
 funcion diagnostico(c, t, mensaje, ayuda) {
+    si (mensajes_en_ingles(c)) {
+        mensaje = str_traducir(mensaje, tabla_ingles())
+        si (ayuda != 0) { ayuda = str_traducir(ayuda, tabla_ingles()) }
+    }
     sea linea = __cargar64(t + 16)
     sea columna = __cargar64(t + 24)
     sea fuente = __cargar64(c + 712)
