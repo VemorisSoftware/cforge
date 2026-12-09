@@ -108,4 +108,4 @@ EXP double suma_var_mixta(int n, ...) {
 
 /* Un fallo de memoria dentro de C: el programa de C-Forge tiene que decir
  * desde qué línea se llamó (tests/ffi/fallo.cfv). */
-int64_t leer_puntero(const int64_t *p) { return *p; }
+EXP int64_t leer_puntero(const int64_t *p) { return *p; }
