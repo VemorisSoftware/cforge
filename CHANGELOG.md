@@ -88,8 +88,10 @@ Programas que funcionaban en la 6.23 y ahora dan error, y qué cambiar:
 En este repositorio cambiaron por esto: `tests/cfv/44_funciones_i64.cfv`
 (i64 fuera de rango), 5 pruebas de bibliotecas que comparaban decimales por
 su texto, `ejemplos/rutas_compiladas.cfv` (tipo `Request` sin definir),
-`stdlib/concurrencia.cfv` (anotaciones) y `stdlib/analitica.cfv`, que usaba
-`"\u0001"` como separador y en realidad separaba con el texto `u0001`.
+`stdlib/concurrencia.cfv` (anotaciones), `stdlib/analitica.cfv`, que usaba
+`"\u0001"` como separador y en realidad separaba con el texto `u0001`, y
+`ejemplos/app_produccion.cfv`, que respondía 500 a una petición con token
+válido (leía una cabecera que no estaba; el mensaje nuevo lo dejó a la vista).
 
 Un "hola" de `--release` pasa de 33,9 a 44,4 KB (la tabla de la pila de
 llamadas y quien la escribe).
