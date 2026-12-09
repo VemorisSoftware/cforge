@@ -65,7 +65,8 @@ if command -v clang++ >/dev/null 2>&1; then
     # librería de ejemplo vive como .txt y se renombra aquí.
     mv cpp/geo.hpp.txt cpp/geo.hpp
     mv cpp/geo.cpp.txt cpp/geo.cpp
-    "$C" bindgen cpp/geo.hpp --fuentes cpp/geo.cpp --instancias "Caja<double>;Caja<std::string>;maximo<int>;maximo<double>" | grep -q '50 funciones; 1 omitidas → importar "cpp:geo"'
+    "$C" bindgen cpp/geo.hpp --fuentes cpp/geo.cpp --instancias "Caja<double>;Caja<std::string>;maximo<int>;maximo<double>" > bg.txt 2>&1 || { cat bg.txt; exit 1; }
+    grep -q '50 funciones; 1 omitidas → importar "cpp:geo"' bg.txt || { cat bg.txt; exit 1; }
     "$C" cpp.cfv > cpp.txt
     cat > cpp.esperado <<'F'
 5
@@ -92,7 +93,8 @@ else
     echo "  - C++: sin clang++, se salta"
 fi
 if command -v cargo >/dev/null 2>&1; then
-    "$C" bindgen rust:rust/inventario --instancias "Pila<i64>;Pila<String>;maximo<f64>;maximo<i64>;identidad<String>" | grep -q '49 funciones; 0 omitidas → importar "rust:inventario"'
+    "$C" bindgen rust:rust/inventario --instancias "Pila<i64>;Pila<String>;maximo<f64>;maximo<i64>;identidad<String>" > bg.txt 2>&1 || { cat bg.txt; exit 1; }
+    grep -q '49 funciones; 0 omitidas → importar "rust:inventario"' bg.txt || { cat bg.txt; exit 1; }
     "$C" rust.cfv > rust.txt
     cat > rust.esperado <<'F'
 [45, café ($4.50 × 10), café, 10]
