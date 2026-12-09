@@ -43,7 +43,13 @@ case "$sistema" in
       else
         r=$(cd "$T" && CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -1) || true
       fi
-      [ "$r" = "180450" ] || { hilos_ok="no ($r)"; break; }
+      [ "$r" = "180450" ] || {
+        hilos_ok="no ($r)"
+        echo "── salida completa (vuelta $vuelta) ──"
+        if [ -n "${QEMU:-}" ]; then (cd "$T" && $QEMU -E CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -30) || true
+        else (cd "$T" && CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -30) || true; (cd "$T" && ./hilos 2>&1 | tail -5; echo "sin estrés: código $?") || true; fi
+        break
+      }
     done ;;
 esac
 cd "$T"
