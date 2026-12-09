@@ -3191,7 +3191,18 @@ funcion intrinseco(c, nombre) {
         } sino {
             si (es_wasm(c) == 0) {
                 si (es_windows(c)) {
+                    // Windows llama a esta entrada como filtro de excepciones:
+                    // si f vuelve (la excepción no es nuestra), se responde 0
+                    // (seguir buscando) con los registros de C intactos.
+                    x64_empujar_reg(c, 3)  x64_empujar_reg(c, 6)  x64_empujar_reg(c, 7)  x64_empujar_reg(c, 5)
+                    x64_empujar_reg(c, 12) x64_empujar_reg(c, 13) x64_empujar_reg(c, 14) x64_empujar_reg(c, 15)
                     e1(c, 81)  e1(c, 82)  e2(c, 65, 80)             // push rcx; push rdx; push r8
+                    op_llamar(c, __cargar64(fs + 8))
+                    e4(c, 72, 131, 196, 24)                         // add rsp, 24
+                    x64_sacar(c, 15) x64_sacar(c, 14) x64_sacar(c, 13) x64_sacar(c, 12)
+                    x64_sacar(c, 5)  x64_sacar(c, 7)  x64_sacar(c, 6)  x64_sacar(c, 3)
+                    e2(c, 49, 192)                                  // xor eax, eax
+                    e1(c, 195)                                      // ret
                 } sino {
                     e1(c, 87)  e1(c, 86)  e1(c, 82)                 // push rdi; push rsi; push rdx
                 }
@@ -8064,6 +8075,7 @@ funcion compilar(c) {
     // punto de entrada; las envolturas C llaman al programa principal.
     sea biblioteca = mem_global(40)
     si (biblioteca == 0) { op_inicio(c, principal) }
+    __guardar64(c + 784, posicion_codigo(c))                   // fin del código de entrada (empaquetar_pe)
     definir_etiqueta(c, principal)
     sea marco = prologo(c)
     si (__cargar64(c + 200) y buscar_funcion(c, "dyn_fijar_ingles") != 0) {
@@ -8594,6 +8606,32 @@ funcion empaquetar_pe(c) {
         d = d + 1
     }
     sea fin_iat = rva_datos + str_largo(datos)
+    // Tabla de excepciones (x64): sin ella Windows no puede recorrer la pila
+    // a través del código generado y un fallo dentro de una función de C
+    // mata el proceso sin llamar al filtro (sys_senales_instalar). Dos
+    // entradas: el código de entrada (sin marco) y todo lo demás, con el
+    // marco de toda función (push rbp; mov rbp, rsp).
+    sea rva_pdata = 0
+    sea tam_pdata = 0
+    si (es_arm64(c) == 0) {
+        mientras (str_largo(datos) % 4 != 0) { str_agregar_byte(datos, 0) }
+        sea rva_marco = rva_datos + str_largo(datos)
+        bytes_le(datos, 5764610821653135361, 8)                // UNWIND_INFO: SET_FPREG rbp, PUSH_NONVOL rbp
+        sea rva_hoja = rva_datos + str_largo(datos)
+        bytes_le(datos, 1, 4)                                  // UNWIND_INFO sin códigos
+        rva_pdata = rva_datos + str_largo(datos)
+        sea fin_entrada = __cargar64(c + 784)
+        si (fin_entrada > 0) {
+            bytes_le(datos, rva_seccion, 4)
+            bytes_le(datos, rva_seccion + fin_entrada, 4)
+            bytes_le(datos, rva_hoja, 4)
+            tam_pdata = 12
+        }
+        bytes_le(datos, rva_seccion + fin_entrada, 4)
+        bytes_le(datos, rva_seccion + str_largo(codigo), 4)
+        bytes_le(datos, rva_marco, 4)
+        tam_pdata = tam_pdata + 12
+    }
     sea descriptores = rva_datos + str_largo(datos)
     d = 0
     mientras (d < vec_largo(dlls)) {
@@ -8765,7 +8803,12 @@ funcion empaquetar_pe(c) {
                     si (i == 2 y rsrc != 0) {
                         bytes_le(pe, rva_rsrc, 4)
                         bytes_le(pe, str_largo(rsrc), 4)
-                    } sino { bytes_le(pe, 0, 8) }
+                    } sino {
+                        si (i == 3 y tam_pdata != 0) {
+                            bytes_le(pe, rva_pdata, 4)
+                            bytes_le(pe, tam_pdata, 4)
+                        } sino { bytes_le(pe, 0, 8) }
+                    }
                 }
             }
         }

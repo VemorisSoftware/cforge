@@ -623,11 +623,21 @@ funcion dyn_traza_iniciar() {
 // { }…): mensaje y pila de llamadas en vez de un "Segmentation fault" mudo.
 // Después el proceso muere igual que antes (misma señal o código).
 funcion dyn_senales_iniciar() {
-    sys_senales_instalar(__trampolin_senal("dyn_senal"))
+    sys_senales_instalar(__trampolin_senal("dyn_senal"), __trampolin_senal("dyn_senal_previa"))
+    retornar 0
+}
+
+// Windows x64: aviso previo de toda excepción (manejador vectorial), antes de
+// que nadie la atienda. Solo se informa aquí si el fallo está en código de
+// C-Forge; las demás siguen su camino (una DLL o una máquina virtual pueden
+// atenderlas) y, si nadie lo hace, llegan a dyn_senal.
+funcion dyn_senal_previa(dato, info, contexto) {
+    si (sys_senal_propia(dato, mem_global(59))) { retornar dyn_senal(dato, info, contexto) }
     retornar 0
 }
 
 funcion dyn_senal(dato, info, contexto) {
+    si (sys_senal_ajena(dato)) { retornar 0 }                  // Windows: excepción que no es un fallo
     sea marco_c = mem_global(46)
     mem_fijar_global(46, 0)
     sea codigo = sys_senal_codigo(dato)
