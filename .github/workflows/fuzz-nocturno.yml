@@ -1,0 +1,110 @@
+name: Fuzz Lab nocturno (3 horas sobre main)
+
+# Cada noche ataca main con Fuzz Lab durante 3 horas, guarda REPORTE.md y los
+# reproductores como artefacto y, solo si hay fallas, abre un issue con la
+# semilla de cada una (o comenta en el issue abierto). Los 30 minutos antes
+# de cada publicación siguen siendo obligatorios (release.yml).
+
+on:
+  schedule:
+    - cron: "17 6 * * *"          # 03:17 en Chile (UTC−3)
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: "Minutos de Fuzz Lab"
+        default: "180"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: fuzz-nocturno
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz Lab ${{ inputs.minutos || '180' }} min sobre main
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          repository: VemorisSoftware/FuzzLab
+          ref: main
+          path: .fuzzlab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparar (cforge y lenguajes para comparar rendimiento)
+        run: |
+          npm install -g typescript >/dev/null 2>&1 || true
+          make build
+          ./cforge --version
+          gcc --version | head -1; g++ --version | head -1; rustc --version || true; java -version 2>&1 | head -1; node --version
+
+      - name: Fuzz Lab
+        id: fuzz
+        run: |
+          MIN="${{ inputs.minutos || '180' }}"
+          CFORGE_DIR="$PWD" sh .fuzzlab/objetivos/cforge/fuzzlab.sh "$MIN" fuzz-salida || true
+          R=fuzz-salida/REPORTE.md
+          [ -f "$R" ] || { echo "::error::Fuzz Lab no dejó REPORTE.md"; exit 1; }
+          cat "$R" >> "$GITHUB_STEP_SUMMARY"
+          N=$(sed -n 's/^- \*\*Fallas únicas:\*\* \([0-9]*\)$/\1/p' "$R")
+          echo "fallas=${N:-?}" >> "$GITHUB_OUTPUT"
+          echo "version=$(./cforge --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "Fallas únicas: ${N:-?}"
+
+      - name: Guardar el reporte y los reproductores
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-nocturno-${{ github.run_id }}
+          path: fuzz-salida/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Abrir issue si hay fallas
+        if: steps.fuzz.outputs.fallas != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FALLAS: ${{ steps.fuzz.outputs.fallas }}
+          VERSION: ${{ steps.fuzz.outputs.version }}
+        run: |
+          R=fuzz-salida/REPORTE.md
+          RUN="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Por falla: tipo, motor, semilla y reproductor. El detalle y el
+          # programa reducido quedan solo en el artefacto.
+          awk '
+            /^### / { if (t != "") print linea(); t = substr($0, 5); s = ""; a = ""; next }
+            /^- \*\*Detalle:\*\*/ { if (match($0, /semilla [0-9]+/)) s = substr($0, RSTART + 8, RLENGTH - 8) }
+            /^- \*\*Ejemplos guardados:\*\*/ { if (match($0, /`[^`]+`/)) a = substr($0, RSTART, RLENGTH) }
+            /^## / && t != "" { print linea(); t = "" }
+            function linea() { return "| " t " | " (s == "" ? "—" : "`" s "`") " | " (a == "" ? "—" : a) " |" }
+            END { if (t != "") print linea() }
+          ' "$R" > filas.md
+          {
+            echo "Fuzz Lab nocturno encontró **${FALLAS} fallas únicas** en C-Forge ${VERSION} (\`${GITHUB_SHA::7}\`, main)."
+            echo
+            echo "| Falla · motor | Semilla | Reproductor |"
+            echo "|---|---|---|"
+            cat filas.md
+            echo
+            echo "**Reproducir:** descarga el artefacto \`fuzz-nocturno-${GITHUB_RUN_ID}\` de [esta corrida]($RUN) (REPORTE.md completo y \`casos/\`, ya reducidos) y corre \`cforge casos/…cfv\`; para la stdlib, \`ataques --archivo OBJETIVO casos/…bin\`. Con la semilla, el mismo motor de Fuzz Lab vuelve a generar el caso."
+          } > cuerpo.md
+          ABIERTO=$(gh issue list --label fuzz-nocturno --state open --json number --jq '.[0].number' || true)
+          if [ -n "$ABIERTO" ]; then
+            gh issue comment "$ABIERTO" --body-file cuerpo.md
+          else
+            gh label create fuzz-nocturno --color B60205 --description "Fallas de Fuzz Lab nocturno" 2>/dev/null || true
+            gh issue create --title "Fuzz Lab nocturno: ${FALLAS} fallas en ${VERSION} ($(date -u +%Y-%m-%d))" --label fuzz-nocturno --body-file cuerpo.md
+          fi
+          exit 1
