@@ -2945,8 +2945,8 @@ funcion dyn_crudo_ordenar(h) {
     retornar r
 }
 
-// Ordena n palabras con signo en x (radix LSD de 16 bits sobre x - mínimo;
-// solo las pasadas que cubren el rango). 0 si el rango no cabe (desborde).
+// Ordena n palabras con signo en x (radix LSD de 11 bits sobre x - mínimo:
+// 2048 cubetas caben en la caché L1; solo las pasadas que cubren el rango). 0 si el rango no cabe (desborde).
 funcion dyn_radix64(x, n) {
     si (n < 2) { retornar 1 }
     sea mn = __cargar64(x)
@@ -2971,22 +2971,22 @@ funcion dyn_radix64(x, n) {
         mn = 0 - 9223372036854775807 - 1
         rango = 0 - 1
     }
-    sea y = mem_reservar(n * 8)
-    sea cuenta = mem_reservar(524288)
+    sea aux = mem_reservar(n * 8)
+    sea cuenta = mem_reservar(16384)
     sea a = x
-    sea b = y
+    sea b = aux
     sea corrimiento = 0
     mientras (corrimiento < 64 y __desplazar_der(rango, corrimiento) != 0) {
-        mem_poner_cero(cuenta, 524288)
+        mem_poner_cero(cuenta, 16384)
         i = 0
         mientras (i < n) {
-            sea k = __y_bits(__desplazar_der(__cargar64(a + i * 8) - mn, corrimiento), 65535) * 8
+            sea k = __y_bits(__desplazar_der(__cargar64(a + i * 8) - mn, corrimiento), 2047) * 8
             __guardar64(cuenta + k, __cargar64(cuenta + k) + 1)
             i = i + 1
         }
         sea suma = 0
         sea j = 0
-        mientras (j < 524288) {
+        mientras (j < 16384) {
             sea c = __cargar64(cuenta + j)
             __guardar64(cuenta + j, suma)
             suma = suma + c
@@ -2995,7 +2995,7 @@ funcion dyn_radix64(x, n) {
         i = 0
         mientras (i < n) {
             sea v = __cargar64(a + i * 8)
-            sea k = __y_bits(__desplazar_der(v - mn, corrimiento), 65535) * 8
+            sea k = __y_bits(__desplazar_der(v - mn, corrimiento), 2047) * 8
             sea pos = __cargar64(cuenta + k)
             __guardar64(b + pos * 8, v)
             __guardar64(cuenta + k, pos + 1)
@@ -3004,11 +3004,11 @@ funcion dyn_radix64(x, n) {
         sea t = a
         a = b
         b = t
-        corrimiento = corrimiento + 16
+        corrimiento = corrimiento + 11
     }
     si (a != x) { mem_copiar(x, a, n * 8) }
     mem_liberar(cuenta)
-    mem_liberar(y)
+    mem_liberar(aux)
     retornar 1
 }
 
