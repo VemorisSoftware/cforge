@@ -31,3 +31,12 @@ WebAssembly: `--target wasm`, `--wasm`, `--npm` y `bindgen wasm:`).
 CFORGE_DIR=/ruta/a/copia sh objetivos/cforge/fuzzlab.sh 30 salida
 cp salida/REPORTE.md docs/fuzz/6.17.0.md
 ```
+
+## Fuzz Lab nocturno
+
+Además, cada noche (03:17 en Chile) el workflow `fuzz-nocturno.yml` ataca
+`main` con Fuzz Lab durante **3 horas**. El `REPORTE.md` y los reproductores
+quedan como artefacto de la corrida (30 días). Si hay fallas, abre un issue
+con la etiqueta `fuzz-nocturno` con la semilla y el reproductor de cada una
+(o comenta en el que ya esté abierto). También se puede lanzar a mano con
+otra duración (`workflow_dispatch`).
