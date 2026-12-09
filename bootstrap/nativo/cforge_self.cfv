@@ -485,6 +485,7 @@ funcion nombre_de_tipo(t) {
     si (t == 12) { retornar "puntero *T" }
     si (t == 13) { retornar "opcional ?T" }
     si (t == 20) { retornar "tipo (comptime)" }
+    si (t >= 100000) { retornar "objeto" }
     retornar "desconocido"
 }
 
@@ -499,6 +500,9 @@ funcion fijar_tipo(c, t) {
 }
 
 funcion tipos_compatibles(esperado, real) {
+    // Instancia de una clase (100000 + índice): vale como objeto (mapa),
+    // puntero u opcional; nunca como número, texto, lista o booleano.
+    si (real >= 100000) { retornar esperado == 0 o esperado == 5 o esperado == 12 o esperado == 13 o esperado == real }
     // *T nunca recibe nulo ni un opcional sin comprobar; un opcional solo
     // se usa donde se acepta cualquier cosa o otro opcional.
     si (esperado == 12 y (real == 6 o real == 13)) { retornar 0 }
@@ -806,7 +810,7 @@ funcion saltar_genericos(c) {
 // Tablas "clave=valor …" (una sola fuente: el compilador las usa y
 // "cforge vocabulario" las publica para el editor).
 funcion vocab_alias_ingles() {
-    retornar "let=sea var=sea function=funcion return=retornar if=si else=sino while=mientras for=para in=en try=intentar catch=capturar throw=lanzar class=clase struct=estructura interface=interfaz extends=extiende implements=implementa this=esto self=esto import=importar break=romper continue=continuar and=y or=o not=no true=verdadero false=falso null=nulo print=mostrar assert=afirmar"
+    retornar "let=sea var=sea function=funcion return=retornar if=si else=sino while=mientras for=para in=en try=intentar catch=capturar throw=lanzar class=clase struct=estructura interface=interfaz extends=extiende implements=implementa abstract=abstracto private=privado public=publico this=esto self=esto import=importar break=romper continue=continuar and=y or=o not=no true=verdadero false=falso null=nulo print=mostrar assert=afirmar"
 }
 
 // Índice del valor de lex en una tabla "clave=valor clave=valor", o -1. No
@@ -1103,6 +1107,9 @@ funcion registrar_funciones(c) {
         si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y (str_igual(lex, "clase") o str_igual(lex, "estructura")) y __cargar64(vec_obtener(tokens, i + 1)) == 1) {
             i = registrar_clase(c, i)
         }
+        si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "interfaz") y __cargar64(vec_obtener(tokens, i + 1)) == 1 y i + 2 < vec_largo(tokens)) {
+            si (es_simbolo(vec_obtener(tokens, i + 2), "{") o str_igual(lexema_en(tokens, i + 2), "extiende")) { registrar_interfaz(c, i) }
+        }
         si (profundidad == 0 y modo >= 2 y es_inicio_enum(tokens, i)) {
             registrar_enum(c, i)
         }
@@ -1136,6 +1143,7 @@ funcion registrar_funciones(c) {
         i = i + 1
     }
     finalizar_clases(c)
+    verificar_interfaces(c)
     retornar 0
 }
 
@@ -1904,11 +1912,242 @@ funcion buscar_clase(c, nombre) {
     retornar 0
 }
 
+// ── Interfaces ─────────────────────────────────────────────────
+// interfaz Nombre [extiende Otra, …] { funcion m(a, b)  …  } (también
+// "metodo m(a)" o solo "m(a)"). Registro (c + 704): [nombre][métodos:
+// [nombre][parámetros]][token del nombre][interfaces que extiende].
+// Una clase que la implementa (ella o un ancestro) tiene que definir cada
+// método con la misma cantidad de parámetros: verificar_interfaces.
+funcion registrar_interfaz(c, i) {
+    sea tokens = __cargar64(c)
+    si (__cargar64(c + 704) == 0) { __guardar64(c + 704, vec_nuevo()) }
+    sea r = mem_reservar(32)
+    __guardar64(r, lexema_en(tokens, i + 1))
+    __guardar64(r + 8, vec_nuevo())
+    __guardar64(r + 16, vec_obtener(tokens, i + 1))
+    __guardar64(r + 24, vec_nuevo())
+    si (buscar_interfaz(c, __cargar64(r)) != 0) { diagnostico(c, vec_obtener(tokens, i + 1), str_concatenar("interfaz definida dos veces: ", __cargar64(r)), 0) }
+    sea j = i + 2
+    mientras (es_simbolo(vec_obtener(tokens, j), "{") == 0) {
+        si (j + 1 >= vec_largo(tokens)) { diagnostico(c, vec_obtener(tokens, i + 1), "falta '{' en la interfaz", 0) }
+        si (__cargar64(vec_obtener(tokens, j)) == 1 y str_igual(lexema_en(tokens, j), "extiende") == 0) { vec_agregar(__cargar64(r + 24), vec_obtener(tokens, j)) }
+        j = j + 1
+    }
+    j = j + 1
+    sea nivel = 1
+    sea parentesis = 0
+    mientras (nivel > 0) {
+        sea t = vec_obtener(tokens, j)
+        si (__cargar64(t) == 5) { diagnostico(c, vec_obtener(tokens, i + 1), "falta '}' en la interfaz", 0) }
+        si (es_simbolo(t, "{")) { nivel = nivel + 1 }
+        si (es_simbolo(t, "}")) { nivel = nivel - 1 }
+        si (es_simbolo(t, "(")) {
+            // nombre( a este nivel: un método
+            si (nivel == 1 y parentesis == 0 y __cargar64(vec_obtener(tokens, j - 1)) == 1) {
+                sea m = mem_reservar(16)
+                __guardar64(m, lexema_en(tokens, j - 1))
+                __guardar64(m + 8, contar_parametros(tokens, j + 1))
+                vec_agregar(__cargar64(r + 8), m)
+            }
+            parentesis = parentesis + 1
+        }
+        si (es_simbolo(t, ")")) { parentesis = parentesis - 1 }
+        j = j + 1
+    }
+    vec_agregar(__cargar64(c + 704), r)
+    retornar 0
+}
+
+funcion buscar_interfaz(c, nombre) {
+    sea v = __cargar64(c + 704)
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(__cargar64(vec_obtener(v, i)), nombre)) { retornar vec_obtener(v, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion texto_parametros(n) {
+    sea m = str_desde_entero(n)
+    si (n == 1) { str_agregar(m, " parámetro") } sino { str_agregar(m, " parámetros") }
+    retornar m
+}
+
+// La clase k (no abstracta) cumple la interfaz del token ti, pedida por la
+// clase "pedida" (k o un ancestro suyo). prof corta los ciclos de extiende.
+funcion verificar_interfaz(c, k, ti, pedida, prof) {
+    sea r = buscar_interfaz(c, __cargar64(ti + 8))
+    si (r == 0) {
+        sea estado = mem_reservar(16)
+        __guardar64(estado, 0)
+        __guardar64(estado + 8, 99)
+        sea v = __cargar64(c + 704)
+        sea q = 0
+        mientras (v != 0 y q < vec_largo(v)) {
+            sugerencia_probar(estado, __cargar64(ti + 8), __cargar64(vec_obtener(v, q)))
+            q = q + 1
+        }
+        diagnostico(c, ti, str_concatenar("interfaz desconocida: ", __cargar64(ti + 8)), sugerencia_texto(estado))
+    }
+    si (prof > 32) { retornar 0 }
+    sea metodos = __cargar64(r + 8)
+    sea i = 0
+    mientras (i < vec_largo(metodos)) {
+        sea m = vec_obtener(metodos, i)
+        sea propio = metodo_en_cadena(c, k, __cargar64(m))
+        si (propio == 0) {
+            sea msg = str_concatenar("la clase ", __cargar64(k))
+            str_agregar(msg, " implementa ")
+            str_agregar(msg, __cargar64(r))
+            si (pedida != k) {
+                str_agregar(msg, " (por ")
+                str_agregar(msg, __cargar64(pedida))
+                str_agregar(msg, ")")
+            }
+            str_agregar(msg, " pero le falta el método ")
+            str_agregar(msg, __cargar64(m))
+            str_agregar(msg, " (")
+            str_agregar(msg, texto_parametros(__cargar64(m + 8)))
+            str_agregar(msg, ")")
+            sea ayuda = str_concatenar("agrega «funcion ", __cargar64(m))
+            str_agregar(ayuda, "(…) { … }» o declara la clase como abstracto")
+            diagnostico(c, __cargar64(k + 112), msg, ayuda)
+        }
+        si (__cargar64(propio + 16) - 1 != __cargar64(m + 8)) {
+            sea msg = str_concatenar("el método ", __cargar64(m))
+            str_agregar(msg, " de ")
+            str_agregar(msg, __cargar64(k))
+            str_agregar(msg, " recibe ")
+            str_agregar(msg, texto_parametros(__cargar64(propio + 16) - 1))
+            str_agregar(msg, ", pero la interfaz ")
+            str_agregar(msg, __cargar64(r))
+            str_agregar(msg, " lo declara con ")
+            str_agregar(msg, str_desde_entero(__cargar64(m + 8)))
+            diagnostico(c, __cargar64(k + 112), msg, 0)
+        }
+        i = i + 1
+    }
+    sea bases = __cargar64(r + 24)
+    i = 0
+    mientras (i < vec_largo(bases)) {
+        verificar_interfaz(c, k, vec_obtener(bases, i), pedida, prof + 1)
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Cada clase concreta cumple las interfaces que ella y sus ancestros
+// declaran con "implementa" (una clase abstracto puede dejar métodos sin
+// definir: los exige la primera subclase que no lo es).
+funcion verificar_interfaces(c) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        sea k = vec_obtener(clases, i)
+        sea a = k
+        sea vueltas = 0
+        mientras (a != 0 y vueltas < 64) {
+            sea pedidas = __cargar64(a + 96)
+            sea j = 0
+            mientras (j < vec_largo(pedidas)) {
+                si (__cargar64(k + 104) == 0) {
+                    verificar_interfaz(c, k, vec_obtener(pedidas, j), a, 0)
+                } sino {
+                    // abstracta: al menos que la interfaz exista
+                    si (a == k y buscar_interfaz(c, __cargar64(vec_obtener(pedidas, j) + 8)) == 0) { verificar_interfaz(c, k, vec_obtener(pedidas, j), a, 0) }
+                }
+                j = j + 1
+            }
+            si (__cargar64(a + 8) == 0) { a = 0 } sino { a = buscar_clase(c, __cargar64(a + 8)) }
+            vueltas = vueltas + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ── privado ────────────────────────────────────────────────────
+// ¿La clase k declara "nombre" como privado?
+funcion privado_en(k, nombre) {
+    sea v = __cargar64(k + 120)
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (str_igual(vec_obtener(v, i), nombre)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Clase de la cadena de k (ella o un ancestro) que declara privado a nombre.
+funcion privado_en_cadena(c, k, nombre) {
+    sea vueltas = 0
+    mientras (k != 0 y vueltas < 64) {
+        si (privado_en(k, nombre)) { retornar k }
+        si (__cargar64(k + 8) == 0) { k = 0 } sino { k = buscar_clase(c, __cargar64(k + 8)) }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+funcion privado_en_alguna(c, nombre) {
+    sea clases = __cargar64(c + 160)
+    sea i = 0
+    mientras (i < vec_largo(clases)) {
+        si (privado_en(vec_obtener(clases, i), nombre)) { retornar vec_obtener(clases, i) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion clase_de_tipo(c, tipo) {
+    si (tipo < 100000) { retornar 0 }
+    sea clases = __cargar64(c + 160)
+    si (tipo - 100000 >= vec_largo(clases)) { retornar 0 }
+    retornar vec_obtener(clases, tipo - 100000)
+}
+
+// objeto.nombre con el objeto en el registro a (se conserva) y su tipo
+// estático en "tipo". Un miembro privado solo se usa dentro de la clase que
+// lo declara: si la clase del objeto se conoce al compilar, error de
+// compilación; si no, se comprueba al ejecutar (dyn_privado).
+funcion comprobar_privado(c, nombre, tipo) {
+    si (dinamico(c) == 0) { retornar 0 }
+    sea alguna = privado_en_alguna(c, nombre)
+    si (alguna == 0) { retornar 0 }
+    sea actual = __cargar64(c + 168)
+    si (actual != 0) { si (privado_en(actual, nombre)) { retornar 0 } }
+    sea k = clase_de_tipo(c, tipo)
+    si (k != 0) {
+        sea d = privado_en_cadena(c, k, nombre)
+        si (d != 0) {
+            sea m = str_concatenar("«", nombre)
+            str_agregar(m, "» es privado de la clase ")
+            str_agregar(m, __cargar64(d))
+            sea ayuda = str_concatenar("solo se puede usar dentro de ", __cargar64(d))
+            error_previo(c, m, ayuda)
+        }
+        retornar 0
+    }
+    empujar(c)
+    cargar_caja(c, nombre)
+    empujar(c)
+    llamar_runtime(c, "dyn_privado", 2)
+    fijar_tipo(c, tipo)
+    retornar 0
+}
+
 // Registra "clase Nombre [extiende Padre] [implementa ...] { ... }" y
 // devuelve la posición de su '}' final.
 funcion registrar_clase(c, i) {
     sea tokens = __cargar64(c)
-    sea k = mem_reservar(96)
+    sea k = mem_reservar(136)
+    __guardar64(k + 96, vec_nuevo())                           // interfaces que implementa
+    __guardar64(k + 104, i > 0 y str_igual(lexema_en(tokens, i - 1), "abstracto"))
+    __guardar64(k + 112, vec_obtener(tokens, i + 1))           // token del nombre (errores)
+    __guardar64(k + 120, vec_nuevo())                          // miembros privados
+    __guardar64(k + 128, vec_largo(__cargar64(c + 160)))       // índice (tipo 100000 + índice)
     __guardar64(k, lexema_en(tokens, i + 1))
     __guardar64(k + 8, 0)
     __guardar64(k + 16, vec_nuevo())
@@ -1932,6 +2171,15 @@ funcion registrar_clase(c, i) {
             rt_panico(str_concatenar("falta '{' después de la clase ", __cargar64(k)))
         }
         si (str_igual(lexema_en(tokens, j), "extiende")) { __guardar64(k + 8, lexema_en(tokens, j + 1)) }
+        // implementa A, B (no "donde T implementa A": eso restringe a T)
+        si (str_igual(lexema_en(tokens, j), "implementa") y (j < 2 o str_igual(lexema_en(tokens, j - 2), "donde") == 0)) {
+            sea q = j + 1
+            mientras (__cargar64(vec_obtener(tokens, q)) == 1 y str_igual(lexema_en(tokens, q), "extiende") == 0 y str_igual(lexema_en(tokens, q), "donde") == 0) {
+                vec_agregar(__cargar64(k + 96), vec_obtener(tokens, q))
+                q = q + 1
+                si (es_simbolo(vec_obtener(tokens, q), ",")) { q = q + 1 }
+            }
+        }
         j = j + 1
     }
     j = j + 1
@@ -1944,6 +2192,12 @@ funcion registrar_clase(c, i) {
         si (__cargar64(t) == 4 y str_igual(lex, "}")) { nivel = nivel - 1 }
         // "campo = valor" (a este nivel): hay valores por defecto
         si (nivel == 1 y __cargar64(t) == 4 y str_igual(lex, "=")) { __guardar64(k + 72, 1) }
+        // privado sea x / privado funcion f(): solo la propia clase lo usa
+        si (nivel == 1 y __cargar64(t) == 1 y str_igual(lex, "privado")) {
+            sea q = j + 1
+            mientras (str_igual(lexema_en(tokens, q), "estatico") o str_igual(lexema_en(tokens, q), "sea") o str_igual(lexema_en(tokens, q), "campo") o str_igual(lexema_en(tokens, q), "funcion") o str_igual(lexema_en(tokens, q), "metodo")) { q = q + 1 }
+            si (__cargar64(vec_obtener(tokens, q)) == 1) { vec_agregar(__cargar64(k + 120), lexema_en(tokens, q)) }
+        }
         si (nivel == 1 y __cargar64(t) == 1) {
             sea siguiente = vec_obtener(tokens, j + 1)
             si ((str_igual(lex, "funcion") o str_igual(lex, "metodo")) y __cargar64(siguiente) == 1) {
@@ -3168,8 +3422,17 @@ funcion llamada(c, nombre) {
         fijar_tipo(c, __cargar64(c + 424))
         retornar 0
     }
+    sea k_clase = 0
+    si (dinamico(c)) { k_clase = buscar_clase(c, nombre) }
+    si (k_clase != 0) {
+        si (__cargar64(k_clase + 104) y __cargar64(f + 8) == __cargar64(k_clase + 32)) {
+            sea m_abs = str_concatenar("no se puede crear un objeto de la clase abstracta ", nombre)
+            error_nombre(c, nombre, m_abs, "crea una de sus subclases")
+        }
+    }
     emitir_llamada(c, f, argumentos(c))
     fijar_tipo(c, 0)
+    si (k_clase != 0) { si (__cargar64(f + 8) == __cargar64(k_clase + 32)) { fijar_tipo(c, 100000 + __cargar64(k_clase + 128)) } }
     retornar 0
 }
 
@@ -3714,8 +3977,11 @@ funcion linea_previa(c) {
 
 // .campo o .metodo(args) sobre el valor de rax.
 funcion sufijo_punto(c) {
+    sea tipo_objeto = tipo_actual(c)
     requerir(c, ".")
     sea nombre = requerir_ident(c)
+    comprobar_privado(c, nombre, tipo_objeto)
+    fijar_tipo(c, 0)
     empujar(c)
     si (ver(c, "(")) {
         llamada_metodo(c, nombre)
@@ -5623,7 +5889,14 @@ funcion asignacion_indice(c) {
     cargar_var(c, variable(c, nombre))
     sea seguir = 1
     sea campo = 0
+    sea tipo_objeto = tipo_variable(c, nombre)
     mientras (seguir) {
+        si (ver(c, ".") y tok_tipo_en(c, 1) == 1) {
+            avanzar(c)
+            comprobar_privado(c, __cargar64(avanzar(c) + 8), tipo_objeto)
+            __guardar64(c + 8, __cargar64(c + 8) - 2)
+        }
+        tipo_objeto = 0
         empujar(c)
         si (tomar(c, "[")) {
             expresion(c)
@@ -6451,7 +6724,7 @@ funcion dato_etiqueta(c, etiqueta) {
 }
 
 // Registro de clase en datos (lo lee runtime/dyn.cfv):
-// [nombre][padre o 0][n métodos]([nombre][código][aridad])*
+// [nombre][padre o 0][n métodos]([nombre][código][aridad])*[n privados][nombre]*
 funcion emitir_registro_clase(c, k) {
     sea nombre = literal(c, comillas(__cargar64(k)))
     sea padre = 0 - 1
@@ -6461,6 +6734,12 @@ funcion emitir_registro_clase(c, k) {
     sea i = 0
     mientras (i < vec_largo(metodos)) {
         vec_agregar(nombres, literal(c, comillas(__cargar64(vec_obtener(metodos, i)))))
+        i = i + 1
+    }
+    sea privados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(k + 120))) {
+        vec_agregar(privados, literal(c, comillas(vec_obtener(__cargar64(k + 120), i))))
         i = i + 1
     }
     sea datos = ctx_datos(c)
@@ -6477,6 +6756,14 @@ funcion emitir_registro_clase(c, k) {
         bytes_le(datos, __cargar64(m + 16), 8)
         i = i + 1
     }
+    // miembros privados (dyn_privado)
+    bytes_le(datos, vec_largo(privados), 8)
+    i = 0
+    mientras (i < vec_largo(privados)) {
+        dato_puntero(c, vec_obtener(privados, i))
+        i = i + 1
+    }
+    vec_liberar(privados)
     vec_liberar(nombres)
     retornar 0
 }

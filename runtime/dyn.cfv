@@ -592,6 +592,34 @@ funcion dyn_buscar_metodo(objeto, nombre, n) {
     retornar 0
 }
 
+// objeto.nombre fuera de la clase que declara "privado nombre" (cuando el
+// compilador no conoce la clase del objeto): error si el objeto es de una
+// clase que lo tiene privado (ella o un ancestro). Devuelve el objeto.
+// Registro de clase: …[n métodos](24 bytes c/u)[n privados][nombre]*.
+funcion dyn_privado(objeto, nombre) {
+    si (dyn_tipo(objeto) != 3) { retornar objeto }
+    sea clase = map_obtener_o(dyn_dato(objeto), "__clase", 0)
+    si (dyn_tipo(clase) != 1) { retornar objeto }
+    sea buscado = dyn_dato(nombre)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), buscado)) {
+                sea m = str_concatenar("«", buscado)
+                str_agregar(m, "» es privado de la clase ")
+                str_agregar(m, __cargar64(r))
+                dyn_error(m)
+            }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar objeto
+}
+
 funcion dyn_metodo_desconocido(objeto, nombre) {
     si (objeto == 0) {
         sea nulo_ = str_concatenar("no se puede llamar al método «", nombre)
