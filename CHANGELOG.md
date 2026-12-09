@@ -2,6 +2,27 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.21.0 — 2026-12-09
+
+<!-- web
+perf | Textos y bytes en el modo turbo | Una función que recibe un texto o bytes y solo los lee con byte_en y longitud ahora entra al modo turbo (enteros sin caja en registros), sin copiar el texto: adler32 de 16 MiB baja de 161 a 52 ms (Rust: 64 ms). Las 5 pruebas contra Rust quedan bajo 1,2×. | Texts and bytes in turbo mode | A function that receives a text or bytes and only reads them with byte_en and longitud now enters turbo mode (unboxed integers in registers) without copying the text: adler32 over 16 MiB drops from 161 to 52 ms (Rust: 64 ms). All 5 benchmarks against Rust are now under 1.2×.
+-->
+
+### Enteros sin caja (segunda etapa)
+
+- Modo turbo: un parámetro que se lee con `byte_en(t, i)` (y fuera de eso
+  solo con `longitud(t)`) entra como el texto crudo, con elementos de 1
+  byte y sin copia. Si llega algo que no es texto, la función se repite con
+  su forma normal y da el mismo resultado o el mismo error (por ejemplo
+  `byte_en: índice fuera del texto`). Una función turbo puede pasarle su
+  texto a otra igual.
+- Siguen dinámicas: `t[i]` sobre el mismo parámetro, escribirlo o pasarlo
+  a una función que no es turbo.
+- `benchmarks/nativo_vs` (Linux x86-64, ms): fib 61 (Rust 87), primos 107
+  (105), adler 52 (64), bucle_suma 329 (392), ordenar 13 (16). Todas bajo
+  1,2× de Rust; `ordenar` varía entre 0,81× y 1,13× según la corrida.
+- Nueva prueba `tests/cfv/65_turbo_textos.cfv`.
+
 ## 6.20.0 — 2026-12-09
 
 <!-- web
