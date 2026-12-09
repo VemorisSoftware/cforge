@@ -450,7 +450,7 @@ export async function iniciar(opciones = {}) {
     const datos = new Array(n);
     const pila = Number(pilaInicial - 4096n);
     const texto = (a, b) => dec.decode(octetos.subarray(a, a + b));
-    return (...args) => {
+    const lenta = (...args) => {
       if (args.length !== n) throw new TypeError(`C-Forge ${nombre}: se esperaban ${n} argumentos y llegaron ${args.length}`);
       if (enLlamada) throw new Error(`C-Forge ${nombre}: no se puede llamar a C-Forge desde una externa mientras corre otra llamada`);
       let total = 32 + 16 * n;
@@ -506,6 +506,19 @@ export async function iniciar(opciones = {}) {
       }
       if (estado === 1) throw new ErrorCForge(texto(r.getUint32(base + 8, true), r.getUint32(base + 16, true)));
       throw new ErrorCForge(`${nombre}: la función no terminó`);
+    };
+    // Solo enteros y compilada como función wasm real (modo turbo): se llama
+    // directo, sin el puente. NaN = no se pudo (no es entero, desborde,
+    // resultado de más de 2^53…): el camino normal da el resultado o el error.
+    const rapida = instance.exports["tbj_" + nombre];
+    if (!rapida || resultado !== 0 || clases.some((c) => c !== 0)) return lenta;
+    const num = (v) => typeof v === "number";
+    if (n === 1) return (a) => { if (num(a)) { const r = rapida(a); if (r === r) return r; } return lenta(a); };
+    if (n === 2) return (a, b) => { if (num(a) && num(b)) { const r = rapida(a, b); if (r === r) return r; } return lenta(a, b); };
+    if (n === 3) return (a, b, c) => { if (num(a) && num(b) && num(c)) { const r = rapida(a, b, c); if (r === r) return r; } return lenta(a, b, c); };
+    return (...args) => {
+      if (args.length === n && args.every(num)) { const r = rapida(...args); if (r === r) return r; }
+      return lenta(...args);
     };
   }
 

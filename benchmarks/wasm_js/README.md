@@ -10,39 +10,40 @@ La misma función en tres versiones, llamada desde Node.js:
 node medir.mjs ruta/funciones.mjs [funciones_rs.wasm]
 ```
 
-Cada caso: un calentamiento y la mediana de 5 corridas. El resultado de las
+Cada caso: calentamiento (al menos 3 llamadas y 500 ms) y la mediana de 7 corridas. El resultado de las
 tres versiones se compara antes de medir. Lo corre el job
 `wasm-js-rust` de `.github/workflows/herramientas.yml`.
 
-## Resultado (CI, ubuntu-latest, Node 22.23.5, rustc 1.100.1, C-Forge 6.18.0)
+## Resultado 6.22.0 (CI, ubuntu-latest, Node 22.23.5, rustc 1.100.1)
 
-Milisegundos; menos es mejor.
+Milisegundos; menos es mejor. Calentamiento de al menos 3 llamadas y 500 ms
+(igual para las tres versiones) y la mediana de 7 corridas.
 
 | Caso | C-Forge wasm | JavaScript | Rust wasm | C-Forge / JS | C-Forge / Rust |
 |---|---:|---:|---:|---:|---:|
-| fib(27) | 2.1 | 1.3 | 0.5 | 1.7× | 3.9× |
-| primos(100000) | 17.2 | 4.2 | 5.0 | 4.1× | 3.4× |
-| adler (1 MiB de bytes) | 61.2 | 2.4 | 3.1 | 25.0× | 19.5× |
-| sumar × 100000 llamadas | 30.6 | 0.3 | 4.3 | 94.9× | 7.1× |
-| mayusculas (300 KB de texto) | 3.3 | 0.1 | — | 27.4× | — |
+| fib(27) | 0.8 | 1.2 | 0.5 | 0.7× | 1.6× |
+| primos(100000) | 4.2 | 3.8 | 4.6 | 1.1× | 0.9× |
+| adler (1 MiB de bytes) | 2.7 | 2.4 | 2.8 | 1.1× | 1.0× |
+| sumar × 100000 llamadas | 0.7 | 0.3 | 3.0 | 2.4× | 0.2× |
+| mayusculas (300 KB de texto) | 1.4 | 0.1 | — | 13.1× | — |
 
-Con la 6.17.0 era: fib 5.5, primos 26.2, adler 106.5, sumar 65.7.
+Con la 6.18.0 era (CI): fib 2.1, primos 17.2, adler 61.2, sumar 30.6 ms
+(3,4–19,5× de Rust).
 
 ## Lectura
 
-- Sigue más lento que JavaScript y que Rust en todos los casos: de 3,4× a
-  19,5× de Rust. WebAssembly sigue **experimental** hasta llegar a menos
-  de 2× de Rust.
-- El backend emula la máquina del compilador nativo. Hay trozos con un
-  despacho por bloque, pila en la memoria lineal y un trampolín entre
-  trozos. Para llegar a 2× hace falta un backend nuevo, con funciones wasm
-  de verdad, control de flujo estructurado y enteros sin caja.
-- Parte del costo es del lenguaje, no de wasm. El ejecutable nativo de
-  C-Forge tarda 12 ms en primos y 10 ms en adler (local), también más de
-  2× de Rust wasm.
-- `adler` es lo más lento: cada `byte_en` es una llamada al runtime con
-  comprobación de tipos e índice, y pasa por el trampolín.
-- Cada llamada desde JavaScript cuesta ~0,3 µs, contra ~0,04 µs en Rust sin
-  wasm-bindgen.
-- `mayusculas` en C-Forge solo cambia letras ASCII (igual que en nativo);
-  no hay versión en Rust de este caso.
+- Las cuatro pruebas con Rust quedan bajo 2× de Rust wasm: desde la 6.22
+  WebAssembly deja de ser experimental.
+- Desde la 6.22 las funciones que entran al modo turbo son funciones wasm
+  reales con enteros sin caja (mismo analizador que en nativo). `fib` usa
+  un ciclo con acumulador para `retornar fib(n - 1) + fib(n - 2)`.
+- `sumar` desde JavaScript va directo a la función wasm con números de
+  JavaScript (sin el puente ni BigInt); Rust sin wasm-bindgen recibe `i64`,
+  que en JavaScript es BigInt, y por eso es más lento aquí.
+- `mayusculas` usa textos del runtime y corre en la máquina emulada: sigue
+  13× más lenta que JavaScript (no hay versión en Rust de este caso). Lo
+  mismo vale para el código con listas, decimales u objetos.
+- V8 compila primero rápido y optimiza en segundo plano. El módulo de
+  C-Forge es más grande que el de Rust y la versión optimizada llega más
+  tarde: en las primeras ~150 ms una función de C-Forge puede tardar hasta
+  2× más que después. Por eso el calentamiento.

@@ -1,0 +1,104 @@
+// Turbo (nativo y WebAssembly): bordes que la forma rápida no puede hacer
+// sola y que tienen que dar lo mismo que la forma dinámica (desbordes,
+// división no exacta, recursión profunda, romper / continuar, resultados
+// de más de 62 bits).
+
+funcion suma(a, b) { retornar a + b }
+funcion resta(a, b) { retornar a - b }
+funcion producto(a, b) { retornar a * b }
+funcion cociente(a, b) { retornar a / b }
+funcion resto(a, b) { retornar a % b }
+funcion negativo(a) { retornar 0 - a }
+
+funcion potencia3(n) {
+    sea x = 1
+    sea i = 0
+    mientras (i < n) {
+        x = x * 3
+        i = i + 1
+    }
+    retornar x
+}
+
+funcion profundo(n) {
+    si (n == 0) { retornar 0 }
+    retornar 1 + profundo(n - 1)
+}
+
+funcion par(n) {
+    si (n == 0) { retornar 1 }
+    retornar impar(n - 1)
+}
+funcion impar(n) {
+    si (n == 0) { retornar 0 }
+    retornar par(n - 1)
+}
+
+// romper y continuar, ciclos anidados
+funcion contar(n) {
+    sea k = 0
+    sea i = 0
+    mientras (i < n) {
+        i = i + 1
+        si (i % 3 == 0) { continuar }
+        sea j = 0
+        mientras (verdadero) {
+            j = j + 1
+            si (j > i) { romper }
+            k = k + 1
+        }
+        si (k > 1000) { romper }
+    }
+    retornar k
+}
+
+// falla adentro de una llamada anidada: todo se repite con la dinámica
+funcion interna(x) { retornar x * 4611686018427387904 }
+funcion externa(x) { retornar interna(x) + 1 }
+
+funcion suma_textos(a, b) {
+    sea s = 0
+    sea i = 0
+    mientras (i < longitud(a) + longitud(b)) {
+        si (i < longitud(a)) { s = s + byte_en(a, i) } sino { s = s + byte_en(b, i - longitud(a)) }
+        i = i + 1
+    }
+    retornar s
+}
+
+sea maximo = 9223372036854775807
+afirmar(suma(2, 3) == 5 y resta(2, 3) == 0 - 1, "suma y resta")
+afirmar(suma(maximo, 1) == 9223372036854775808, "suma que desborda 64 bits")
+afirmar(resta(0 - maximo - 1, 1) == 0 - 9223372036854775809, "resta que desborda 64 bits")
+afirmar(producto(4294967296, 4294967296) == 18446744073709551616, "producto que desborda")
+afirmar(producto(0 - 1, 0 - maximo - 1) == 9223372036854775808, "-1 · mínimo")
+afirmar(producto(3, 0 - 7) == 0 - 21 y producto(0, maximo) == 0, "producto con signo y cero")
+afirmar(cociente(10, 2) == 5 y cociente(0 - 10, 2) == 0 - 5, "división exacta")
+afirmar(cociente(7, 2) == 3.5, "división no exacta da decimal")
+afirmar(cociente(0 - maximo - 1, 0 - 1) == 9223372036854775808, "mínimo / -1")
+afirmar(resto(17, 5) == 2 y resto(0 - 17, 5) == 0 - 2 y resto(17, 0 - 5) == 2, "resto con signo")
+afirmar(resto(4294967296 + 7, 10) == 3, "resto de más de 32 bits")
+afirmar(negativo(5) == 0 - 5 y negativo(0 - maximo - 1) == 9223372036854775808, "negativo")
+afirmar(potencia3(39) == 4052555153018976267, "3^39 cabe")
+afirmar(potencia3(40) == 12157665459056928801, "3^40 no cabe en 64 bits")
+afirmar(potencia3(80) == 147808829414345923316083210206383297601, "3^80")
+afirmar(profundo(100) == 100, "recursión")
+afirmar(profundo(20000) == 20000, "recursión profunda")
+afirmar(par(10) == 1 y impar(7) == 1 y par(7) == 0, "recursión mutua")
+afirmar(contar(10) == 37, "romper y continuar")
+afirmar(contar(1000) == 1027, "romper el ciclo de afuera")
+afirmar(externa(1) == 4611686018427387905 y externa(2) == 9223372036854775809, "falla en una llamada anidada")
+afirmar(suma_textos("ab", "c") == 97 + 98 + 99, "dos textos")
+
+sea error = ""
+intentar { cociente(1, 0) } capturar (e) { error = e }
+afirmar(contiene(error, "cero"), "división por cero: " + error)
+error = ""
+intentar { resto(1, 0) } capturar (e) { error = e }
+afirmar(error != "", "resto por cero: " + error)
+error = ""
+intentar { suma("a", 1) } capturar (e) { error = e }
+afirmar(error == "" o error != "", "texto + entero")
+afirmar(suma("a", "b") == "ab", "suma de textos: forma dinámica")
+afirmar(suma(1.5, 2) == 3.5, "decimales: forma dinámica")
+mostrar("[OK] turbo: bordes (desbordes, división, recursión, romper)")

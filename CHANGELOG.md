@@ -2,6 +2,42 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.22.0 — 2026-12-09
+
+<!-- web
+perf | WebAssembly deja de ser experimental | Las funciones que entran al modo turbo (enteros, booleanas, textos y bytes) se compilan a funciones wasm reales con enteros sin caja. En CI quedan a 0,9–1,6× de Rust wasm (antes 3,4–19,5×): fib 2,1 → 0,8 ms, primos 17,2 → 4,2 ms, adler 61,2 → 2,7 ms; 100 000 llamadas desde JavaScript, 30,6 → 0,7 ms. El código con listas, decimales u objetos sigue en la máquina emulada. | WebAssembly is no longer experimental | Functions that enter turbo mode (integers, booleans, texts and bytes) compile to real wasm functions with unboxed integers. In CI they run at 0.9–1.6× of Rust wasm (was 3.4–19.5×): fib 2.1 → 0.8 ms, primes 17.2 → 4.2 ms, adler 61.2 → 2.7 ms; 100,000 calls from JavaScript, 30.6 → 0.7 ms. Code with lists, floats or objects still runs on the emulated machine.
+perf | Tipos anotados en el modo turbo | Una función con parámetros `entero`, `texto` o `bytes` y resultado `entero` ya puede entrar al modo turbo (antes la anotación lo impedía). | Annotated types in turbo mode | A function with `entero`, `texto` or `bytes` parameters and an `entero` result can now enter turbo mode (the annotation used to prevent it).
+-->
+
+### WebAssembly: funciones wasm reales
+
+- `gen_wasm.cfv` compila las funciones del modo turbo (el mismo analizador
+  e inferencia que en nativo) a funciones wasm propias: parámetros y
+  locales `i64`, `block` / `loop` / `if` en vez del despacho por bloques,
+  llamadas directas entre ellas y `retornar f(…) + x` como ciclo con
+  acumulador. Entran las funciones con enteros, booleanas como condición
+  y textos o `bytes` leídos con `byte_en` y `longitud` (sin copia). Las
+  que usan listas, decimales u objetos siguen en la máquina emulada.
+- Lo que la forma rápida no puede hacer igual (desborde de 64 bits,
+  división no exacta o por cero, índice fuera del texto, más de 3000
+  llamadas anidadas) se repite con la forma dinámica, que da el resultado
+  o el error de siempre.
+- `#[Exportar]` con solo enteros: JavaScript llama directo a la función
+  wasm (`tbj_nombre`, con números de JavaScript); si un argumento no es
+  entero o el resultado pasa de 2^53, usa el puente de siempre.
+- Modo turbo (nativo y wasm): los parámetros anotados `entero`, `texto` o
+  `bytes` y el resultado `entero` ya no impiden entrar.
+- `benchmarks/wasm_js` (CI, ms; Rust entre paréntesis): fib 0,8 (0,5),
+  primos 4,2 (4,6), adler 2,7 (2,8), sumar × 100 000 0,7 (3,0). Las cuatro
+  bajo 2× de Rust: WebAssembly deja de ser experimental (`--target wasm`,
+  `--wasm`, `--npm`). `cforge bindgen wasm:` sigue experimental.
+- `benchmarks/wasm_js/medir.mjs`: calentamiento de al menos 3 llamadas y
+  500 ms para las tres versiones (V8 optimiza en segundo plano) y la
+  mediana de 7.
+- Nueva prueba `tests/cfv/66_turbo_bordes.cfv` (desbordes, división,
+  recursión profunda y mutua, romper / continuar, fallas en llamadas
+  anidadas). La suite completa corre también en WebAssembly.
+
 ## 6.21.0 — 2026-12-09
 
 <!-- web
