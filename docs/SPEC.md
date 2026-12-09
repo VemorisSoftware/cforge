@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.22.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.23.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -428,6 +428,32 @@ mostrar(sqlite3_libversion())       // 3.45.1
 | `puntero` / `pointer` | `void*` |
 | `booleano` / `bool` | `int` (0 / 1) |
 | `vacio` / `void` | `void` |
+| `float` / `float32` / `f32` | `float` (32 bits; desde la 6.23 — antes `float` era `double`) |
+| una `extern estructura` | el struct, por valor |
+
+Structs de C por valor (6.23):
+
+```cfv
+extern estructura Punto { x: double, y: double }
+extern "geo" funcion punto_medio(a: Punto, b: Punto): Punto
+
+sea m = punto_medio({"x": 0, "y": 0}, {"x": 4, "y": 2})
+mostrar(m.x)                        // 2
+```
+
+Campos: `int8` / `entero8`, `int16`, `int32` / `entero`, `int64` / `largo`,
+`uint8` / `byte`, `uint16`, `uint32`, `float`, `double` / `numero`,
+`puntero` y `bool`, con la alineación de C. Se pasa un mapa u objeto con
+esos campos y vuelve un mapa. Va en registros o en memoria según la ABI
+(System V, Windows x64, AAPCS64 y RISC-V lp64d), de 1 a 64 bytes.
+
+Variádicas: `...` marca dónde empiezan los argumentos variables (la
+llamada declara sus tipos); `printf`, `sprintf`, `snprintf`, `fprintf` y
+`scanf` se reconocen solas.
+
+```cfv
+extern "libc" funcion sprintf(buf: puntero, fmt: texto, ..., x: numero, n: entero): entero
+```
 
 - Usa la ABI de C de cada plataforma: System V AMD64 (Linux, macOS Intel),
   AAPCS64 (macOS Apple Silicon) y Microsoft x64 (Windows).
@@ -438,13 +464,11 @@ mostrar(sqlite3_libversion())       // 3.45.1
 
 <!-- limites:c-ffi -->
 - Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
-- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
-- Structs de C por valor: todavía no (sí por puntero).
-- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+- Structs de C por valor: de 1 a 64 bytes con campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`); todavía no arreglos, structs anidados ni uniones dentro del struct (por puntero, sí).
 <!-- /limites -->
 
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
-automáticamente; estructuras C por valor y callbacks.
+automáticamente; callbacks.
 
 📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
 opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).

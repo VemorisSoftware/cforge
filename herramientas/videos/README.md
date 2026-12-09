@@ -13,3 +13,8 @@ sh herramientas/videos/grabar.sh ./cforge
 
 El flujo es `cforge nuevo saludo` → `cd saludo` →
 `cforge build principal.cfv --release -o saludo` → `./saludo`.
+
+## Demo de interoperabilidad
+
+`interop/`: un programa que usa C, C++, Rust, Java, C# y npm a la vez,
+para grabar en un Mac con Apple Silicon. Ver [interop/README.md](interop/README.md).

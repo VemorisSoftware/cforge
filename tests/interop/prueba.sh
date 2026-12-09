@@ -24,7 +24,16 @@ F
     sed -n 7,8p java.txt | tr '\n' ' ' | grep -q '^2 \[uno, dos\] $'
     grep -q 'capturado: java: Saludo.falla: java.lang.IllegalStateException: roto' java.txt
     grep -q 'capturado: java: FindClass NoExiste: java.lang.NoClassDefFoundError: NoExiste' java.txt
-    echo "  ✓ Java (JNI): estáticos, objetos, long, String y excepciones"
+    sed -n 11,15p java.txt > java.tipos
+    cat > java.tipos.esperado <<'F'
+[falso, -100, 66, 30000]
+[-2000000000, 8000000000000, 2.5, 2.5]
+4.25
+1.41421
+[6, 4.5]
+F
+    diff -u java.tipos.esperado java.tipos
+    echo "  ✓ Java (JNI): estáticos, objetos, todos los primitivos (double y float incluidos), String y excepciones"
 else
     echo "  - Java: sin JDK, se salta"
 fi
@@ -39,7 +48,14 @@ if command -v dotnet >/dev/null 2>&1; then
     sed -n 1,2p dotnet.txt | tr '\n' ' ' | grep -q '^42 2432902008176640000 $'
     grep -q '^Hola Javier desde C# ' dotnet.txt
     grep -q 'capturado: dotnet: no se encontró Calc, Calc.NoExiste' dotnet.txt
-    echo "  ✓ C# (.NET): [UnmanagedCallersOnly], long y textos UTF-8"
+    sed -n 5,7p dotnet.txt > dotnet.tipos
+    cat > dotnet.tipos.esperado <<'F'
+[2.5, 1.5, 6.875]
+[250, -100, 30000, 66]
+[-2000000000, 8000000000000, verdadero]
+F
+    diff -u dotnet.tipos.esperado dotnet.tipos
+    echo "  ✓ C# (.NET): [UnmanagedCallersOnly], todos los primitivos (double y float incluidos) y textos UTF-8"
 else
     echo "  - C#: sin .NET, se salta"
 fi
@@ -49,7 +65,8 @@ if command -v clang++ >/dev/null 2>&1; then
     # librería de ejemplo vive como .txt y se renombra aquí.
     mv cpp/geo.hpp.txt cpp/geo.hpp
     mv cpp/geo.cpp.txt cpp/geo.cpp
-    "$C" bindgen cpp/geo.hpp --fuentes cpp/geo.cpp | grep -q '31 funciones; 1 omitidas → importar "cpp:geo"'
+    "$C" bindgen cpp/geo.hpp --fuentes cpp/geo.cpp --instancias "Caja<double>;Caja<std::string>;maximo<int>;maximo<double>" > bg.txt 2>&1 || { cat bg.txt; exit 1; }
+    grep -q '50 funciones; 1 omitidas → importar "cpp:geo"' bg.txt || { cat bg.txt; exit 1; }
     "$C" cpp.cfv > cpp.txt
     cat > cpp.esperado <<'F'
 5
@@ -63,17 +80,21 @@ if command -v clang++ >/dev/null 2>&1; then
 error: geo: raíz de un negativo
 error: geo: vértice fuera de rango
 error: geo: lista vacía
+[4.5, [4.5, 4.5, 4.5], hola, [hola, hola], 9, 2.5]
+[{"a": 2, "b": 1}, 3.5, 1.5, nulo, valor 7, vacío]
+[3, 10, {"1": uno, "2": dos}]
 fin
 F
     diff -u cpp.esperado cpp.txt
     "$C" build cpp.cfv --release -o cpp_rel >/dev/null
     ./cpp_rel | diff -u cpp.esperado -
-    echo "  ✓ C++ (clang++): clases, sobrecargas, std::string, std::vector, enums y excepciones"
+    echo "  ✓ C++ (clang++): clases, sobrecargas, plantillas (instancias pedidas), std::string, std::vector, std::map, std::optional, std::unique_ptr, enums y excepciones"
 else
     echo "  - C++: sin clang++, se salta"
 fi
 if command -v cargo >/dev/null 2>&1; then
-    "$C" bindgen rust:rust/inventario | grep -q '26 funciones; 1 omitidas → importar "rust:inventario"'
+    "$C" bindgen rust:rust/inventario --instancias "Pila<i64>;Pila<String>;maximo<f64>;maximo<i64>;identidad<String>" > bg.txt 2>&1 || { cat bg.txt; exit 1; }
+    grep -q '49 funciones; 0 omitidas → importar "rust:inventario"' bg.txt || { cat bg.txt; exit 1; }
     "$C" rust.cfv > rust.txt
     cat > rust.esperado <<'F'
 [45, café ($4.50 × 10), café, 10]
@@ -86,12 +107,18 @@ error: inventario: solo quedan 7
 [46, 2.333, nulo, [ÑU, AB], ñ, verdadero, aloh]
 error: inventario: pánico: división por cero
 4
+[2, [3, 7], 7, 7, 1]
+[[uno, dos], dos, uno]
+[2.5, 4, eco]
+[{"a": 3, "b": 1, "c": 1}, 3.5, 4, nulo, valor 5, vacío]
+error: inventario: pila vacía
+nulo
 fin
 F
     diff -u rust.esperado rust.txt
     "$C" build rust.cfv --release -o rust_rel >/dev/null
     ./rust_rel | diff -u rust.esperado -
-    echo "  ✓ Rust (cargo): structs, métodos, campos, Result, Option, Vec, String y pánicos"
+    echo "  ✓ Rust (cargo): structs, métodos, campos, genéricos (instancias pedidas), trait genérico propio, Result, Option, Vec, HashMap, String y pánicos"
 else
     echo "  - Rust: sin cargo, se salta"
 fi

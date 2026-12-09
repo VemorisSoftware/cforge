@@ -1,6 +1,7 @@
 //! Crate de ejemplo para las pruebas de interoperabilidad: structs con
 //! métodos, campos públicos, Result, Option, Vec, String, pánicos y un
 //! módulo público. No sabe nada de C-Forge.
+use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,3 +52,37 @@ pub fn identidad<T>(x: T) -> T { x }
 pub mod texto {
     pub fn invertir(t: &str) -> String { t.chars().rev().collect() }
 }
+
+/// Genérica: se generan las instancias pedidas (--instancias "maximo<f64>").
+pub fn maximo<T: PartialOrd + Copy>(a: T, b: T) -> T { if a > b { a } else { b } }
+
+/// Pila genérica con un trait genérico propio.
+#[derive(Debug, Clone, Default)]
+pub struct Pila<T> { items: Vec<T> }
+
+impl<T: Clone> Pila<T> {
+    pub fn new() -> Self { Pila { items: Vec::new() } }
+    pub fn len(&self) -> usize { self.items.len() }
+    pub fn todos(&self) -> Vec<T> { self.items.clone() }
+    pub fn tope(&self) -> Result<T, String> { self.items.last().cloned().ok_or_else(|| "pila vacía".to_string()) }
+}
+
+pub trait Contenedor<T> {
+    fn meter(&mut self, x: T);
+    fn sacar(&mut self) -> Option<T>;
+}
+
+impl<T: Clone> Contenedor<T> for Pila<T> {
+    fn meter(&mut self, x: T) { self.items.push(x); }
+    fn sacar(&mut self) -> Option<T> { self.items.pop() }
+}
+
+/// HashMap y Option de números
+pub fn contar_palabras(texto: &str) -> HashMap<String, i64> {
+    let mut m = HashMap::new();
+    for p in texto.split_whitespace() { *m.entry(p.to_string()).or_insert(0) += 1; }
+    m
+}
+pub fn total_precios(precios: HashMap<String, f64>) -> f64 { precios.values().sum() }
+pub fn raiz_opcional(x: f64) -> Option<f64> { if x < 0.0 { None } else { Some(x.sqrt()) } }
+pub fn describir(x: Option<i64>) -> String { match x { Some(v) => format!("valor {}", v), None => "vacío".to_string() } }

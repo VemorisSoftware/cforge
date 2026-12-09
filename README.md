@@ -205,28 +205,30 @@ C-Forge usa librerías de otros lenguajes sin escribir código puente:
 
 | Lenguaje | Cómo | Ejemplo |
 |---|---|---|
-| **C** | `cforge bindgen cabecera.h --lib nombre` genera el módulo desde la cabecera | `cforge bindgen /usr/include/zlib.h --lib z` |
-| **C++** | `cforge bindgen geo.hpp --fuentes geo.cpp` y luego `importar "cpp:geo"`: clases, métodos, sobrecargas, `std::string`, `std::vector`, enums y excepciones (clang++) | `sea p = geo_Punto_nuevo_2(3, 4)` |
-| **Rust** | `cforge bindgen rust:crate[@versión]` (crates.io o una ruta) y luego `importar "rust:crate"`: funciones, structs con sus métodos y campos, `Result`, `Option`, `Vec`, `String` y pánicos (cargo) | `cforge bindgen rust:strsim` → `strsim_levenshtein("casa", "cosa")` |
+| **C** | `cforge bindgen cabecera.h --lib nombre` genera el módulo desde la cabecera; `extern` con structs por valor (`extern estructura`), `float` y variádicas | `cforge bindgen /usr/include/zlib.h --lib z` |
+| **C++** | `cforge bindgen geo.hpp --fuentes geo.cpp` y luego `importar "cpp:geo"`: clases, métodos, sobrecargas, plantillas (`--instancias "Caja<double>"`), `std::string`, `std::vector`, `std::map`, `std::optional`, `std::unique_ptr`, enums y excepciones (clang++) | `sea p = geo_Punto_nuevo_2(3, 4)` |
+| **Rust** | `cforge bindgen rust:crate[@versión]` (crates.io o una ruta) y luego `importar "rust:crate"`: funciones, structs con sus métodos y campos, genéricos y traits genéricos (`--instancias "Pila<i64>"`), `Result`, `Option`, `Vec`, `HashMap`, `String` y pánicos (cargo) | `cforge bindgen rust:strsim` → `strsim_levenshtein("casa", "cosa")` |
 | **Go** | `cforge bindgen go:paquete[@versión]` (un módulo, la biblioteca estándar o una ruta con `go.mod`) y luego `importar "go:paquete"`: funciones, structs con métodos, slices, `error` y pánicos (cgo) | `cforge bindgen go:strings` → `strings_Repeat("ab", 3)` |
 | **Zig** | `cforge bindgen zig:archivo.zig` y luego `importar "zig:archivo"`: funciones `pub`, structs con métodos, slices, uniones de error y `Allocator` (zig 0.14+) | `vector_Punto_norma(vector_Punto_nuevo(3, 4))` |
 | **Lua / LuaJIT** | `importar "lua"`: el intérprete de Lua corre dentro del programa (API C, Lua 5.1–5.4 y LuaJIT); tablas ↔ listas y mapas | `lua_llamar(L, "string.upper", ["hola"])` |
 | **WebAssembly** (importar un .wasm, experimental) | `cforge bindgen wasm:lib.wasm` y luego `importar "wasm:lib"` (el .wasm va dentro del programa); `importar "wasi"` ejecuta programas WASI. Sin runtime externo | `wasi_ejecutar(leer_archivo("hola.wasm"), {})` |
 | **JavaScript / npm** | `extern "npm:paquete" funcion f(...)` con `--target wasm` | `extern "npm:lodash" funcion kebabCase(t: texto): texto` |
 | **TypeScript** | `cforge bindgen paquete/index.d.ts --lib paquete` | `cforge bindgen node_modules/camelcase/index.d.ts --lib camelcase` |
-| **Java** | `importar "java"`: la JVM corre dentro del programa (JNI) | `java_estatico("java.lang.Math", "max", "(II)I", [3, 9])` |
-| **C# / .NET** | `importar "dotnet"`: métodos `[UnmanagedCallersOnly]` (hostfxr) | `dotnet_llamar(dotnet_funcion("Calc.dll", "Calc, Calc", "Sumar"), [40, 2])` |
+| **Java** | `importar "java"`: la JVM corre dentro del programa (JNI), todos los tipos primitivos | `java_estatico("java.lang.Math", "max", "(II)I", [3, 9])` |
+| **C# / .NET** | `importar "dotnet"`: métodos `[UnmanagedCallersOnly]` (hostfxr); con `dotnet_llamar_firma(f, "(IDF)D", …)`, todos los primitivos | `dotnet_llamar(dotnet_funcion("Calc.dll", "Calc, Calc", "Sumar"), [40, 2])` |
 | **HTML / CSS** | `importar "navegador"`: DOM, eventos, `nav_css`, `--html` | `nav_al_soltar(".tarjeta", ".columna", f)` |
 
 Para C++, Rust, Go y Zig, `cforge bindgen` lee la API pública (el AST de
 clang, el JSON de rustdoc, go/parser o `@typeInfo` de Zig), genera una capa con interfaz C, la compila y deja el
 módulo en `~/.cforge/interop` (o `$CFORGE_INTEROP`). Los objetos se usan
 como valores opacos (`Clase_nuevo`, `Clase_metodo`, `Clase_liberar`); las
-excepciones, los `Err` y los pánicos llegan como errores de C-Forge. Lo que
-no se puede traducir (plantillas, genéricos, callbacks, mapas) se omite con
-un comentario en el módulo. Límites actuales: structs de C por valor y
-métodos de Java o C# que devuelven `double`. Todo está probado en el CI (`tests/herramientas`,
-`tests/npm`, `tests/interop`).
+excepciones, los `Err` y los pánicos llegan como errores de C-Forge. De las
+plantillas de C++ y los genéricos de Rust se generan las instancias que se
+piden (`--instancias` o `instancias` en `cforge.toml`); lo que no se puede
+traducir (callbacks, plantillas sin instancia) se omite con un comentario en
+el módulo. Los límites que quedan están en `capabilities.json` y en
+c-forge.org/estado. Todo está probado en el CI (`tests/herramientas`,
+`tests/npm`, `tests/interop`, `tests/ffi`).
 
 Y al revés: `cforge build lib.cfv --lib -o libnombre.so` (Linux x86-64)
 publica las funciones marcadas con `#[Exportar]` como una biblioteca

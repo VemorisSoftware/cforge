@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.22.0
+VERSION  := 6.23.0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -319,6 +319,22 @@ tipos-check: build
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
 	echo "  ✓ tipos: 36 errores detectados antes de ejecutar y un programa válido"
 
+## extern con structs de C por valor (1 a 64 bytes, en registros y en
+## memoria), float de 32 bits y variádicas contra una biblioteca de C
+## (tests/ffi). Con riscv64-linux-gnu-gcc y qemu-riscv64, también en RISC-V.
+ffi-check: build
+	@if ! command -v cc >/dev/null 2>&1; then echo "  - ffi: sin compilador de C, se omite"; exit 0; fi; \
+	sh tests/ffi/prueba.sh ./$(TARGET) >/dev/null || { sh tests/ffi/prueba.sh ./$(TARGET); exit 1; }; \
+	echo "  ✓ ffi: structs de C por valor, float y variádicas ($$(uname -m))"; \
+	if command -v riscv64-linux-gnu-gcc >/dev/null 2>&1 && command -v qemu-riscv64 >/dev/null 2>&1; then \
+		CC=riscv64-linux-gnu-gcc CFORGE_TARGET=linux-riscv64 QEMU="qemu-riscv64 -L $${CFORGE_RISCV_SYSROOT:-/usr/riscv64-linux-gnu}" sh tests/ffi/prueba.sh ./$(TARGET) >/dev/null || { CC=riscv64-linux-gnu-gcc CFORGE_TARGET=linux-riscv64 QEMU="qemu-riscv64 -L $${CFORGE_RISCV_SYSROOT:-/usr/riscv64-linux-gnu}" sh tests/ffi/prueba.sh ./$(TARGET); exit 1; }; \
+		echo "  ✓ ffi: lo mismo en RISC-V 64 (qemu)"; \
+	fi; \
+	if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 && command -v qemu-aarch64 >/dev/null 2>&1 && [ "$$(uname -m)" != aarch64 ]; then \
+		CC=aarch64-linux-gnu-gcc CFORGE_TARGET=linux-arm64 QEMU="qemu-aarch64 -L /usr/aarch64-linux-gnu" sh tests/ffi/prueba.sh ./$(TARGET) >/dev/null || { CC=aarch64-linux-gnu-gcc CFORGE_TARGET=linux-arm64 QEMU="qemu-aarch64 -L /usr/aarch64-linux-gnu" sh tests/ffi/prueba.sh ./$(TARGET); exit 1; }; \
+		echo "  ✓ ffi: lo mismo en Linux ARM64 (qemu)"; \
+	fi
+
 ## WebAssembly (--target wasm): la suite del lenguaje en Node.js (menos
 ## extern C), extern "js" y llamadas desde JavaScript, el .wasm publicado de
 ## la forja de c-forge.org igual al que sale de su fuente, y #[Exportar] con
@@ -414,7 +430,7 @@ smoke-test: build
 
 ## Gate único exigido antes de publicar una versión.
 release-check: build nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check smoke-test
+	stdlib-load-check stdlib-check repl-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
 

@@ -76,7 +76,7 @@ funcion _ptn_param(n, i) {
 funcion _ptn_tipo_extern(t) {
     si (t == "entero" o t == "largo" o t == "numero" o t == "booleano" o t == "texto") { retornar t }
     si (texto_empieza_con(t, "objeto:")) { retornar "puntero" }
-    si (t == "lista_num" o t == "lista_texto") { retornar "texto" }
+    si (t == "lista_num" o t == "lista_texto" o texto_empieza_con(t, "mapa:") o texto_empieza_con(t, "opcional:")) { retornar "texto" }
     retornar "nulo"
 }
 
@@ -125,6 +125,43 @@ funcion _ptn_modulo(api) {
     l.agregar("    retornar r")
     l.agregar("}")
     l.agregar("")
+    l.agregar("funcion _" + lib + "_lm(m) {")
+    l.agregar("    sea r = []")
+    l.agregar("    para k en claves(m) { r.agregar(_" + lib + "_ax(k) + char_de(31) + _" + lib + "_ax(m[k])) }")
+    l.agregar("    retornar unir(r, char_de(30))")
+    l.agregar("}")
+    l.agregar("")
+    l.agregar("funcion _" + lib + "_ax(x) {")
+    l.agregar("    si (tipo(x) == \"texto\") { retornar x }")
+    l.agregar("    si (x == verdadero) { retornar \"1\" }")
+    l.agregar("    si (x == falso) { retornar \"0\" }")
+    l.agregar("    retornar numero_preciso(x)")
+    l.agregar("}")
+    l.agregar("")
+    l.agregar("funcion _" + lib + "_rm(t, kn, vn) {")
+    l.agregar("    sea r = {}")
+    l.agregar("    si (t == \"\") { retornar r }")
+    l.agregar("    para par en texto_dividir(t, char_de(30)) {")
+    l.agregar("        sea kv = texto_dividir(par, char_de(31))")
+    l.agregar("        sea k = kv[0]                       // las claves de un mapa son textos")
+    l.agregar("        sea v = kv[1]")
+    l.agregar("        si (vn) { v = a_numero(v) }")
+    l.agregar("        r[k] = v")
+    l.agregar("    }")
+    l.agregar("    retornar r")
+    l.agregar("}")
+    l.agregar("")
+    l.agregar("funcion _" + lib + "_ro(t, n) {")
+    l.agregar("    si (t == nulo) { retornar nulo }")
+    l.agregar("    si (n) { retornar a_numero(t) }")
+    l.agregar("    retornar t")
+    l.agregar("}")
+    l.agregar("")
+    l.agregar("funcion _" + lib + "_o(x) {")
+    l.agregar("    si (x == nulo) { retornar nulo }")
+    l.agregar("    retornar _" + lib + "_ax(x)")
+    l.agregar("}")
+    l.agregar("")
     l.agregar("funcion _" + lib + "_rlt(t) {")
     l.agregar("    si (t == \"\") { retornar [] }")
     l.agregar("    retornar texto_dividir(t, char_de(31))")
@@ -136,7 +173,7 @@ funcion _ptn_modulo(api) {
         para p en f["params"] {
             sea n = _ptn_param(p["nombre"], i)
             nombres.agregar(n)
-            si (p["tipo"] == "lista_num") { args.agregar("_" + lib + "_ln(" + n + ")") } sino si (p["tipo"] == "lista_texto") { args.agregar("_" + lib + "_lt(" + n + ")") } sino { args.agregar(n) }
+            si (p["tipo"] == "lista_num") { args.agregar("_" + lib + "_ln(" + n + ")") } sino si (p["tipo"] == "lista_texto") { args.agregar("_" + lib + "_lt(" + n + ")") } sino si (texto_empieza_con(p["tipo"], "mapa:")) { args.agregar("_" + lib + "_lm(" + n + ")") } sino si (texto_empieza_con(p["tipo"], "opcional:")) { args.agregar("_" + lib + "_o(" + n + ")") } sino { args.agregar(n) }
             i = i + 1
         }
         l.agregar("")
@@ -150,7 +187,11 @@ funcion _ptn_modulo(api) {
         } sino {
             l.agregar("    sea r = " + llamada)
             l.agregar("    _" + lib + "_err()")
-            si (f["ret"] == "lista_num") { l.agregar("    retornar _" + lib + "_rln(r)") } sino si (f["ret"] == "lista_texto") { l.agregar("    retornar _" + lib + "_rlt(r)") } sino { l.agregar("    retornar r") }
+            si (f["ret"] == "lista_num") { l.agregar("    retornar _" + lib + "_rln(r)") } sino si (f["ret"] == "lista_texto") { l.agregar("    retornar _" + lib + "_rlt(r)") } sino si (texto_empieza_con(f["ret"], "mapa:")) {
+                l.agregar("    retornar _" + lib + "_rm(r, " + si(subtexto(f["ret"], 5, 6) == "n", "verdadero", "falso") + ", " + si(subtexto(f["ret"], 6, 7) == "n", "verdadero", "falso") + ")")
+            } sino si (texto_empieza_con(f["ret"], "opcional:")) {
+                l.agregar("    retornar _" + lib + "_ro(r, " + si(subtexto(f["ret"], 9, 10) == "n", "verdadero", "falso") + ")")
+            } sino { l.agregar("    retornar r") }
         }
         l.agregar("}")
     }
@@ -181,6 +222,20 @@ sea _PTN_CPP_LARGOS = ["long", "long int", "long long", "long long int", "unsign
 
 funcion _ptn_cpp_limpiar(t) {
     sea x = texto_recortar(t)
+    // forma larga (según la versión de clang/libstdc++/libc++)
+    x = texto_reemplazar(x, "std::__1::", "std::")
+    x = texto_reemplazar(x, "std::__cxx11::", "std::")
+    x = texto_reemplazar(x, "std::basic_string<char, std::char_traits<char>, std::allocator<char> >", "std::string")
+    x = texto_reemplazar(x, "std::basic_string<char, std::char_traits<char>, std::allocator<char>>", "std::string")
+    x = texto_reemplazar(x, "basic_string<char, char_traits<char>, allocator<char> >", "std::string")
+    x = texto_reemplazar(x, "basic_string<char, char_traits<char>, allocator<char>>", "std::string")
+    x = texto_reemplazar(x, "std::__cxx11::basic_string<char>", "std::string")
+    x = texto_reemplazar(x, "std::basic_string<char>", "std::string")
+    x = texto_reemplazar(x, "std::__cxx11::string", "std::string")
+    x = texto_reemplazar(x, "std::__1::basic_string<char>", "std::string")
+    si (texto_empieza_con(x, "basic_string<char>")) { x = "std::string" + subtexto(x, 18, longitud(x)) }
+    x = texto_reemplazar(x, "<basic_string<char>", "<std::string")
+    x = texto_reemplazar(x, ", basic_string<char>", ", std::string")
     mientras (texto_empieza_con(x, "const ")) { x = texto_recortar(subtexto(x, 6, longitud(x))) }
     mientras (texto_termina_con(x, " const")) { x = texto_recortar(subtexto(x, 0, longitud(x) - 6)) }
     retornar x
@@ -208,6 +263,31 @@ funcion _ptn_cpp_tipo(t, clases, enums) {
         si (lista_contiene(_PTN_CPP_LARGOS, x)) { retornar {"tipo": "largo", "c": "long long", "forma": "valor", "cpp": x} }
         si (x == "double" o x == "float" o x == "long double") { retornar {"tipo": "numero", "c": "double", "forma": "valor", "cpp": x} }
         si (x == "std::string" o x == "std::basic_string<char>" o x == "string" o x == "std::string_view" o x == "std::__cxx11::string") { retornar {"tipo": "texto", "c": "const char*", "forma": "std", "cpp": x} }
+        // std::map / unordered_map<K, V> (K y V números o textos): un mapa
+        si ((texto_empieza_con(x, "std::map<") o texto_empieza_con(x, "std::unordered_map<")) y texto_termina_con(x, ">")) {
+            sea dentro = subtexto(x, texto_indice(x, "<") + 1, longitud(x) - 1)
+            sea partes = _ptn_cpp_args_plantilla(dentro)
+            si (longitud(partes) >= 2) {
+                sea k = _ptn_cpp_escalar(partes[0])
+                sea v = _ptn_cpp_escalar(partes[1])
+                si (k != nulo y v != nulo) { retornar {"tipo": "mapa:" + k[0] + v[0], "c": "const char*", "forma": "mapa", "cpp": x, "k": k[1], "v": v[1]} }
+            }
+            retornar nulo
+        }
+        // std::optional<T> (número o texto): el valor o nulo
+        si (texto_empieza_con(x, "std::optional<") y texto_termina_con(x, ">")) {
+            sea e = _ptn_cpp_escalar(subtexto(x, 14, longitud(x) - 1))
+            si (e == nulo) { retornar nulo }
+            retornar {"tipo": "opcional:" + e[0], "c": "const char*", "forma": "opcional", "cpp": x, "e": e[1]}
+        }
+        // std::unique_ptr<Clase>: el objeto (la propiedad pasa de un lado al otro)
+        si (texto_empieza_con(x, "std::unique_ptr<") y texto_termina_con(x, ">")) {
+            sea e = _ptn_cpp_limpiar(subtexto(x, 16, longitud(x) - 1))
+            para c en claves(clases) {
+                si (e == c o e == clases[c]["calificado"] o lista_contiene(clases[c]["alias"] ?? [], e)) { retornar {"tipo": "objeto:" + c, "c": "void*", "forma": "unico", "cpp": clases[c]["calificado"]} }
+            }
+            retornar nulo
+        }
         si (texto_empieza_con(x, "std::vector<") y texto_termina_con(x, ">")) {
             sea e = _ptn_cpp_limpiar(subtexto(x, 12, longitud(x) - 1))
             si (lista_contiene(_PTN_CPP_ENTEROS, e) o lista_contiene(_PTN_CPP_LARGOS, e) o e == "double" o e == "float") { retornar {"tipo": "lista_num", "c": "const char*", "forma": "vec", "cpp": e} }
@@ -216,13 +296,66 @@ funcion _ptn_cpp_tipo(t, clases, enums) {
         }
     }
     para c en claves(clases) {
-        si (x == c o x == clases[c]["calificado"]) { retornar {"tipo": "objeto:" + c, "c": "void*", "forma": forma, "cpp": clases[c]["calificado"]} }
+        si (x == c o x == clases[c]["calificado"] o lista_contiene(clases[c]["alias"] ?? [], x)) { retornar {"tipo": "objeto:" + c, "c": "void*", "forma": forma, "cpp": clases[c]["calificado"]} }
     }
     retornar nulo
 }
 
+// "K, V" de una plantilla, respetando los < > anidados.
+funcion _ptn_cpp_args_plantilla(t) {
+    sea r = []
+    sea nivel = 0
+    sea actual = ""
+    sea i = 0
+    mientras (i < longitud(t)) {
+        sea ch = subtexto(t, i, i + 1)
+        si (ch == "<") { nivel = nivel + 1 }
+        si (ch == ">") { nivel = nivel - 1 }
+        si (ch == "," y nivel == 0) {
+            r.agregar(_ptn_cpp_limpiar(actual))
+            actual = ""
+        } sino { actual = actual + ch }
+        i = i + 1
+    }
+    si (texto_recortar(actual) != "") { r.agregar(_ptn_cpp_limpiar(actual)) }
+    retornar r
+}
+
+// Escalar dentro de map / optional: ["n", tipo C++] (número), ["t", …]
+// (texto) o nulo.
+funcion _ptn_cpp_escalar(t) {
+    sea x = _ptn_cpp_limpiar(t)
+    si (lista_contiene(_PTN_CPP_ENTEROS, x) o lista_contiene(_PTN_CPP_LARGOS, x) o x == "double" o x == "float" o x == "bool") { retornar ["n", x] }
+    si (x == "std::string" o x == "string") { retornar ["t", "std::string"] }
+    retornar nulo
+}
+
 // Expresión C++ que convierte un argumento de la capa C al tipo pedido.
+funcion _ptn_toml_instancias() { retornar _ptn_toml_instancias_de("cpp") }
+
+// [cpp] / [rust] instancias = "Caja<double>; maximo<int>" en cforge.toml
+// (carpeta actual).
+funcion _ptn_toml_instancias_de(lenguaje) {
+    si (existe_archivo("cforge.toml") == falso) { retornar [] }
+    sea seccion = ""
+    para linea en texto_dividir(leer_archivo("cforge.toml"), "\n") {
+        sea l = texto_recortar(linea)
+        si (texto_empieza_con(l, "[")) { seccion = l }
+        si (seccion == "[" + lenguaje + "]" y texto_empieza_con(l, "instancias")) {
+            sea v = texto_recortar(subtexto(l, texto_indice(l, "=") + 1, longitud(l)))
+            v = texto_reemplazar(v, "\"", "")
+            sea r = []
+            para x en texto_dividir(v, ";") { si (texto_recortar(x) != "") { r.agregar(texto_recortar(x)) } }
+            retornar r
+        }
+    }
+    retornar []
+}
+
 funcion _ptn_cpp_arg(info, n) {
+    si (info["forma"] == "mapa") { retornar "cfx_mapa<" + info["cpp"] + ">(" + n + ")" }
+    si (info["forma"] == "opcional") { retornar "cfx_opt<" + info["e"] + ">(" + n + ")" }
+    si (info["forma"] == "unico") { retornar "std::unique_ptr<" + info["cpp"] + ">((" + info["cpp"] + "*)" + n + ")" }
     si (info["forma"] == "char") { retornar "(" + info["cpp"] + ")(" + n + " && *" + n + " ? " + n + "[0] : 0)" }
     si (info["forma"] == "std") { retornar "std::string(" + n + ")" }
     si (info["forma"] == "vec") {
@@ -240,6 +373,9 @@ funcion _ptn_cpp_arg(info, n) {
 // Devuelve [tipo C de retorno, código que convierte "r" o nulo].
 funcion _ptn_cpp_ret(info) {
     si (info["tipo"] == "nulo") { retornar nulo }
+    si (info["forma"] == "mapa") { retornar "return cfx_rmapa(r);" }
+    si (info["forma"] == "opcional") { retornar "return cfx_ropt(r);" }
+    si (info["forma"] == "unico") { retornar "return (void*)r.release();" }
     si (info["forma"] == "std") { retornar "return cfx_rtex(r);" }
     si (info["forma"] == "char") { retornar "return cfx_rtex(std::string(1, (char)r));" }
     si (info["forma"] == "vec") {
@@ -359,6 +495,15 @@ funcion puente_cpp(cabecera, lib, opciones) {
     sea enums = {}
     sea decls = []
     para o en nodos { _ptn_cpp_recorrer(o, "", clases, enums, decls) }
+    // Plantillas: las instancias pedidas (--instancias "Caja<double>;maximo<int>"
+    // o [cpp] instancias en cforge.toml)
+    sea dest_inst = puente_directorio() + "/cpp_" + lib
+    sistema_comando("mkdir -p " + _ptn_comillas(dest_inst))
+    sea ki = 0
+    para inst en op["instancias"] ?? _ptn_toml_instancias() {
+        _ptn_cpp_instancia(inst, hdr, incluir, std, clases, decls, dest_inst, ki)
+        ki = ki + 1
+    }
     sea vistos = {}
     sea funciones = []
     sea omitidas = []
@@ -371,6 +516,7 @@ funcion puente_cpp(cabecera, lib, opciones) {
         }
     }
     para c en claves(clases) {
+        si (c == " plantillas") { continuar }
         sea n = _ptn_unico(vistos, lib + "_" + c + "_liberar")
         sea sim = "__" + n
         capa.agregar("extern \"C\" void " + sim + "(void* p) { delete (" + clases[c]["calificado"] + "*)p; }")
@@ -381,7 +527,7 @@ funcion puente_cpp(cabecera, lib, opciones) {
     sistema_comando("mkdir -p " + _ptn_comillas(dest))
     sea cpp = _PTN_CPP_PROLOGO + "#include \"" + hdr + "\"\n\n" + texto_reemplazar(_PTN_CPP_AYUDA, "LIB", lib) + "\n" + unir(capa, "\n") + "\n"
     escribir_archivo(dest + "/capa.cpp", cpp)
-    sea so = dest + "/lib" + lib + "_cforge.so"
+    sea so = dest + "/lib" + lib + "_cforge" + _ptn_ext_dinamica()
     sea fuentes = ""
     para f en op["fuentes"] ?? [] { fuentes = fuentes + " " + _ptn_comillas(_ptn_absoluta(f)) }
     sea r = _ptn_ejecutar(compilador + " -std=" + std + " -O2 -shared -fPIC" + incluir + " " + _ptn_comillas(dest + "/capa.cpp") + fuentes + " -o " + _ptn_comillas(so) + " " + (op["enlazar"] ?? ""))
@@ -394,9 +540,9 @@ funcion puente_cpp(cabecera, lib, opciones) {
     retornar {"modulo": modulo, "ruta": ruta, "so": so, "funciones": longitud(funciones), "omitidas": omitidas}
 }
 
-sea _PTN_CPP_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\n#include <string>\n#include <vector>\n#include <sstream>\n#include <cstdlib>\n#include <exception>\n#include <utility>\n"
+sea _PTN_CPP_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\n#include <string>\n#include <vector>\n#include <map>\n#include <unordered_map>\n#include <optional>\n#include <memory>\n#include <type_traits>\n#include <sstream>\n#include <cstdlib>\n#include <exception>\n#include <utility>\n"
 
-sea _PTN_CPP_AYUDA = "static thread_local std::string cfx_err, cfx_ret;\nextern \"C\" const char* __LIB__error() { static thread_local std::string e; e = cfx_err; cfx_err.clear(); return e.c_str(); }\nstatic const char* cfx_rtex(const std::string& s) { cfx_ret = s; return cfx_ret.c_str(); }\ntemplate <class T> static std::vector<T> cfx_vnum(const char* s) { std::vector<T> v; if (!s || !*s) return v; const char* p = s; while (*p) { char* f; double x = std::strtod(p, &f); v.push_back((T)x); p = *f == ',' ? f + 1 : f; if (f == p && *p) break; } return v; }\nstatic std::vector<std::string> cfx_vtex(const char* s) { std::vector<std::string> v; if (!s || !*s) return v; std::string t(s); size_t i = 0; for (;;) { size_t j = t.find('\\x1f', i); v.push_back(t.substr(i, j == std::string::npos ? std::string::npos : j - i)); if (j == std::string::npos) break; i = j + 1; } return v; }\ntemplate <class V> static const char* cfx_rvnum(const V& v) { std::ostringstream o; o.precision(17); for (size_t i = 0; i < v.size(); i++) { if (i) o << ','; o << (double)v[i]; } cfx_ret = o.str(); return cfx_ret.c_str(); }\nstatic const char* cfx_rvtex(const std::vector<std::string>& v) { std::string r; for (size_t i = 0; i < v.size(); i++) { if (i) r += '\\x1f'; r += v[i]; } cfx_ret = r; return cfx_ret.c_str(); }\n#define CFX_TRY try {\n#define CFX_CATCH } catch (const std::exception& e) { cfx_err = e.what(); } catch (...) { cfx_err = \"excepción de C++\"; }\n"
+sea _PTN_CPP_AYUDA = "static thread_local std::string cfx_err, cfx_ret;\nextern \"C\" const char* __LIB__error() { static thread_local std::string e; e = cfx_err; cfx_err.clear(); return e.c_str(); }\nstatic const char* cfx_rtex(const std::string& s) { cfx_ret = s; return cfx_ret.c_str(); }\ntemplate <class T> static std::vector<T> cfx_vnum(const char* s) { std::vector<T> v; if (!s || !*s) return v; const char* p = s; while (*p) { char* f; double x = std::strtod(p, &f); v.push_back((T)x); p = *f == ',' ? f + 1 : f; if (f == p && *p) break; } return v; }\nstatic std::vector<std::string> cfx_vtex(const char* s) { std::vector<std::string> v; if (!s || !*s) return v; std::string t(s); size_t i = 0; for (;;) { size_t j = t.find('\\x1f', i); v.push_back(t.substr(i, j == std::string::npos ? std::string::npos : j - i)); if (j == std::string::npos) break; i = j + 1; } return v; }\ntemplate <class V> static const char* cfx_rvnum(const V& v) { std::ostringstream o; o.precision(17); for (size_t i = 0; i < v.size(); i++) { if (i) o << ','; o << (double)v[i]; } cfx_ret = o.str(); return cfx_ret.c_str(); }\nstatic const char* cfx_rvtex(const std::vector<std::string>& v) { std::string r; for (size_t i = 0; i < v.size(); i++) { if (i) r += '\\x1f'; r += v[i]; } cfx_ret = r; return cfx_ret.c_str(); }\ntemplate <class T> static T cfx_de_texto(const std::string& s) { if constexpr (std::is_same<T, std::string>::value) return s; else return (T)std::strtod(s.c_str(), nullptr); }\ntemplate <class T> static std::string cfx_a_texto(const T& v) { if constexpr (std::is_same<T, std::string>::value) return v; else { std::ostringstream o; o.precision(17); o << (double)v; return o.str(); } }\ntemplate <class M> static M cfx_mapa(const char* s) { M m; if (!s || !*s) return m; std::string t(s); size_t i = 0; for (;;) { size_t j = t.find('\\x1e', i); std::string par = t.substr(i, j == std::string::npos ? std::string::npos : j - i); size_t k = par.find('\\x1f'); if (k != std::string::npos) m[cfx_de_texto<typename M::key_type>(par.substr(0, k))] = cfx_de_texto<typename M::mapped_type>(par.substr(k + 1)); if (j == std::string::npos) break; i = j + 1; } return m; }\ntemplate <class M> static const char* cfx_rmapa(const M& m) { std::string r; bool primero = true; for (const auto& kv : m) { if (!primero) r += '\\x1e'; primero = false; r += cfx_a_texto(kv.first) + '\\x1f' + cfx_a_texto(kv.second); } cfx_ret = r; return cfx_ret.c_str(); }\ntemplate <class T> static std::optional<T> cfx_opt(const char* s) { if (!s) return std::nullopt; return cfx_de_texto<T>(std::string(s)); }\ntemplate <class T> static const char* cfx_ropt(const std::optional<T>& v) { if (!v) return nullptr; cfx_ret = cfx_a_texto(*v); return cfx_ret.c_str(); }\n#define CFX_TRY try {\n#define CFX_CATCH } catch (const std::exception& e) { cfx_err = e.what(); } catch (...) { cfx_err = \"excepción de C++\"; }\n"
 
 funcion _ptn_cpp_recorrer(o, ns, clases, enums, decls) {
     si (o["isImplicit"] ?? falso) { retornar nulo }
@@ -423,8 +569,71 @@ funcion _ptn_cpp_recorrer(o, ns, clases, enums, decls) {
         clases[nombre]["abstracta"] = abstracta
     } sino si (k == "FunctionDecl" y nombre != "" y (o["storageClass"] ?? "") != "static") {
         decls.agregar({"nodo": o, "clase": nulo, "calificado": si(ns == "", nombre, ns + "::" + nombre)})
+    } sino si ((k == "ClassTemplateDecl" o k == "FunctionTemplateDecl") y nombre != "") {
+        // plantillas: se generan solo las instancias pedidas (--instancias)
+        si (tiene_clave(clases, " plantillas") == falso) { clases[" plantillas"] = {"calificado": "", "lista": {}} }
+        clases[" plantillas"]["lista"][nombre] = {"ns": ns, "clase": k == "ClassTemplateDecl"}
     }
     retornar nulo
+}
+
+// Nombre de C-Forge de una instancia: Caja<std::string> → Caja_string.
+funcion _ptn_cpp_nombre_instancia(t) {
+    sea x = texto_reemplazar(texto_reemplazar(t, "std::", ""), "::", "_")
+    sea r = ""
+    sea i = 0
+    mientras (i < longitud(x)) {
+        sea ch = subtexto(x, i, i + 1)
+        si (_bg_es_letra_cfv(ch) o (ch >= "0" y ch <= "9")) { r = r + ch } sino si (texto_termina_con(r, "_") == falso y r != "") { r = r + "_" }
+        i = i + 1
+    }
+    mientras (texto_termina_con(r, "_")) { r = subtexto(r, 0, longitud(r) - 1) }
+    retornar r
+}
+
+funcion _bg_es_letra_cfv(c) { retornar (c >= "a" y c <= "z") o (c >= "A" y c <= "Z") o c == "_" }
+
+// Instancia de una plantilla de clase o de función (instanciación explícita
+// en un archivo aparte; clang da los métodos con los tipos concretos).
+funcion _ptn_cpp_instancia(inst, hdr, incluir, std, clases, decls, dest, k) {
+    sea base = texto_recortar(subtexto(inst, 0, texto_indice(inst, "<")))
+    sea corto = subtexto(base, _ptn_ultimo(base, ":") + 1, longitud(base))
+    sea pl = (clases[" plantillas"] ?? {"lista": {}})["lista"]
+    si (tiene_clave(pl, corto) == falso) { lanzar "puente: " + corto + " no es una plantilla de " + hdr }
+    sea info = pl[corto]
+    sea calificado = si(texto_contiene(base, "::") o info["ns"] == "", texto_recortar(inst), info["ns"] + "::" + texto_recortar(inst))
+    sea archivo = dest + "/instancia_" + k + ".hpp"
+    sea fuente = "#include \"" + hdr + "\"\n"
+    si (info["clase"]) { fuente = fuente + "template class " + calificado + ";\n" } sino { fuente = fuente + "namespace cfx_instancias { inline auto cfx_f" + k + " = &" + calificado + "; }\n" }
+    escribir_archivo(archivo, fuente)
+    sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(corto) + " " + _ptn_comillas(archivo))
+    si (r["codigo"] != 0) { lanzar "puente: clang++ no pudo instanciar " + inst + ":\n" + r["salida"] }
+    sea nombre = _ptn_cpp_nombre_instancia(texto_recortar(inst))
+    para o en _ptn_json_varios(r["salida"]) {
+        si (info["clase"] y o["kind"] == "ClassTemplateSpecializationDecl" y texto_termina_con((o["loc"] ?? {})["file"] ?? "", "instancia_" + k + ".hpp")) {
+            clases[nombre] = {"calificado": calificado, "alias": [texto_recortar(inst), corto + subtexto(calificado, texto_indice(calificado, "<"), longitud(calificado))]}
+            sea publico = (o["tagUsed"] ?? "class") != "class"
+            sea abstracta = falso
+            para h en o["inner"] ?? [] {
+                si (h["kind"] == "AccessSpecDecl") { publico = h["access"] == "public" }
+                si (publico y (h["isImplicit"] ?? falso) == falso y (h["kind"] == "CXXMethodDecl" o h["kind"] == "CXXConstructorDecl")) {
+                    si (h["pure"] ?? falso) { abstracta = verdadero }
+                    decls.agregar({"nodo": h, "clase": nombre, "calificado": calificado})
+                }
+            }
+            clases[nombre]["abstracta"] = abstracta
+            retornar nulo
+        }
+        si (info["clase"] == falso y o["kind"] == "FunctionTemplateDecl") {
+            sea fs = []
+            para h en o["inner"] ?? [] { si (h["kind"] == "FunctionDecl") { fs.agregar(h) } }
+            si (longitud(fs) >= 2) {
+                decls.agregar({"nodo": fs[longitud(fs) - 1], "clase": nulo, "calificado": calificado, "base": nombre})
+                retornar nulo
+            }
+        }
+    }
+    lanzar "puente: clang++ no generó la instancia " + inst
 }
 
 // Devuelve {"api", "c"} o el texto de por qué se omitió.
@@ -467,7 +676,7 @@ funcion _ptn_cpp_funcion(d, lib, clases, enums, vistos) {
         ret = _ptn_cpp_tipo(tipo_ret, clases, enums)
         si (ret == nulo) { retornar firma + " (tipo de retorno no soportado: " + tipo_ret + ")" }
     }
-    sea base = si(d["clase"] == nulo, nombre, d["clase"] + "_" + si(es_ctor, "nuevo", nombre))
+    sea base = d["base"] ?? si(d["clase"] == nulo, nombre, d["clase"] + "_" + si(es_ctor, "nuevo", nombre))
     sea cf = _ptn_unico(vistos, lib + "_" + base)
     sea sim = "__" + cf
     sea llamada = ""
@@ -511,7 +720,7 @@ funcion _ptn_rs_tipo(t, ctx, yo) {
         sea dentro = b["type"]
         si (tiene_clave(dentro, "primitive") y dentro["primitive"] == "str") { retornar {"tipo": "texto", "c": "*const c_char", "forma": "str"} }
         si (tiene_clave(dentro, "slice")) {
-            sea e = _ptn_rs_elem(dentro["slice"])
+            sea e = _ptn_rs_elem(dentro["slice"], ctx)
             si (e == nulo) { retornar nulo }
             retornar {"tipo": e[0], "c": "*const c_char", "forma": "slice", "rs": e[1]}
         }
@@ -525,6 +734,9 @@ funcion _ptn_rs_tipo(t, ctx, yo) {
     }
     si (tiene_clave(t, "generic")) {
         si (t["generic"] == "Self" y yo != nulo) { retornar {"tipo": "objeto:" + yo["nombre"], "c": "*mut c_void", "forma": "obj", "rs": yo["ruta"], "clone": yo["clone"]} }
+        // instancia de una genérica: el tipo concreto
+        sea sub = ctx["subst"] ?? {}
+        si (tiene_clave(sub, t["generic"])) { retornar _ptn_rs_tipo(sub[t["generic"]], ctx, yo) }
         retornar nulo
     }
     si (tiene_clave(t, "resolved_path")) {
@@ -539,6 +751,17 @@ funcion _ptn_rs_tipo(t, ctx, yo) {
             }
         }
         sea id = "" + (rp["id"] ?? "")
+        // Pila<T> dentro de una instancia (o Pila<i64> escrito así): la instancia
+        si (longitud(args) > 0 y tiene_clave(ctx["genericos"] ?? {}, id)) {
+            sea partes = []
+            para a en args { partes.agregar(_ptn_rs_texto_tipo(a, ctx)) }
+            sea clave = "inst:" + id + "<" + unir(partes, ", ") + ">"
+            si (tiene_clave(ctx["tipos"], clave)) {
+                sea x = ctx["tipos"][clave]
+                retornar {"tipo": "objeto:" + x["nombre"], "c": "*mut c_void", "forma": "obj", "rs": x["ruta"], "clone": x["clone"]}
+            }
+            retornar nulo
+        }
         si (tiene_clave(ctx["tipos"], id) y longitud(args) == 0) {
             sea x = ctx["tipos"][id]
             retornar {"tipo": "objeto:" + x["nombre"], "c": "*mut c_void", "forma": "obj", "rs": x["ruta"], "clone": x["clone"]}
@@ -546,15 +769,24 @@ funcion _ptn_rs_tipo(t, ctx, yo) {
         sea alias = ctx["idx"][id] ?? nulo
         si (alias != nulo y tiene_clave(alias["inner"], "type_alias") y _ptn_rs_generico(alias["inner"]["type_alias"]["generics"]) == falso) { retornar _ptn_rs_tipo(alias["inner"]["type_alias"]["type"], ctx, yo) }
         si (ult == "String") { retornar {"tipo": "texto", "c": "*const c_char", "forma": "string"} }
+        // HashMap<K, V> (números o textos): un mapa de C-Forge
+        si ((ult == "HashMap" o ult == "BTreeMap") y longitud(args) >= 2) {
+            sea k = _ptn_rs_escalar(args[0], ctx)
+            sea v = _ptn_rs_escalar(args[1], ctx)
+            si (k == nulo o v == nulo) { retornar nulo }
+            retornar {"tipo": "mapa:" + k[0] + v[0], "c": "*const c_char", "forma": "hmap", "rs": "std::collections::" + ult + "<" + k[1] + ", " + v[1] + ">", "k": k[1], "v": v[1]}
+        }
         si (ult == "Ordering") { retornar {"tipo": "entero", "c": "i32", "forma": "orden"} }
         si (ult == "Vec" y longitud(args) == 1) {
-            sea e = _ptn_rs_elem(args[0])
+            sea e = _ptn_rs_elem(args[0], ctx)
             si (e == nulo) { retornar nulo }
             retornar {"tipo": e[0], "c": "*const c_char", "forma": "vec", "rs": e[1]}
         }
         si ((ult == "Result" o ult == "Option") y longitud(args) >= 1) {
             sea i = _ptn_rs_tipo(args[0], ctx, yo)
             si (i == nulo) { retornar nulo }
+            // Option<número>: el número o nulo (por texto en la capa)
+            si (ult == "Option" y i["forma"] == "prim") { retornar {"tipo": "opcional:n", "c": "*const c_char", "forma": "opcionnum", "rs": i["rs"]} }
             si (ult == "Option" y texto_empieza_con(i["tipo"], "objeto:") == falso y i["tipo"] != "texto") { retornar nulo }
             retornar {"tipo": i["tipo"], "c": i["c"], "forma": si(ult == "Result", "result", "option"), "interno": i, "rs": i["rs"] ?? ""}
         }
@@ -564,6 +796,51 @@ funcion _ptn_rs_tipo(t, ctx, yo) {
     retornar nulo
 }
 
+// Escalar de un mapa: ["n" | "t", tipo Rust] o nulo.
+funcion _ptn_rs_escalar(t, ctx) {
+    sea i = _ptn_rs_tipo(t, ctx, nulo)
+    si (i == nulo) { retornar nulo }
+    si (i["forma"] == "prim" y i["tipo"] != "booleano") { retornar ["n", i["rs"]] }
+    si (i["forma"] == "string") { retornar ["t", "String"] }
+    retornar nulo
+}
+
+// Tipo de rustdoc → texto Rust (para nombrar instancias): i64, String, Vec<f64>…
+funcion _ptn_rs_texto_tipo(t, ctx) {
+    si (tiene_clave(t, "generic")) {
+        sea sub = ctx["subst"] ?? {}
+        si (tiene_clave(sub, t["generic"])) { retornar _ptn_rs_texto_tipo(sub[t["generic"]], ctx) }
+        retornar t["generic"]
+    }
+    si (tiene_clave(t, "primitive")) { retornar t["primitive"] }
+    si (tiene_clave(t, "resolved_path")) {
+        sea rp = t["resolved_path"]
+        sea n = rp["path"] ?? rp["name"] ?? ""
+        si (texto_contiene(n, "::")) { n = subtexto(n, _ptn_ultimo_de(n, "::") + 2, longitud(n)) }
+        si (rp["args"] != nulo y tiene_clave(rp["args"], "angle_bracketed") y longitud(rp["args"]["angle_bracketed"]["args"]) > 0) {
+            sea ps = []
+            para a en rp["args"]["angle_bracketed"]["args"] { si (tiene_clave(a, "type")) { ps.agregar(_ptn_rs_texto_tipo(a["type"], ctx)) } }
+            retornar n + "<" + unir(ps, ", ") + ">"
+        }
+        retornar n
+    }
+    retornar "?"
+}
+
+// Texto Rust (i64, String, Vec<f64>) → tipo de rustdoc.
+funcion _ptn_rs_tipo_de_texto(t) {
+    sea x = texto_recortar(t)
+    si (lista_contiene(_PTN_RS_ENTEROS, x) o lista_contiene(_PTN_RS_LARGOS, x) o x == "f32" o x == "f64" o x == "bool" o x == "char") { retornar {"primitive": x} }
+    si (texto_contiene(x, "<") y texto_termina_con(x, ">")) {
+        sea n = subtexto(x, 0, texto_indice(x, "<"))
+        sea dentro = subtexto(x, texto_indice(x, "<") + 1, longitud(x) - 1)
+        sea args = []
+        para a en _ptn_cpp_args_plantilla(dentro) { args.agregar({"type": _ptn_rs_tipo_de_texto(a)}) }
+        retornar {"resolved_path": {"path": n, "args": {"angle_bracketed": {"args": args}}}}
+    }
+    retornar {"resolved_path": {"path": x, "args": nulo}}
+}
+
 funcion _ptn_ultimo_de(t, sub) {
     sea i = longitud(t) - longitud(sub)
     mientras (i >= 0 y subtexto(t, i, i + longitud(sub)) != sub) { i = i - 1 }
@@ -571,7 +848,12 @@ funcion _ptn_ultimo_de(t, sub) {
 }
 
 // Elemento de lista: ["lista_num" | "lista_texto", tipo Rust del elemento].
-funcion _ptn_rs_elem(t) {
+funcion _ptn_rs_elem(t, ctx) {
+    si (tiene_clave(t, "generic")) {
+        sea sub = ctx["subst"] ?? {}
+        si (tiene_clave(sub, t["generic"])) { retornar _ptn_rs_elem(sub[t["generic"]], ctx) }
+        retornar nulo
+    }
     si (tiene_clave(t, "primitive")) {
         sea p = t["primitive"]
         si (lista_contiene(_PTN_RS_ENTEROS, p) o lista_contiene(_PTN_RS_LARGOS, p) o p == "f32" o p == "f64") { retornar ["lista_num", p] }
@@ -585,6 +867,8 @@ funcion _ptn_rs_elem(t) {
 // Expresión Rust que convierte el argumento "n" (tipo de la capa) al tipo pedido.
 funcion _ptn_rs_arg(info, n) {
     sea f = info["forma"]
+    si (f == "hmap") { retornar "cfx_hmapa::<" + info["k"] + ", " + info["v"] + ">(" + n + ").into_iter().collect::<" + info["rs"] + ">()" }
+    si (f == "opcionnum") { retornar "(if " + n + ".is_null() { None } else { cfx_str(" + n + ").parse::<f64>().ok().map(|x| x as " + info["rs"] + ") })" }
     si (f == "prim") { retornar n + " as " + info["rs"] }
     si (f == "refprim") { retornar "&(" + n + " as " + info["rs"] + ")" }
     si (f == "str") { retornar "cfx_str(" + n + ")" }
@@ -608,6 +892,8 @@ funcion _ptn_rs_arg(info, n) {
 // Conversión del resultado "r" al tipo de la capa.
 funcion _ptn_rs_ret(info) {
     sea f = info["forma"]
+    si (f == "hmap") { retornar "cfx_rhmapa(r.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())" }
+    si (f == "opcionnum") { retornar "match r { Some(v) => cfx_rtex(&v.to_string()), None => std::ptr::null() }" }
     si (f == "unidad") { retornar "()" }
     si (f == "prim") { retornar "r as " + info["c"] }
     si (f == "orden") { retornar "r as i32" }
@@ -673,6 +959,7 @@ funcion puente_rust(spec, opciones) {
     sea doc = json_parsear(leer_archivo(dest + "/target/doc/" + ident + ".json"))
     sea ctx = {"doc": doc, "idx": doc["index"], "tipos": {}, "items": []}
     _ptn_rs_modulo(ctx, "" + doc["root"], ident, "", {})
+    _ptn_rs_instancias(ctx, op["instancias"] ?? _ptn_toml_instancias_de("rust"))
     // 2. Capa con interfaz C: una línea por función, para poder quitar las
     // que no compilen y volver a intentar.
     sea vistos = {}
@@ -681,6 +968,7 @@ funcion puente_rust(spec, opciones) {
     sea capa = []
     para it en ctx["items"] {
         sea f = _ptn_rs_funcion(ctx, it, lib, vistos)
+        si (f == nulo) { continuar }
         si (tipo(f) == "texto") { omitidas.agregar(f) } sino {
             funciones.agregar(f["api"])
             capa.agregar(f["rs"])
@@ -689,12 +977,12 @@ funcion puente_rust(spec, opciones) {
     sea so = ""
     sea intento = 0
     mientras (verdadero) {
-        escribir_archivo(dest + "/src/lib.rs", texto_reemplazar(_PTN_RS_PROLOGO, "LIB", lib) + unir(capa, "\n") + "\n")
+        escribir_archivo(dest + "/src/lib.rs", texto_reemplazar(_PTN_RS_PROLOGO, "LIB", lib) + "#[allow(unused_imports)] use " + ident + "::*;\n" + unir(capa, "\n") + "\n")
         sea b = _ptn_ejecutar("cd " + _ptn_comillas(dest) + " && cargo build -q --release --message-format short")
         si (b["codigo"] == 0) { romper }
         intento = intento + 1
         // Quita las funciones con errores ("src/lib.rs:LÍNEA:COL: error…").
-        sea prologo = longitud(texto_dividir(texto_reemplazar(_PTN_RS_PROLOGO, "LIB", lib), "\n")) - 1
+        sea prologo = longitud(texto_dividir(texto_reemplazar(_PTN_RS_PROLOGO, "LIB", lib), "\n"))
         sea malas = {}
         para linea en texto_dividir(b["salida"], "\n") {
             sea k = texto_indice(linea, "src/lib.rs:")
@@ -716,8 +1004,10 @@ funcion puente_rust(spec, opciones) {
         capa = c2
         funciones = f2
     }
-    so = dest + "/lib" + lib + "_cforge.so"
-    sistema_comando("cp " + _ptn_comillas(dest + "/target/release/lib" + lib + "_cforge.so") + " " + _ptn_comillas(so))
+    // cargo deja .so (Linux) o .dylib (macOS)
+    sea ext = _ptn_ext_dinamica()
+    so = dest + "/lib" + lib + "_cforge" + ext
+    sistema_comando("cp " + _ptn_comillas(dest + "/target/release/lib" + lib + "_cforge" + ext) + " " + _ptn_comillas(so))
     sea api = {"lib": lib, "so": so, "origen": "rust:" + spec, "lenguaje": "Rust", "funciones": funciones, "omitidas": omitidas}
     sea modulo = _ptn_modulo(api)
     sea ruta = puente_directorio() + "/rust_" + lib + ".cfv"
@@ -760,6 +1050,11 @@ funcion _ptn_rs_modulo(ctx, id, ruta, prefijo, vistos) {
             si (it != nulo y it["visibility"] == "public") {
                 sea k = claves(it["inner"])[0]
                 sea r2 = ruta + "::" + nombre
+                si (pasada == 1 y (k == "struct" o k == "enum") y _ptn_rs_generico(it["inner"][k]["generics"])) {
+                    // genérico: solo las instancias pedidas (--instancias "Pila<i64>")
+                    si (tiene_clave(ctx, "genericos") == falso) { ctx["genericos"] = {} }
+                    ctx["genericos"]["" + it["id"]] = {"it": it, "ruta": r2, "nombre": prefijo + nombre, "clase": k, "corto": nombre}
+                }
                 si (pasada == 1 y (k == "struct" o k == "enum") y _ptn_rs_generico(it["inner"][k]["generics"]) == falso) {
                     sea traits = []
                     para im en it["inner"][k]["impls"] {
@@ -777,6 +1072,95 @@ funcion _ptn_rs_modulo(ctx, id, ruta, prefijo, vistos) {
         }
     }
     retornar nulo
+}
+
+// Instancia de un tipo genérico: métodos de sus impl (propios y de traits
+// del crate) con los tipos concretos.
+funcion _ptn_rs_tipo_items_instancia(ctx, x) {
+    sea it = x["item"]
+    para im en it["inner"][x["clase"]]["impls"] {
+        sea imp = ctx["idx"]["" + im]["inner"]["impl"]
+        sea propio = imp["trait"] == nulo
+        sea del_crate = falso
+        si (imp["trait"] != nulo y (imp["is_synthetic"] ?? falso) == falso y (imp["blanket_impl"] ?? nulo) == nulo) {
+            sea tr = ctx["idx"]["" + (imp["trait"]["id"] ?? "")] ?? nulo
+            del_crate = tr != nulo y (tr["crate_id"] ?? 1) == 0
+        }
+        si (propio o del_crate) {
+            para fi en imp["items"] {
+                sea f = ctx["idx"]["" + fi] ?? nulo
+                si (f != nulo y (f["visibility"] == "public" o del_crate) y tiene_clave(f["inner"], "function")) {
+                    ctx["items"].agregar({"item": f, "ruta": x["ruta_expr"] + "::" + f["name"], "nombre": x["nombre"] + "_" + f["name"], "yo": x, "subst": x["subst"]})
+                }
+            }
+        }
+    }
+    si (x["display"]) { ctx["items"].agregar({"especial": "display", "nombre": x["nombre"] + "_texto", "yo": x}) }
+    si (x["debug"]) { ctx["items"].agregar({"especial": "debug", "nombre": x["nombre"] + "_depurar", "yo": x}) }
+    ctx["items"].agregar({"especial": "liberar", "nombre": x["nombre"] + "_liberar", "yo": x})
+    retornar nulo
+}
+
+// Instancias pedidas: "Pila<i64>" (tipo genérico) o "maximo<f64>" (función).
+funcion _ptn_rs_instancias(ctx, instancias) {
+    para inst en instancias {
+        sea nombre = texto_recortar(subtexto(inst, 0, texto_indice(inst, "<")))
+        sea args = _ptn_cpp_args_plantilla(subtexto(inst, texto_indice(inst, "<") + 1, texto_ultimo_indice_cfv(inst, ">")))
+        sea tipos = []
+        sea textos = []
+        para a en args {
+            sea t = _ptn_rs_tipo_de_texto(a)
+            tipos.agregar(t)
+            textos.agregar(_ptn_rs_texto_tipo(t, ctx))
+        }
+        sea sufijo = _ptn_cpp_nombre_instancia(unir(textos, "_"))
+        sea hecho = falso
+        para id en claves(ctx["genericos"] ?? {}) {
+            sea g = ctx["genericos"][id]
+            si (g["corto"] == nombre y hecho == falso) {
+                sea params = []
+                para p en g["it"]["inner"][g["clase"]]["generics"]["params"] { si (tiene_clave(p["kind"] ?? {}, "lifetime") == falso) { params.agregar(p["name"]) } }
+                si (longitud(params) != longitud(tipos)) { lanzar "puente: " + inst + " necesita " + longitud(params) + " tipos" }
+                sea sub = {}
+                para i en lista_rango(0, longitud(params)) { sub[params[i]] = tipos[i] }
+                sea traits = []
+                para im en g["it"]["inner"][g["clase"]]["impls"] {
+                    sea xx = ctx["idx"]["" + im]["inner"]["impl"]
+                    si (xx["trait"] != nulo y (xx["blanket_impl"] ?? nulo) == nulo) { traits.agregar(xx["trait"]["path"] ?? xx["trait"]["name"] ?? "") }
+                }
+                sea rec = {"nombre": g["nombre"] + "_" + sufijo, "ruta": g["ruta"] + "<" + unir(textos, ", ") + ">", "ruta_expr": g["ruta"] + "::<" + unir(textos, ", ") + ">", "clone": lista_contiene(traits, "Clone"), "display": lista_contiene(traits, "Display"), "debug": lista_contiene(traits, "Debug"), "item": g["it"], "clase": g["clase"], "subst": sub, "hecho": verdadero}
+                ctx["tipos"]["inst:" + id + "<" + unir(textos, ", ") + ">"] = rec
+                ctx["por_instanciar"] = (ctx["por_instanciar"] ?? []) + [rec]
+                hecho = verdadero
+            }
+        }
+        si (hecho == falso) {
+            // función genérica
+            sea nuevos = []
+            para e en ctx["items"] {
+                si (hecho == falso y e["yo"] == nulo y tiene_clave(e, "item") y e["item"]["name"] == nombre y _ptn_rs_generico(e["item"]["inner"]["function"]["generics"])) {
+                    sea params = []
+                    para p en e["item"]["inner"]["function"]["generics"]["params"] { si (tiene_clave(p["kind"] ?? {}, "lifetime") == falso) { params.agregar(p["name"]) } }
+                    si (longitud(params) != longitud(tipos)) { lanzar "puente: " + inst + " necesita " + longitud(params) + " tipos" }
+                    sea sub = {}
+                    para i en lista_rango(0, longitud(params)) { sub[params[i]] = tipos[i] }
+                    nuevos.agregar({"item": e["item"], "ruta": e["ruta"], "nombre": e["nombre"] + "_" + sufijo, "yo": nulo, "subst": sub, "turbofish": unir(textos, ", ")})
+                    e["instanciada"] = verdadero
+                    hecho = verdadero
+                }
+            }
+            para n2 en nuevos { ctx["items"].agregar(n2) }
+        }
+        si (hecho == falso) { lanzar "puente: " + nombre + " no es un tipo ni una función genérica del crate" }
+    }
+    para rec en ctx["por_instanciar"] ?? [] { _ptn_rs_tipo_items_instancia(ctx, rec) }
+    retornar nulo
+}
+
+funcion texto_ultimo_indice_cfv(t, c) {
+    sea i = longitud(t) - 1
+    mientras (i >= 0 y subtexto(t, i, i + 1) != c) { i = i - 1 }
+    retornar i
 }
 
 // Métodos públicos de los impl propios, campos públicos y Display / Debug.
@@ -810,6 +1194,7 @@ funcion _ptn_rs_tipo_items(ctx, x) {
 // Una función de la capa (una línea) o el texto de por qué se omite.
 funcion _ptn_rs_funcion(ctx, e, lib, vistos) {
     sea yo = e["yo"]
+    ctx["subst"] = e["subst"] ?? {}
     sea cf = _ptn_unico(vistos, lib + "_" + e["nombre"])
     sea sim = "__" + cf
     sea obj = nulo
@@ -837,7 +1222,10 @@ funcion _ptn_rs_funcion(ctx, e, lib, vistos) {
     sea it = e["item"]
     sea fn_ = it["inner"]["function"]
     sea firma = e["ruta"]
-    si (_ptn_rs_generico(fn_["generics"])) { retornar firma + " (genérica)" }
+    si (_ptn_rs_generico(fn_["generics"]) y tiene_clave(e, "turbofish") == falso) {
+        si (e["instanciada"] ?? falso) { retornar nulo }
+        retornar firma + " (genérica: pide sus instancias con --instancias)"
+    }
     sea h = fn_["header"] ?? {}
     si (h["is_async"] ?? falso) { retornar firma + " (async)" }
     si (h["is_unsafe"] ?? falso) { retornar firma + " (unsafe)" }
@@ -876,6 +1264,7 @@ funcion _ptn_rs_funcion(ctx, e, lib, vistos) {
     sea interno = ret
     sea cuerpo = ""
     sea llamada = e["ruta"] + "(" + unir(args, ", ") + ")"
+    si (tiene_clave(e, "turbofish")) { llamada = e["ruta"] + "::<" + e["turbofish"] + ">(" + unir(args, ", ") + ")" }
     si (ret["forma"] == "result") {
         interno = ret["interno"]
         cuerpo = "let r = match " + llamada + " { Ok(v) => v, Err(e) => return Err(cfx_msg!(e)) }; "
@@ -891,7 +1280,7 @@ funcion _ptn_rs_funcion(ctx, e, lib, vistos) {
     retornar {"api": {"nombre": cf, "simbolo": sim, "params": params, "ret": interno["tipo"], "firma": firma}, "rs": rs}
 }
 
-sea _PTN_RS_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\n#![allow(unused, clippy::all)]\nuse std::ffi::{c_char, c_void, CStr, CString};\nuse std::cell::RefCell;\nthread_local! { static CFX_ERR: RefCell<String> = RefCell::new(String::new()); static CFX_RET: RefCell<CString> = RefCell::new(CString::default()); static CFX_E: RefCell<CString> = RefCell::new(CString::default()); }\n#[no_mangle] pub extern \"C\" fn __LIB__error() -> *const c_char { let e = CFX_ERR.with(|x| std::mem::take(&mut *x.borrow_mut())); CFX_E.with(|x| { *x.borrow_mut() = CString::new(e.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_str<'a>(p: *const c_char) -> &'a str { if p.is_null() { \"\" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(\"\") } }\nfn cfx_rtex(s: &str) -> *const c_char { CFX_RET.with(|x| { *x.borrow_mut() = CString::new(s.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_vnum<T: std::str::FromStr + Default>(p: *const c_char) -> Vec<T> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split(',').map(|x| x.parse::<f64>().ok().and_then(|f| { let t = if f.fract() == 0.0 { format!(\"{}\", f as i128) } else { format!(\"{}\", f) }; t.parse::<T>().ok() }).unwrap_or_default()).collect() }\nfn cfx_vtex(p: *const c_char) -> Vec<String> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split('\\u{1f}').map(|x| x.to_string()).collect() }\nfn cfx_rvnum(v: Vec<f64>) -> *const c_char { cfx_rtex(&v.iter().map(|x| format!(\"{:?}\", x)).collect::<Vec<_>>().join(\",\")) }\nfn cfx_rvtex(v: Vec<String>) -> *const c_char { cfx_rtex(&v.join(\"\\u{1f}\")) }\nfn cfx_run<R, F: FnOnce() -> Result<R, String>>(f: F) -> Option<R> { static H: std::sync::Once = std::sync::Once::new(); H.call_once(|| std::panic::set_hook(Box::new(|_| {}))); match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) { Ok(Ok(v)) => Some(v), Ok(Err(e)) => { CFX_ERR.with(|x| *x.borrow_mut() = e); None } Err(p) => { let m = if let Some(s) = p.downcast_ref::<&str>() { s.to_string() } else if let Some(s) = p.downcast_ref::<String>() { s.clone() } else { \"pánico\".to_string() }; CFX_ERR.with(|x| *x.borrow_mut() = format!(\"pánico: {}\", m)); None } } }\nstruct CfxW<'a, T>(&'a T);\ntrait CfxDisplay { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Display> CfxDisplay for &&CfxW<'_, T> { fn cfx(&self) -> String { self.0.to_string() } }\ntrait CfxDebug { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Debug> CfxDebug for &CfxW<'_, T> { fn cfx(&self) -> String { format!(\"{:?}\", self.0) } }\ntrait CfxNada { fn cfx(&self) -> String; }\nimpl<T> CfxNada for CfxW<'_, T> { fn cfx(&self) -> String { \"error\".to_string() } }\nmacro_rules! cfx_msg { ($e:expr) => {{ let e = $e; (&&&CfxW(&e)).cfx() }} }\n"
+sea _PTN_RS_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\n#![allow(unused, clippy::all)]\nuse std::ffi::{c_char, c_void, CStr, CString};\nuse std::cell::RefCell;\nthread_local! { static CFX_ERR: RefCell<String> = RefCell::new(String::new()); static CFX_RET: RefCell<CString> = RefCell::new(CString::default()); static CFX_E: RefCell<CString> = RefCell::new(CString::default()); }\n#[no_mangle] pub extern \"C\" fn __LIB__error() -> *const c_char { let e = CFX_ERR.with(|x| std::mem::take(&mut *x.borrow_mut())); CFX_E.with(|x| { *x.borrow_mut() = CString::new(e.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_str<'a>(p: *const c_char) -> &'a str { if p.is_null() { \"\" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(\"\") } }\nfn cfx_rtex(s: &str) -> *const c_char { CFX_RET.with(|x| { *x.borrow_mut() = CString::new(s.replace('\\0', \" \")).unwrap(); x.borrow().as_ptr() }) }\nfn cfx_vnum<T: std::str::FromStr + Default>(p: *const c_char) -> Vec<T> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split(',').map(|x| x.parse::<f64>().ok().and_then(|f| { let t = if f.fract() == 0.0 { format!(\"{}\", f as i128) } else { format!(\"{}\", f) }; t.parse::<T>().ok() }).unwrap_or_default()).collect() }\nfn cfx_vtex(p: *const c_char) -> Vec<String> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split('\\u{1f}').map(|x| x.to_string()).collect() }\nfn cfx_rvnum(v: Vec<f64>) -> *const c_char { cfx_rtex(&v.iter().map(|x| format!(\"{:?}\", x)).collect::<Vec<_>>().join(\",\")) }\nfn cfx_rvtex(v: Vec<String>) -> *const c_char { cfx_rtex(&v.join(\"\\u{1f}\")) }\nfn cfx_run<R, F: FnOnce() -> Result<R, String>>(f: F) -> Option<R> { static H: std::sync::Once = std::sync::Once::new(); H.call_once(|| std::panic::set_hook(Box::new(|_| {}))); match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) { Ok(Ok(v)) => Some(v), Ok(Err(e)) => { CFX_ERR.with(|x| *x.borrow_mut() = e); None } Err(p) => { let m = if let Some(s) = p.downcast_ref::<&str>() { s.to_string() } else if let Some(s) = p.downcast_ref::<String>() { s.clone() } else { \"pánico\".to_string() }; CFX_ERR.with(|x| *x.borrow_mut() = format!(\"pánico: {}\", m)); None } } }\nfn cfx_hmapa<K: std::str::FromStr, V: std::str::FromStr + Default>(p: *const c_char) -> Vec<(K, V)> { let s = cfx_str(p); if s.is_empty() { return Vec::new(); } s.split('\\u{1e}').filter_map(|par| { let mut it = par.splitn(2, '\\u{1f}'); let k = it.next()?; let v = it.next().unwrap_or(\"\"); let kk = k.parse::<K>().ok().or_else(|| k.parse::<f64>().ok().and_then(|f| format!(\"{}\", f as i128).parse::<K>().ok()))?; let vv = v.parse::<V>().ok().or_else(|| v.parse::<f64>().ok().and_then(|f| format!(\"{}\", f as i128).parse::<V>().ok())).unwrap_or_default(); Some((kk, vv)) }).collect() }\nfn cfx_rhmapa(v: Vec<(String, String)>) -> *const c_char { let mut v = v; v.sort(); cfx_rtex(&v.iter().map(|(k, x)| format!(\"{}\\u{1f}{}\", k, x)).collect::<Vec<_>>().join(\"\\u{1e}\")) }\nstruct CfxW<'a, T>(&'a T);\ntrait CfxDisplay { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Display> CfxDisplay for &&CfxW<'_, T> { fn cfx(&self) -> String { self.0.to_string() } }\ntrait CfxDebug { fn cfx(&self) -> String; }\nimpl<T: std::fmt::Debug> CfxDebug for &CfxW<'_, T> { fn cfx(&self) -> String { format!(\"{:?}\", self.0) } }\ntrait CfxNada { fn cfx(&self) -> String; }\nimpl<T> CfxNada for CfxW<'_, T> { fn cfx(&self) -> String { \"error\".to_string() } }\nmacro_rules! cfx_msg { ($e:expr) => {{ let e = $e; (&&&CfxW(&e)).cfx() }} }\n"
 
 // ---------- Go ----------
 
@@ -1270,6 +1659,11 @@ funcion puente_cli(args) {
         sino si (a == "--enlazar") { op["enlazar"] = v }
         sino si (a == "--incluir") { op["incluir"] = texto_dividir(v, ",") }
         sino si (a == "--std") { op["std"] = v }
+        sino si (a == "--instancias") {
+            sea lista = []
+            para x en texto_dividir(v, ";") { si (texto_recortar(x) != "") { lista.agregar(texto_recortar(x)) } }
+            op["instancias"] = lista
+        }
         si (a != "--cpp") { i = i + 2 } sino { i = i + 1 }
     }
     sea r = nulo

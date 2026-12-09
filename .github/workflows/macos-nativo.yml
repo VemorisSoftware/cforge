@@ -54,6 +54,9 @@ jobs:
           if [ "$(uname -m)" = arm64 ]; then softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true; fi
           command -v gtimeout >/dev/null || brew install coreutils >/dev/null 2>&1 || true
 
+      - name: extern con structs de C por valor, float y variádicas (System V)
+        run: CC="cc -arch x86_64" sh tests/ffi/prueba.sh ./dist-macos/cforge
+
       - name: Pruebas del dialecto nativo
         run: |
           fallas=0
@@ -199,6 +202,20 @@ jobs:
           file dist-macos-arm64/cforge
           codesign -dv dist-macos-arm64/cforge 2>&1 | head -5 || true
           brew install coreutils sdl2 >/dev/null 2>&1 || true
+
+      - name: extern con structs de C por valor, float y variádicas (AAPCS64 de Apple)
+        run: sh tests/ffi/prueba.sh ./dist-macos-arm64/cforge
+
+      - name: Demo de interoperabilidad del video (C, C++, Rust, Java, C# y npm)
+        timeout-minutes: 20
+        run: |
+          export CFORGE_STDLIB="$PWD/stdlib"
+          java -version 2>&1 | head -1; dotnet --version; cargo --version; node --version
+          sh herramientas/videos/interop/grabar.sh --sin-grabar ./dist-macos-arm64/cforge | tee demo.txt
+          for p in "^C      punto medio (3, 4) y distancia 10.0" "^C++    Caja<double> = 4.5" "^Rust   Pila<i64>: saqué 30, quedan \[10, 20\]" "^Java   Hola Javier" "^C#     .NET" "^npm    c-forge-usa-lodash"; do
+            grep -q "$p" demo.txt || { echo "✗ falta: $p"; exit 1; }
+          done
+          echo "✓ demo completa en Apple Silicon"
 
       - name: Pruebas del dialecto nativo
         run: |

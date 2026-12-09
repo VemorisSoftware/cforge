@@ -2,6 +2,51 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.23.0 — 2026-12-09
+
+<!-- web
+new | Structs de C por valor | `extern estructura Punto { x: double, y: double }` y funciones de C que reciben o devuelven structs por valor, de 1 a 64 bytes, con enteros, decimales y mezclas, en registros o en memoria según cada ABI (System V, Windows x64, AAPCS64 de Linux y de Apple, RISC-V). Probado en CI en Linux, macOS y Windows. | C structs by value | `extern estructura Punto { x: double, y: double }` and C functions that take or return structs by value, 1 to 64 bytes, with integers, floats and mixes, in registers or in memory per each ABI (System V, Windows x64, Linux and Apple AAPCS64, RISC-V). Tested in CI on Linux, macOS and Windows.
+new | Variádicas y float en todas las plataformas | `printf` y las demás variádicas ya funcionan en macOS Apple Silicon (todo por la pila) y en Windows x64 (decimales también en registros enteros); `...` marca dónde empiezan. `float` de 32 bits como parámetro y resultado de `extern`. | Variadics and float everywhere | `printf` and other variadics now work on Apple Silicon macOS (all on the stack) and on Windows x64 (floats also in integer registers); `...` marks where they start. 32-bit `float` as an `extern` parameter and result.
+new | Java, C#, plantillas de C++ y genéricos de Rust | Java y C# con todos los tipos primitivos, `double` y `float` incluidos. `cforge bindgen` genera las plantillas de C++ y los genéricos de Rust que pidas (`--instancias "Caja<double>; Pila<i64>"`), además de std::map, std::optional, std::unique_ptr, HashMap y Option de números. | Java, C#, C++ templates and Rust generics | Java and C# with every primitive type, `double` and `float` included. `cforge bindgen` generates the C++ templates and Rust generics you ask for (`--instancias "Caja<double>; Pila<i64>"`), plus std::map, std::optional, std::unique_ptr, HashMap and Option of numbers.
+-->
+
+### Interoperabilidad
+
+- **Structs de C por valor**: `extern estructura Nombre { campo: tipo, … }`
+  declara la forma en memoria (alineación de C; campos `int8` a `int64`,
+  `uint8` a `uint32`, `float`, `double`, `puntero`, `bool`; de 1 a 64
+  bytes). Se pasa un mapa u objeto con esos campos y vuelve un mapa. Un plan
+  por ABI decide qué va en registros y qué en memoria: System V (clases
+  INTEGER/SSE por octeto, más de 16 bytes en la pila, resultado indirecto
+  en rdi), Windows x64 (1, 2, 4 u 8 bytes como entero; el resto por
+  referencia), AAPCS64 (HFA en v0–v7, hasta 16 bytes en x0–x7, más por
+  referencia, x8 para el resultado; en macOS los argumentos en la pila ocupan
+  su tamaño natural) y RISC-V lp64d (structs aplanados de uno o dos campos
+  en fa/a, hasta 16 bytes en a0–a7).
+- **Variádicas**: `...` en la declaración marca dónde empiezan los
+  argumentos variables; `printf`, `sprintf`, `snprintf`, `fprintf`,
+  `dprintf` y `scanf` se reconocen solas. macOS Apple Silicon las pasa todas
+  por la pila; Windows x64 lleva los decimales también en el registro entero
+  de su posición.
+- **`float` de 32 bits** en `extern` (`float`, `float32`, `f32`). Cambio:
+  `float` antes se trataba como `double`; ahora es el `float` de C.
+- **Java**: `F` y `D` como resultado, y `B`, `C`, `S` con su propia llamada
+  JNI. **C#**: `dotnet_llamar_firma(f, "(IDF)D", args)` con todos los
+  primitivos.
+- **C++**: `cforge bindgen … --instancias "Caja<double>; maximo<int>"` (o
+  `[cpp] instancias` en `cforge.toml`) instancia las plantillas y genera
+  sus métodos; `std::map` y `std::unordered_map` ↔ mapas, `std::optional`
+  ↔ valor o nulo, `std::unique_ptr<Clase>` ↔ objeto.
+- **Rust**: lo mismo para genéricos (`Pila<i64>`, `maximo<f64>`), con los
+  métodos de traits genéricos del crate; `HashMap` ↔ mapas y `Option` de
+  números.
+- Nuevas pruebas: `tests/ffi` (biblioteca de C con 45 casos, en CI en Linux
+  x64 y ARM64, macOS Intel y Apple Silicon, Windows x64 y RISC-V con
+  qemu) y más casos en `tests/interop` (Java, C#, C++ y Rust; en CI en
+  Linux).
+- El puente de C++ y Rust (clang++ y cargo) funciona en Linux y macOS;
+  todavía no en Windows.
+
 ## 6.22.0 — 2026-12-09
 
 <!-- web

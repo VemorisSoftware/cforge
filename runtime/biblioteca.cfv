@@ -4058,7 +4058,7 @@ funcion java_argumentos(tipos, args, que) {
         si (t == 73 o t == 83 o t == 66 o t == 67 o t == 74) { x = dyn_entero_arg(a) }
         si (t == 90) { x = dyn_verdad(a) }
         si (t == 68) { x = dyn_a_f64(a) }
-        si (t == 70) { dyn_error("java: los float (F) no están soportados; usa double (D)") }
+        si (t == 70) { x = f32_bits(dyn_a_f64(a)) }
         si (t == 84) {
             si (a != 0) { x = __ccall(java_fn(167), java_env(), str_c(dyn_texto_de(a, "java"))) }
         }
@@ -4077,7 +4077,20 @@ funcion java_resultado(t, r) {
     sea env = java_env()
     si (t == 86) { retornar 0 }
     si (t == 90) { retornar dyn_bool(__y_bits(r, 255) != 0) }
-    si (t == 73 o t == 83 o t == 66 o t == 67) {
+    si (t == 68) { retornar dyn_desde_f64(r) }
+    si (t == 70) { retornar dyn_desde_f64(f64_desde_f32_bits(__y_bits(r, 4294967295))) }
+    si (t == 66) {
+        sea b = __y_bits(r, 255)
+        si (b >= 128) { b = b - 256 }
+        retornar dyn_entero(b)
+    }
+    si (t == 67) { retornar dyn_entero(__y_bits(r, 65535)) }
+    si (t == 83) {
+        sea h = __y_bits(r, 65535)
+        si (h >= 32768) { h = h - 65536 }
+        retornar dyn_entero(h)
+    }
+    si (t == 73) {
         sea x = __y_bits(r, 4294967295)
         si (x >= 2147483648) { x = x - 4294967296 }
         retornar dyn_entero(x)
@@ -4099,21 +4112,26 @@ funcion java_resultado(t, r) {
 
 // Índices JNI: Object, Boolean, Int, Long, Void (variantes …A) para
 // estáticos y de instancia; los demás enteros usan Int.
+// Índices JNI de Call<Tipo>MethodA (de instancia; los estáticos, + 80).
 funcion java_llamada(t, estatico) {
-    si (estatico) {
-        si (t == 90) { retornar 119 }
-        si (t == 73 o t == 83 o t == 66 o t == 67) { retornar 131 }
-        si (t == 74) { retornar 134 }
-        si (t == 86) { retornar 143 }
-        si (t == 68 o t == 70) { dyn_error("java: un método que devuelve decimal (D/F) todavía no se puede llamar; envuélvelo en String.valueOf") }
-        retornar 116
-    }
-    si (t == 90) { retornar 39 }
-    si (t == 73 o t == 83 o t == 66 o t == 67) { retornar 51 }
-    si (t == 74) { retornar 54 }
-    si (t == 86) { retornar 63 }
-    si (t == 68 o t == 70) { dyn_error("java: un método que devuelve decimal (D/F) todavía no se puede llamar; envuélvelo en String.valueOf") }
-    retornar 36
+    sea i = 36                                                 // Object
+    si (t == 90) { i = 39 }                                    // Boolean
+    si (t == 66) { i = 42 }                                    // Byte
+    si (t == 67) { i = 45 }                                    // Char
+    si (t == 83) { i = 48 }                                    // Short
+    si (t == 73) { i = 51 }                                    // Int
+    si (t == 74) { i = 54 }                                    // Long
+    si (t == 70) { i = 57 }                                    // Float
+    si (t == 68) { i = 60 }                                    // Double
+    si (t == 86) { i = 63 }                                    // Void
+    si (estatico) { retornar i + 80 }
+    retornar i
+}
+
+// Llamada JNI: el resultado entero en rax, o los bits del decimal (D, F).
+funcion java_invocar(t, fn, env, k, m, v) {
+    si (t == 68 o t == 70) { retornar __ccall_f64(fn, env, k, m, v) }
+    retornar __ccall(fn, env, k, m, v)
 }
 
 funcion java_estatico(clase, metodo, firma, args) {
@@ -4126,7 +4144,7 @@ funcion java_estatico(clase, metodo, firma, args) {
     sea tipos = java_tipos(f)
     sea v = java_argumentos(tipos, args, que)
     sea t = vec_obtener(tipos, vec_largo(tipos) - 1)
-    sea r = __ccall(java_fn(java_llamada(t, 1)), env, k, m, v)
+    sea r = java_invocar(t, java_fn(java_llamada(t, 1)), env, k, m, v)
     java_comprobar(que)
     retornar java_resultado(t, r)
 }
@@ -4155,7 +4173,7 @@ funcion java_metodo(obj, metodo, firma, args) {
     sea tipos = java_tipos(f)
     sea v = java_argumentos(tipos, args, que)
     sea t = vec_obtener(tipos, vec_largo(tipos) - 1)
-    sea r = __ccall(java_fn(java_llamada(t, 0)), env, o, m, v)
+    sea r = java_invocar(t, java_fn(java_llamada(t, 0)), env, o, m, v)
     java_comprobar(que)
     retornar java_resultado(t, r)
 }
@@ -4355,6 +4373,96 @@ funcion dotnet_crudo(f, args) {
 funcion dotnet_llamar(f, args) {
     sea r = dotnet_crudo(f, args)
     retornar dyn_entero(r)
+}
+
+// dotnet_llamar_firma(f, "(IDF)D", args): con tipos, como en JNI. Z bool
+// (byte 0/1) · B byte · b sbyte · C char · S short · I int · J long · F float
+// · D double · T texto
+// (char* UTF-8) · P puntero (IntPtr) · V sin resultado. Hasta 6 enteros y 8
+// decimales (Windows x64: hasta 6 argumentos en total).
+funcion dotnet_llamar_firma(f, firma, args) {
+    si (dyn_tipo(f) != 11) { dyn_error("dotnet: se esperaba una función de dotnet_funcion") }
+    si (dyn_dato(f) == 0 o __cargar64(dyn_dato(f)) != dotnet_marca()) { dyn_error("dotnet: se esperaba una función de dotnet_funcion") }
+    sea fs = dyn_texto_de(firma, "dotnet_llamar_firma")
+    si (str_largo(fs) < 3 o str_byte(fs, 0) != 40) { dyn_error("dotnet_llamar_firma: firma como \"(IJ)D\"") }
+    sea lista = dyn_dato(args)
+    si (dyn_tipo(args) != 2) { dyn_error("dotnet_llamar_firma: los argumentos van en una lista") }
+    sea e = mem_reservar(48)
+    sea x = mem_reservar(64)
+    mem_llenar(e, 0, 48)
+    mem_llenar(x, 0, 64)
+    sea posicional = __plataforma() == 1
+    sea ne = 0
+    sea nx = 0
+    sea i = 1
+    sea k = 0
+    mientras (i < str_largo(fs) y str_byte(fs, i) != 41) {
+        sea t = str_byte(fs, i)
+        si (k >= vec_largo(lista)) { dyn_error("dotnet_llamar_firma: faltan argumentos") }
+        sea a = vec_obtener(lista, k)
+        sea flotante = t == 68 o t == 70
+        sea bits = 0
+        si (t == 68) { bits = dyn_a_f64(a) }
+        si (t == 70) { bits = f32_bits(dyn_a_f64(a)) }
+        si (t == 90) { bits = dyn_verdad(a) }
+        si (t == 66 o t == 98 o t == 67 o t == 83 o t == 73 o t == 74 o t == 80) { bits = dyn_entero_c(a) }
+        si (t == 84) { bits = dyn_texto_c(a) }
+        si (posicional) {
+            si (k >= 6) { dyn_error("dotnet_llamar_firma: hasta 6 argumentos") }
+            __guardar64(e + k * 8, bits)
+            si (k < 4) { __guardar64(x + k * 8, bits) }
+        } sino {
+            si (flotante) {
+                si (nx >= 8) { dyn_error("dotnet_llamar_firma: hasta 8 decimales") }
+                __guardar64(x + nx * 8, bits)
+                nx = nx + 1
+            } sino {
+                si (ne >= 6) { dyn_error("dotnet_llamar_firma: hasta 6 enteros") }
+                __guardar64(e + ne * 8, bits)
+                ne = ne + 1
+            }
+        }
+        k = k + 1
+        i = i + 1
+    }
+    si (k != vec_largo(lista)) { dyn_error("dotnet_llamar_firma: sobran argumentos") }
+    sea t = str_byte(fs, str_largo(fs) - 1)
+    sea fn = __cargar64(dyn_dato(f) + 8)
+    sea r = 0
+    si (t == 68 o t == 70) {
+        r = __ccall_mix_f64(fn, __cargar64(e), __cargar64(e + 8), __cargar64(e + 16), __cargar64(e + 24), __cargar64(e + 32), __cargar64(e + 40), __cargar64(x), __cargar64(x + 8), __cargar64(x + 16), __cargar64(x + 24), __cargar64(x + 32), __cargar64(x + 40), __cargar64(x + 48), __cargar64(x + 56))
+    } sino {
+        r = __ccall_mix(fn, __cargar64(e), __cargar64(e + 8), __cargar64(e + 16), __cargar64(e + 24), __cargar64(e + 32), __cargar64(e + 40), __cargar64(x), __cargar64(x + 8), __cargar64(x + 16), __cargar64(x + 24), __cargar64(x + 32), __cargar64(x + 40), __cargar64(x + 48), __cargar64(x + 56))
+    }
+    mem_liberar(e)
+    mem_liberar(x)
+    si (t == 86) { retornar 0 }
+    si (t == 68) { retornar dyn_desde_f64(r) }
+    si (t == 70) { retornar dyn_desde_f64(f64_desde_f32_bits(__y_bits(r, 4294967295))) }
+    si (t == 90) { retornar dyn_bool(__y_bits(r, 255) != 0) }
+    si (t == 66) { retornar dyn_entero(__y_bits(r, 255)) }      // byte de C# (sin signo)
+    si (t == 98) {                                                  // b: sbyte
+        sea b = __y_bits(r, 255)
+        si (b >= 128) { b = b - 256 }
+        retornar dyn_entero(b)
+    }
+    si (t == 67) { retornar dyn_entero(__y_bits(r, 65535)) }
+    si (t == 83) {
+        sea h = __y_bits(r, 65535)
+        si (h >= 32768) { h = h - 65536 }
+        retornar dyn_entero(h)
+    }
+    si (t == 73) {
+        sea w = __y_bits(r, 4294967295)
+        si (w >= 2147483648) { w = w - 4294967296 }
+        retornar dyn_entero(w)
+    }
+    si (t == 84) {
+        si (r == 0) { retornar 0 }
+        retornar dyn_texto(str_desde_c(r))
+    }
+    si (t == 80) { retornar dyn_caja(11, r) }
+    retornar dyn_entero_desde_c(r)
 }
 
 funcion dotnet_llamar_texto(f, args) {
@@ -4702,3 +4810,123 @@ funcion dyn_longitud_decimal(v) {
     si (str_byte(s, 0) == 45) { retornar str_largo(s) - 1 }
     retornar str_largo(s)
 }
+
+// ── Structs de C por valor (extern estructura) ───────────────────────────
+// Descriptor (en los datos del programa): [tamaño][campos] y por campo
+// [caja del nombre][desplazamiento][tipo]. Tipos: 1 int8 · 2 int16 · 3
+// int32 · 4 int64 · 5 float · 6 double · 7 puntero · 8 bool · 9 uint8 · 10
+// uint16 · 11 uint32.
+
+// f32 (bits) → f64 (bits)
+funcion f64_desde_f32_bits(x) {
+    sea signo = __desplazar_izq(__y_bits(__desplazar_der(x, 31), 1), 63)
+    sea e = __y_bits(__desplazar_der(x, 23), 255)
+    sea m = __y_bits(x, 8388607)
+    si (e == 255) {
+        si (m != 0) { retornar 9221120237041090560 }          // NaN
+        retornar __o_bits(signo, 9218868437227405312)          // ±inf
+    }
+    si (e == 0) {
+        si (m == 0) { retornar signo }
+        // subnormal de float: normalizar
+        sea e2 = 0 - 126
+        mientras (__y_bits(m, 8388608) == 0) {
+            m = m * 2
+            e2 = e2 - 1
+        }
+        m = __y_bits(m, 8388607)
+        retornar __o_bits(signo, __o_bits(__desplazar_izq(e2 + 1023, 52), __desplazar_izq(m, 29)))
+    }
+    retornar __o_bits(signo, __o_bits(__desplazar_izq(e - 127 + 1023, 52), __desplazar_izq(m, 29)))
+}
+
+funcion dyn_struct_buffer(n) {
+    sea p = mem_reservar(n)
+    mem_llenar(p, 0, n)
+    retornar p
+}
+
+funcion dyn_struct_liberar(p) { mem_liberar(p) retornar 0 }
+
+funcion c_guardar_n(d, x, n) {
+    sea k = 0
+    mientras (k < n) {
+        __guardar8(d + k, __y_bits(__desplazar_der(x, k * 8), 255))
+        k = k + 1
+    }
+    retornar 0
+}
+
+funcion c_leer_n(d, n) {
+    sea x = 0
+    sea k = n - 1
+    mientras (k >= 0) {
+        x = __o_bits(__desplazar_izq(x, 8), __cargar8(d + k))
+        k = k - 1
+    }
+    retornar x
+}
+
+// Valor del lenguaje (mapa u objeto con los campos) → bytes del struct.
+funcion dyn_struct_a_c(v, desc, buf) {
+    si (dyn_tipo(v) != 3) { dyn_error_tipo("extern: se esperaba un objeto o mapa con los campos del struct", v) }
+    sea n = __cargar64(desc + 8)
+    sea i = 0
+    mientras (i < n) {
+        sea f = desc + 16 + i * 24
+        sea x = dyn_campo(v, __cargar64(f))
+        sea d = buf + __cargar64(f + 8)
+        sea t = __cargar64(f + 16)
+        si (t == 5) { c_guardar_n(d, f32_bits(dyn_a_f64(x)), 4) }
+        si (t == 6) { __guardar64(d, dyn_a_f64(x)) }
+        si (t == 1 o t == 9 o t == 8) { c_guardar_n(d, dyn_entero_c(x), 1) }
+        si (t == 2 o t == 10) { c_guardar_n(d, dyn_entero_c(x), 2) }
+        si (t == 3 o t == 11) { c_guardar_n(d, dyn_entero_c(x), 4) }
+        si (t == 4 o t == 7) { __guardar64(d, dyn_entero_c(x)) }
+        i = i + 1
+    }
+    retornar buf
+}
+
+// Bytes del struct → mapa del lenguaje con sus campos.
+funcion dyn_struct_desde_c(buf, desc) {
+    sea m = dyn_mapa_nuevo()
+    sea n = __cargar64(desc + 8)
+    sea i = 0
+    mientras (i < n) {
+        sea f = desc + 16 + i * 24
+        sea d = buf + __cargar64(f + 8)
+        sea t = __cargar64(f + 16)
+        sea x = 0
+        si (t == 5) { x = dyn_desde_f64(f64_desde_f32_bits(c_leer_n(d, 4))) }
+        si (t == 6) { x = dyn_desde_f64(__cargar64(d)) }
+        si (t == 1) {
+            sea b = c_leer_n(d, 1)
+            si (b >= 128) { b = b - 256 }
+            x = dyn_entero(b)
+        }
+        si (t == 9) { x = dyn_entero(c_leer_n(d, 1)) }
+        si (t == 8) { x = dyn_bool(c_leer_n(d, 1) != 0) }
+        si (t == 2) {
+            sea h = c_leer_n(d, 2)
+            si (h >= 32768) { h = h - 65536 }
+            x = dyn_entero(h)
+        }
+        si (t == 10) { x = dyn_entero(c_leer_n(d, 2)) }
+        si (t == 3) {
+            sea w = c_leer_n(d, 4)
+            si (w >= 2147483648) { w = w - 4294967296 }
+            x = dyn_entero(w)
+        }
+        si (t == 11) { x = dyn_entero(c_leer_n(d, 4)) }
+        si (t == 4) { x = dyn_entero_desde_c(__cargar64(d)) }
+        si (t == 7) { x = dyn_caja(11, __cargar64(d)) }
+        dyn_fijar_indice(m, __cargar64(f), x)
+        i = i + 1
+    }
+    retornar m
+}
+
+// float (bits en los 32 bits bajos) ↔ valor del lenguaje, para extern
+funcion dyn_f32_c(v) { retornar f32_bits(dyn_a_f64(v)) }
+funcion dyn_desde_f32_c(x) { retornar dyn_desde_f64(f64_desde_f32_bits(__y_bits(x, 4294967295))) }
