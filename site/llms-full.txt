@@ -26,7 +26,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Memoria acotada (recolector de basura) [verified-stable]: Recolector mark-sweep propio sobre el asignador del runtime; el CI exige < 50 MB en un ciclo de 2 millones de iteraciones y pasa toda la suite en modo estrés.
 - Modo --release [verified-stable]: Enteros en línea y eliminación de código muerto: "hola" < 60 KB y el benchmark de enteros verificados en CI.
 - comptime y punteros seguros [verified-stable]: comptime(expr) y comptime { } se ejecutan al compilar y quedan como literales; *T nunca nulo y ?T comprobado antes de usarse.
-- WebAssembly (--target wasm) [experimental]: Backend gen_wasm.cfv con cargador ES module para navegador y Node.js, extern "js", llamadas desde JavaScript y stdlib/navegador.cfv (DOM, eventos, lienzo, partículas WebGL2 y lienzos de graficos.cfv). 29 de 30 suites del lenguaje más las de gráficos y juego dan la misma salida que en nativo; cada .wasm se valida en CI. Saltos directos dentro de cada bloque de código y paso periódico al trampolín para que V8 optimice: cerca de 3× del nativo (primos + fib(30): 73 ms nativo, 215 ms en Node.js). Sin hilos reales (las tareas corren completas) ni extern de C. Experimental: funciones #[Exportar] con tipos desde JavaScript y TypeScript (--wasm, --npm); cada llamada cuesta ~0,3 µs y el código es 3,4–19,5× más lento que Rust wasm (benchmarks/wasm_js).
+- WebAssembly (--target wasm) [verified-stable]: Backend gen_wasm.cfv con cargador ES module para navegador y Node.js, extern "js", llamadas desde JavaScript y stdlib/navegador.cfv (DOM, eventos, lienzo, partículas WebGL2 y lienzos de graficos.cfv). La suite completa del lenguaje (menos extern de C y hilos) más las de gráficos y juego dan la misma salida que en nativo; cada .wasm se valida en CI. Desde la 6.22 las funciones del modo turbo (enteros, booleanas, textos y bytes) son funciones wasm reales con enteros sin caja: en CI quedan a 0,9–1,6× de Rust wasm (fib, primos, adler) y una exportada de solo enteros se llama directo desde JavaScript (5× más rápido que Rust con BigInt). Funciones #[Exportar] con tipos desde JavaScript y TypeScript (--wasm, --npm).
 - Bancos y producción crítica [not-certified]: Requiere auditoría profesional independiente, threat model, builds reproducibles y firmados, LTS, recuperación ante fallos y cumplimiento regulatorio.
 - Interoperabilidad con otros lenguajes [verified-stable]: C (cforge bindgen desde cabeceras .h), C++ (cforge bindgen geo.hpp e importar "cpp:geo": clases, sobrecargas, std::string, std::vector y excepciones), Rust (cforge bindgen rust:crate e importar "rust:crate": structs, métodos, Result, Option y pánicos), Go (cforge bindgen go:paquete e importar "go:paquete": funciones, structs con métodos, slices, error y pánicos), Zig (cforge bindgen zig:archivo.zig: funciones, structs, slices, errores y Allocator), Lua y LuaJIT (importar "lua", API C), WebAssembly (cforge bindgen wasm:lib.wasm e importar "wasi", intérprete propio con WASI), FFI dinámico (c_biblioteca, c_simbolo, c_llamar), JavaScript/npm (extern "npm:…", WebAssembly), TypeScript (cforge bindgen desde .d.ts), Java (JNI: importar "java"), C#/.NET (hostfxr: importar "dotnet") y HTML/CSS (importar "navegador").
 
@@ -35,7 +35,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Modo turbo (enteros y decimales sin caja en registros): un texto o `bytes` que llega como parámetro solo se acepta si se lee con `byte_en` y `longitud`; con `t[i]`, al escribirlo o al pasarlo a una función que no es turbo, la función sigue dinámica.
 - Estructuras de 3 o 4 campos usan dos bloques de memoria (las de hasta 2, uno), y las funciones turbo no escriben campos.
 - Con hilos, la recolección detiene a todos los hilos y solo hay recolecciones completas; un hilo en un ciclo largo que no reserva ni espera la retrasa (tras 100 ms se deja para después).
-- WebAssembly es experimental: corre 3,4–19,5× más lento que Rust wasm y no tiene hilos reales.
+- WebAssembly: las funciones con listas, decimales u objetos todavía corren en la máquina emulada, más lentas (convertir 300 KB de texto a mayúsculas: 13× JavaScript); no hay hilos reales ni extern de C. `cforge bindgen wasm:` (cargar un .wasm desde C-Forge) sigue experimental.
 - Todos los módulos de la biblioteca estándar tienen prueba automática, pero algunas solo cubren los casos principales.
 - Sin auditoría de seguridad externa todavía: no lo recomendamos para banca u otros sistemas críticos certificados.
 - No hay registro central de paquetes en línea: las bibliotecas se importan desde la stdlib, archivos locales o de otros lenguajes.
@@ -75,7 +75,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Bounded memory (garbage collector) [verified-stable]: Its own mark-sweep collector over the runtime allocator; CI requires < 50 MB in a 2-million-iteration loop and runs the whole suite in stress mode.
 - --release mode [verified-stable]: Inline integers and dead-code elimination: "hello" < 60 KB and the integer benchmark checked in CI.
 - comptime and safe pointers [verified-stable]: comptime(expr) and comptime { } run at compile time and become literals; *T is never null and ?T is checked before use.
-- WebAssembly (--target wasm) [experimental]: gen_wasm.cfv backend with an ES module loader for browsers and Node.js, extern "js", calls from JavaScript and stdlib/navegador.cfv (DOM, events, canvas, WebGL2 particles and graficos.cfv canvases). 29 of 30 language suites plus the graphics and game suites give the same output as native; every .wasm is validated in CI. Direct branches inside each code chunk and periodic returns to the trampoline so V8 can optimize: about 3× of native (primes + fib(30): 73 ms native, 215 ms on Node.js). No real threads (tasks run to completion) and no C externs. Experimental: typed #[Exportar] functions from JavaScript and TypeScript (--wasm, --npm); each call costs ~0.3 µs and code runs 3.4–19.5× slower than Rust wasm (benchmarks/wasm_js).
+- WebAssembly (--target wasm) [verified-stable]: gen_wasm.cfv backend with an ES module loader for browsers and Node.js, extern "js", calls from JavaScript and stdlib/navegador.cfv (DOM, events, canvas, WebGL2 particles and graficos.cfv canvases). The full language suite (except C externs and threads) plus the graphics and game suites give the same output as native; every .wasm is validated in CI. Since 6.22 turbo-mode functions (integers, booleans, texts and bytes) are real wasm functions with unboxed integers: in CI they run at 0.9–1.6× of Rust wasm (fib, primes, adler) and an integer-only export is called directly from JavaScript (5× faster than Rust with BigInt). Typed #[Exportar] functions from JavaScript and TypeScript (--wasm, --npm).
 - Banking and critical production [not-certified]: Requires an independent professional audit, threat model, reproducible signed builds, LTS, failure recovery and regulatory compliance.
 - Interoperability with other languages [verified-stable]: C (cforge bindgen from .h headers), C++ (cforge bindgen geo.hpp and import "cpp:geo": classes, overloads, std::string, std::vector and exceptions), Rust (cforge bindgen rust:crate and import "rust:crate": structs, methods, Result, Option and panics), Go (cforge bindgen go:package and import "go:package": functions, structs with methods, slices, error and panics), Zig (cforge bindgen zig:file.zig: functions, structs, slices, errors and Allocator), Lua and LuaJIT (import "lua", C API), WebAssembly (cforge bindgen wasm:lib.wasm and import "wasi", built-in interpreter with WASI), dynamic FFI (c_biblioteca, c_simbolo, c_llamar), JavaScript/npm (extern "npm:…", WebAssembly), TypeScript (cforge bindgen from .d.ts), Java (JNI: importar "java"), C#/.NET (hostfxr: importar "dotnet") and HTML/CSS (importar "navegador").
 
@@ -84,7 +84,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Turbo mode (unboxed integers and floats in registers): a text or `bytes` parameter is only accepted when read with `byte_en` and `longitud`; with `t[i]`, writing it or passing it to a non-turbo function, the function stays dynamic.
 - Structs with 3 or 4 fields use two memory blocks (those with up to 2, one), and turbo functions don't write fields.
 - With threads, collection stops every thread and only full collections run; a thread in a long loop that neither allocates nor waits delays it (after 100 ms it is postponed).
-- WebAssembly is experimental: it runs 3.4–19.5× slower than Rust wasm and has no real threads.
+- WebAssembly: functions with lists, floats or objects still run on the emulated machine and are slower (uppercasing 300 KB of text: 13× JavaScript); there are no real threads and no C externs. `cforge bindgen wasm:` (loading a .wasm from C-Forge) is still experimental.
 - Every standard library module has an automated test, but some only cover the main cases.
 - No external security audit yet: we don't recommend it for banking or other certified critical systems.
 - There is no central online package registry: libraries are imported from the stdlib, local files or other languages.
@@ -689,13 +689,14 @@ Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y
 quedan como literales; los genéricos `comptime T` se verifican en cada
 llamada.
 
-### 10.1 WebAssembly (`--target wasm`) 🧪 experimental
+### 10.1 WebAssembly (`--target wasm`) ✅ (6.22)
 
-> **Experimental.** Sale dentro de cada versión y pasa sus pruebas en CI,
-> pero todavía no está maduro: el código corre 3,4–19,5× más lento que Rust
-> wasm, cada llamada desde JavaScript cuesta ~0,3 µs, no hay hilos reales
-> y la forma de `--wasm` y `--npm` puede cambiar. Lo mismo vale para
-> `cforge bindgen wasm:` (§ interoperabilidad).
+> Hasta la 6.21 era experimental. Desde la 6.22 las funciones que entran al
+> modo turbo se compilan a funciones wasm reales y quedan a 0,9–1,6× de Rust
+> wasm en `benchmarks/wasm_js` (CI). El código con listas, decimales u
+> objetos todavía corre en la máquina emulada y es más lento; no hay hilos
+> reales ni `extern` de C. `cforge bindgen wasm:` (cargar un `.wasm` desde
+> C-Forge, § interoperabilidad) sigue experimental.
 
 ```sh
 cforge build app.cfv --target wasm --release -o app   # app.wasm + app.mjs + app.d.ts
@@ -724,11 +725,21 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
 - `tarea()` corre completa al lanzarse (no hay hilos); `extern` de C no
   existe en el navegador (si un módulo de la stdlib declara uno, solo falla
   cuando se llama).
-- El código va en funciones wasm de 1024 bloques unidas por un trampolín;
-  los saltos hacia adelante dentro de la misma función van directos y cada
-  50 000 vueltas se vuelve al trampolín para que V8 cambie a la versión
-  optimizada. Rendimiento: cerca de 3× del nativo (primos + fib(30): 73 ms
-  nativo, 215 ms en Node.js).
+- Modo turbo en wasm (6.22): las funciones que el modo turbo nativo
+  acepta (mismo analizador e inferencia) con enteros, booleanas como
+  condición y textos o `bytes` leídos con `byte_en` y `longitud` se
+  compilan a funciones wasm propias: parámetros y locales `i64`, `block` /
+  `loop` / `if`, llamadas directas entre ellas y `retornar f(…) + x` como
+  ciclo con acumulador. Si algo no se puede hacer igual (desborde de 64
+  bits, división no exacta o por cero, índice fuera del texto, más de 3000
+  llamadas anidadas) la llamada se repite con la forma dinámica. Una
+  `#[Exportar]` de solo enteros se llama directo desde JavaScript
+  (`tbj_nombre`, con números de JavaScript); con otros argumentos o un
+  resultado de más de 2^53, por el puente de siempre.
+- El resto del código va en funciones wasm de 2048 bloques unidas por un
+  trampolín; los saltos hacia adelante dentro de la misma función van
+  directos y cada 5000 vueltas se vuelve al trampolín para que V8 cambie a
+  la versión optimizada.
 - `nav_mostrar_lienzo("#id", lienzo)` pinta en un `<canvas>` un lienzo de
   `graficos.cfv` (2D, 3D por software, texto TrueType). Ejemplo:
   `ejemplos/web/cubo3d`.
@@ -736,7 +747,7 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
   dan la misma salida que en nativo, y cada `.wasm` pasa la validación de
   WebAssembly en CI (`tests/wasm/validar.mjs`).
 
-#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16, experimental)
+#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16)
 
 ```sh
 cforge build lib.cfv --wasm --release -o app        # = --target wasm
@@ -778,7 +789,8 @@ cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
   junto a `app.d.ts`.
 - Límites: una llamada a la vez (una externa de JavaScript no puede volver a
   llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
-  cada llamada cuesta ~0,3 µs más que una función de JavaScript.
+  cada llamada por el puente cuesta ~0,3 µs más que una función de
+  JavaScript (una de solo enteros del modo turbo, ~0,01 µs).
 - Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
   `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
   Rust: `benchmarks/wasm_js`.

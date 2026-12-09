@@ -5,7 +5,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 ## 6.22.0 — 2026-12-09
 
 <!-- web
-perf | WebAssembly con funciones reales | Las funciones que entran al modo turbo (enteros, booleanas como condición, textos y bytes leídos con byte_en) se compilan a funciones wasm de verdad, con enteros sin caja y control de flujo estructurado. En Node.js: fib 3,3 → 1,3 ms, primos 26,5 → 5,1 ms, adler 64,7 → 4,4 ms y 100 000 llamadas desde JavaScript 34,1 → 1,1 ms. | WebAssembly with real functions | Functions that enter turbo mode (integers, booleans as conditions, texts and bytes read with byte_en) compile to real wasm functions, with unboxed integers and structured control flow. In Node.js: fib 3.3 → 1.3 ms, primes 26.5 → 5.1 ms, adler 64.7 → 4.4 ms and 100,000 calls from JavaScript 34.1 → 1.1 ms.
+perf | WebAssembly deja de ser experimental | Las funciones que entran al modo turbo (enteros, booleanas, textos y bytes) se compilan a funciones wasm reales con enteros sin caja. En CI quedan a 0,9–1,6× de Rust wasm (antes 3,4–19,5×): fib 2,1 → 0,8 ms, primos 17,2 → 4,2 ms, adler 61,2 → 2,7 ms; 100 000 llamadas desde JavaScript, 30,6 → 0,7 ms. El código con listas, decimales u objetos sigue en la máquina emulada. | WebAssembly is no longer experimental | Functions that enter turbo mode (integers, booleans, texts and bytes) compile to real wasm functions with unboxed integers. In CI they run at 0.9–1.6× of Rust wasm (was 3.4–19.5×): fib 2.1 → 0.8 ms, primes 17.2 → 4.2 ms, adler 61.2 → 2.7 ms; 100,000 calls from JavaScript, 30.6 → 0.7 ms. Code with lists, floats or objects still runs on the emulated machine.
 perf | Tipos anotados en el modo turbo | Una función con parámetros `entero`, `texto` o `bytes` y resultado `entero` ya puede entrar al modo turbo (antes la anotación lo impedía). | Annotated types in turbo mode | A function with `entero`, `texto` or `bytes` parameters and an `entero` result can now enter turbo mode (the annotation used to prevent it).
 -->
 
@@ -27,6 +27,10 @@ perf | Tipos anotados en el modo turbo | Una función con parámetros `entero`, 
   entero o el resultado pasa de 2^53, usa el puente de siempre.
 - Modo turbo (nativo y wasm): los parámetros anotados `entero`, `texto` o
   `bytes` y el resultado `entero` ya no impiden entrar.
+- `benchmarks/wasm_js` (CI, ms; Rust entre paréntesis): fib 0,8 (0,5),
+  primos 4,2 (4,6), adler 2,7 (2,8), sumar × 100 000 0,7 (3,0). Las cuatro
+  bajo 2× de Rust: WebAssembly deja de ser experimental (`--target wasm`,
+  `--wasm`, `--npm`). `cforge bindgen wasm:` sigue experimental.
 - `benchmarks/wasm_js/medir.mjs`: calentamiento de al menos 3 llamadas y
   500 ms para las tres versiones (V8 optimiza en segundo plano) y la
   mediana de 7.

@@ -587,13 +587,14 @@ Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y
 quedan como literales; los genéricos `comptime T` se verifican en cada
 llamada.
 
-### 10.1 WebAssembly (`--target wasm`) 🧪 experimental
+### 10.1 WebAssembly (`--target wasm`) ✅ (6.22)
 
-> **Experimental.** Sale dentro de cada versión y pasa sus pruebas en CI,
-> pero todavía no está maduro: el código corre 3,4–19,5× más lento que Rust
-> wasm, cada llamada desde JavaScript cuesta ~0,3 µs, no hay hilos reales
-> y la forma de `--wasm` y `--npm` puede cambiar. Lo mismo vale para
-> `cforge bindgen wasm:` (§ interoperabilidad).
+> Hasta la 6.21 era experimental. Desde la 6.22 las funciones que entran al
+> modo turbo se compilan a funciones wasm reales y quedan a 0,9–1,6× de Rust
+> wasm en `benchmarks/wasm_js` (CI). El código con listas, decimales u
+> objetos todavía corre en la máquina emulada y es más lento; no hay hilos
+> reales ni `extern` de C. `cforge bindgen wasm:` (cargar un `.wasm` desde
+> C-Forge, § interoperabilidad) sigue experimental.
 
 ```sh
 cforge build app.cfv --target wasm --release -o app   # app.wasm + app.mjs + app.d.ts
@@ -622,11 +623,21 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
 - `tarea()` corre completa al lanzarse (no hay hilos); `extern` de C no
   existe en el navegador (si un módulo de la stdlib declara uno, solo falla
   cuando se llama).
-- El código va en funciones wasm de 1024 bloques unidas por un trampolín;
-  los saltos hacia adelante dentro de la misma función van directos y cada
-  50 000 vueltas se vuelve al trampolín para que V8 cambie a la versión
-  optimizada. Rendimiento: cerca de 3× del nativo (primos + fib(30): 73 ms
-  nativo, 215 ms en Node.js).
+- Modo turbo en wasm (6.22): las funciones que el modo turbo nativo
+  acepta (mismo analizador e inferencia) con enteros, booleanas como
+  condición y textos o `bytes` leídos con `byte_en` y `longitud` se
+  compilan a funciones wasm propias: parámetros y locales `i64`, `block` /
+  `loop` / `if`, llamadas directas entre ellas y `retornar f(…) + x` como
+  ciclo con acumulador. Si algo no se puede hacer igual (desborde de 64
+  bits, división no exacta o por cero, índice fuera del texto, más de 3000
+  llamadas anidadas) la llamada se repite con la forma dinámica. Una
+  `#[Exportar]` de solo enteros se llama directo desde JavaScript
+  (`tbj_nombre`, con números de JavaScript); con otros argumentos o un
+  resultado de más de 2^53, por el puente de siempre.
+- El resto del código va en funciones wasm de 2048 bloques unidas por un
+  trampolín; los saltos hacia adelante dentro de la misma función van
+  directos y cada 5000 vueltas se vuelve al trampolín para que V8 cambie a
+  la versión optimizada.
 - `nav_mostrar_lienzo("#id", lienzo)` pinta en un `<canvas>` un lienzo de
   `graficos.cfv` (2D, 3D por software, texto TrueType). Ejemplo:
   `ejemplos/web/cubo3d`.
@@ -634,7 +645,7 @@ cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
   dan la misma salida que en nativo, y cada `.wasm` pasa la validación de
   WebAssembly en CI (`tests/wasm/validar.mjs`).
 
-#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16, experimental)
+#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16)
 
 ```sh
 cforge build lib.cfv --wasm --release -o app        # = --target wasm
@@ -676,7 +687,8 @@ cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
   junto a `app.d.ts`.
 - Límites: una llamada a la vez (una externa de JavaScript no puede volver a
   llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
-  cada llamada cuesta ~0,3 µs más que una función de JavaScript.
+  cada llamada por el puente cuesta ~0,3 µs más que una función de
+  JavaScript (una de solo enteros del modo turbo, ~0,01 µs).
 - Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
   `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
   Rust: `benchmarks/wasm_js`.
