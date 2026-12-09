@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.22.0
+VERSION  := 6.23.0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.

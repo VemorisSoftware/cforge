@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.22.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.23.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -464,9 +464,7 @@ extern "libc" funcion sprintf(buf: puntero, fmt: texto, ..., x: numero, n: enter
 
 <!-- limites:c-ffi -->
 - Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
-- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
-- Structs de C por valor: todavía no (sí por puntero).
-- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+- Structs de C por valor: de 1 a 64 bytes con campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`); todavía no arreglos, structs anidados ni uniones dentro del struct (por puntero, sí).
 <!-- /limites -->
 
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
