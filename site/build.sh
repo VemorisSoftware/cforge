@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")"
 rm -rf dist
 mkdir -p dist
-cp -R ./*.html llms.txt en favicon.png _headers _redirects assets data dist/
+cp -R ./*.html llms.txt llms-full.txt version.json sitemap.xml robots.txt en favicon.png _headers _redirects assets data dist/
 # Los instaladores viven en la raíz del repo: una sola fuente de verdad.
 cp ../install.sh ../install.ps1 dist/
 # Íconos de los archivos .cfv (los instaladores los usan si el paquete no los trae).

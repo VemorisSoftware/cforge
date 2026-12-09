@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.19.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.20.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -430,11 +430,15 @@ mostrar(sqlite3_libversion())       // 3.45.1
   AAPCS64 (macOS Apple Silicon) y Microsoft x64 (Windows).
 - `"libc"` y `"libm"` se resuelven solos; para otras librerías, nombre corto o
   ruta.
-- Sin límite práctico de parámetros: los que no caben en registros (System V:
-  6 enteros y 8 flotantes; AAPCS64: 8 y 8; Windows: 4) van por la pila en
-  ranuras de 8 bytes. Las variádicas (`printf`) funcionan en Linux y macOS
-  Intel declarando los tipos de la llamada; en macOS Apple Silicon y Windows
-  siguen otras reglas y no están soportadas. Sin estructuras por valor.
+- Límites (generados desde `capabilities.json` por `site/generar.cfv`; no
+  editar a mano):
+
+<!-- limites:c-ffi -->
+- Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
+- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
+- Structs de C por valor: todavía no (sí por puntero).
+- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+<!-- /limites -->
 
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
 automáticamente; estructuras C por valor y callbacks.

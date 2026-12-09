@@ -1,7 +1,8 @@
 #!/bin/sh
 # site/revisar_publicado.sh VERSIÓN — revisa que c-forge.org (lo que ve un
 # visitante, sin parámetros) muestre la versión en inicio, instalar y
-# novedades, en español y en inglés. Espera a que el despliegue llegue
+# novedades (español e inglés), en el pie de cada página y en llms.txt,
+# llms-full.txt, version.json, sitemap.xml y robots.txt. Espera a que el despliegue llegue
 # (hasta 20 minutos), purga la caché de Cloudflare (CF_TOKEN y CF_ZONA) y
 # revisa. Sale con 1 si no la muestra.
 VERSION=$1
@@ -10,25 +11,58 @@ CF_ZONA=${CF_ZONA:-}
 GITHUB_RUN_ID=${GITHUB_RUN_ID:-$$}
 AGENTE="Mozilla/5.0 (revisar_publicado.sh; c-forge.org)"
 # [ruta, texto que tiene que aparecer]: botón Instalar, ejemplo de
-# instalación (.deb) y la versión en novedades.
+# instalación (.deb), la versión en novedades, la línea «C-Forge vX ·
+# actualizado el …» del pie y los archivos para máquinas (llms.txt,
+# llms-full.txt, version.json, sitemap.xml, robots.txt), con su caché.
+FECHA=""
+pares() {
+  printf '%s\n' "/|Instalar v$VERSION" "/|cforge_${VERSION}_amd64.deb" "/instalar|cforge_${VERSION}_amd64.deb" \
+    "/novedades|id=\"v$VERSION\"" "/en/|Install v$VERSION" "/en/install|cforge_${VERSION}_amd64.deb" \
+    "/en/changelog|id=\"v$VERSION\"" "/version.json|\"version\": \"$VERSION\"" \
+    "/llms.txt|Versión actual: $VERSION · Actualizado: $FECHA" "/llms-full.txt|Versión actual: $VERSION · Actualizado: $FECHA" \
+    "/robots.txt|Sitemap: https://c-forge.org/sitemap.xml"
+  if [ -n "$FECHA" ]; then
+    corta=$(echo "$FECHA" | awk -F- '{print $3"-"$2"-"$1}')
+    printf '%s\n' "/sitemap.xml|<lastmod>$FECHA</lastmod>" "/|C-Forge v$VERSION · actualizado el $corta" \
+      "/aprende|C-Forge v$VERSION · actualizado el $corta" "/en/|C-Forge v$VERSION · updated on $corta"
+  fi
+}
+# Encabezados que tienen que venir: [ruta, encabezado (minúsculas)].
+encabezados() {
+  printf '%s\n' "/version.json|cache-control: no-cache" "/version.json|access-control-allow-origin: *" \
+    "/llms.txt|cache-control: no-cache" "/sitemap.xml|cache-control: no-cache"
+}
 revisar() {
-  ok=0
-  for par in "/|Instalar v$VERSION" "/|cforge_${VERSION}_amd64.deb" "/instalar|cforge_${VERSION}_amd64.deb" \
-             "/novedades|id=\"v$VERSION\"" "/en/|Install v$VERSION" "/en/install|cforge_${VERSION}_amd64.deb" \
-             "/en/changelog|id=\"v$VERSION\""; do
+  ok=0; total=0
+  FECHA=$(curl -sSL -A "$AGENTE" -H 'Cache-Control: no-cache' "https://c-forge.org/version.json" 2>/dev/null | sed -n 's/.*"date": *"\([0-9-]*\)".*/\1/p' | head -1)
+  [ -n "$FECHA" ] || echo "  /version.json: sin fecha"
+  while IFS= read -r par; do
+    total=$((total + 1))
     ruta=${par%%|*}; buscado=${par#*|}
     codigo=$(curl -sSL --compressed -A "$AGENTE" -H 'Cache-Control: no-cache' -D /tmp/rp.h -o /tmp/rp.html -w '%{http_code}' "https://c-forge.org$ruta" 2>/tmp/rp.err) || codigo="error: $(head -c 120 /tmp/rp.err)"
     if [ "$codigo" != 200 ]; then
       echo "  $ruta: HTTP $codigo $(grep -i -E '^(server|cf-mitigated|cf-cache-status):' /tmp/rp.h 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
       continue
     fi
-    p=$(cat /tmp/rp.html)
-    if printf '%s' "$p" | grep -qF "$buscado"; then ok=$((ok + 1)); else
-      vista=$(printf '%s' "$p" | grep -o 'v6\.[0-9]*\.[0-9]*' | sort | uniq -c | sort -rn | head -3 | tr '\n' ' ')
+    if grep -qF "$buscado" /tmp/rp.html; then ok=$((ok + 1)); else
+      vista=$(grep -o 'v\{0,1\}6\.[0-9]*\.[0-9]*' /tmp/rp.html | sort | uniq -c | sort -rn | head -3 | tr '\n' ' ')
       echo "  $ruta: falta «$buscado» (muestra: $vista)"
     fi
-  done
-  [ "$ok" = 7 ]
+  done <<EOF2
+$(pares)
+EOF2
+  while IFS= read -r par; do
+    total=$((total + 1))
+    ruta=${par%%|*}; buscado=${par#*|}
+    curl -sSL -A "$AGENTE" -D /tmp/rp.h -o /dev/null "https://c-forge.org$ruta" 2>/dev/null
+    if tr -d '\r' < /tmp/rp.h | tr 'A-Z' 'a-z' | grep -qF "$buscado"; then ok=$((ok + 1)); else
+      echo "  $ruta: falta el encabezado «$buscado»"
+    fi
+  done <<EOF2
+$(encabezados)
+EOF2
+  echo "  $ok/$total revisiones"
+  [ "$ok" = "$total" ] && [ -n "$FECHA" ]
 }
 # Purga toda la caché de la zona y muestra la respuesta real de la API.
 purgar() {
@@ -60,7 +94,7 @@ done
 purgar
 for i in $(seq 1 10); do
   echo "── revisión $i ($(date -u +%H:%M:%S)) ──"
-  if revisar; then echo "✓ c-forge.org muestra v$VERSION en inicio, instalar y novedades (es y en)"; exit 0; fi
+  if revisar; then echo "✓ c-forge.org muestra v$VERSION en inicio, instalar, novedades, el pie (es y en), llms.txt, llms-full.txt, version.json, sitemap.xml y robots.txt"; exit 0; fi
   sleep 30
 done
 echo "::error::c-forge.org no muestra v$VERSION 5 minutos después de purgar la caché"

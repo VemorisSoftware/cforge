@@ -1,0 +1,1268 @@
+Versión actual: 6.19.0 · Actualizado: 2026-12-09
+
+# C-Forge
+
+> C-Forge es un lenguaje de programación en español, 100 % autoalojado (compilador, runtime y biblioteca escritos en C-Forge), que compila a código nativo (Linux x64/ARM64/RISC-V, macOS Intel/Apple Silicon, Windows x64/ARM64) y a WebAssembly. Repositorio: https://github.com/VemorisSoftware/cforge
+
+Fuente de verdad: este archivo se genera en cada versión desde capabilities.json (https://github.com/VemorisSoftware/cforge/blob/main/capabilities.json) y docs/SPEC.md. La versión publicada y sus descargas están en https://c-forge.org/version.json. Si otra copia de c-forge.org dice otra cosa, vale la más nueva.
+
+## Capacidades (estado verificado en CI)
+
+- Compilador nativo de C-Forge [verified-stable]: Compilador autoalojado escrito en C-Forge que emite código máquina directo: funciones, closures, clases, excepciones, colecciones, hilos y extern.
+- CLI autónomo [verified-stable]: run, build (--target, --lib, --release), check, test, fmt, repl, init/new, add, remove, install, lsp, xcode-init, doctor, versión y ayuda en el CLI nativo.
+- Biblioteca estándar en C-Forge [verified-stable]: Los 485 módulos .cfv de stdlib/ compilan con el compilador nativo y los 485 tienen prueba automática (480 directa; bindgen, puente, tls, mezcla_mp3 y mezcla_vorbis, a través de cforge bindgen, HTTPS y mezcla) (apple solo en macOS e iOS); las suites del lenguaje y las pruebas de red, WebSocket, db, PostgreSQL, MySQL 8, MariaDB, gráficos, juego, SDL y gl pasan en CI.
+- JSON nativo [verified-stable]: Parseo y serialización en el runtime del lenguaje.
+- Librerías C (extern) [verified-stable]: extern carga librerías C y llama sus funciones con la ABI System V, Windows x64, AAPCS64 (Linux, macOS, iOS y Windows ARM64) y RISC-V lp64d. Admite varias firmas de un símbolo (como "símbolo") y punteros de 64 bits exactos. Sin límite práctico de parámetros: los que no caben en registros van por la pila.
+- Red y HTTP [verified-stable]: Servidor y cliente HTTP/1.1 (chunked, redirecciones), HTTPS con OpenSSL (Linux, macOS) y Schannel (Windows) con verificación de certificados, WebSocket RFC 6455 (cliente y servidor), TCP, UDP y DNS propio; probado en CI en los tres sistemas.
+- Bases de datos [verified-stable]: SQLite con sentencias preparadas en caché, parámetros ?N y :nombre, BLOB, transacciones anidadas con SAVEPOINT, pool de conexiones, WAL y claves foráneas, e identificadores validados contra inyección; clientes nativos de PostgreSQL (SCRAM-SHA-256) y MySQL 8 / MariaDB (caching_sha2_password completo con RSA) sin libpq ni libmysqlclient. Probado en CI contra servidores reales y en Linux, macOS y Windows.
+- Criptografía [verified-stable]: C-Forge puro, sin OpenSSL ni libsodium: SHA-256/384/512, BLAKE2b, BLAKE3 (con clave y derivación), HMAC, HKDF, PBKDF2, Argon2id (RFC 9106), ChaCha20-Poly1305 y XChaCha20-Poly1305 (RFC 8439), AES-256-GCM, X25519 (RFC 7748), Ed25519 (RFC 8032), RSA-OAEP, comparación en tiempo constante y borrado de secretos. API segura sin nonces manuales (crypto_cerrar/abrir), contraseñas en formato PHC y JWT. Probado contra los vectores oficiales en Linux, macOS y Windows. No está auditado externamente: para banca o datos regulados hace falta una auditoría independiente.
+- Gráficos y videojuegos [verified-stable]: Escrito en C-Forge, sin SDL_image, SDL_ttf, stb ni FreeType: PNG (todos los tipos, Adam7; lectura y escritura), JPEG baseline y progresivo, BMP, zlib/gzip, fuentes TrueType con antialiasing, render 2D y 3D por software (mallas, cámara, luz, texturas con perspectiva, z-buffer, modelos OBJ), física 2D de cuerpos rígidos (círculos y polígonos que rotan, SAT, fricción, rebote, raycast) y 3D (esferas, cajas, planos), audio WAV con mezclador y salida por SDL2, y OpenGL 3.3 con texturas y modelos iluminados. El render y el audio dan el mismo resultado bit a bit en Linux, macOS, Windows y WebAssembly. Fuera de alcance: JPEG aritmético, fuentes OTF con CFF, GPOS, OGG/MP3, rotación de cajas en 3D.
+- Compilador autoalojado [verified-stable]: El compilador se compila a sí mismo desde la semilla: Stage 2 = Stage 3 byte por byte, y el resultado es idéntico al compilado en Windows, macOS Intel y Apple Silicon.
+- Backends nativos [verified-stable]: ELF x86-64 y AArch64, PE32+ x86-64 y Mach-O x86-64 y ARM64 (PIE con firma ad-hoc), más bibliotecas .a para macOS e iOS, sin ensamblador ni enlazador externos.
+- macOS, Linux y Windows [verified-stable]: El compilador, el CLI y la suite completa pasan en CI en Linux x64 y ARM64 (qemu), Windows x64, macOS Intel y Apple Silicon; las bibliotecas para iOS corren en el simulador. Linux RISC-V 64 (qemu, el compilador se compila a sí mismo) y Android ARM64/x64 (ejecutables de consola) desde 6.0.
+- Integración con editores [verified-stable]: Servidor de lenguaje (cforge lsp: diagnósticos, autocompletado, definición, información, formateo), cforge fmt, extensión de VS Code (.vsix) e integración con Xcode (cforge xcode-init).
+- Gestor de paquetes autónomo [verified-stable]: cforge init, add usuario/repo[@ref], remove e install con cforge.toml, cforge.lock y caché global de descargas de GitHub.
+- Tipos estáticos [verified-stable]: Verificador gradual con inferencia local en check, build y el LSP: variables, argumentos, retornos, operadores, *T / ?T, genéricos comptime T y enum con coincidir exhaustivo.
+- Memoria acotada (recolector de basura) [verified-stable]: Recolector mark-sweep propio sobre el asignador del runtime; el CI exige < 50 MB en un ciclo de 2 millones de iteraciones y pasa toda la suite en modo estrés.
+- Modo --release [verified-stable]: Enteros en línea y eliminación de código muerto: "hola" < 60 KB y el benchmark de enteros verificados en CI.
+- comptime y punteros seguros [verified-stable]: comptime(expr) y comptime { } se ejecutan al compilar y quedan como literales; *T nunca nulo y ?T comprobado antes de usarse.
+- WebAssembly (--target wasm) [experimental]: Backend gen_wasm.cfv con cargador ES module para navegador y Node.js, extern "js", llamadas desde JavaScript y stdlib/navegador.cfv (DOM, eventos, lienzo, partículas WebGL2 y lienzos de graficos.cfv). 29 de 30 suites del lenguaje más las de gráficos y juego dan la misma salida que en nativo; cada .wasm se valida en CI. Saltos directos dentro de cada bloque de código y paso periódico al trampolín para que V8 optimice: cerca de 3× del nativo (primos + fib(30): 73 ms nativo, 215 ms en Node.js). Sin hilos reales (las tareas corren completas) ni extern de C. Experimental: funciones #[Exportar] con tipos desde JavaScript y TypeScript (--wasm, --npm); cada llamada cuesta ~0,3 µs y el código es 3,4–19,5× más lento que Rust wasm (benchmarks/wasm_js).
+- Bancos y producción crítica [not-certified]: Requiere auditoría profesional independiente, threat model, builds reproducibles y firmados, LTS, recuperación ante fallos y cumplimiento regulatorio.
+- Interoperabilidad con otros lenguajes [verified-stable]: C (cforge bindgen desde cabeceras .h), C++ (cforge bindgen geo.hpp e importar "cpp:geo": clases, sobrecargas, std::string, std::vector y excepciones), Rust (cforge bindgen rust:crate e importar "rust:crate": structs, métodos, Result, Option y pánicos), Go (cforge bindgen go:paquete e importar "go:paquete": funciones, structs con métodos, slices, error y pánicos), Zig (cforge bindgen zig:archivo.zig: funciones, structs, slices, errores y Allocator), Lua y LuaJIT (importar "lua", API C), WebAssembly (cforge bindgen wasm:lib.wasm e importar "wasi", intérprete propio con WASI), FFI dinámico (c_biblioteca, c_simbolo, c_llamar), JavaScript/npm (extern "npm:…", WebAssembly), TypeScript (cforge bindgen desde .d.ts), Java (JNI: importar "java"), C#/.NET (hostfxr: importar "dotnet") y HTML/CSS (importar "navegador").
+
+## Límites actuales
+
+- Modo turbo (enteros y decimales sin caja en registros): todavía no acepta textos ni bytes como parámetro; esas funciones siguen dinámicas.
+- Estructuras de 3 o 4 campos usan dos bloques de memoria (las de hasta 2, uno), y las funciones turbo no escriben campos.
+- Con hilos, la recolección detiene a todos los hilos y solo hay recolecciones completas; un hilo en un ciclo largo que no reserva ni espera la retrasa (tras 100 ms se deja para después).
+- WebAssembly es experimental: corre 3,4–19,5× más lento que Rust wasm y no tiene hilos reales.
+- Todos los módulos de la biblioteca estándar tienen prueba automática, pero algunas solo cubren los casos principales.
+- Sin auditoría de seguridad externa todavía: no lo recomendamos para banca u otros sistemas críticos certificados.
+- No hay registro central de paquetes en línea: las bibliotecas se importan desde la stdlib, archivos locales o de otros lenguajes.
+- La documentación completa está en español; en inglés están el sitio y la guía.
+- Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
+- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
+- Structs de C por valor: todavía no (sí por puntero).
+- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+- Métodos de Java y C# que devuelven `double`: todavía no.
+- Plantillas de C++ y genéricos de Rust: `cforge bindgen` los omite.
+
+## Documentación
+
+- Especificación: https://github.com/VemorisSoftware/cforge/blob/main/docs/SPEC.md
+- Novedades: https://github.com/VemorisSoftware/cforge/blob/main/CHANGELOG.md
+- Aprender: https://c-forge.org/aprende
+- Todo en un archivo: https://c-forge.org/llms-full.txt
+- Versión y descargas (JSON): https://c-forge.org/version.json
+
+## Capabilities (English)
+
+- C-Forge native compiler [verified-stable]: Self-hosted compiler written in C-Forge that emits machine code directly: functions, closures, classes, exceptions, collections, threads and extern.
+- Standalone CLI [verified-stable]: run, build (--target, --lib, --release), check, test, fmt, repl, init/new, add, remove, install, lsp, xcode-init, doctor, version and help in the native CLI.
+- Standard library written in C-Forge [verified-stable]: All 485 .cfv modules in stdlib/ compile with the native compiler and all 485 have an automated test (480 directly; bindgen, puente, tls, mezcla_mp3 and mezcla_vorbis through cforge bindgen, HTTPS and mezcla) (apple only on macOS and iOS); the language suites plus network, WebSocket, db, PostgreSQL, MySQL 8, MariaDB, graphics, game, SDL and gl tests pass in CI.
+- Native JSON [verified-stable]: Parsing and serialization in the language runtime.
+- C libraries (extern) [verified-stable]: extern loads C libraries and calls them with the System V, Windows x64, AAPCS64 (Linux, macOS, iOS and Windows ARM64) and RISC-V lp64d ABIs. Supports several signatures per symbol (as "symbol") and exact 64-bit pointers. No practical parameter limit: those that do not fit in registers go on the stack.
+- Networking and HTTP [verified-stable]: HTTP/1.1 server and client (chunked, redirects), HTTPS with OpenSSL (Linux, macOS) and Schannel (Windows) with certificate verification, RFC 6455 WebSocket (client and server), TCP, UDP and its own DNS client; tested in CI on all three systems.
+- Databases [verified-stable]: SQLite with cached prepared statements, ?N and :name parameters, BLOBs, nested transactions with SAVEPOINT, a connection pool, WAL and foreign keys, and identifiers validated against injection; native PostgreSQL (SCRAM-SHA-256) and MySQL 8 / MariaDB clients (full caching_sha2_password with RSA) without libpq or libmysqlclient. Tested in CI against real servers and on Linux, macOS and Windows.
+- Cryptography [verified-stable]: Pure C-Forge, no OpenSSL or libsodium: SHA-256/384/512, BLAKE2b, BLAKE3 (keyed and key derivation), HMAC, HKDF, PBKDF2, Argon2id (RFC 9106), ChaCha20-Poly1305 and XChaCha20-Poly1305 (RFC 8439), AES-256-GCM, X25519 (RFC 7748), Ed25519 (RFC 8032), RSA-OAEP, constant-time comparison and secret wiping. Misuse-resistant API with no manual nonces (crypto_cerrar/abrir), PHC password hashes and JWT. Tested against the official vectors on Linux, macOS and Windows. Not externally audited: banking or regulated data still needs an independent audit.
+- Graphics and games [verified-stable]: Written in C-Forge, without SDL_image, SDL_ttf, stb or FreeType: PNG (all types, Adam7; read and write), baseline and progressive JPEG, BMP, zlib/gzip, antialiased TrueType fonts, software 2D and 3D rendering (meshes, camera, lighting, perspective-correct textures, z-buffer, OBJ models), 2D rigid-body physics (rotating circles and polygons, SAT, friction, restitution, raycasts) and 3D physics (spheres, boxes, planes), WAV audio with a mixer and SDL2 output, and OpenGL 3.3 with textures and lit models. Rendering and audio are bit-identical on Linux, macOS, Windows and WebAssembly. Out of scope: arithmetic-coded JPEG, CFF-based OTF fonts, GPOS, OGG/MP3, rotated boxes in 3D.
+- Self-hosted compiler [verified-stable]: The compiler builds itself from the seed: Stage 2 = Stage 3 byte for byte, identical to the build on Windows, macOS Intel and Apple Silicon.
+- Native backends [verified-stable]: ELF x86-64 and AArch64, PE32+ x86-64 and Mach-O x86-64 and ARM64 (PIE, ad-hoc signed), plus .a libraries for macOS and iOS, with no external assembler or linker.
+- macOS, Linux and Windows [verified-stable]: The compiler, CLI and full suite pass in CI on Linux x64 and ARM64 (qemu), Windows x64, macOS Intel and Apple Silicon; iOS libraries run in the simulator. Linux RISC-V 64 (qemu, the compiler builds itself) and Android ARM64/x64 (console executables) since 6.0.
+- Editor integration [verified-stable]: Language server (cforge lsp: diagnostics, completion, definition, hover, formatting), cforge fmt, VS Code extension (.vsix) and Xcode integration (cforge xcode-init).
+- Package manager [verified-stable]: cforge init, add user/repo[@ref], remove and install with cforge.toml, cforge.lock and a global GitHub download cache.
+- Static types [verified-stable]: Gradual checker with local inference in check, build and the LSP: variables, arguments, returns, operators, *T / ?T, comptime T generics and enums with exhaustive match.
+- Bounded memory (garbage collector) [verified-stable]: Its own mark-sweep collector over the runtime allocator; CI requires < 50 MB in a 2-million-iteration loop and runs the whole suite in stress mode.
+- --release mode [verified-stable]: Inline integers and dead-code elimination: "hello" < 60 KB and the integer benchmark checked in CI.
+- comptime and safe pointers [verified-stable]: comptime(expr) and comptime { } run at compile time and become literals; *T is never null and ?T is checked before use.
+- WebAssembly (--target wasm) [experimental]: gen_wasm.cfv backend with an ES module loader for browsers and Node.js, extern "js", calls from JavaScript and stdlib/navegador.cfv (DOM, events, canvas, WebGL2 particles and graficos.cfv canvases). 29 of 30 language suites plus the graphics and game suites give the same output as native; every .wasm is validated in CI. Direct branches inside each code chunk and periodic returns to the trampoline so V8 can optimize: about 3× of native (primes + fib(30): 73 ms native, 215 ms on Node.js). No real threads (tasks run to completion) and no C externs. Experimental: typed #[Exportar] functions from JavaScript and TypeScript (--wasm, --npm); each call costs ~0.3 µs and code runs 3.4–19.5× slower than Rust wasm (benchmarks/wasm_js).
+- Banking and critical production [not-certified]: Requires an independent professional audit, threat model, reproducible signed builds, LTS, failure recovery and regulatory compliance.
+- Interoperability with other languages [verified-stable]: C (cforge bindgen from .h headers), C++ (cforge bindgen geo.hpp and import "cpp:geo": classes, overloads, std::string, std::vector and exceptions), Rust (cforge bindgen rust:crate and import "rust:crate": structs, methods, Result, Option and panics), Go (cforge bindgen go:package and import "go:package": functions, structs with methods, slices, error and panics), Zig (cforge bindgen zig:file.zig: functions, structs, slices, errors and Allocator), Lua and LuaJIT (import "lua", C API), WebAssembly (cforge bindgen wasm:lib.wasm and import "wasi", built-in interpreter with WASI), dynamic FFI (c_biblioteca, c_simbolo, c_llamar), JavaScript/npm (extern "npm:…", WebAssembly), TypeScript (cforge bindgen from .d.ts), Java (JNI: importar "java"), C#/.NET (hostfxr: importar "dotnet") and HTML/CSS (importar "navegador").
+
+## Current limits (English)
+
+- Turbo mode (unboxed integers and floats in registers): it does not yet accept texts or bytes as parameters; those functions stay dynamic.
+- Structs with 3 or 4 fields use two memory blocks (those with up to 2, one), and turbo functions don't write fields.
+- With threads, collection stops every thread and only full collections run; a thread in a long loop that neither allocates nor waits delays it (after 100 ms it is postponed).
+- WebAssembly is experimental: it runs 3.4–19.5× slower than Rust wasm and has no real threads.
+- Every standard library module has an automated test, but some only cover the main cases.
+- No external security audit yet: we don't recommend it for banking or other certified critical systems.
+- There is no central online package registry: libraries are imported from the stdlib, local files or other languages.
+- The full documentation is in Spanish; the site and the guide are in English.
+- Parameters: no practical limit; those that do not fit in registers (System V: 6 integers and 8 floats; AAPCS64: 8 and 8; Windows: 4) go on the stack.
+- Variadic C functions (`printf`): they work on Linux, Intel macOS and RISC-V by declaring the call's types; not yet on Apple Silicon macOS or Windows.
+- C structs by value: not yet (by pointer works).
+- 32-bit `float` as an `extern` parameter or result: not yet (only `double`; `c_f32` and `c_escribir_f32` read and write memory).
+- Java and C# methods returning `double`: not yet.
+- C++ templates and Rust generics: `cforge bindgen` skips them.
+
+---
+
+# docs/SPEC.md
+
+# C-Forge — Especificación del lenguaje
+
+Versión del documento: 6.20.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+
+Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
+pieza. Cada sección lleva una etiqueta:
+
+| Etiqueta | Significado |
+|---|---|
+| **✅ Disponible** | Funciona en la versión publicada y tiene pruebas en `tests/cfv/`. |
+| **🧪 Experimental** | Funciona, pero su API puede cambiar. |
+| **🛠️ En desarrollo** | Existe en el núcleo nativo (`bootstrap/`) o en una rama, todavía no en `cforge`. |
+| **📐 Diseño** | Sintaxis decidida; falta implementarla. Puede ajustarse antes de publicarse. |
+
+Nada marcado como 📐 debe aparecer en c-forge.org como si ya existiera.
+
+---
+
+## 1. Principios
+
+1. **Un solo binario, cero runtimes externos.** `cforge` ejecuta, prueba,
+   formatea y compila. Sin VM, sin intérprete aparte, sin gestor externo.
+2. **Bilingüe.** Toda palabra clave existe en español e inglés y se pueden
+   mezclar. Los valores y errores siguen el idioma mayoritario del programa.
+3. **Seguridad por defecto, control cuando se pide.** Memoria determinista sin
+   recolector de basura; lo inseguro se marca explícitamente.
+4. **Lo mejor de cuatro lenguajes:**
+   - de **C**: código nativo y acceso directo a librerías C;
+   - de **C++**: abstracciones de costo cero y destrucción determinista (RAII);
+   - de **C#**: sintaxis limpia, `async`/`await`, errores ergonómicos;
+   - de **Java**: tipado estático, portabilidad y biblioteca estándar completa.
+
+---
+
+## 2. Léxico ✅
+
+- Archivos UTF-8 con extensión `.cfv`.
+- Comentarios de línea: `// ...`
+- Textos entre comillas dobles. `{expresión}` interpola cuando la llave va
+  seguida de una letra, `_` o `(` y se cierra en la misma línea
+  (`"Hola {nombre}"`, `"{(a + b)}"`); cualquier otra llave es literal, así
+  JSON (`"{\"a\": 1}"`) y GLSL (`"main() {"`) no necesitan escapes. Una
+  llave doble nunca interpola: `"{{nombre}}"` queda literal (plantillas), y
+  tampoco una llave con `:` o `;` dentro (`"a{color:red}"`, `"{a: 1}"`) ni con
+  una coma fuera de paréntesis (`"*.{cfv,txt}"`). Tampoco interpola si
+  la expresión no tiene sentido ahí: un nombre que no es variable ni función
+  conocida o dos nombres seguidos (`"{Binding Nombre}"`, `"{B29F-CA47}"`,
+  `"<b>{nombre}</b>"` sin variable `nombre`) quedan literales. `\{` y
+  `\}` siguen siendo llaves literales. Escapes: `\n`, `\t`, `\"`, `\\`.
+- Números decimales (`42`, `3.14`) y con exponente (`1e5`, `2.5e-3`, `6.02E+23`).
+- **Decimales IEEE 754 (6.0):** un decimal queda decimal (`1.5 * 2` es `3.0`;
+  `0.0 + x` es decimal) y los enteros siguen exactos (`6 / 2` es `3`, `7 / 2`
+  es `3.5`). `mostrar(3.0)` muestra `3`, `3.0 == 3` es verdadero y donde se
+  espera un entero (`lista[2.0]`, `rango(4.0)`, `subtexto(t, 1.0, 3.0)`) un
+  decimal sin parte fraccionaria vale como entero. `a_numero("12")` es el
+  entero 12 y `a_numero("12.0")`, el decimal.
+
+### Palabras clave (español ⇄ inglés) ✅
+
+| Español | Inglés |
+|---|---|
+| `sea` | `let` |
+| `funcion` · `retornar` | `function` · `return` |
+| `si` · `sino` | `if` · `else` |
+| `mientras` · `para` … `en` | `while` · `for` … `in` |
+| `romper` · `continuar` | `break` · `continue` |
+| `intentar` · `capturar` · `lanzar` | `try` · `catch` · `throw` |
+| `clase` · `esto` | `class` · `this` |
+| `importar` | `import` |
+| `y` · `o` · `no` | `and` · `or` · `not` |
+| `verdadero` · `falso` · `nulo` | `true` · `false` · `null` |
+| `mostrar` · `afirmar` | `print` · `assert` |
+| `extern` | `extern` |
+
+Tras un `.` las palabras no se traducen (`objeto.in` es un campo llamado `in`).
+
+---
+
+## 3. Valores y tipos
+
+### 3.1 Tipos dinámicos actuales ✅
+
+`numero`, `texto`, `booleano`, `lista`, `mapa`, `nulo`, funciones y objetos de
+clase.
+
+**Enteros sin límite:** los enteros no se desbordan. Si una suma,
+resta, multiplicación, `potencia` o un literal no cabe en 64 bits, el
+resultado es un entero grande exacto (`potencia(2, 100)`, `30!`,
+`123456789012345678901234567890`), y vuelve a ser un entero normal cuando
+cabe. División, `%` y `cociente` truncan igual que con enteros chicos. Los
+enteros chicos siguen en la ruta rápida; solo se paga por los grandes.
+`bits_y`/`bits_o`/`bits_xo` aceptan hasta 62 bits.
+
+`==` y `!=` comparan listas y mapas por contenido (`[1, [2]] == [1, [2]]`,
+`{"a": 1} == {"a": 1}` y `[] == []` son `verdadero`; el orden de las claves
+no importa). Los objetos de clase se comparan por identidad, y
+`es_mismo(a, b)` (`is_same`) dice si dos valores son el mismo objeto.
+
+### 3.1b Verificación de tipos antes de ejecutar ✅ (4.2)
+
+Las anotaciones se comprueban al compilar (`cforge check`, `build`, `run` y
+el LSP), con inferencia local para `sea n = 5` cuando la variable no se
+vuelve a asignar. Es tipado gradual: lo que no se conoce (resultado de una
+llamada sin anotación, un índice, un campo) sigue siendo dinámico.
+
+```cfv
+funcion area(ancho: numero, alto: numero): numero { retornar ancho * alto }
+area("dos", 3)        // error de tipos: el argumento 1 de area espera numero y recibe texto
+sea n = 5
+si (n) { … }          // error de tipos: la condición espera booleano y recibe entero
+```
+
+Se comprueban: asignaciones y `sea` anotados, argumentos y valores de
+retorno anotados, `+ - * / %` y comparaciones entre tipos incompatibles, y
+condiciones o `no` que no son booleanas. `nulo` es compatible con cualquier
+tipo y `entero` con `numero`. Tipos: `entero`, `numero`, `texto`,
+`booleano`, `lista` (o `T[]`), `mapa`, `nulo`, `funcion` (también en inglés).
+
+### 3.2 Tipos estáticos 📐
+
+```cfv
+sea edad: i32 = 30
+sea precio: f64 = 9.99
+sea nombre: texto = "Ana"
+sea puntos: lista<i32> = [1, 2, 3]
+sea mapa: mapa<texto, i32> = {"a": 1}
+```
+
+Tipos numéricos de tamaño fijo: `i8 i16 i32 i64 u8 u16 u32 u64 f32 f64`, más
+`isize`/`usize`. El verificador de tipos rechaza el programa antes de
+ejecutarlo; no hay conversiones implícitas con pérdida.
+
+**Parámetros `entero` (5.0):** un parámetro anotado `n: entero` se
+comprueba una vez al entrar a la función (si llega otro tipo: `error de
+tipos: el parámetro n espera entero y recibe …`, capturable) y, si el cuerpo
+solo le reasigna enteros, se compila como entero probado. Como un entero
+puede ser grande, la aritmética sigue comprobando la etiqueta y el
+desborde en línea (sin llamar al runtime). `decimal` / `numero` solo
+los verifica `cforge check`.
+
+**Runtime con registros (6.0.7, x86-64):** las funciones del dialecto
+nativo (runtime, compilador y bibliotecas del lenguaje) cuyo cuerpo solo usa
+enteros, textos literales, `__cargar*`/`__guardar*`, operaciones de bits,
+`__reservar_*_rapido` y llamadas a otras funciones se compilan con hasta 7
+variables en registros (`rsi`, `rdi`, `r12`, `r8`-`r11`), accesos
+`[registro + k]` y comparar-y-saltar. La convención no cambia: antes de cada
+llamada las variables vuelven a su casilla del marco (el recolector las ve
+en la pila). Lo demás (llamadas al sistema, decimales, funciones internas
+sin soporte) se compila como siempre. `CFORGE_TURBO=0` lo desactiva y
+`CFORGE_TC_INFORME=1` lista al compilar las funciones que quedan fuera.
+
+**Funciones `i64` con registros (6.0, x86-64):** una función cuyos
+parámetros y resultado son todos `i64`, y cuyo cuerpo solo usa enteros
+(`+ - * %`, comparaciones, `y/o/no`, `si/sino/mientras/romper/continuar`,
+`sea`, asignaciones y llamadas a otras funciones así), se compila con las
+variables en registros del procesador, comparar-y-saltar y resto por
+constante sin dividir. El resultado es siempre el mismo que en el modo
+dinámico: si un argumento no es un entero chico, o si un cálculo se sale de
+i64 o divide por cero, la función (que no tiene efectos) se repite con su
+forma normal y da el entero grande o el error de siempre. Además:
+`retornar f(a) + f(b)` (la misma función) se convierte en un ciclo con
+acumulador (la mitad de las llamadas, y `retornar f(n - 1) + x` ya no gasta
+pila), y si la función empieza con `si (guarda) { retornar E }`, cada
+llamada prueba la guarda antes de llamar. Los parámetros sin tipo se tratan
+igual (se supone que llegan enteros y, si no, se repite con la forma
+normal), y también las funciones anónimas. Una lista creada dentro de la
+función (`[]`, `lista_repetir`, `ordenar`) que no sale de ella se guarda
+como enteros sin etiqueta —o bytes, si todo lo que se escribe son
+constantes 0..255—, con lectura, escritura, `agregar` y `longitud` en
+línea; `ordenar` usa radix en código nativo. También van en turbo los
+decimales (en registros `xmm`/`d`, con `raiz`), las listas que llegan como
+parámetro (se copian a una lista cruda de enteros o decimales al entrar y,
+si se escriben, de vuelta al salir; si un elemento no sirve, se repite con
+la forma normal y la lista no se toca), más de 6 parámetros y las funciones
+chicas de un solo `retornar`, que se copian en línea donde se llaman. Cada
+cuenta decimal da lo mismo que la dinámica: una cuenta con un decimal
+(literal, `raiz` u otra cuenta decimal) es decimal en las dos y no se vigila;
+si solo hay enteros y el resultado podría llegar a 2^52 (donde la dinámica
+pasa a enteros exactos o grandes), se vigila y, si llega, se repite con la
+forma normal. Funciona en
+x86-64 y ARM64 (Linux, macOS, iOS); en WebAssembly, por ahora, se compila
+de la forma normal. `CFORGE_TURBO=0` lo desactiva.
+
+### 3.3 Opcionales y punteros seguros ✅
+
+```cfv
+sea p: *Nodo = Nodo(1)           // nunca nulo
+sea q: ?*Nodo = buscar(p, 3)     // puede ser nulo
+si (q) |nodo| { mostrar(nodo.valor) }   // desempaque seguro
+si (q != nulo) { mostrar(q.valor) }     // también estrecha q a *Nodo
+```
+
+El verificador (en `cforge check`, `build` y el LSP) rechaza antes de ejecutar:
+`nulo` u un `?T` sin comprobar donde se espera `*T` (variable, argumento o
+retorno), y `q.campo`, `q[i]` o `q(...)` sobre un `?T` fuera de un
+`si (q)` / `si (q != nulo)`. La aritmética de punteros solo existe dentro de
+`inseguro { ... }`.
+
+### 3.3b comptime ✅
+
+```cfv
+sea tabla = comptime(generar_tabla(256))      // se ejecuta al compilar
+sea config = comptime {
+    sea m = {"version": 42}
+    retornar m
+}
+funcion maximo(comptime T, a: T, b: T): T { ... }
+maximo(entero, 3, 9)        // a y b se verifican como entero; el resultado es entero
+```
+
+`comptime(expr)` y `comptime { … retornar v }` ejecutan el código al compilar
+(con las funciones, clases y constantes anteriores del programa) y lo
+reemplazan por un literal: nulo, booleano, número, texto, lista o mapa. Un
+error durante la evaluación es un error de compilación. Funciona igual al
+compilar para otra plataforma (se ejecuta en la máquina que compila).
+`comptime T` recibe un nombre de tipo; los parámetros y el retorno `: T` se
+verifican en cada llamada con ese tipo. Dentro de la función, `T` vale el
+nombre del tipo (texto).
+
+### 3.4 Resultado, Opción, `?` y `coincidir` ✅ (5.0)
+
+```cfv
+funcion dividir(a, b) {
+    si (b == 0) { retornar Error("división por cero") }
+    retornar Ok(a / b)
+}
+funcion mitad_mas_uno(a, b) {
+    sea q = dividir(a, b)?               // un Error se retorna tal cual
+    retornar Ok(q + 1)
+}
+mostrar(coincidir mitad_mas_uno(8, 0) {
+    Ok(v) => "vale " + v,
+    Error(e) => "falló: " + e
+})
+```
+
+`Ok(v)` / `Error(e)` y `Alguno(v)` / `Ninguno` son valores normales (sin
+desenrollado de pila ni costo oculto). `valor?` retorna de la función un
+`Error` o un `Ninguno` y, si no, entrega lo envuelto. `coincidir` (o
+`match`) es una expresión: prueba las ramas en orden con patrones de
+variante (`Ok(x)`, `Error(_)`, `Alguno(v)`, `Ninguno`), de valor (`1`,
+`"texto"`, `nulo`) o el comodín `_`; una rama puede ser una expresión o un
+bloque (que vale `nulo`), y sin rama que coincida vale `nulo`. Las
+ligaduras de una rama no salen de ella. `intentar` / `capturar` sigue
+disponible para errores lanzados con `lanzar`.
+
+---
+
+### 3.5 `enum` ✅ (6.0)
+
+```cfv
+enum Forma {
+    Circulo(radio),
+    Rect(ancho, alto),
+    Vacio
+}
+
+funcion area(f) {
+    retornar coincidir f {
+        Forma.Circulo(r) => 3 * r * r,
+        Rect(a, b) => a * b,        // sin "Forma." si el nombre es único
+        Vacio => 0
+    }
+}
+
+mostrar(area(Forma.Rect(3, 4)))     // 12
+mostrar(Forma.Circulo(2))           // Forma.Circulo(2)
+```
+
+Un `enum` (también `enumeracion`) se declara fuera de las funciones y se
+puede usar antes de su declaración. Cada variante lleva datos con nombre o
+ninguno; `Enum.Variante(…)` crea el valor (sin datos: `Enum.Variante`), los
+datos se leen por nombre (`f.radio`) y dos valores son iguales si tienen la
+misma variante y los mismos datos. `tipo_de` da el nombre del enum.
+
+En `coincidir`, el patrón `Enum.Variante(a, b)` (o `Variante(a, b)` si solo
+un enum la tiene) liga los datos en orden; `_` ignora uno. Si no hay rama
+`_`, el compilador exige todas las variantes: `coincidir: faltan casos de
+Forma: Vacio`. También son errores al compilar una variante o una cantidad
+de datos que no existen, un caso repetido y mezclar variantes de dos enum.
+
+### 3.6 `simd` ✅ (6.0)
+
+```cfv
+sea a = simd_de([1, 2, 3, 4])        // o simd(n) en cero, simd_lleno(n, v)
+sea b = simd_lleno(4, 0.5)
+sea c = a * b + a                    // de a varios números a la vez
+mostrar(simd_punto(c, b))            // producto punto
+mostrar(c[0], longitud(c))
+```
+
+Un `simd` guarda decimales seguidos en memoria (sin cajas). `+`, `-`, `*` y
+`/` entre dos del mismo largo, o con un número, operan elemento a elemento con
+instrucciones SIMD (SSE2 en x86-64, NEON en ARM64; en WebAssembly, un bucle
+normal). También: `simd_min`, `simd_max`, `simd_raiz`, `simd_suma`,
+`simd_punto`, `simd_mezclar(a, b, t)`, `simd_copiar` y `simd_lista`. Se
+indexa, se recorre con `para` y se compara como una lista. Para audio,
+gráficos y cálculo numérico: sumar dos bloques de 4.096 muestras es unas 140
+veces más rápido que con listas. Las sumas largas (`simd_suma`,
+`simd_punto`) se agrupan de a 4, así que el último decimal puede diferir de
+sumar uno por uno.
+
+## 4. Control de flujo ✅
+
+```cfv
+si (n < 0) { mostrar("negativo") } sino { mostrar("no negativo") }
+
+mientras (i < 10) { i = i + 1 }
+
+para fruta en ["manzana", "pera"] { mostrar(fruta) }
+
+intentar { lanzar "fallo" } capturar (e) { mostrar(e) }
+```
+
+La recursión demasiado profunda no cierra el programa: da el error
+capturable `"desbordamiento de pila: recursión demasiado profunda"` (en el
+hilo principal, más de 128.000 niveles en Linux; en los hilos de `tarea()`,
+hasta 7 MiB de pila). `retornar` solo se permite dentro de una función.
+
+---
+
+## 5. Funciones ✅
+
+```cfv
+funcion factorial(n) {
+    si (n <= 1) { retornar 1 }
+    retornar n * factorial(n - 1)
+}
+
+funcion crear_sumador(base) {
+    retornar funcion(valor) { retornar base + valor }   // closure
+}
+```
+
+Las funciones del programa tienen prioridad sobre las integradas con el mismo
+nombre.
+
+---
+
+## 6. Clases ✅ y RAII
+
+### 6.1 Clases ✅
+
+```cfv
+clase Cuenta {
+    sea saldo = 0
+    funcion constructor(inicial) { esto.saldo = inicial }
+    funcion depositar(monto) { esto.saldo = esto.saldo + monto }
+}
+```
+
+### 6.2 Destrucción determinista (RAII) 🛠️
+
+Implementada en el núcleo nativo (`bootstrap/core_object_lowering.cfv`,
+verificada por `make backend-core-check`); falta llevarla a `cforge`.
+
+```cfv
+clase Archivo {
+    campo descriptor: i32
+
+    metodo crear(ruta: texto) {
+        este.descriptor = abrir(ruta)
+    }
+
+    metodo destruir() {          // se llama sola al salir del bloque
+        cerrar(este.descriptor)
+    }
+}
+
+funcion procesar() {
+    sea log = Archivo("app.log")
+    escribir(log, "inicio")
+}   // ← aquí se ejecuta log.destruir(), en orden inverso de creación
+```
+
+Reglas (ya verificadas en el núcleo nativo):
+- `destruir` corre en orden LIFO al salir de cada ámbito, también antes de
+  `retornar` y `lanzar`.
+- `mover(x)` transfiere la propiedad; usar `x` después es un error de
+  compilación.
+- `prestar(x)` / `prestar_mut(x)` crean préstamos; no se puede mover ni
+  modificar un valor mientras está prestado.
+
+---
+
+## 7. Módulos ✅
+
+```cfv
+// geometria.cfv
+funcion area_circulo(r) { retornar 3.14159 * r * r }
+
+// main.cfv
+importar "geometria"          // busca geometria.cfv junto al archivo
+importar "json"               // o en la biblioteca estándar
+mostrar(area_circulo(2))
+```
+
+Orden de búsqueda: carpeta del archivo, `./stdlib`, `./cforge_modules`, la
+stdlib junto al ejecutable, `~/.cforge/stdlib` y `CFORGE_STDLIB`. Cada módulo
+se carga una sola vez.
+
+📐 Próximo paso: espacios de nombres (`importar "json" como js` →
+`js.parsear(...)`) y paquetes con `cforge.json`.
+
+---
+
+## 8. Interoperabilidad con C ✅
+
+```cfv
+extern "libc"    funcion strlen(s: texto): largo
+extern "libm"    funcion pow(base: numero, exp: numero): numero
+extern "sqlite3" funcion sqlite3_libversion(): texto
+
+mostrar(strlen("C-Forge"))          // 7
+mostrar(pow(2, 10))                 // 1024
+mostrar(sqlite3_libversion())       // 3.45.1
+```
+
+| Tipo C-Forge | Tipo C |
+|---|---|
+| `entero` / `int` | `int` |
+| `largo` / `long` | `int64_t` |
+| `numero` / `number` | `double` |
+| `texto` / `string` | `const char*` (entrada) · `char*` copiado (salida) |
+| `puntero` / `pointer` | `void*` |
+| `booleano` / `bool` | `int` (0 / 1) |
+| `vacio` / `void` | `void` |
+
+- Usa la ABI de C de cada plataforma: System V AMD64 (Linux, macOS Intel),
+  AAPCS64 (macOS Apple Silicon) y Microsoft x64 (Windows).
+- `"libc"` y `"libm"` se resuelven solos; para otras librerías, nombre corto o
+  ruta.
+- Límites (generados desde `capabilities.json` por `site/generar.cfv`; no
+  editar a mano):
+
+<!-- limites:c-ffi -->
+- Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
+- Funciones variádicas de C (`printf`): funcionan en Linux, macOS Intel y RISC-V declarando los tipos de la llamada; en macOS Apple Silicon y Windows todavía no.
+- Structs de C por valor: todavía no (sí por puntero).
+- `float` de 32 bits como parámetro o resultado de `extern`: todavía no (solo `double`; `c_f32` y `c_escribir_f32` leen y escriben en memoria).
+<!-- /limites -->
+
+📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
+automáticamente; estructuras C por valor y callbacks.
+
+📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
+opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).
+
+### 8.1 FFI dinámico ✅ (6.0.4)
+
+```cfv
+sea h = c_biblioteca("libz.so.1")              // nulo si no está
+sea version = c_simbolo(h, "zlibVersion")     // nulo si no existe
+mostrar(c_texto(c_llamar(version)))           // 1.3
+```
+
+`c_llamar(f, …)` acepta hasta 10 enteros, punteros o textos (`const char*`)
+y devuelve el entero o puntero de 64 bits del resultado.
+
+### 8.2 C-Forge como biblioteca (.so, .dll, .dylib) ✅ (6.0.4 · 6.9 · 6.12)
+
+```cfv
+#[Exportar]
+funcion saludar(nombre: texto): texto { retornar "Hola " + nombre }
+```
+
+`cforge build lib.cfv --lib -o libmate.so` (Linux x86-64), `-o mate.dll`
+(Windows x64; también escribe `mate.def`, con el que `lib /def:mate.def`
+crea la `.lib` de MSVC) o `-o libmate.dylib` (macOS ARM64, nombre de
+instalación `@rpath/libmate.dylib`, firmada ad hoc) escribe la biblioteca y
+`mate.h`, desde cualquier sistema. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
+`numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
+resultado → `void`. La primera llamada ejecuta el código de nivel superior.
+Desde la 6.12 no hay cerrojo global: cada hilo del sistema que entra
+recibe su propio contexto (pila de 8 MiB, error y último resultado),
+anotado para el recolector; varios hilos corren dentro de la biblioteca a
+la vez y fuera de ella no frenan al recolector. Un error devuelve 0 y su
+texto queda en `mate_error()` del mismo hilo. Los textos devueltos valen
+hasta la siguiente llamada de ese hilo. Las variables de nivel superior son
+compartidas entre hilos (como en un programa con `hilo()`). Se admiten
+llamadas anidadas (C → biblioteca → C → biblioteca). Las tres son
+reubicables (ASLR): la `.so` desde la 6.14 (empieza en la dirección 0, su
+código es relativo a rip y los punteros de sus datos llevan
+`R_X86_64_RELATIVE`), la `.dll` desde la 6.9.1 (relativa a rip, con
+`.reloc`) y la `.dylib`. Con `CFORGE_BASE_SO=0x…` al compilar, la `.so` se
+arma como antes, en esa dirección fija. Desde la 6.15 también hay `.dll`
+para Windows ARM64 (`--target windows-arm64`) y `.dylib` para macOS Intel
+(`--target macos`); sin `--target`, la del equipo si es de ese sistema y, si
+no, Windows x64 y macOS ARM64.
+
+### 8.3 Otros lenguajes ✅ (6.0.4)
+
+| Origen | Generar | Usar |
+|---|---|---|
+| Go | `cforge bindgen go:paquete[@versión]` o una ruta con `go.mod` | `importar "go:paquete"` |
+| Zig | `cforge bindgen zig:archivo.zig` | `importar "zig:archivo"` |
+| WebAssembly | `cforge bindgen wasm:lib.wasm` | `importar "wasm:lib"` |
+| Lua / LuaJIT | — | `importar "lua"` |
+| WASI | — | `importar "wasi"` → `wasi_ejecutar(datos, opciones)` |
+
+- **Go:** go/parser lee las funciones y los métodos exportados; una capa cgo
+  (`-buildmode=c-shared`) convierte `int*`, `float*`, `bool`, `string`,
+  slices de números y de textos, structs (como objetos con
+  `paquete_Tipo_liberar`), `error` (error capturable) y `panic`.
+- **Zig:** `@typeInfo` lee las funciones `pub` y las de los structs `pub`;
+  la capa (`export fn`) convierte enteros con verificación de rango,
+  `f32/f64`, `bool`, `[]const u8`, slices de números y textos, structs por
+  valor y por puntero, uniones de error (`!T`) y pasa `std.mem.Allocator`
+  sola (`std.heap.c_allocator`). Los pánicos de Zig terminan el programa.
+- **Lua:** `lua_nuevo`, `lua_ejecutar`, `lua_archivo`, `lua_llamar`,
+  `lua_fijar`, `lua_obtener`, `lua_cerrar`; la biblioteca se busca sola o con
+  `$CFORGE_LUA`.
+- **WebAssembly:** intérprete propio (`huesped`) con la memoria en un búfer
+  de bytes; WASI preview 1: argumentos, entorno, stdout/stderr, stdin, reloj,
+  aleatorios y `proc_exit`, sin acceso a archivos.
+
+---
+
+## 9. Concurrencia
+
+### 9.1 Tareas ✅ 🧪
+
+```cfv
+sea t = tarea(funcion() { retornar 20 + 22 })
+mostrar(esperar(t))          // 42
+```
+
+### 9.2 `async` / `await` ✅ (5.0)
+
+```cfv
+async funcion cuadrado(x) { retornar x * x }
+async funcion suma(lista) {
+    sea tareas = []
+    para v en lista { tareas.agregar(cuadrado(v)) }   // corren en paralelo
+    sea total = 0
+    para t en tareas { total = total + await t }
+    retornar total
+}
+mostrar(await suma([1, 2, 3]))
+```
+
+En español: `asincrona funcion` y `aguardar`. Llamar a una función `async`
+devuelve una tarea (9.1) que corre en su propio hilo nativo; `await` la
+espera, entrega su resultado y relanza su error si falló (un valor que no es
+tarea pasa tal cual). En WebAssembly las tareas corren de forma síncrona al
+crearse (sin hilos todavía), con el mismo resultado.
+
+---
+
+### 9.3 Hilos seguros ✅ (6.0)
+
+```cfv
+sea contador = protegido(0)
+sea tareas = []
+para k en [1, 2, 3, 4] {
+    tareas.agregar(tarea(funcion() {
+        con_bloqueo(contador, funcion(v) { retornar v + 1 })
+    }))
+}
+para t en tareas { esperar(t) }
+mostrar(valor_protegido(contador))   // 4
+```
+
+Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
+y las funciones `async`:
+
+- una tarea puede modificar algo de fuera solo si es suyo hasta `esperar`:
+  no se lanza en un ciclo y quien la lanza no lo usa mientras tanto;
+- quien lanza la tarea no puede modificar lo que la tarea usa hasta
+  `esperar`/`await`;
+- `paralelo` no puede modificar nada de fuera, y una función con nombre que
+  corre en otro hilo no puede modificar globales.
+
+Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
+el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
+canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión sigue las funciones del programa que llama la tarea (y las que
+esas llaman): si modifican una global o un argumento que les pasa la tarea,
+cuenta como modificado por la tarea. Las funciones que se pasan como valor
+(cierres guardados en variables) no se siguen.
+
+## 10. Ejecución en tiempo de compilación (`comptime`) ✅
+
+Ver §3.3b: `comptime(expr)` y `comptime { … }` se ejecutan al compilar y
+quedan como literales; los genéricos `comptime T` se verifican en cada
+llamada.
+
+### 10.1 WebAssembly (`--target wasm`) 🧪 experimental
+
+> **Experimental.** Sale dentro de cada versión y pasa sus pruebas en CI,
+> pero todavía no está maduro: el código corre 3,4–19,5× más lento que Rust
+> wasm, cada llamada desde JavaScript cuesta ~0,3 µs, no hay hilos reales
+> y la forma de `--wasm` y `--npm` puede cambiar. Lo mismo vale para
+> `cforge bindgen wasm:` (§ interoperabilidad).
+
+```sh
+cforge build app.cfv --target wasm --release -o app   # app.wasm + app.mjs + app.d.ts
+node app.mjs                                          # o en el navegador:
+```
+
+```js
+import { iniciar } from "./app.mjs";
+const cf = await iniciar({ js: { doble: (x) => x * 2 } });   // extern "js"
+cf.llamar("mi_funcion", 3);                                  // C-Forge desde JS
+```
+
+- El mismo compilador y la misma capa `gen.cfv`: `gen_wasm.cfv` emula la
+  máquina virtual en wasm (registros en locales, pila y marcos en la memoria
+  lineal, un bloque por etiqueta). El recolector de
+  basura, `intentar`/`capturar` y los punteros a funciones funcionan igual.
+- `extern "js" funcion f(x: numero): texto` importa funciones de JavaScript
+- `extern "npm:paquete" funcion f(...)` importa la función de un paquete npm
+  (Node.js: `node_modules`; navegador: empaquetador o esm.sh); `como
+  "default"` toma la exportación por defecto.
+  (números, enteros, booleanos y textos se convierten solos).
+- `importar "navegador"`: DOM, eventos, `nav_animar` (requestAnimationFrame),
+  lienzo 2D y `nav_particulas` (miles de partículas con WebGL2).
+- `cociente(a, b)` (división entera) y `bits_y/bits_o/bits_xo` se compilan
+  en línea: con ellos la física en enteros no crea objetos.
+- `tarea()` corre completa al lanzarse (no hay hilos); `extern` de C no
+  existe en el navegador (si un módulo de la stdlib declara uno, solo falla
+  cuando se llama).
+- El código va en funciones wasm de 1024 bloques unidas por un trampolín;
+  los saltos hacia adelante dentro de la misma función van directos y cada
+  50 000 vueltas se vuelve al trampolín para que V8 cambie a la versión
+  optimizada. Rendimiento: cerca de 3× del nativo (primos + fib(30): 73 ms
+  nativo, 215 ms en Node.js).
+- `nav_mostrar_lienzo("#id", lienzo)` pinta en un `<canvas>` un lienzo de
+  `graficos.cfv` (2D, 3D por software, texto TrueType). Ejemplo:
+  `ejemplos/web/cubo3d`.
+- Probado: la suite del lenguaje (menos extern C) y las de gráficos y juego
+  dan la misma salida que en nativo, y cada `.wasm` pasa la validación de
+  WebAssembly en CI (`tests/wasm/validar.mjs`).
+
+#### Funciones `#[Exportar]` desde JavaScript y TypeScript (6.16, experimental)
+
+```sh
+cforge build lib.cfv --wasm --release -o app        # = --target wasm
+cforge build lib.cfv --npm --release -o mi-paquete  # paquete npm
+```
+
+```cfv
+#[Exportar]
+funcion huella(datos: bytes): texto { retornar hex_de_bytes(sha256_bytes(datos)) }
+```
+
+```ts
+import { iniciar, ErrorCForge } from "mi-paquete";
+const cf = await iniciar();
+cf.huella(new Uint8Array([1, 2, 3]));   // string, con tipos en index.d.mts
+```
+
+- Cada función `#[Exportar]` del archivo principal queda como método de lo
+  que devuelve `iniciar()`, con sus tipos en el `.d.mts`:
+
+  | C-Forge | JavaScript (argumento) | JavaScript (resultado) |
+  |---|---|---|
+  | `entero` | `number` entero o `bigint` (±2⁶²) | `number` |
+  | `numero` | `number` | `number` |
+  | `texto` | `string` (UTF-8) | `string` |
+  | `bytes` | `Uint8Array`, `ArrayBuffer` o `number[]` | `Uint8Array` (copia) |
+  | `booleano` | `boolean` | `boolean` |
+  | sin resultado / `nulo` | — | `undefined` |
+
+- `lanzar` o un error del lenguaje dentro de la función llegan como
+  `ErrorCForge` con el mismo mensaje; un argumento del tipo equivocado da
+  `TypeError` (o `RangeError`) antes de entrar a C-Forge.
+- Los textos y bytes se copian a valores del lenguaje al entrar (el
+  recolector los ve como cualquier otro) y el resultado se copia al salir:
+  la memoria del módulo no queda referenciada desde JavaScript.
+- `--npm` deja en la carpeta `texto.wasm`, `index.mjs` (el cargador),
+  `index.d.mts` y un `package.json` (`"type": "module"`, `exports` con
+  tipos) que no se pisa si ya existe. `--wasm` deja además `app.d.mts`
+  junto a `app.d.ts`.
+- Límites: una llamada a la vez (una externa de JavaScript no puede volver a
+  llamar a una exportada mientras corre otra); `entero` de hasta 62 bits;
+  cada llamada cuesta ~0,3 µs más que una función de JavaScript.
+- Ejemplos: `ejemplos/typescript` (Node.js y navegador). Pruebas:
+  `tests/js` (Node.js y Chromium). Rendimiento comparado con JavaScript y
+  Rust: `benchmarks/wasm_js`.
+
+### 10.2 Índices opcionales con `??` ✅ (4.4)
+
+`m["clave"] ?? defecto` da `defecto` si la clave no existe (o si el índice
+de una lista está fuera de rango, o el contenedor es `nulo`). Sin `??`, una
+clave ausente sigue siendo un error.
+
+## 11. Biblioteca estándar
+
+| Módulo | Estado |
+|---|---|
+| `lista`, `mapa`, `colecciones`, `algoritmos`, `texto`, `matematica`, `numero`, `json`, `fecha`, `regex`, `base64`, `io`, `errores`, `aleatorio` | ✅ |
+| `crypto` (§11.1), `db`, `sqlite`, `postgres`, `mysql` (§11.2) | ✅ |
+| `imagen`, `graficos`, `fuente`, `modelo`, `juego`, `fisica2d`, `fisica3d`, `audio`, `colision`, `input`, `particulas`, `sdl`, `gl` (§11.3) | ✅ |
+| `navegador` (§10.1) | ✅ |
+| `red`, `web`, `auth`, `redis` | 🧪 |
+
+### 11.1 Criptografía ✅ (4.4)
+
+Todo en C-Forge (`runtime/cripto.cfv`), sin OpenSSL ni libsodium, y probado
+con los vectores oficiales (`tests/cfv/30_cripto.cfv`):
+
+- Resúmenes: SHA-256/384/512, BLAKE2b, BLAKE3 (también con clave y
+  `blake3_derivar`). MAC y derivación: HMAC, HKDF, PBKDF2.
+- Cifrado autenticado: ChaCha20-Poly1305, XChaCha20-Poly1305, AES-256-GCM.
+- Curvas: X25519 (intercambio) y Ed25519 (firmas, con verificación de S < L).
+- Contraseñas: Argon2id (RFC 9106) en formato PHC; RSA-OAEP para cifrar con
+  claves públicas PEM.
+- `comparar_seguro` (tiempo constante), `borrar_texto` (borra secretos).
+- API segura (`stdlib/crypto.cfv`): `crypto_cerrar(texto, clave)` /
+  `crypto_abrir(caja, clave)` generan el nonce solos, `crypto_hash_contrasena` /
+  `crypto_verificar_contrasena`, `crypto_firmar`, `crypto_secreto_compartido`
+  y JWT HS256 con comprobación de `exp`.
+- Falta una auditoría externa antes de usarlo para banca o datos regulados.
+
+### 11.2 Bases de datos ✅ (4.4)
+
+- SQLite: sentencias preparadas en caché, parámetros `?`, `?1` y `:nombre`,
+  BLOB (`db_blob`), `db_cada`, `db_primera`, `db_valor`, transacciones
+  anidadas (`db_transaccion_con`, con SAVEPOINT), pool (`db_pool`,
+  `db_pool_usar`), WAL y claves foráneas activas. Los nombres de tablas y
+  columnas de `db.cfv` se validan (sin inyección por identificadores).
+- PostgreSQL (SCRAM-SHA-256) y MySQL 8 / MariaDB (incluida la autenticación
+  completa de `caching_sha2_password` con RSA) sin bibliotecas de C.
+
+### 11.3 Gráficos, juegos y audio ✅ (4.4)
+
+Todo en C-Forge (`runtime/medios.cfv` y la stdlib), sin SDL_image, SDL_ttf,
+stb ni FreeType; el resultado es igual bit a bit en Linux, macOS, Windows y
+WebAssembly (`tests/graficos`, `tests/juego`):
+
+- `imagen`: PNG (todos los tipos, 1–16 bits, paleta, tRNS, Adam7; también
+  escribe), JPEG baseline y progresivo (submuestreo, gris, CMYK), BMP;
+  `zlib_comprimir`, `gzip_comprimir`, `crc32`.
+- `graficos`: lienzo RGBA con antialiasing (rectángulos, círculos, líneas,
+  polígonos), imágenes escaladas, y 3D por software: mallas, `camara3d`, luz,
+  texturas con corrección de perspectiva, z-buffer y recorte cercano.
+- `fuente`: TrueType (cmap 4 y 12, glifos compuestos, kern) y una fuente de
+  mapa de bits incorporada. `modelo`: cubo, esfera, plano, cilindro y OBJ.
+- `fisica2d`: círculos y polígonos convexos que rotan, SAT con recorte de
+  aristas, impulsos con fricción y rebote, raycast. `fisica3d`: esferas,
+  cajas alineadas y planos.
+- `audio`: WAV, tonos, mezclador (volumen, paneo, tono, bucles, fundidos) y
+  salida real por SDL2. `juego`: ventana SDL, lienzo y texto como texturas.
+- `gl`: OpenGL 3.3 con texturas y modelos iluminados (`gl_dibujar_modelo`).
+- Fuera de alcance por ahora: JPEG aritmético, fuentes OTF/CFF, GPOS,
+  OGG/MP3 y rotación de cajas en física 3D.
+
+---
+
+## 12. Herramientas
+
+| Comando | Estado |
+|---|---|
+| `cforge archivo.cfv`, `run`, `repl`, `check`, `test`, `fmt`, `new`, `init`, `doctor` | ✅ |
+| `cforge build archivo.cfv -o app` (requiere hoy gcc o clang) | ✅ |
+| `cforge build` con compilador 100 % C-Forge | ✅ |
+| `cforge add usuario/repo[@v1.2.3 \| @^1.2.0 \| @~1.2.0]`, `cforge.toml` y `cforge.lock` con SHA-256 del árbol | ✅ (5.0) |
+| `cforge test archivo.cfv --coverage` (cobertura de líneas) | ✅ (5.0) |
+| `cforge doc archivo\|carpeta [-o x.md\|x.html]` (desde los comentarios `///`) | ✅ (5.0) |
+| LSP completo (diagnósticos, autocompletado, ir a definición) | ✅ |
+| `cforge build -g` (DWARF, símbolos y CFI) y `cforge depurar archivo.cfv` (gdb/lldb) en Linux x86-64 y ARM64 | ✅ (6.0) |
+
+### 12.1 Depuración ✅ (6.0)
+
+`cforge build -g archivo.cfv` agrega al ejecutable (Linux x86-64, ARM64 y
+RISC-V; macOS Intel y Apple Silicon; Windows x64 y ARM64)
+la tabla de líneas, las funciones con sus parámetros y variables, el marco de
+cada función (para la pila de llamadas) y un script de gdb que muestra los
+valores como C-Forge los imprime (`Forma.Circulo(2)`, `["a", "b"]`,
+`{"x": 1.5}`). Con `-g` no se usa el modo turbo, para que cada línea tenga su
+propio código. `cforge depurar archivo.cfv [args]` compila así y abre gdb (o
+lldb, con su script) listo para `break funcion`, `break archivo.cfv:12`,
+`next`, `step`, `bt`, `info locals` y `print`. En VS Code, la extensión
+agrega puntos de parada en los `.cfv` y la configuración **C-Forge: depurar
+archivo** (usa gdb a través de la extensión C/C++).
+
+---
+
+### 12.2 Plataformas nuevas ✅ (6.0)
+
+- `--target linux-riscv64`: backend RISC-V 64 propio (RV64IMAFD, sin
+  instrucciones comprimidas). Pasa las pruebas en qemu y `cforge` se compila
+  a sí mismo en RISC-V con el mismo resultado byte por byte. Con `extern`
+  de C (ABI lp64d; las variádicas reciben los decimales en registros
+  enteros) e información de depuración (`-g`). Sin modo turbo todavía.
+- `--target android-arm64` / `android-x64`: ejecutables de consola estáticos
+  (adb shell, Termux); los temporales van a `TMPDIR` o `/data/local/tmp`.
+  Sin empaquetado como APK.
+- `--target windows-arm64`: PE32+ ARM64 reubicable (ASLR) con el backend
+  AArch64; se prueba en CI en Windows 11 ARM.
+- Los ejecutables de Linux separan el código (lectura y ejecución) de los
+  datos (lectura y escritura).
+
+## 13. Camino al compilador 100 % C-Forge
+
+✅ **Cumplido.** `cforge` es un compilador escrito en C-Forge que emite código
+máquina directo (x86-64 y AArch64) y se compila a sí mismo. El intérprete en
+C++ (`cforgev.cpp`) y el Stage 0 en C++ se retiraron del repositorio: la
+semilla `bootstrap/semilla/cforge-linux-x64` es el punto de partida (ver
+`docs/BOOTSTRAP.md`), como Go se compila con Go.
+
+Estado del núcleo nativo (`bootstrap/`):
+
+- ✅ Frontend escrito en `.cfv` que se compila a sí mismo (Stage 2 = Stage 3).
+- ✅ Backends directos ELF x64, Mach-O ARM64 y PE x64 para el subconjunto Core:
+  variables, aritmética, condiciones, ciclos, funciones, listas y textos de
+  tamaño conocido, objetos, métodos, interfaces, módulos, excepciones,
+  ownership y RAII.
+
+Lo que falta en los backends directos para compilar el propio compilador:
+
+1. **Valores dinámicos en tiempo de ejecución:** listas y textos que crecen
+   (`agregar`, concatenación en ciclos) y mapas con claves no conocidas al
+   compilar.
+2. **Montículo (heap) propio:** asignador sobre `mmap` / `VirtualAlloc`, sin
+   libc.
+3. **Llamadas a funciones con recursión profunda** y objetos que viven más allá
+   del ámbito que los creó.
+4. **Entrada/salida por llamadas al sistema:** leer y escribir archivos y
+   argumentos del programa.
+5. **Formato de números decimales** (`a_texto(3.5)`).
+6. **Despacho de métodos por nombre** y `cualquiera` en tiempo de ejecución.
+
+### Avance: backend nativo con runtime propio (Linux x86-64) ✅
+
+`bootstrap/nativo/x64_nativo.cfv` es un backend nuevo, escrito en C-Forge, que
+genera ELF estáticos **sin libc, sin enlazador y sin ensamblador**. A diferencia
+de los backends Core anteriores, tiene marcos de pila por función (recursión
+real) y un runtime escrito en C-Forge sobre intrínsecos mínimos:
+
+| Archivo | Contenido |
+|---|---|
+| `runtime/sys_linux.cfv` | Única capa que conoce el sistema: `read`, `write`, `open`, `close`, `mmap`, `munmap`, `exit`, argumentos. Portar = escribir `sys_macos.cfv` / `sys_windows.cfv`. |
+| `runtime/mem.cfv` | Asignador propio: arenas de 64 MiB con `mmap` + listas libres por clase (16 B – 32 KiB); bloques grandes con `mmap`/`munmap` directo. |
+| `runtime/str.cfv` | Textos que crecen, concatenación, rebanado, comparación, enteros → texto. |
+| `runtime/vec.cfv` | Listas dinámicas con verificación de límites. |
+| `runtime/io.cfv` | `mostrar`, lectura y escritura de archivos, argumentos. |
+| `runtime/f64.cfv` | Decimales → texto. |
+
+Intrínsecos del dialecto nativo: `__syscall`, `__cargar64`, `__cargar8`,
+`__guardar64`, `__guardar8`, `__y_bits`, `__o_bits`, `__xo_bits`,
+`__desplazar_izq`, `__desplazar_der`, `__globales`, `__argc`, `__argv`,
+`__f64_desde_entero`, `__f64_a_entero`, `__f64_suma`, `__f64_resta`,
+`__f64_mul`, `__f64_div`, `__f64_menor`.
+
+Primer hito de autoalojamiento: `tests/nativo/05_lexer.cfv` es el lexer de
+C-Forge compilado por este backend; produce exactamente los mismos tokens que
+el lexer Core sobre las fuentes del compilador (`make nativo-check`, en CI).
+
+### Hito: compilador autoalojado (Linux x86-64) ✅
+
+`bootstrap/nativo/cforge_self.cfv` es un compilador de una sola pasada escrito
+en el dialecto nativo: el parser de descenso recursivo emite código x86-64
+mientras lee los tokens, sin árbol de sintaxis, y empaqueta el ELF.
+
+`make autoalojado-check` (en CI):
+
+1. `x64_nativo` construye **Stage 1** a partir de `runtime/*.cfv`,
+   `lexer.cfv` y `cforge_self.cfv`.
+2. Stage 1 se compila a sí mismo → **Stage 2**, con entorno vacío.
+3. Stage 2 se compila a sí mismo → **Stage 3**.
+4. Stage 2 y Stage 3 son idénticos byte por byte (≈48 KB, estáticos, sin
+   libc). Stage 3 vuelve a compilar y pasar todas las pruebas nativas.
+
+Desde Stage 1 en adelante no interviene C++, libc, enlazador ni ensamblador.
+C++ queda solo en Stage 0, el paso de arranque.
+
+### Bloque 1: listas y mapas en el compilador autoalojado ✅
+
+`cforge_self` compila ahora el lenguaje dinámico (`--dinamico`) con valores
+etiquetados de 64 bits, igual que el intérprete:
+
+| Valor | Representación |
+|---|---|
+| `nulo` | 0 |
+| `falso` / `verdadero` | 2 / 4 |
+| entero | n·2 + 1 (impar), rango [-2^62, 2^62) |
+| entero grande | caja `[12][signo, n, cifras en base 10^9]` |
+| texto, lista, mapa, flotante | caja `[tipo][dato]` |
+
+- `runtime/map.cfv`: tabla hash FNV-1a con direccionamiento abierto,
+  crecimiento ×2 con 2/3 de carga, lápidas para borrar.
+- `runtime/dyn.cfv`: operadores, indexación, `para … en`, `mostrar`,
+  `longitud`, `agregar`, `claves`, `tiene_clave`, `a_texto`, `a_numero`,
+  `piso`, `lista_rango`, etc. Las claves se recorren en orden, como en el
+  intérprete.
+- Sintaxis nueva en el compilador: `[..]`, `{..}`, `x[i]`, `x[i][j] = v`,
+  `x.metodo(..)`, `para x en c`, `romper`, `continuar`, `+= -= *= /= %=`,
+  `sino si`, flotantes literales, `nulo` e `importar "modulo"`.
+
+```sh
+cforge-self -o prog --stdlib stdlib runtime/{sys_linux,mem,str,vec,io,f64,map}.cfv \
+    --puente runtime/dyn.cfv --dinamico prog.cfv
+```
+
+Verificado en CI: `tests/nativo/06_colecciones.cfv` produce exactamente la
+salida del intérprete, y `tests/cfv/03, 06, 10 y 16` (colecciones y sus
+bibliotecas) pasan compiladas a ELF sin libc. Estado de la suite completa:
+7 de 25 pruebas ya compilan nativas; el resto espera los bloques 2 a 4
+(clases, closures, errores, `extern`, más funciones de la biblioteca).
+
+### Bloque 2: clases, estructuras, métodos e inglés en el compilador autoalojado ✅
+
+- `clase X [extiende P] [implementa I] { sea campo = v  funcion metodo(..) {..} }`,
+  `estructura P { x: numero  y: numero }` (constructor posicional),
+  `interfaz`, `abstracto`, `privado`/`publico`/`estatico`.
+- Una instancia es un mapa con `"__clase"` (igual que el intérprete). Los
+  campos se inicializan desde el padre hacia la clase hija; `Nombre(args)`
+  llama a `constructor` propio o heredado.
+- Métodos: despacho dinámico por la tabla de clases que el compilador deja en
+  el ejecutable (`call rax`), subiendo por la cadena de herencia;
+  `super.metodo(..)` se resuelve al compilar. Si el valor no es una instancia,
+  `x.f(a)` equivale a `f(x, a)` (por ejemplo `lista.agregar(v)`).
+- Asignación a campos e índices encadenados: `esto.a["k"].b = v`, también con
+  `+= -= *= /= %=`.
+- Palabras clave en inglés (`class`, `function`/`func`/`fn`, `let`/`var`, `if`,
+  `else`, `for`, `in`, `return`, `true`, `false`, `null`, `this`/`self`, …) y
+  nombres de funciones en inglés (`append`, `length`, `upper`, …). Si el
+  programa está escrito mayormente en inglés, los valores se imprimen en
+  inglés (`true`, `null`).
+- Los errores de compilación indican `archivo.cfv:línea`.
+
+### Bloque 3: funciones anónimas, globales y errores en el compilador autoalojado ✅
+
+- `funcion(x) { ... }` como valor, con captura por referencia: si una función
+  contiene funciones anónimas, sus variables viven en celdas del heap
+  (`mem.cfv`) y los cierres las comparten. `sea f = funcion(..) { f(..) }`
+  permite recursión. Las funciones con nombre también son valores.
+- Las variables de nivel superior son globales visibles desde las funciones.
+- `intentar { } capturar (e) { } finalmente { }` y `lanzar valor`: el runtime
+  guarda `rsp`/`rbp`/destino y `lanzar` restaura ese marco. Los errores del
+  lenguaje (división por cero, índice inválido, `afirmar`) se pueden capturar.
+  `retornar`, `romper` y `continuar` cierran los bloques `intentar` abiertos.
+  A diferencia del intérprete, `capturar` recibe el valor lanzado tal cual
+  (no convertido a texto).
+- `a ?? b`, argumentos faltantes = `nulo`, `runtime/lenguaje.cfv` (biblioteca
+  del lenguaje en C-Forge: `mapear`, `filtrar`, `reducir`, `tarea`, `esperar`).
+
+### Bloque 4A: biblioteca estándar nativa ✅ (24 de 25 pruebas)
+
+- `runtime/biblioteca.cfv` (modo puente, sin libc): matemática con series
+  propias (`seno`, `coseno`, `tangente`, `arcoseno`, `arccoseno`,
+  `arcotangente`, `exponencial`, `logaritmo`, `potencia`, `raiz` con `sqrtsd`,
+  `redondear`, `absoluto`, `minimo`, `maximo`, `aleatorio`), texto
+  (`texto_reemplazar`, `texto_dividir`, `texto_unir`, `texto_recortar`,
+  `subtexto`, `contiene`, `caracter`, UTF-8), Base64, URL, SHA-256 y MD5,
+  archivos, tiempo con `clock_gettime` (UTC), `sys_info` con
+  `sched_getaffinity`, rutas, `insertar`/`eliminar`.
+- `runtime/lenguaje.cfv` (C-Forge completo): JSON (`json_serializar`,
+  `json_bonito`, `json_parsear` con escapes `\u`, exponentes) y un motor de
+  expresiones regulares con retroceso (clases, grupos, alternativas,
+  cuantificadores `* + ? {m,n}`, anclas).
+- Interpolación de textos `"Hola {nombre}"`, `si(c, a, b)` perezoso y números
+  impresos como el intérprete (6 cifras significativas, `%g`).
+- Los módulos importados se ejecutan antes que el archivo que los importa.
+- Diferencias con el intérprete: `md5` da el MD5 real (el intérprete devolvía
+  SHA-256) y `fecha_ahora` usa UTC.
+
+### Bloque 4B: `extern` nativo con enlace dinámico ELF ✅ (25 de 25 pruebas)
+
+`extern "libc" funcion strlen(s: texto): largo` hace que `cforge_self` genere
+un ELF dinámico por sí mismo, sin `gcc` ni `ld`:
+
+- encabezados `PT_INTERP` (`/lib64/ld-linux-x86-64.so.2`), `PT_LOAD` y
+  `PT_DYNAMIC`; tablas `DT_NEEDED`, `.dynstr`, `.dynsym`, `.hash` y
+  relocaciones `R_X86_64_GLOB_DAT` hacia una GOT, con `DT_BIND_NOW`;
+- símbolos débiles: si un símbolo no existe, la declaración lanza un error
+  capturable que lo nombra;
+- envolturas con la ABI System V AMD64: enteros en `rdi rsi rdx rcx r8 r9`,
+  flotantes en `xmm0`–`xmm7`, pila alineada a 16, `al` = registros vectoriales;
+- tipos: `entero` (32 bits), `largo`/`puntero` (64), `numero` (double),
+  `texto` (`char*`), `booleano`, `nulo`;
+- `"libc"` → `libc.so.6`, `"libm"` → `libm.so.6`, `"sqlite3"` →
+  `libsqlite3.so`, o una ruta `.so`.
+
+Los programas sin `extern` siguen siendo estáticos y sin libc.
+
+### Bloque 5: `cforge` 100 % C-Forge en Linux ✅
+
+- `bootstrap/nativo/cforge_cli.cfv` es el comando `cforge` oficial en Linux
+  x86-64: `cforge archivo.cfv`, `run`, `build [-o]`, `check`, `--version`.
+  Compila a un ELF nativo y lo ejecuta (`fork` + `execve` + `wait4`). El
+  runtime va incrustado (`embebido.cfv`, generado por `embeber.cfv`), así el
+  binario (~236 KB, estático, sin libc) no depende de archivos externos; la
+  biblioteca estándar se busca en `$CFORGE_STDLIB` o junto al ejecutable.
+- Cadena: semilla → s1 → s2 → **s2 = s3** (`make cforge-nativo`).
+- **Semilla** `bootstrap/semilla/cforge-linux-x64` (+ SHA-256): reconstruye
+  `cforge` sin compiladores en el `PATH`; `make semilla-check` comprueba que
+  reproduce exactamente al compilador actual.
+- Releases: `cforge` nativo para Linux (x64, ARM64), Windows x64 y macOS
+  (Apple Silicon, Intel). Desde 4.1 los 35 módulos de `stdlib/` cargan con el
+  compilador nativo (red y HTTPS, SQLite, OpenGL 3.3, crypto, …).
+
+**Cobertura actual del compilador nativo:** 25/25 pruebas de `tests/cfv`,
+32/32 ejemplos del sitio y 22/22 programas de `ejemplos/`.
+
+### Sprint 22/22: `ejemplos/` completo con el compilador nativo ✅
+
+- **`extern` genérico:** cualquier biblioteca compartida (`"SDL2"`,
+  `"sqlite3"`, `"ssl"`, una ruta `.so`), resuelta con `dlopen`/`dlsym` en el
+  primer uso (búsqueda `lib<nombre>.so*` con `getdents64`). Si falta la
+  biblioteca o el símbolo, el error es capturable. Declaraciones repetidas
+  reutilizan la primera. Intrínseco `__ccall` para punteros a funciones C.
+- **Concurrencia real:** `tarea(f)`/`hilo(f)` crean hilos con `clone` (pila
+  propia de 8 MiB alineada, con su pila de manejadores de errores);
+  `esperar(t[, ms])` usa `futex` sobre `CLONE_CHILD_CLEARTID` y relanza el
+  error del hilo. `canal_nuevo/enviar/recibir/tam/cerrar` y
+  `mutex_crear/bloquear/desbloquear` con `futex`. El asignador de memoria se
+  protege con `xchg` atómico. El proceso termina con `exit_group`.
+- **Servidor HTTP** (`servidor_http_escuchar/solicitud/responder/cerrar`)
+  con syscalls de sockets; lee el cuerpo según `Content-Length`. Escucha solo
+  en `127.0.0.1` salvo que se pida otra dirección
+  (`servidor_http_escuchar_en("0.0.0.0", 8080)` o `CFORGE_HTTP_HOST`), no
+  agrega CORS por su cuenta y `servidor_http_responder_con(id, estado, cuerpo,
+  tipo, cabeceras)` envía cabeceras propias (rechaza saltos de línea).
+- **SDL2** (`runtime/sdl.cfv`, escrito en C-Forge sobre `extern`): se incluye
+  solo si el programa usa `sdl_`; SDL2_ttf/SDL2_image opcionales.
+- **Sintaxis:** `x?.campo`, ternario `c ? a : b`, `expr?` (propaga un
+  Resultado con error u Opción vacía), genéricos `<T>` en clases, funciones,
+  tipos e instancias, parámetros por defecto y variádicos (`...resto`),
+  `inseguro { }` con punteros `@x`, `*(p + i)` verificados, atributos
+  `#[Ruta("/r", "POST")]` con `rutas_compiladas()`, `.longitud`,
+  importaciones relativas al archivo que importa.
+- Verificación sin el intérprete: `tests/nativo/ejemplos.sh` compara con
+  `ejemplos/salidas/` (generadas con el intérprete de referencia), prueba el
+  servidor con `curl` y el ciclo de SDL.
+
+### Windows x86-64 (PE64) 100 % C-Forge ✅
+
+- `cforge build archivo.cfv --target windows` (o `-o x.exe --target windows`
+  en el modo de bajo nivel) genera ejecutables PE32+ x86-64 desde cualquier
+  plataforma: una sección RWX con código, datos y la tabla de importaciones
+  (IAT de `kernel32.dll`, `ws2_32.dll`), ImageBase fija sin relocaciones.
+- `__winapi("dll", "Función", args…)`: llamadas con la ABI x64 de Windows
+  (rcx/rdx/r8/r9, 32 bytes de sombra, pila alineada).
+- `runtime/sys_windows.cfv` (archivos, memoria con `VirtualAlloc`,
+  argumentos de `GetCommandLineA`, procesos con `CreateProcessA`, entorno) y
+  `runtime/sys_windows_ext.cfv` (tiempo, `Sleep`, directorios, hilos con
+  `CreateThread` y un trampolín que cambia a la pila propia del hilo, red con
+  Winsock, `LoadLibraryA`/`GetProcAddress`). `extern` usa la ABI de Windows;
+  `"libc"`/`"libm"` → `msvcrt.dll`, `"SDL2"` → `SDL2.dll`.
+- El runtime y la biblioteca acceden al sistema solo mediante funciones
+  `sys_*` (`sys_linux*.cfv` / `sys_windows*.cfv`), elegidas por plataforma.
+- CI en Windows real (`windows-nativo.yml`): `cforge.exe` se compila a sí
+  mismo y **Stage 2 = Stage 3 = el `.exe` compilado de forma cruzada desde
+  Linux**, byte por byte; 25/25 `tests/cfv`, 32/32 ejemplos del sitio y
+  22/22 `ejemplos/` (servidor HTTP con Winsock, SDL2).
+
+### macOS x86-64 (Mach-O) 100 % C-Forge ✅
+
+- `cforge build archivo.cfv --target macos` genera ejecutables Mach-O x86-64
+  desde Linux, Windows o macOS: `__PAGEZERO`, `__TEXT` (r-x), `__DATA`
+  (datos, punteros de libSystem y globales) y `__LINKEDIT` con las
+  instrucciones de enlace de `dyld` (`LC_DYLD_INFO_ONLY`), `LC_MAIN` y
+  `LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib`. Carga fija en 0x400000.
+- `__libsistema("función", args…)`: llamada SysV a una función de
+  libSystem (la interfaz estable de macOS; no se usan syscalls directas).
+- `runtime/sys_macos.cfv` (archivos, `mmap`, argumentos y entorno que entrega
+  `dyld` a la entrada, `fork`/`execve`/`waitpid`, `_NSGetExecutablePath`) y
+  `runtime/sys_macos_ext.cfv` (`clock_gettime`, `usleep`, `opendir`/`readdir`,
+  hilos con `pthread_create` y el trampolín de pila propia, sockets BSD,
+  `dlopen`/`dlsym`). `extern` usa SysV; `"libc"`/`"libm"` →
+  `libSystem.B.dylib`, `"SDL2"` → `libSDL2.dylib`.
+- CI en macOS real (`macos-nativo.yml`, Intel y Apple Silicon con Rosetta 2):
+  **Stage 2 = Stage 3 = el Mach-O compilado de forma cruzada desde Linux**,
+  byte por byte; 25/25 `tests/cfv`, 32/32 ejemplos del sitio y 22/22
+  `ejemplos/` (servidor HTTP, hilos, SDL2 de Homebrew).
+
+### Gestor de paquetes (`cforge.toml`) ✅
+
+```toml
+[paquete]
+nombre = "mi_app"
+version = "0.1.0"
+principal = "principal.cfv"
+
+[dependencias]
+json = "usuario/repo@v1.2"     # rama, etiqueta o nada (rama por defecto)
+```
+
+- `cforge nuevo nombre` (también `cforge new` y `cforge init [nombre]`) crea
+  `cforge.toml`, `principal.cfv` y `.gitignore`.
+- `cforge build` muestra `✓ salida · 33,8 KB · nativo` (o la plataforma con
+  `--target`); `--bytes` da el formato anterior `✓ salida (N bytes)` y
+  `--json`, `{"salida", "bytes", "tipo"}`.
+- `cforge add usuario/repo[@ref] [--como alias]` descarga el paquete de
+  GitHub (clon superficial con `git`) a la caché global
+  `$CFORGE_HOME/paquetes/usuario/repo/ref` (por defecto `~/.cforge`), lo
+  agrega a `[dependencias]` y escribe `cforge.lock` con el commit exacto de
+  cada dependencia, también de las transitivas. `cforge remove alias` y
+  `cforge install` (descarga lo que falte) completan el ciclo.
+- `importar "alias"` carga el archivo principal del paquete (`principal` de
+  su `cforge.toml`, o `repo.cfv`, `lib.cfv`, `principal.cfv`);
+  `importar "alias/modulo"` carga `modulo.cfv` del paquete. Orden de
+  búsqueda: archivo local, paquetes del proyecto, biblioteca estándar.
+- `cforge run`, `build` y `check` sin archivo usan el `principal` del
+  proyecto (buscando `cforge.toml` hacia arriba desde el directorio actual).
+- `CFORGE_GIT_BASE` cambia el origen de las descargas (p. ej. un espejo o
+  `file://` para pruebas: `tests/paquetes/prueba.sh`).
+
+### `cforge fmt` y servidor de lenguaje (`cforge lsp`) ✅
+
+- `cforge fmt [--check] [--stdout] [rutas]`: formatea en el lugar (sin
+  rutas, todos los `.cfv` del proyecto). Sangría de 4 espacios por grupo
+  abierto (un nivel por línea), continuación de expresiones, un espacio tras
+  las comas, `si (`, `} sino {`, sin espacios finales y como máximo una
+  línea en blanco seguida. No toca textos, comentarios ni la alineación de
+  los comentarios. Conserva los tokens y es idempotente (probado con los
+  234 `.cfv` del repositorio).
+- `cforge lsp`: servidor LSP por stdio escrito en C-Forge. Diagnósticos con
+  la línea exacta (ejecuta `cforge check --contenido … --diagnosticos …`
+  con el texto sin guardar), autocompletado (documento, importaciones,
+  paquetes, biblioteca del lenguaje y palabras clave), ir a la definición,
+  información al pasar el cursor y formateo.
+- Extensión de VS Code (`herramientas/vscode-cforgev`): cliente del LSP con
+  `vscode-languageclient`; el CI publica el `.vsix` como artefacto.
+
+### Apple: Xcode, iOS y Objective-C ✅
+
+- `cforge build archivo.cfv --lib [-o libx.a | x.o] [--target T]` con
+  `T` = `macos-arm64`, `ios-arm64` o `ios-sim-arm64`: Mach-O objeto ARM64
+  (relocaciones `PAGE21`/`PAGEOFF12`/`UNSIGNED`, símbolos `_nombre`) dentro
+  de un archivo estático `.a` (`__.SYMDEF SORTED`) y la cabecera C `x.h`.
+- Se exportan las funciones marcadas con `#[Exportar]`; sus tipos salen de
+  las anotaciones: `entero` → `int64_t`, `entero32` → `int32_t`, `numero` →
+  `double`, `texto` → `const char *`, `booleano` → `bool`, sin resultado →
+  `void`. Cada envoltura (ABI AAPCS64) usa su propia pila del lenguaje de
+  8 MiB; la primera llamada ejecuta el código de nivel superior; en el
+  archivo estático `.a` (sin recolector) las llamadas se siguen
+  serializando con un cerrojo.
+- `cforge xcode-init [X.xcodeproj]`: regla de compilación de Xcode para
+  `*.cfv` (Cmd + B / Cmd + R: `cforge build --lib` según `PLATFORM_NAME`),
+  `CForge/CForge-Bridging-Header.h` para Swift, `HEADER_SEARCH_PATHS` y
+  `CForge/CForge.xclangspec` (resaltado; Xcode no tiene soporte oficial para
+  lenguajes de terceros, se instala en `~/Library/Developer/Xcode/Specifications`).
+- `importar "apple"` (`stdlib/apple.cfv`): `objc_clase`, `objc_sel`,
+  `objc_enviar(objeto, "selector:", args…)`, `ns_texto`, `texto_de_ns`,
+  `lista_de_ns` sobre `objc_getClass`, `sel_registerName` y `objc_msgSend`.
+- `extern "lib" funcion nombre(...): tipo como "símbolo"` declara varias
+  firmas del mismo símbolo C. Los `puntero`/`largo` que no caben en un entero
+  del lenguaje (tagged pointers de ARM64) viajan exactos en una caja.
+
+### Capa intermedia y backend AArch64 ✅
+
+- El compilador no emite bytes de máquina: pide operaciones de una máquina de
+  pila (`bootstrap/nativo/gen.cfv`) que traduce cada backend:
+  `gen_x64.cfv` (x86-64) y `gen_a64.cfv` (AArch64). La refactorización no
+  cambió un solo byte de la salida x86-64 (228 binarios de referencia).
+- AArch64: la pila del lenguaje vive en `x28` con el mismo marco que x86-64
+  (`[x29 + 16]` = argumentos) y `sp` queda alineado a 16 para llamar a C;
+  saltos condicionales de largo alcance (condición inversa + `b`).
+- `--target macos-arm64`: Mach-O PIE en `0x100000000`, páginas de 16 KiB,
+  `rebase` de `dyld` para los punteros de datos y **firma ad-hoc**
+  `LC_CODE_SIGNATURE` (CodeDirectory 0x20400 con el SHA-256 de cada página,
+  calculado por un SHA-256 escrito en C-Forge). `codesign -v` la acepta.
+- `--target linux-arm64`: ELF AArch64 con `runtime/sys_linux_arm64*.cfv`
+  (con `extern` desde 6.0); `make linux-arm64-check` lo valida con qemu.
+- CI en Apple Silicon real: **Stage 2 = Stage 3 = el Mach-O ARM64 compilado
+  de forma cruzada desde Linux y desde Windows**, byte por byte; 25/25
+  `tests/cfv`, 32/32 ejemplos del sitio y 22/22 `ejemplos/` (SDL2 incluido).
+
+**Alcance:** el compilador autoalojado compila el lenguaje C-Forge completo
+(clases, mapas, listas, cierres, excepciones, hilos, `extern`) a ELF, PE y
+Mach-O. Desde 4.1 la biblioteca estándar está completa (HTTP/HTTPS, TCP, UDP,
+DNS, SQLite, OpenGL 3.3, HMAC y AES). Pendiente: WebSocket real, un recolector
+de basura para cadenas temporales y `cforge repl`.
