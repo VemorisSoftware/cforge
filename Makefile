@@ -311,13 +311,13 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
-## Verificador de tipos: 36 errores detectados al compilar y un programa
+## Verificador de tipos: 52 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 36 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 52 errores detectados antes de ejecutar y un programa válido"
 
 ## extern con structs de C por valor (1 a 64 bytes, en registros y en
 ## memoria), float de 32 bits y variádicas contra una biblioteca de C

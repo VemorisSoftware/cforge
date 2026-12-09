@@ -1,0 +1,221 @@
+// 6.24 — "Lo que escribes es lo que pasa": interfaz y privado exigidos,
+// enteros de tamaño fijo, destruir (RAII), finalmente en toda salida,
+// tipos anotados comprobados al ejecutar, escapes y literales nuevos y
+// decimales que se muestran sin perder cifras.
+sea fallas = 0
+funcion ver(que, obtenido, esperado) {
+    si (obtenido != esperado) {
+        fallas = fallas + 1
+        mostrar("✗ " + que + ": " + obtenido + " (se esperaba " + esperado + ")")
+    }
+}
+funcion error_de(f) {
+    sea m = ""
+    intentar { f() } capturar (e) { m = "" + e }
+    retornar m
+}
+
+// ── interfaz ────────────────────────────────────────────────────────────
+interfaz Forma {
+    funcion area()
+    funcion escalar(k)
+}
+interfaz ConNombre extiende Forma { nombre() }
+abstracto clase Base implementa ConNombre {
+    funcion nombre() { retornar "base" }
+}
+clase Cuadrado extiende Base {
+    sea lado = 1
+    funcion constructor(l) { esto.lado = l }
+    funcion area() { retornar esto.lado * esto.lado }
+    funcion escalar(k) { esto.lado = esto.lado * k  retornar esto }
+}
+ver("interfaz cumplida", Cuadrado(3).escalar(2).area(), 36)
+ver("método heredado de la clase abstracta", Cuadrado(1).nombre(), "base")
+
+// ── privado ─────────────────────────────────────────────────────────────
+clase Cuenta {
+    privado sea saldo = 0
+    sea titular = ""
+    funcion constructor(t) { esto.titular = t }
+    funcion depositar(m) { esto.saldo = esto.saldo + m  retornar esto.saldo }
+    privado funcion clave() { retornar "secreta" }
+    funcion igual_saldo(otra) { retornar otra.saldo == esto.saldo y esto.clave() == "secreta" }
+}
+sea cuenta = Cuenta("Ana")
+ver("privado desde la propia clase", [cuenta.depositar(5), cuenta.igual_saldo(Cuenta("Luis"))], [5, falso])
+// la clase del objeto no se conoce al compilar: se comprueba al ejecutar
+funcion leer_saldo(x) { retornar x.saldo }
+funcion poner_saldo(x) { x.saldo = 99 }
+funcion pedir_clave(x) { retornar x.clave() }
+ver("privado: leer", error_de(funcion() { leer_saldo(cuenta) }), "«saldo» es privado de la clase Cuenta")
+ver("privado: escribir", error_de(funcion() { poner_saldo(cuenta) }), "«saldo» es privado de la clase Cuenta")
+ver("privado: método", error_de(funcion() { pedir_clave(cuenta) }), "«clave» es privado de la clase Cuenta")
+ver("un mapa con esa clave no es privado", leer_saldo({"saldo": 7}), 7)
+
+// ── enteros de tamaño fijo ──────────────────────────────────────────────
+sea b: u8 = 250
+b = b + 5
+ver("u8 en rango", b, 255)
+ver("u8 desborda", texto_contiene(error_de(funcion() { sea x: u8 = 250  x = x + 6 }), "desbordamiento: 256 no cabe en u8 (de 0 a 255)"), verdadero)
+ver("u8 += desborda", texto_contiene(error_de(funcion() { sea x: u8 = 250  x += 10 }), "260 no cabe en u8"), verdadero)
+ver("i8 negativo", texto_contiene(error_de(funcion() { sea x: i8 = 0 - 100  x = x - 29 }), "-129 no cabe en i8 (de -128 a 127)"), verdadero)
+funcion sumar8(a: u8, x: u8): u8 { retornar a + x }
+ver("parámetros y retorno u8", sumar8(100, 155), 255)
+ver("retorno u8 desborda", texto_contiene(error_de(funcion() { sumar8(200, 100) }), "300 no cabe en u8"), verdadero)
+sea grande = [1000]
+ver("parámetro u8 desborda", texto_contiene(error_de(funcion() { sumar8(grande[0], 1) }), "1000 no cabe en u8"), verdadero)
+sea i64_max: i64 = 9223372036854775807
+sea u64_max: u64 = 18446744073709551615
+ver("extremos de 64 bits", [i64_max, u64_max], [9223372036854775807, 18446744073709551615])
+ver("i64 desborda", texto_contiene(error_de(funcion() { sea x: i64 = 9223372036854775807  x = x + 1 }), "9223372036854775808 no cabe en i64"), verdadero)
+ver("u64 negativo", texto_contiene(error_de(funcion() { sea x: u64 = 0  x = x - 1 }), "-1 no cabe en u64"), verdadero)
+ver("un decimal no es un entero", texto_contiene(error_de(funcion() { sea d = [3.5]  sea x: u8 = d[0] }), "u8 espera un entero y recibe 3.5"), verdadero)
+sea exacto: u8 = 3.0
+ver("un decimal sin fracción vale", exacto, 3)
+// la cuenta se hace sin límite: solo importa lo que se guarda
+sea a8: u8 = 200
+sea c8: u8 = 100
+sea medio: u8 = (a8 + c8) / 2
+ver("el intermedio no desborda", medio, 150)
+ver("envolver", [envolver(u8, 300), envolver(i8, 200), envolver(u8, 0 - 1), envolver(i32, 4294967297), envolver(u64, 0 - 1), envolver(i64, 18446744073709551615), envolver(i16, 40000)], [44, 0 - 56, 255, 1, 18446744073709551615, 0 - 1, 0 - 25536])
+ver("saturar", [saturar(u8, 300), saturar(u8, 0 - 5), saturar(i8, 200), saturar(i8, 0 - 200), saturar(u64, 0 - 1), saturar(i64, potencia(2, 70))], [255, 0, 127, 0 - 128, 0, 9223372036854775807])
+ver("cabe", [cabe(u8, 255), cabe(u8, 256), cabe(i64, potencia(2, 63)), cabe(u64, potencia(2, 64) - 1), cabe(u8, 1.5), cabe(u8, "x")], [verdadero, falso, falso, verdadero, falso, falso])
+sea vuelta: u8 = 250
+vuelta = envolver(u8, vuelta + 10)
+ver("envolver al guardar", vuelta, 4)
+clase Pixel {
+    sea r: u8 = 0
+    sea g: u8
+    funcion constructor(r) { esto.r = r }
+    funcion aclarar(k) { esto.r = esto.r + k  retornar esto.r }
+}
+sea px = Pixel(10)
+ver("campos u8", [px.r, px.g, px.aclarar(100)], [10, 0, 110])
+ver("campo u8 desborda (esto)", texto_contiene(error_de(funcion() { px.aclarar(200) }), "310 no cabe en u8"), verdadero)
+funcion fijar_verde(o, v) { o.g = v }
+ver("campo u8 desborda (clase desconocida al compilar)", texto_contiene(error_de(funcion() { fijar_verde(px, 256) }), "256 no cabe en u8"), verdadero)
+fijar_verde({"g": 1}, 99999)
+estructura Color { r: u8, g: u8, b: u8 }
+ver("estructura con campos u8", Color(1, 2, 3).b, 3)
+ver("estructura: campo desborda", texto_contiene(error_de(funcion() { Color(1, 2, 300) }), "300 no cabe en u8"), verdadero)
+sea f32_tercio: f32 = 0.1
+ver("f32 redondea a 32 bits", [f32_tercio == 0.1, f32_tercio > 0.1, f32_tercio < 0.1000001], [falso, verdadero, verdadero])
+
+// ── tipos anotados: se comprueban al ejecutar ───────────────────────────
+funcion gritar(t: texto): texto { retornar t + "!" }
+sea mezcla = [5, "hola", [1], {"a": 1}, verdadero]
+ver("texto que llega", gritar(mezcla[1]), "hola!")
+ver("parámetro texto recibe otro tipo", error_de(funcion() { gritar(mezcla[0]) }), "error de tipos: el parámetro t espera texto y recibe numero")
+funcion primera(l: lista) { retornar l[0] }
+ver("parámetro lista", [primera(mezcla[2]), error_de(funcion() { primera(mezcla[3]) })], [1, "error de tipos: el parámetro l espera lista y recibe mapa"])
+funcion devolver(i): texto { retornar mezcla[i] }
+ver("retorno texto", [devolver(1), error_de(funcion() { devolver(4) })], ["hola", "error de tipos: el valor de retorno espera texto y recibe booleano"])
+funcion doble(n: numero): numero { retornar n * 2 }
+ver("numero acepta enteros y decimales", [doble(2), doble(1.5), error_de(funcion() { doble(mezcla[1]) })], [4, 3, "error de tipos: el parámetro n espera numero y recibe texto"])
+funcion area_de(f: Cuadrado) { retornar f.area() }
+ver("parámetro de una clase", [area_de(Cuadrado(2)), error_de(funcion() { area_de(mezcla[3]) })], [4, "error de tipos: el parámetro f espera Cuadrado y recibe mapa"])
+
+// ── destruir (RAII), mover y finalmente ─────────────────────────────────
+sea bitacora = []
+clase Recurso {
+    sea nombre = ""
+    funcion constructor(n) { esto.nombre = n  bitacora.agregar("abre " + n) }
+    funcion destruir() { bitacora.agregar("cierra " + esto.nombre) }
+}
+funcion dos_recursos() {
+    sea a = Recurso("a")
+    sea r = Recurso("b")
+    bitacora.agregar("trabajo")
+}
+dos_recursos()
+ver("orden inverso al salir del bloque", bitacora, ["abre a", "abre b", "trabajo", "cierra b", "cierra a"])
+bitacora = []
+funcion con_retorno(pronto) {
+    sea a = Recurso("r1")
+    si (pronto) { retornar "pronto" }
+    sea r = Recurso("r2")
+    retornar "normal"
+}
+con_retorno(verdadero)
+con_retorno(falso)
+ver("retornar destruye lo abierto", bitacora, ["abre r1", "cierra r1", "abre r1", "abre r2", "cierra r2", "cierra r1"])
+bitacora = []
+funcion fabrica() {
+    sea r = Recurso("fabricado")
+    retornar r
+}
+funcion usa_fabrica() {
+    sea f: Recurso = fabrica()
+    bitacora.agregar("usa " + f.nombre)
+}
+usa_fabrica()
+ver("retornar x lo entrega; x: Clase lo recibe", bitacora, ["abre fabricado", "usa fabricado", "cierra fabricado"])
+bitacora = []
+funcion con_error() {
+    sea a = Recurso("e1")
+    sea r = Recurso("e2")
+    lanzar "falla"
+}
+ver("un error destruye lo abierto y sigue", [error_de(con_error), bitacora], ["falla", ["abre e1", "abre e2", "cierra e2", "cierra e1"]])
+bitacora = []
+funcion en_ciclo() {
+    para i en [1, 2, 3] {
+        sea r = Recurso("c" + i)
+        si (i == 2) { continuar }
+        si (i == 3) { romper }
+        bitacora.agregar("vuelta " + i)
+    }
+}
+en_ciclo()
+ver("continuar y romper destruyen", bitacora, ["abre c1", "vuelta 1", "cierra c1", "abre c2", "cierra c2", "abre c3", "cierra c3"])
+bitacora = []
+sea guardados = []
+funcion mueve() {
+    sea a = Recurso("m1")
+    guardados.agregar(mover(a))
+    sea r = Recurso("m2")
+    r = Recurso("m3")
+    bitacora.agregar("fin")
+}
+mueve()
+ver("mover entrega; reasignar destruye el anterior", [bitacora, longitud(guardados)], [["abre m1", "abre m2", "abre m3", "cierra m2", "fin", "cierra m3"], 1])
+bitacora = []
+funcion con_finalmente(como) {
+    para i en [1, 2] {
+        intentar {
+            si (como == "retornar") { retornar "sale" }
+            si (como == "continuar") { continuar }
+            si (como == "romper") { romper }
+            bitacora.agregar("cuerpo")
+        } finalmente {
+            bitacora.agregar("finalmente " + como + " " + i)
+        }
+    }
+    retornar "fin"
+}
+ver("finalmente con retornar", [con_finalmente("retornar"), bitacora], ["sale", ["finalmente retornar 1"]])
+bitacora = []
+con_finalmente("continuar")
+con_finalmente("romper")
+ver("finalmente con continuar y romper", bitacora, ["finalmente continuar 1", "finalmente continuar 2", "finalmente romper 1"])
+bitacora = []
+funcion capturar_y_salir() {
+    intentar { lanzar "x" } capturar (e) { retornar "capturado" } finalmente { bitacora.agregar("finalmente") }
+}
+ver("finalmente tras retornar en capturar", [capturar_y_salir(), bitacora], ["capturado", ["finalmente"]])
+bitacora = []
+funcion error_en_capturar() {
+    intentar { lanzar "uno" } capturar (e) { lanzar "dos" } finalmente { bitacora.agregar("finalmente") }
+}
+ver("finalmente si capturar lanza", [error_de(error_en_capturar), bitacora], ["dos", ["finalmente"]])
+
+// ── textos: escapes; números: otras bases y decimales completos ─────────
+ver("escapes", [longitud("\x41\x42"), "\x41ñ\u{1F600}", longitud("ñ"), longitud("\e"), "\{x\}"], [2, "Añ😀", 2, 1, "{x}"])
+ver("otras bases y guiones", [0x10, 0xFF, 0b1010, 0o17, 1_000_000, 0xFFFF_FFFF, 0xFFFFFFFFFFFFFFFF], [16, 255, 10, 15, 1000000, 4294967295, 18446744073709551615])
+ver("decimales sin perder cifras", ["" + 1234567.891, "" + 0.1, "" + (0.1 + 0.2), "" + 1 / 3, "" + 100000000.5, "" + 2.5e-7, "" + 3.0, "" + 5e-324], ["1234567.891", "0.1", "0.30000000000000004", "0.3333333333333333", "100000000.5", "2.5e-07", "3", "5e-324"])
+ver("ida y vuelta", a_numero("" + (0.1 + 0.2)) == 0.1 + 0.2, verdadero)
+sea ñandú = "nombres con ñ y tildes"
+ver("identificadores en español", ñandú, "nombres con ñ y tildes")
+
+si (fallas == 0) { mostrar("[OK] 6.24: lo que escribes es lo que pasa") } sino { mostrar("✗ " + fallas + " fallas") }
