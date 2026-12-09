@@ -12,6 +12,6 @@ lineas.push(`contar ${programa.llamar("contar", 1000)}\n`);
 lineas.push(`falla ${programa.llamar("falla", 1)}\n`);
 try { programa.llamar("falla", 9); } catch (e) { lineas.push(`salida ${e.codigo}: ${errores.join("")}`); }
 const salida = lineas.join("");
-const esperado = "52.5\nhola C-Forge ñ\navisar 7 true\n42\ncuadrado 144\ncontar 499500\nfalla 2\nsalida 1: [C-Forge] índice de lista inválido\n";
+const esperado = "52.5\nhola C-Forge ñ\navisar 7 true\n42\ncuadrado 144\ncontar 499500\nfalla 2\nsalida 1: [C-Forge] índice 9 fuera de rango: la lista tiene 3 elementos (índices 0 a 2)\n";
 if (salida !== esperado) { console.log(salida); console.log("  ✗ wasm: interop"); process.exit(1); }
 console.log("  ✓ wasm: extern \"js\", llamadas desde JavaScript, tareas y errores");
