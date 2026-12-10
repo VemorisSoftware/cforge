@@ -2,6 +2,41 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.24.1 — 2026-12-09
+
+<!-- web
+fix | Hilos y funciones de C a la vez | Un programa que usaba hilos (`tarea`) y llamaba a funciones de C (`extern`) al mismo tiempo podía cerrarse con un fallo de memoria desde la 6.24.0. Corregido, con una prueba nueva en Linux x86-64, ARM64, RISC-V y macOS. | Threads and C functions together | A program that used threads (`tarea`) and called C functions (`extern`) at the same time could crash with a memory fault since 6.24.0. Fixed, with a new test on Linux x86-64, ARM64, RISC-V and macOS.
+fix | Hilos que llaman a C en Linux ARM64 | En hardware ARM64 real, la primera función de C llamada desde una tarea terminaba en SIGBUS. Corregido y probado en un runner ARM64 real. | Threads calling C on Linux ARM64 | On real ARM64 hardware, the first C function called from a task ended in SIGBUS. Fixed and tested on a real ARM64 runner.
+fix | Fallos dentro de C en Windows ARM64 | El mensaje con la pila de C-Forge cuando falla una función de C ahora también sale en Windows ARM64; probado en runners reales de Windows x64 y ARM64. | Crashes inside C on Windows ARM64 | The message with the C-Forge call stack when a C function crashes now also works on Windows ARM64; tested on real Windows x64 and ARM64 runners.
+-->
+
+### Correcciones
+
+- **Hilos y `extern` a la vez** (regresión de la 6.24.0): el dato que
+  recuerda desde qué línea se llamó a una función de C compartía lugar con
+  el asignador de memoria del hilo principal. En un programa con hilos que
+  además llamaba a funciones de C, eso podía terminar en un fallo de memoria.
+  Ahora tiene su propio lugar. Prueba nueva: `tests/ffi/hilos.cfv` (4 tareas
+  y el hilo principal reservando memoria y llamando a C, con el recolector
+  en estrés). Si usas hilos y `extern`, actualiza.
+- **Linux ARM64, hilos que llaman a C**: en hardware real, la primera
+  función de C llamada desde una `tarea` terminaba en SIGBUS (la pila de C
+  del hilo no quedaba alineada a 16 bytes; qemu no lo comprueba, por eso las
+  pruebas con qemu pasaban). Existía desde que hay hilos en ARM64 y lo
+  encontró la prueba nueva al correr en un runner ARM64 real.
+- **Windows ARM64**: un fallo dentro de una función de C informa el mensaje
+  y la pila de llamadas de C-Forge (antes el proceso moría sin decir nada).
+  Límite: si esa función de C atendía el fallo con `__try`, igual se informa
+  como fatal.
+- Límite que queda (todas las plataformas): con varios hilos, el mensaje
+  puede no indicar que el fallo ocurrió "dentro de una función de C" si otro
+  hilo entró o salió de C en ese momento. El fallo se informa igual.
+
+### CI
+
+- Límite de tiempo en todos los jobs, `unzip` con respaldo en Windows y
+  reintento automático de los jobs que GitHub cancela por falta de runner.
+
 ## 6.24.0 — 2026-12-09
 
 <!-- web

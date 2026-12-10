@@ -17,6 +17,7 @@ case "$sistema" in
   *) $CC -O1 -shared -fPIC -o "$T/libstructs.so" "$D/structs.c" ;;
 esac
 cp "$D/fallo.cfv" "$T/fallo.cfv"
+cp "$D/hilos.cfv" "$T/hilos.cfv"
 if [ -n "${CFORGE_TARGET:-}" ]; then
   "$C" build "$D/prueba.cfv" --target "$CFORGE_TARGET" -o "$T/prueba" >/dev/null
   (cd "$T" && "$C" build fallo.cfv --target "$CFORGE_TARGET" -o fallo >/dev/null)
@@ -24,6 +25,33 @@ else
   "$C" build "$D/prueba.cfv" -o "$T/prueba" >/dev/null
   (cd "$T" && "$C" build fallo.cfv -o fallo >/dev/null)
 fi
+# Hilos y funciones de C a la vez (no en Windows: usa libc), con el
+# recolector en estrés: el marco "dentro de C" no puede pisar al asignador.
+hilos_ok=omitido
+case "$sistema" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT) ;;
+  *)
+    if [ -n "${CFORGE_TARGET:-}" ]; then
+      (cd "$T" && "$C" build hilos.cfv --target "$CFORGE_TARGET" -o hilos >/dev/null)
+    else
+      (cd "$T" && "$C" build hilos.cfv -o hilos >/dev/null)
+    fi
+    hilos_ok=si
+    for vuelta in 1 2 3; do
+      if [ -n "${QEMU:-}" ]; then
+        r=$(cd "$T" && $QEMU -E CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -1) || true
+      else
+        r=$(cd "$T" && CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -1) || true
+      fi
+      [ "$r" = "180450" ] || {
+        hilos_ok="no ($r)"
+        echo "── salida completa (vuelta $vuelta) ──"
+        if [ -n "${QEMU:-}" ]; then (cd "$T" && $QEMU -E CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -30) || true
+        else (cd "$T" && CFORGE_GC_ESTRES=1 ./hilos 2>&1 | tail -30) || true; (cd "$T" && ./hilos 2>&1 | tail -5; echo "sin estrés: código $?") || true; fi
+        break
+      }
+    done ;;
+esac
 cd "$T"
 programa=./prueba
 fallo=./fallo
@@ -40,6 +68,11 @@ echo "$salida"
 cd /
 rm -rf "$T"
 echo "$salida" | grep -q '^\[OK\]'
+case "$hilos_ok" in
+  si) echo "[OK] hilos y funciones de C a la vez (recolector en estrés, 3 vueltas)" ;;
+  omitido) ;;
+  *) echo "✗ hilos y funciones de C a la vez: $hilos_ok"; exit 1 ;;
+esac
 # Fallo de memoria dentro de C: mensaje, y la pila de C-Forge que la llamó.
 if echo "$salida_fallo" | grep -q "dentro de una función de C (extern)" \
    && echo "$salida_fallo" | grep -q "en leer (fallo.cfv:6)" \
