@@ -122,7 +122,7 @@ medí dice **sin medir**.
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Al compilar | ✅ (6.24) | `c_variable.cfv:3:13: variable desconocida totl`, la línea de código, `^^^^` y `¿quisiste decir «total»?` (`tests/errores/`, en CI en Linux, macOS y Windows). Al nivel de Rust en lo básico; le faltan las notas secundarias ("declarada aquí") y los arreglos automáticos de rustc. Los errores de carreras de datos aún van sin columna. | chico | medio |
-| En ejecución | ✅ (6.24) | Archivo, línea, función y pila de llamadas en todos los ejecutables, sin costo hasta que hay un error (`tests/errores/division.esperado`); mensajes con los datos (`índice 7 fuera de rango: la lista tiene 2 elementos`); un fallo dentro de C dice desde qué línea de C-Forge se llamó (`tests/ffi/fallo.cfv`); en inglés si el programa está en inglés. Rust necesita `RUST_BACKTRACE=1` y símbolos; C++ no lo trae. Límite: sin pila en WASM. | — | — |
+| En ejecución | ✅ (6.24) | Archivo, línea, función y pila de llamadas en todos los ejecutables, sin costo hasta que hay un error (`tests/errores/division.esperado`); mensajes con los datos (`índice 7 fuera de rango: la lista tiene 2 elementos`); un fallo dentro de C dice desde qué línea de C-Forge se llamó (`tests/ffi/fallo.cfv`), probado en runners reales de Linux, macOS, Windows x64 y Windows ARM64 (`tests/ffi/fallo_windows.cfv`); en inglés si el programa está en inglés. Rust necesita `RUST_BACKTRACE=1` y símbolos; C++ no lo trae. Límite: sin pila en WASM. | — | — |
 
 ### 9. Ecosistema
 
@@ -298,7 +298,7 @@ says **not measured**.
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | At compile time | ✅ (6.24) | `c_variable.cfv:3:13: variable desconocida totl`, the source line, `^^^^` and `¿quisiste decir «total»?` (`tests/errores/`, in CI on Linux, macOS and Windows; in English for programs written in English). On par with Rust for the basics; it lacks rustc's secondary notes ("declared here") and automatic fixes. Data-race errors still have no column. | small | medium |
-| At run time | ✅ (6.24) | File, line, function and call stack in every executable, at no cost until an error happens (`tests/errores/division.esperado`); messages carry the data (`índice 7 fuera de rango: la lista tiene 2 elementos`); a crash inside C says which C-Forge line called it (`tests/ffi/fallo.cfv`); in English when the program is in English. Rust needs `RUST_BACKTRACE=1` and symbols; C++ ships nothing. Limit: no stack in WASM. | — | — |
+| At run time | ✅ (6.24) | File, line, function and call stack in every executable, at no cost until an error happens (`tests/errores/division.esperado`); messages carry the data (`índice 7 fuera de rango: la lista tiene 2 elementos`); a crash inside C says which C-Forge line called it (`tests/ffi/fallo.cfv`), tested on real Linux, macOS, Windows x64 and Windows ARM64 runners (`tests/ffi/fallo_windows.cfv`); in English when the program is in English. Rust needs `RUST_BACKTRACE=1` and symbols; C++ ships nothing. Limit: no stack in WASM. | — | — |
 
 ### 9. Ecosystem
 
