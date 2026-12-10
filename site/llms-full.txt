@@ -47,6 +47,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Un argumento que falta en una llamada vale `nulo` (así se escriben los parámetros opcionales), aunque el parámetro no declare un valor por defecto; que sobren sí es un error. `nulo` también se acepta en un parámetro o variable con tipo anotado (salvo `*T`, `entero` y los de tamaño fijo).
 - Los tipos de los elementos (`lista<u8>`, `mapa<texto, i32>`) se aceptan pero no se comprueban; un campo con tipo fijo o `privado` se comprueba con `objeto.campo`, no con `objeto["campo"]`; asignar un campo que la clase no declara lo crea.
 - Errores en WebAssembly: el mensaje, sin pila de llamadas.
+- Hilos (desde la 6.24.2): un solo hilo ejecuta código C-Forge a la vez. Las esperas (red, `dormir`, canales, `esperar`) sí corren a la vez, pero el cálculo puro repartido en hilos no se acelera con más núcleos (4 tareas de cálculo en 2 núcleos: 92 ms, frente a 45 ms en la 6.24.1). Una función de C que tarda, o una función turbo, no cede el turno hasta terminar. Provisional hasta la 6.25.
 
 ## Documentación
 
@@ -97,6 +98,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - A missing argument in a call is `nulo` (that is how optional parameters are written), even when the parameter declares no default; extra arguments are an error. `nulo` is also accepted in a parameter or variable with an annotated type (except `*T`, `entero` and the fixed-size ones).
 - Element types (`lista<u8>`, `mapa<texto, i32>`) are accepted but not checked; a fixed-size or `privado` field is checked through `objeto.campo`, not `objeto["campo"]`; assigning a field the class does not declare creates it.
 - Errors in WebAssembly: the message, without a call stack.
+- Threads (since 6.24.2): only one thread runs C-Forge code at a time. Waits (network, `dormir`, channels, `esperar`) still overlap, but pure computation split across threads does not speed up with more cores (4 compute tasks on 2 cores: 92 ms, versus 45 ms in 6.24.1). A slow C function, or a turbo function, does not yield the turn until it finishes. Provisional until 6.25.
 
 ---
 
@@ -104,7 +106,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.24.1 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.24.2 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -797,6 +799,18 @@ para k en [1, 2, 3, 4] {
 para t en tareas { esperar(t) }
 mostrar(valor_protegido(contador))   // 4
 ```
+
+**Un turno de ejecución (6.24.2).** Con hilos, uno solo ejecuta código
+C-Forge a la vez: el que tiene el turno. Lo suelta mientras espera al
+sistema (red, `dormir`, `esperar`, canales, `con_bloqueo`, entrada) y lo
+cede cada pocos milisegundos en los bucles. Así una lista, un mapa o un
+objeto nunca se modifican desde dos hilos al mismo tiempo, aunque el
+programa los comparta sin protección: puede perderse una suma (usa
+`protegido`), pero la estructura no se rompe. Costo: el cálculo puro
+repartido en hilos no se acelera con más núcleos (límite `hilos-un-turno`);
+la entrada/salida sí. Una función de C que tarda y una función turbo no
+ceden el turno hasta terminar. Es provisional: la 6.25 lo reemplaza por un
+hilo dueño para cada dato.
 
 Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
 y las funciones `async`:
