@@ -36,6 +36,12 @@ el aviso de seguridad del repositorio. **Si usas hilos, actualiza.**
 
 - `tests/cfv/69_hilos_compartidos.cfv`: 4 hilos sobre el mismo mapa, la
   misma lista y el mismo objeto, espera activa, candados, canales y `dormir`.
+- **Excepción documentada:** la corrida de Fuzz Lab de esta versión
+  (`docs/fuzz/6.24.2.md`) tiene 1 falla y se publica igual por ser una
+  corrección de seguridad. La falla es de una biblioteca externa (SDL se cae
+  cuando una mutación de un ejemplo crea ventanas sin fin hasta agotar la
+  memoria), C-Forge la informa con su pila y en la 6.24.1 ocurre igual.
+  Desde la 6.25.0, otra vez 0 fallas sin excepciones.
 - Fuzz Lab tiene un motor nuevo, `hilos`: programas generados en los que 2
   a 6 hilos modifican a la vez las mismas estructuras, la mitad con el
   recolector en estrés. Corre en cada auditoría y en la nocturna.
