@@ -2,7 +2,7 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## 6.24.2 — 2026-12-10
+## 6.24.2 — 2026-12-11
 
 <!-- web
 fix | Hilos: un turno de ejecución | Corrección de seguridad para programas con hilos (`tarea`, `hilo`, `paralelo`, `async`): desde esta versión un solo hilo ejecuta código C-Forge a la vez. Los programas siguen funcionando igual; el cálculo puro repartido en hilos ya no se acelera con más núcleos hasta la 6.25. Si usas hilos, actualiza. | Threads: one execution turn | Security fix for programs with threads (`tarea`, `hilo`, `paralelo`, `async`): from this version on, only one thread runs C-Forge code at a time. Programs keep working the same; pure computation split across threads no longer speeds up with more cores until 6.25. If you use threads, update.
