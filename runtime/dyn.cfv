@@ -199,7 +199,15 @@ funcion dyn_anotar_hilo(base) {
     sea bases = __cargar64(__globales() + 272)
     si (bases == 0) {
         sea gc = __cargar64(__globales() + 144)
-        si (gc != 0) { __guardar64(gc + 64416, __dir("gc_hilos_paso")) }
+        si (gc != 0) {
+            __guardar64(gc + 64416, __dir("gc_hilos_paso"))
+            // el turno es de quien crea el primer hilo (en WebAssembly,
+            // plataforma 7, no hay hilos: las tareas corren en el mismo)
+            si (__plataforma() != 7) {
+                __guardar64(gc + 64440, 1)
+                __guardar64(gc + 64464, __dir("turno_hacer"))
+            }
+        }
         bases = vec_nuevo()
         __guardar64(__globales() + 272, bases)
     }
@@ -250,11 +258,12 @@ funcion dyn_hay_captura(h) {
 
 // Un error que nadie va a capturar se informa donde ocurre (con su pila de
 // llamadas) y después corren las limpiezas pendientes (destruir,
-// finalmente); al terminar, dyn_relanzar cierra el programa. Casilla 38: ya
-// informado.
+// finalmente); al terminar, dyn_relanzar cierra el programa. "Ya informado"
+// va en gc + 64472 (la casilla 38 es de los hilos: alguien pide el turno).
 funcion dyn_informar_si_nadie_captura(h, mensaje) {
     rt_error_informar(mensaje, __cargar64(__marco()))
-    mem_fijar_global(38, 1)
+    sea gc = __cargar64(__globales() + 144)
+    si (gc != 0) { __guardar64(gc + 64472, 1) }
     retornar 0
 }
 
@@ -275,7 +284,8 @@ funcion dyn_lanzar(v) {
 funcion dyn_relanzar(v) {
     sea h = dyn_manejadores()
     si (vec_largo(h) == 0) {
-        si (mem_global(38) == 1) { rt_salir_con_error() }
+        sea gc = __cargar64(__globales() + 144)
+        si (gc != 0) { si (__cargar64(gc + 64472) == 1) { rt_salir_con_error() } }
         rt_panico(str_concatenar("error no capturado: ", dyn_a_str(v)))
     }
     dyn_saltar_al_manejador(h, v)

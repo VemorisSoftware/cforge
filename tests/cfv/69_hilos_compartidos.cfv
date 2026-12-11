@@ -1,0 +1,109 @@
+// 6.24.2 — varios hilos sobre el mismo mapa, la misma lista y el mismo
+// objeto: la memoria nunca se corrompe (un hilo a la vez ejecuta código).
+// (No corre en WebAssembly: ahí no hay hilos y la espera activa no termina.)
+// Las tareas llaman a través de una lista de funciones (obra[…]) a propósito:
+// así el compilador no ve la carrera y la prueba ejercita la red de
+// seguridad de la ejecución.
+sea fallas = 0
+funcion ver(que, obtenido, esperado) {
+    si (obtenido != esperado) {
+        fallas = fallas + 1
+        mostrar("✗ " + que + ": " + obtenido + " (se esperaba " + esperado + ")")
+    }
+}
+
+sea obra = []
+
+// ── un mapa, 4 hilos insertando claves distintas ───────────
+sea m = {}
+funcion llenar_mapa(pre, n) { para i en rango(0, n) { m[pre + i] = i } }
+agregar(obra, llenar_mapa)
+sea ts = []
+para k en rango(0, 4) {
+    sea pre = "h" + k + "_"
+    agregar(ts, tarea(funcion() { obra[0](pre, 40000) }))
+}
+para t en ts { esperar(t) }
+ver("claves del mapa", longitud(m), 160000)
+sea suma = 0
+para k en rango(0, 4) { para i en rango(0, 40000) { suma = suma + m["h" + k + "_" + i] } }
+ver("valores del mapa", suma, 4 * (40000 * 39999 / 2))
+
+// ── una lista, 4 hilos agregando y uno quitando ────────────
+sea l = []
+funcion llenar_lista(n) { para i en rango(0, n) { agregar(l, "x" + i) } }
+funcion vaciar_algo(n) {
+    sea quitados = 0
+    para i en rango(0, n) { si (longitud(l) > 0) { quitar_ultimo(l)  quitados = quitados + 1 } }
+    retornar quitados
+}
+agregar(obra, llenar_lista)
+agregar(obra, vaciar_algo)
+ts = []
+para k en rango(0, 4) { agregar(ts, tarea(funcion() { obra[1](50000) })) }
+sea q = tarea(funcion() { retornar obra[2](30000) })
+para t en ts { esperar(t) }
+sea quitados = esperar(q)
+sea nulos = 0
+para x en l { si (x == nulo) { nulos = nulos + 1 } }
+ver("elementos de la lista", longitud(l) + quitados, 200000)
+ver("huecos en la lista", nulos, 0)
+
+// ── un objeto, 4 hilos cambiando sus campos y su lista ─────
+clase Registro {
+    sea eventos = []
+    sea por_nombre = {}
+    sea total = 0
+    funcion anotar(nombre) {
+        agregar(esto.eventos, nombre)
+        esto.por_nombre[nombre] = longitud(esto.eventos)
+        esto.total = esto.total + 1
+    }
+}
+sea reg = Registro()
+funcion anotar_muchos(pre, n) { para i en rango(0, n) { reg.anotar(pre + i) } }
+agregar(obra, anotar_muchos)
+ts = []
+para k en rango(0, 4) {
+    sea pre = "e" + k + "_"
+    agregar(ts, tarea(funcion() { obra[3](pre, 30000) }))
+}
+para t en ts { esperar(t) }
+ver("eventos del objeto", longitud(reg.eventos), 120000)
+ver("claves del objeto", longitud(reg.por_nombre), 120000)
+
+// ── espera activa: el principal gira hasta que una tarea avisa ─
+sea aviso = [falso]
+funcion avisar() {
+    sea x = 0
+    para i en rango(0, 200000) { x = x + i }
+    aviso[0] = verdadero
+    retornar x
+}
+funcion listo() { retornar aviso[0] }
+agregar(obra, avisar)
+sea a = tarea(funcion() { retornar obra[4]() })
+sea giros = 0
+mientras (no listo()) { giros = giros + 1 }
+ver("la tarea avisó", esperar(a), 200000 * 199999 / 2)
+
+// ── candados, canales y dormir siguen funcionando ──────────
+sea contador = protegido(0)
+ts = []
+para k en rango(0, 4) {
+    agregar(ts, tarea(funcion() {
+        para i en rango(0, 5000) { con_bloqueo(contador, funcion(v) { retornar v + 1 }) }
+    }))
+}
+para t en ts { esperar(t) }
+ver("contador protegido", con_bloqueo(contador, funcion(v) { retornar v }), 20000)
+sea ch = canal_nuevo(8)
+sea productor = tarea(funcion() { para i en rango(0, 1000) { canal_enviar(ch, i) } })
+sea recibidos = 0
+para i en rango(0, 1000) { si (canal_recibir(ch) == i) { recibidos = recibidos + 1 } }
+esperar(productor)
+ver("mensajes del canal", recibidos, 1000)
+sea dormilon = tarea(funcion() { dormir(30)  retornar 7 })
+ver("tarea que duerme", esperar(dormilon), 7)
+
+si (fallas == 0) { mostrar("[OK] 6.24.2: mapa, lista y objeto compartidos entre hilos sin corromper la memoria") } sino { mostrar("✗ " + fallas + " fallas") }
