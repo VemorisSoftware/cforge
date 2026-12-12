@@ -1,0 +1,81 @@
+;  Barrido de un trozo del recolector en x86-64 (ver gc_barrer_trozo en
+;  runtime/mem.cfv): libera los bloques chicos que quedaron sin marca.
+;
+;  Entrada:  rax = bloque de seis palabras: [mapa de inicios][mapa de marcas]
+;            [inicio de la arena][palabra desde][palabra hasta][listas libres].
+;  Salida:   rax = 1. Conserva los demás registros que toca, menos rcx y rdx.
+;
+;  Por cada palabra de 64 bits de los mapas: muertos = inicios y no marcas
+;  (y borra las marcas). Cada bloque muerto de clase chica pasa a la lista
+;  libre de su clase y su cabecera queda en clase + 128 (libre). Los bloques
+;  grandes (cabecera negativa) no se tocan aquí.
+
+.funcion x64_gc_barrer_bytes
+
+    push rbx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    mov r8, [rax]
+    mov r9, [rax+0x8]
+    mov r10, [rax+0x10]
+    mov r11, [rax+0x18]
+    mov r12, [rax+0x20]
+    mov r13, [rax+0x28]
+
+; Una palabra de los mapas (64 bloques de 16 bytes: 1 KiB).
+palabra:
+    cmp r11, r12
+    jae fin
+    mov rdx, [r9+r11*8]
+    mov qword [r9+r11*8], 0x0
+    not rdx
+    and rdx, [r8+r11*8]
+    je otra_palabra
+    ; rsi = dirección del primer bloque de esta palabra.
+    mov rsi, r11
+    shl rsi, 0xa
+    add rsi, r10
+
+; El bloque muerto siguiente: rcx = su cabecera.
+bloque:
+    bsf rcx, rdx
+    mov rdi, rdx
+    dec rdi
+    and rdx, rdi
+    shl rcx, 0x4
+    add rcx, rsi
+    mov rdi, [rcx]
+    test rdi, rdi
+    js otro_bit
+    ; Solo la clase (la cabecera puede traer el hilo dueño): a la lista libre.
+    and edi, 0x1f
+    mov rbx, [r13+rdi*8]
+    mov [rcx+0x8], rbx
+    lea rbx, [rcx+0x8]
+    mov [r13+rdi*8], rbx
+    add rdi, 0x80
+    mov [rcx], rdi
+otro_bit:
+    test rdx, rdx
+    jne bloque
+otra_palabra:
+    inc r11
+    jmp palabra
+
+fin:
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbx
+    mov eax, 0x1

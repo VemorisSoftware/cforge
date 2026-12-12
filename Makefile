@@ -32,6 +32,7 @@ EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sy
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
+.PHONY: ensamblado ensamblado-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -313,6 +314,22 @@ gc-check: build
 
 ## Verificador de tipos: 58 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
+## Código máquina escrito a mano (bootstrap/nativo/ens/*.ens): Yunque, el
+## ensamblador de C-Forge (herramientas/yunque), genera sus bytes dentro del
+## compilador. `ensamblado` los regenera; `ensamblado-check` prueba el
+## ensamblador (cada forma de instrucción, contra bytes esperados) y falla si
+## los bytes del compilador no son los de su fuente.
+ensamblado: build
+	@CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv --poner bootstrap/nativo/gen_x64.cfv
+
+ensamblado-check: build
+	@set -e; CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv tests/yunque/instrucciones.ens | diff -q - tests/yunque/instrucciones.esperado >/dev/null || { echo "  ✗ yunque: tests/yunque/instrucciones.ens no da los bytes esperados"; exit 1; }; \
+	for f in tests/yunque/error_*.ens; do \
+		if CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv "$$f" >/dev/null 2>&1; then echo "  ✗ yunque: $$f debía fallar"; exit 1; fi; \
+	done; \
+	echo "  ✓ yunque: 86 formas de instrucción con los bytes esperados y 2 errores detectados"; \
+	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv --check bootstrap/nativo/gen_x64.cfv
+
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
@@ -433,7 +450,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build nativo-check autoalojado-check semilla-check check test \
+release-check: build ensamblado-check nativo-check autoalojado-check semilla-check check test \
 	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"

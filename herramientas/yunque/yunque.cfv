@@ -1,0 +1,502 @@
+// Yunque: el ensamblador de C-Forge para los pocos bloques de código máquina
+// escritos a mano (bootstrap/nativo/ens/*.ens). Sin `as`, `nasm` ni nada de
+// afuera: lee el fuente en ensamblador y deja los bytes en el compilador.
+//
+//   cforge herramientas/yunque/yunque.cfv ARCHIVO.ens            muestra los bytes
+//   cforge herramientas/yunque/yunque.cfv --poner DESTINO.cfv    regenera los bloques de DESTINO
+//   cforge herramientas/yunque/yunque.cfv --check DESTINO.cfv    falla si DESTINO no coincide con sus fuentes
+//
+// En DESTINO, cada bloque es una línea "// <yunque RUTA.ens>" seguida de la
+// línea generada: funcion NOMBRE() { retornar "b1,b2,…" } (NOMBRE: la
+// directiva ".funcion" del fuente).
+//
+// Sintaxis (x86-64, estilo Intel): una instrucción por línea, "etiqueta:",
+// comentarios con ";". Operandos: registros (rax, eax, al…), memoria
+// [base], [base+disp], [base+indice*escala+disp] (con "qword", "dword" o
+// "byte" delante si el tamaño no sale de un registro) e inmediatos (10, 0x1f).
+// Los saltos eligen solos la forma corta o la larga.
+
+sea R64 = ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"]
+sea R32 = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"]
+sea R8 = ["al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil", "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"]
+sea ALU = ["add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"]
+sea CONDICIONES = ["jo", "jno", "jb", "jae", "je", "jne", "jbe", "ja", "js", "jns", "jp", "jnp", "jl", "jge", "jle", "jg"]
+
+sea archivo_actual = ""
+sea linea_actual = 0
+
+funcion fallo(mensaje) {
+    mostrar("yunque: " + archivo_actual + ":" + linea_actual + ": " + mensaje)
+    salir(1)
+}
+
+funcion posicion(lista, x) {
+    sea i = 0
+    mientras (i < longitud(lista)) {
+        si (lista[i] == x) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+funcion es_digito(c) { retornar texto_indice("0123456789", c) >= 0 }
+
+// Número decimal o 0x hexadecimal, con signo opcional; nulo si no lo es.
+funcion numero_de(t) {
+    sea s = texto_recortar(t)
+    sea signo = 1
+    si (texto_empieza_con(s, "-")) { signo = 0 - 1  s = subcadena(s, 1, longitud(s)) }
+    si (texto_empieza_con(s, "+")) { s = subcadena(s, 1, longitud(s)) }
+    si (longitud(s) == 0) { retornar nulo }
+    sea v = 0
+    si (texto_empieza_con(s, "0x")) {
+        sea i = 2
+        si (longitud(s) == 2) { retornar nulo }
+        mientras (i < longitud(s)) {
+            sea d = texto_indice("0123456789abcdef", s[i])
+            si (d < 0) { retornar nulo }
+            v = v * 16 + d
+            i = i + 1
+        }
+        retornar signo * v
+    }
+    sea i = 0
+    mientras (i < longitud(s)) {
+        si (no es_digito(s[i])) { retornar nulo }
+        v = v * 10 + texto_indice("0123456789", s[i])
+        i = i + 1
+    }
+    retornar signo * v
+}
+
+funcion registro_de(t) {
+    sea n = posicion(R64, t)
+    si (n >= 0) { retornar {"k": "reg", "n": n, "t": 8} }
+    n = posicion(R32, t)
+    si (n >= 0) { retornar {"k": "reg", "n": n, "t": 4} }
+    n = posicion(R8, t)
+    si (n >= 0) { retornar {"k": "reg", "n": n, "t": 1} }
+    retornar nulo
+}
+
+// [base], [base+disp], [base+indice*escala], [base+indice*escala+disp]
+funcion memoria_de(t, tam) {
+    sea dentro = subcadena(t, 1, longitud(t) - 1)
+    sea partes = []
+    sea actual = ""
+    sea i = 0
+    mientras (i < longitud(dentro)) {
+        sea c = dentro[i]
+        si ((c == "+" o c == "-") y actual != "") {
+            agregar(partes, actual)
+            actual = ""
+        }
+        si (c != "+" y c != " ") { actual = actual + c }
+        i = i + 1
+    }
+    si (actual != "") { agregar(partes, actual) }
+    sea m = {"k": "mem", "base": 0 - 1, "indice": 0 - 1, "escala": 1, "disp": 0, "t": tam}
+    para p en partes {
+        sea estrella = texto_indice(p, "*")
+        si (estrella >= 0) {
+            sea r = registro_de(subcadena(p, 0, estrella))
+            sea e = numero_de(subcadena(p, estrella + 1, longitud(p)))
+            si (r == nulo o r["t"] != 8 o e == nulo o (e != 1 y e != 2 y e != 4 y e != 8)) { fallo("índice inválido: " + p) }
+            si (r["n"] == 4) { fallo("rsp no puede ser índice") }
+            m["indice"] = r["n"]
+            m["escala"] = e
+        } sino {
+            sea r = registro_de(p)
+            si (r != nulo) {
+                si (r["t"] != 8) { fallo("la base debe ser de 64 bits: " + p) }
+                si (m["base"] < 0) { m["base"] = r["n"] } sino {
+                    si (m["indice"] >= 0) { fallo("demasiados registros en " + t) }
+                    m["indice"] = r["n"]
+                }
+            } sino {
+                sea v = numero_de(p)
+                si (v == nulo) { fallo("no entiendo «" + p + "» en " + t) }
+                m["disp"] = m["disp"] + v
+            }
+        }
+    }
+    si (m["base"] < 0) { fallo("falta el registro base en " + t) }
+    retornar m
+}
+
+funcion operando_de(texto_op) {
+    sea t = texto_recortar(texto_op)
+    sea tam = 0
+    si (texto_empieza_con(t, "qword ")) { tam = 8  t = texto_recortar(subcadena(t, 6, longitud(t))) }
+    si (texto_empieza_con(t, "dword ")) { tam = 4  t = texto_recortar(subcadena(t, 6, longitud(t))) }
+    si (texto_empieza_con(t, "byte ")) { tam = 1  t = texto_recortar(subcadena(t, 5, longitud(t))) }
+    si (texto_empieza_con(t, "[")) {
+        si (t[longitud(t) - 1] != "]") { fallo("falta ] en " + t) }
+        retornar memoria_de(t, tam)
+    }
+    sea r = registro_de(t)
+    si (r != nulo) { retornar r }
+    sea v = numero_de(t)
+    si (v != nulo) { retornar {"k": "imm", "v": v} }
+    retornar {"k": "nombre", "v": t}
+}
+
+funcion cabe8(v) { retornar v >= 0 - 128 y v <= 127 }
+
+funcion byte_bajo(v) {
+    sea r = v % 256
+    si (r < 0) { r = r + 256 }
+    retornar r
+}
+
+funcion poner32(bytes, v) {
+    sea x = v
+    si (x < 0) { x = x + 4294967296 }
+    si (x < 0 o x > 4294967295) { fallo("el inmediato no cabe en 32 bits") }
+    sea i = 0
+    mientras (i < 4) {
+        agregar(bytes, x % 256)
+        x = piso(x / 256)
+        i = i + 1
+    }
+}
+
+// Instrucción con ModRM: [REX] códigos ModRM [SIB] [desplazamiento].
+// campo: el registro (o la extensión del código) del campo reg; rm: el
+// operando registro o memoria; w: 1 con operandos de 64 bits; rex8: algún
+// registro de un byte que solo existe con REX (spl, bpl, sil, dil).
+funcion con_modrm(codigos, campo, rm, w, rex8) {
+    sea bytes = []
+    sea rex = w * 8
+    si (campo >= 8) { rex = rex + 4 }
+    sea cola = []
+    si (rm["k"] == "reg") {
+        si (rm["n"] >= 8) { rex = rex + 1 }
+        agregar(cola, 192 + (campo % 8) * 8 + rm["n"] % 8)
+    } sino {
+        sea base = rm["base"]
+        sea indice = rm["indice"]
+        sea disp = rm["disp"]
+        sea modo = 2
+        si (cabe8(disp)) { modo = 1 }
+        si (disp == 0 y base % 8 != 5) { modo = 0 }
+        si (base >= 8) { rex = rex + 1 }
+        si (indice >= 0 o base % 8 == 4) {
+            sea ind = 4
+            si (indice >= 0) {
+                ind = indice % 8
+                si (indice >= 8) { rex = rex + 2 }
+            }
+            sea esc = 0
+            si (rm["escala"] == 2) { esc = 1 }
+            si (rm["escala"] == 4) { esc = 2 }
+            si (rm["escala"] == 8) { esc = 3 }
+            agregar(cola, modo * 64 + (campo % 8) * 8 + 4)
+            agregar(cola, esc * 64 + ind * 8 + base % 8)
+        } sino {
+            agregar(cola, modo * 64 + (campo % 8) * 8 + base % 8)
+        }
+        si (modo == 1) { agregar(cola, byte_bajo(disp)) }
+        si (modo == 2) { poner32(cola, disp) }
+    }
+    si (rex != 0 o rex8) { agregar(bytes, 64 + rex) }
+    para c en codigos { agregar(bytes, c) }
+    para c en cola { agregar(bytes, c) }
+    retornar bytes
+}
+
+funcion es_reg(o) { retornar o["k"] == "reg" }
+funcion es_mem(o) { retornar o["k"] == "mem" }
+funcion es_imm(o) { retornar o["k"] == "imm" }
+
+// Tamaño de la operación: el del registro, o el indicado en la memoria.
+funcion tamano(a, b) {
+    sea t = 0
+    si (es_reg(a)) { t = a["t"] }
+    si (b != nulo y es_reg(b)) {
+        si (t != 0 y t != b["t"]) { fallo("los operandos tienen tamaños distintos") }
+        t = b["t"]
+    }
+    si (t == 0 y es_mem(a)) { t = a["t"] }
+    si (t == 0 y b != nulo y es_mem(b)) { t = b["t"] }
+    si (t == 0) { fallo("falta el tamaño (qword, dword o byte)") }
+    retornar t
+}
+
+funcion w_de(t) {
+    si (t == 8) { retornar 1 }
+    retornar 0
+}
+
+funcion pide_rex8(a, b) {
+    si (es_reg(a) y a["t"] == 1 y a["n"] >= 4 y a["n"] < 8) { retornar verdadero }
+    si (b != nulo y es_reg(b) y b["t"] == 1 y b["n"] >= 4 y b["n"] < 8) { retornar verdadero }
+    retornar falso
+}
+
+// Código con (1) o sin (0) el bit de "operando de más de un byte".
+funcion ancho(codigo, t) {
+    si (t == 1) { retornar codigo - 1 }
+    retornar codigo
+}
+
+funcion ensamblar_instruccion(nombre, ops) {
+    sea n = longitud(ops)
+    sea a = nulo
+    sea b = nulo
+    si (n >= 1) { a = ops[0] }
+    si (n >= 2) { b = ops[1] }
+    si (nombre == "nop" y n == 0) { retornar [144] }
+    si (nombre == "ret" y n == 0) { retornar [195] }
+    si ((nombre == "push" o nombre == "pop") y n == 1 y es_reg(a) y a["t"] == 8) {
+        sea bytes = []
+        si (a["n"] >= 8) { agregar(bytes, 65) }
+        si (nombre == "push") { agregar(bytes, 80 + a["n"] % 8) } sino { agregar(bytes, 88 + a["n"] % 8) }
+        retornar bytes
+    }
+    si (nombre == "mov" y n == 2) {
+        sea t = tamano(a, b)
+        si (es_reg(b) y (es_reg(a) o es_mem(a))) { retornar con_modrm([ancho(137, t)], b["n"], a, w_de(t), pide_rex8(a, b)) }
+        si (es_reg(a) y es_mem(b)) { retornar con_modrm([ancho(139, t)], a["n"], b, w_de(t), pide_rex8(a, nulo)) }
+        si (es_imm(b) y es_reg(a) y t == 4) {
+            sea bytes = []
+            si (a["n"] >= 8) { agregar(bytes, 65) }
+            agregar(bytes, 184 + a["n"] % 8)
+            poner32(bytes, b["v"])
+            retornar bytes
+        }
+        si (es_imm(b) y t >= 4) {
+            sea bytes = con_modrm([199], 0, a, w_de(t), falso)
+            poner32(bytes, b["v"])
+            retornar bytes
+        }
+    }
+    si (nombre == "lea" y n == 2 y es_reg(a) y es_mem(b)) { retornar con_modrm([141], a["n"], b, w_de(a["t"]), falso) }
+    sea alu = posicion(ALU, nombre)
+    si (alu >= 0 y n == 2) {
+        sea t = tamano(a, b)
+        si (es_reg(b)) { retornar con_modrm([ancho(alu * 8 + 1, t)], b["n"], a, w_de(t), pide_rex8(a, b)) }
+        si (es_reg(a) y es_mem(b)) { retornar con_modrm([ancho(alu * 8 + 3, t)], a["n"], b, w_de(t), pide_rex8(a, nulo)) }
+        si (es_imm(b) y t >= 4) {
+            si (cabe8(b["v"])) {
+                sea bytes = con_modrm([131], alu, a, w_de(t), falso)
+                agregar(bytes, byte_bajo(b["v"]))
+                retornar bytes
+            }
+            sea bytes = []
+            si (es_reg(a) y a["n"] == 0) {
+                si (t == 8) { agregar(bytes, 72) }
+                agregar(bytes, alu * 8 + 5)
+            } sino { bytes = con_modrm([129], alu, a, w_de(t), falso) }
+            poner32(bytes, b["v"])
+            retornar bytes
+        }
+    }
+    si (nombre == "test" y n == 2) {
+        sea t = tamano(a, b)
+        si (es_reg(b)) { retornar con_modrm([ancho(133, t)], b["n"], a, w_de(t), pide_rex8(a, b)) }
+        si (es_imm(b) y t == 1) {
+            si (es_reg(a) y a["n"] == 0) { retornar [168, byte_bajo(b["v"])] }
+            sea bytes = con_modrm([246], 0, a, 0, pide_rex8(a, nulo))
+            agregar(bytes, byte_bajo(b["v"]))
+            retornar bytes
+        }
+        si (es_imm(b)) {
+            sea bytes = []
+            si (es_reg(a) y a["n"] == 0) {
+                si (t == 8) { agregar(bytes, 72) }
+                agregar(bytes, 169)
+            } sino { bytes = con_modrm([247], 0, a, w_de(t), falso) }
+            poner32(bytes, b["v"])
+            retornar bytes
+        }
+    }
+    si ((nombre == "inc" o nombre == "dec" o nombre == "not" o nombre == "neg") y n == 1) {
+        sea t = tamano(a, nulo)
+        si (nombre == "inc") { retornar con_modrm([ancho(255, t)], 0, a, w_de(t), pide_rex8(a, nulo)) }
+        si (nombre == "dec") { retornar con_modrm([ancho(255, t)], 1, a, w_de(t), pide_rex8(a, nulo)) }
+        si (nombre == "not") { retornar con_modrm([ancho(247, t)], 2, a, w_de(t), pide_rex8(a, nulo)) }
+        retornar con_modrm([ancho(247, t)], 3, a, w_de(t), pide_rex8(a, nulo))
+    }
+    si ((nombre == "shl" o nombre == "shr" o nombre == "sar") y n == 2) {
+        sea t = tamano(a, nulo)
+        sea ext = 4
+        si (nombre == "shr") { ext = 5 }
+        si (nombre == "sar") { ext = 7 }
+        si (es_reg(b) y b["t"] == 1 y b["n"] == 1) { retornar con_modrm([ancho(211, t)], ext, a, w_de(t), falso) }
+        si (es_imm(b)) {
+            si (b["v"] == 1) { retornar con_modrm([ancho(209, t)], ext, a, w_de(t), falso) }
+            sea bytes = con_modrm([ancho(193, t)], ext, a, w_de(t), falso)
+            agregar(bytes, byte_bajo(b["v"]))
+            retornar bytes
+        }
+    }
+    si ((nombre == "bt" o nombre == "bts" o nombre == "btr") y n == 2) {
+        sea t = tamano(a, b)
+        sea codigo = 163
+        sea ext = 4
+        si (nombre == "bts") { codigo = 171  ext = 5 }
+        si (nombre == "btr") { codigo = 179  ext = 6 }
+        si (es_reg(b)) { retornar con_modrm([15, codigo], b["n"], a, w_de(t), falso) }
+        si (es_imm(b)) {
+            sea bytes = con_modrm([15, 186], ext, a, w_de(t), falso)
+            agregar(bytes, byte_bajo(b["v"]))
+            retornar bytes
+        }
+    }
+    si ((nombre == "bsf" o nombre == "bsr") y n == 2 y es_reg(a)) {
+        sea codigo = 188
+        si (nombre == "bsr") { codigo = 189 }
+        retornar con_modrm([15, codigo], a["n"], b, w_de(a["t"]), falso)
+    }
+    fallo("no sé ensamblar «" + nombre + "» con esos operandos")
+}
+
+// Devuelve {"nombre": la función destino, "bytes": la lista de bytes}.
+funcion ensamblar(ruta) {
+    archivo_actual = ruta
+    sea lineas = texto_dividir(leer_archivo(ruta), "\n")
+    sea items = []
+    sea funcion_destino = ""
+    sea nl = 0
+    para cruda en lineas {
+        nl = nl + 1
+        linea_actual = nl
+        sea linea = cruda
+        sea pc = texto_indice(linea, ";")
+        si (pc >= 0) { linea = subcadena(linea, 0, pc) }
+        linea = texto_recortar(linea)
+        si (linea != "") {
+            si (texto_empieza_con(linea, ".funcion ")) {
+                funcion_destino = texto_recortar(subcadena(linea, 9, longitud(linea)))
+            } sino si (linea[longitud(linea) - 1] == ":") {
+                agregar(items, {"tipo": "etiqueta", "nombre": subcadena(linea, 0, longitud(linea) - 1), "linea": nl})
+            } sino {
+                sea esp = texto_indice(linea, " ")
+                sea nombre = linea
+                sea resto = ""
+                si (esp >= 0) {
+                    nombre = subcadena(linea, 0, esp)
+                    resto = texto_recortar(subcadena(linea, esp, longitud(linea)))
+                }
+                sea cc = posicion(CONDICIONES, nombre)
+                si (nombre == "jz") { cc = 4 }
+                si (nombre == "jnz") { cc = 5 }
+                si (nombre == "jc") { cc = 2 }
+                si (nombre == "jnc") { cc = 3 }
+                si (nombre == "jmp" o cc >= 0) {
+                    agregar(items, {"tipo": "salto", "cc": cc, "destino": resto, "largo": falso, "linea": nl})
+                } sino {
+                    sea ops = []
+                    si (resto != "") { para p en texto_dividir(resto, ",") { agregar(ops, operando_de(p)) } }
+                    agregar(items, {"tipo": "codigo", "bytes": ensamblar_instruccion(nombre, ops), "linea": nl})
+                }
+            }
+        }
+    }
+    si (funcion_destino == "") { linea_actual = 0  fallo("falta la directiva .funcion NOMBRE") }
+    // Saltos: todos cortos al principio; el que no alcanza pasa a largo, hasta
+    // que ninguno cambie.
+    sea etiquetas = []
+    sea direcciones = []
+    sea cambio = verdadero
+    mientras (cambio) {
+        cambio = falso
+        etiquetas = []
+        direcciones = []
+        sea pos = 0
+        para it en items {
+            si (it["tipo"] == "etiqueta") {
+                si (posicion(etiquetas, it["nombre"]) >= 0) { linea_actual = it["linea"]  fallo("etiqueta repetida: " + it["nombre"]) }
+                agregar(etiquetas, it["nombre"])
+                agregar(direcciones, pos)
+            } sino si (it["tipo"] == "codigo") {
+                pos = pos + longitud(it["bytes"])
+            } sino {
+                it["pos"] = pos
+                si (no it["largo"]) { pos = pos + 2 } sino si (it["cc"] < 0) { pos = pos + 5 } sino { pos = pos + 6 }
+                it["fin"] = pos
+            }
+        }
+        para it en items {
+            si (it["tipo"] == "salto" y no it["largo"]) {
+                sea e = posicion(etiquetas, it["destino"])
+                si (e < 0) { linea_actual = it["linea"]  fallo("etiqueta desconocida: " + it["destino"]) }
+                si (no cabe8(direcciones[e] - it["fin"])) {
+                    it["largo"] = verdadero
+                    cambio = verdadero
+                }
+            }
+        }
+    }
+    sea bytes = []
+    para it en items {
+        si (it["tipo"] == "codigo") { para x en it["bytes"] { agregar(bytes, x) } }
+        si (it["tipo"] == "salto") {
+            linea_actual = it["linea"]
+            sea d = direcciones[posicion(etiquetas, it["destino"])] - it["fin"]
+            si (no it["largo"]) {
+                si (it["cc"] < 0) { agregar(bytes, 235) } sino { agregar(bytes, 112 + it["cc"]) }
+                agregar(bytes, byte_bajo(d))
+            } sino {
+                si (it["cc"] < 0) { agregar(bytes, 233) } sino { agregar(bytes, 15)  agregar(bytes, 128 + it["cc"]) }
+                poner32(bytes, d)
+            }
+        }
+    }
+    retornar {"nombre": funcion_destino, "bytes": bytes}
+}
+
+funcion en_decimal(bytes) {
+    sea t = []
+    para x en bytes { agregar(t, "" + x) }
+    retornar unir(t, ",")
+}
+
+// Regenera (o comprueba) los bloques "// <yunque RUTA>" de un archivo.
+funcion procesar(destino, comprobar) {
+    sea lineas = texto_dividir(leer_archivo(destino), "\n")
+    sea salida = []
+    sea bloques = 0
+    sea distintos = 0
+    sea i = 0
+    mientras (i < longitud(lineas)) {
+        sea linea = lineas[i]
+        agregar(salida, linea)
+        sea t = texto_recortar(linea)
+        si (texto_empieza_con(t, "// <yunque ") y t[longitud(t) - 1] == ">") {
+            sea ruta = texto_recortar(subcadena(t, 11, longitud(t) - 1))
+            sea r = ensamblar(ruta)
+            sea nueva = "funcion " + r["nombre"] + "() { retornar \"" + en_decimal(r["bytes"]) + "\" }"
+            bloques = bloques + 1
+            si (i + 1 >= longitud(lineas) o lineas[i + 1] != nueva) {
+                distintos = distintos + 1
+                si (comprobar) { mostrar("  ✗ " + destino + ": " + r["nombre"] + " no coincide con " + ruta) }
+            }
+            agregar(salida, nueva)
+            i = i + 1
+        }
+        i = i + 1
+    }
+    si (bloques == 0) { mostrar("yunque: " + destino + " no tiene bloques // <yunque …>")  salir(1) }
+    si (comprobar) {
+        si (distintos > 0) { salir(1) }
+        mostrar("  ✓ yunque: " + bloques + " bloques de código máquina de " + destino + " iguales a su fuente en ensamblador")
+    } sino {
+        si (distintos > 0) { escribir_archivo(destino, unir(salida, "\n")) }
+        mostrar("  ✓ yunque: " + bloques + " bloques de " + destino + " (" + distintos + " regenerados)")
+    }
+}
+
+sea args = argumentos_programa()
+si (longitud(args) == 2 y args[0] == "--poner") {
+    procesar(args[1], falso)
+} sino si (longitud(args) == 2 y args[0] == "--check") {
+    procesar(args[1], verdadero)
+} sino si (longitud(args) == 1) {
+    sea r = ensamblar(args[0])
+    mostrar(en_decimal(r["bytes"]))
+} sino {
+    mostrar("uso: yunque.cfv ARCHIVO.ens | --poner DESTINO.cfv | --check DESTINO.cfv")
+    salir(2)
+}

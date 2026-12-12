@@ -1,0 +1,312 @@
+;  Marcado rápido del recolector en x86-64 (ver gc_marcar_pila en runtime/mem.cfv,
+;  que hace lo mismo sin apuro y atiende los casos raros).
+;
+;  Recorre palabras: primero el rango [gc + 65488, gc + 65496) y después las
+;  entradas "ya revisadas" de la pila de marcado. Cada palabra que apunta al
+;  inicio de un bloque vivo sin marcar se marca; si el bloque tiene punteros,
+;  se apila para recorrerlo después. Lo raro (un puntero al medio de un
+;  bloque o fuera de las arenas, una entrada sin revisar, la pila llena)
+;  queda para el ciclo general.
+;
+;  Entrada:  rax = estado del recolector (gc); rcx = bytes en uso de la última arena.
+;  Salida:   rax = 0 (listo) o 1 (queda trabajo para el ciclo general).
+;  Conserva todos los demás registros.
+;
+;  Registros:  r15 = gc             r14 = pila de marcado     r13 = entradas en la pila
+;              r10 = palabra actual  r9 = fin del rango        r8 = entrada en curso (0: el rango inicial)
+;              rbx = inicio de la arena en uso   rsi = su mapa de inicios   r12 = su mapa de marcas
+;              [rsp] = bytes en uso de la arena en uso   [rsp + 8] = los de la última arena
+;              r11 = bytes marcados en esta pasada (se suman a gc + 120)
+;
+;  Entradas de la pila de marcado (x = un bloque, siempre múltiplo de 16 más 8):
+;    x      sin revisar (la atiende el ciclo general)
+;    x + 1  lista ya revisada: [x + 16] valores desde x + 40
+;    x + 3  objeto chico: sus valores sin el primero (la caja de la clase)
+;    x + 7  objeto chico: todos sus valores
+;
+;  Cabecera de un bloque (docs/CABECERA.md): menos de 128 = vivo, sin dueño;
+;  negativa = bloque grande; con el bit 62 = vivo, con hilo dueño; cualquier
+;  otra cosa = libre, o un puntero (parte de una lista junta).
+
+.funcion x64_gc_marcar_bytes
+
+    ; Guarda lo que toca; los dos push rcx dejan [rsp] y [rsp + 8].
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    push rcx
+    push rcx
+    ; Arena en uso: la última (gc + 96 + 32 * [gc]).
+    mov r15, rax
+    mov r14, [r15+0x20]
+    mov r13, [r15+0x58]
+    mov rax, [r15]
+    shl rax, 0x5
+    lea rax, [r15+rax*1+0x60]
+    mov rbx, [rax]
+    mov rsi, [rax+0x10]
+    mov r12, [rax+0x18]
+    xor r11d, r11d
+    xor r8d, r8d
+    ; Rango inicial: [gc + 65488, gc + 65496).
+    mov r10, [r15+0xffd0]
+    mov r9, [r15+0xffd8]
+    jmp siguiente
+
+; Se acabó el rango: saca la entrada siguiente de la pila de marcado.
+otra_entrada:
+    xor r8d, r8d
+    test r13, r13
+    je listo
+    mov rax, [r14+r13*8-0x8]
+    test al, 0x1
+    je listo
+    mov r8, rax
+    and r8, -8
+    mov r9, [r8+0x10]
+    lea rdx, [r13+r9*1+0x0]
+    cmp rdx, [r15+0x28]
+    ja listo
+    dec r13
+    test al, 0x2
+    jne objeto_chico
+    lea r10, [r8+0x28]
+    lea r9, [r10+r9*8]
+    jmp siguiente
+
+; Objeto chico (x + 3 o x + 7): valores desde x + 32 (o x + 40 sin el primero).
+objeto_chico:
+    lea r10, [r8+0x20]
+    test al, 0x4
+    jne objeto_chico_fin
+    add r10, 0x8
+    dec r9
+objeto_chico_fin:
+    lea r9, [r10+r9*8]
+
+; Ciclo principal: la palabra siguiente del rango.
+siguiente:
+    cmp r10, r9
+    jae otra_entrada
+    cmp r13, [r15+0x28]
+    jae pila_llena
+    mov rax, [r10]
+    add r10, 0x8
+    ; ¿Parece un bloque? (termina en 8, módulo 16)
+    lea rdx, [rax-0x8]
+    test dl, 0xf
+    jne siguiente
+
+; rdx = cabecera del candidato. ¿Cae en la arena en uso?
+en_arena:
+    sub rdx, rbx
+    cmp rdx, [rsp]
+    jae otra_arena
+    ; Bit del bloque: ¿es un inicio? ¿ya está marcado?
+    shr rdx, 0x4
+    mov rcx, rdx
+    shr rcx, 0x6
+    mov rdi, [rsi+rcx*8]
+    bt rdi, rdx
+    jae raro
+    mov rdi, [r12+rcx*8]
+    bt rdi, rdx
+    jb siguiente
+    ; Cabecera: solo se marca un bloque vivo (ver «cabecera», al final).
+    mov rbp, [rax-0x8]
+    jmp cabecera
+    ; (restos del código original, que aquí comparaba la cabecera con 128)
+    nop
+    ; (restos del código original, que aquí comparaba la cabecera con 128)
+    nop
+    jae siguiente
+
+; Marca el bloque y suma su tamaño (16 << clase).
+vivo:
+    bts rdi, rdx
+    mov [r12+rcx*8], rdi
+    mov ecx, ebp
+    and ecx, 0x1f
+    mov edx, 0x10
+    shl rdx, cl
+    add r11, rdx
+    ; Sin punteros (bit 5 de la cabecera): no hay nada que recorrer.
+    test bpl, 0x20
+    jne siguiente
+    ; ¿Una lista junta (caja, vec y datos en un bloque)? Entonces se
+    ; apila ya revisada (x + 1) si sus valores caben en el bloque.
+    cmp qword [rax], 0x2
+    jne no_es_lista
+    lea rcx, [rax+0x10]
+    cmp [rax+0x8], rcx
+    jne apilar
+    lea rcx, [rax+0x28]
+    cmp [rax+0x20], rcx
+    jne apilar
+    mov rcx, [rax+0x10]
+    test rcx, rcx
+    je siguiente
+    cmp rcx, 0x2
+    ja lista_medir
+    mov rbp, [rax+0x28]
+    sub rbp, 0x8
+    test bpl, 0xf
+    je lista_medir
+    cmp rcx, 0x1
+    je siguiente
+    mov rbp, [rax+0x30]
+    sub rbp, 0x8
+    test bpl, 0xf
+    je lista_medir
+    jmp siguiente
+
+; La lista cabe en su bloque: se apila como revisada (x + 1).
+lista_medir:
+    cmp rcx, [rax+0x18]
+    ja apilar
+    shl rcx, 0x3
+    sub rdx, 0x30
+    cmp rcx, rdx
+    ja apilar
+    inc rax
+
+; Apila rax en la pila de marcado.
+apilar:
+    mov [r14+r13*8], rax
+    inc r13
+    jmp siguiente
+
+; El candidato no está en la arena en uso: busca la suya (cada arena
+; ocupa 64 MiB; registro de 32 bytes desde gc + 128).
+otra_arena:
+    ; ¿Parece un bloque? (termina en 8, módulo 16)
+    lea rdx, [rax-0x8]
+    mov rcx, [r15]
+    lea rdi, [r15+0x80]
+buscar_arena:
+    test rcx, rcx
+    je raro
+    mov rbp, rdx
+    sub rbp, [rdi]
+    cmp rbp, 0x4000000
+    jb arena_hallada
+    add rdi, 0x20
+    dec rcx
+    jmp buscar_arena
+
+; Arena hallada: pasa a ser la arena en uso y se revisa otra vez.
+arena_hallada:
+    mov rbp, [rdi]
+    cmp rbp, rbx
+    je raro
+    mov rbx, rbp
+    mov rsi, [rdi+0x10]
+    mov r12, [rdi+0x18]
+    cmp rcx, 0x1
+    je ultima_arena
+    mov rbp, [rdi+0x8]
+    sub rbp, rbx
+    mov [rsp], rbp
+    jmp en_arena
+ultima_arena:
+    mov rbp, [rsp+0x8]
+    mov [rsp], rbp
+    jmp en_arena
+
+; Caso raro: se devuelve la entrada en curso a la pila y sale con 0;
+; si era el rango inicial, guarda por dónde iba y sale con 1.
+raro:
+    test r8, r8
+    je raro_en_rango
+    mov [r14+r13*8], r8
+    inc r13
+listo:
+    xor eax, eax
+    jmp salir
+raro_en_rango:
+    lea rdx, [r10-0x8]
+    mov [r15+0xffd0], rdx
+    mov [r15+0xffd8], r9
+    mov eax, 0x1
+    jmp salir
+
+; Pila de marcado llena.
+pila_llena:
+    test r8, r8
+    jne raro
+    mov [r15+0xffd0], r10
+    mov [r15+0xffd8], r9
+    mov eax, 0x1
+
+; Salida: guarda las entradas de la pila y los bytes marcados.
+salir:
+    mov [r15+0x58], r13
+    add [r15+0x78], r11
+    pop rcx
+    pop rcx
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    jmp salida
+
+; ¿Un objeto chico (caja de mapa y valores en un bloque)? Se apila como
+; x + 3 si su clase es la ya vista (gc + 65456), o como x + 7.
+no_es_lista:
+    cmp qword [rax], 0x3
+    jne apilar
+    cmp rdx, 0x40
+    jb apilar
+    lea rcx, [rax+0x10]
+    cmp [rax+0x8], rcx
+    jne apilar
+    mov rcx, [rax+0x18]
+    and ecx, 0x3
+    cmp ecx, 0x3
+    jne apilar
+    mov rcx, [rax+0x10]
+    test rcx, rcx
+    je siguiente
+    cmp rcx, 0x3
+    ja apilar
+    mov rcx, [rax+0x20]
+    cmp rcx, [r15+0xffb0]
+    jne objeto_todos
+    or rax, 0x3
+    jmp apilar
+objeto_todos:
+    or rax, 0x7
+    jmp apilar
+
+; Fin del bloque original.
+salida:
+    jmp fin
+
+; Cabecera en rbp: sigue en «vivo» si el bloque está vivo (menos de 128,
+; o con el bit 62: tiene hilo dueño); si no, a la palabra siguiente.
+cabecera:
+    cmp rbp, 0x80
+    jb vivo
+    test rbp, rbp
+    js siguiente
+    bt rbp, 0x3e
+    jae siguiente
+    jmp vivo
+fin:
