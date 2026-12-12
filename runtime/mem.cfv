@@ -407,6 +407,10 @@ funcion mem_cache_preparar() {
     si (principal < 0 o t < 0) { rt_panico("sin memoria") }
     __guardar64(g + 368, principal)
     __guardar64(g + 376, t)
+    // contador de hilos (principal + 56): parte de 0, o de CFORGE_HILOS_DESDE
+    // (solo para probar el límite; lo deja dyn_iniciar en gc + 64448)
+    sea gc0 = __cargar64(g + 144)
+    si (gc0 != 0) { __guardar64(principal + 56, __cargar64(gc0 + 64448)) }
     // por puntero (casillas 48 y 49): un programa sin hilos no lleva este
     // código
     __guardar64(g + 392, __dir("gc_vaciar_caches"))
@@ -415,9 +419,40 @@ funcion mem_cache_preparar() {
     retornar 0
 }
 
+// ── Cabecera de un bloque (docs/CABECERA.md) ──────────────────────────
+// Los 64 bits de la palabra anterior a cada bloque. Estas funciones son la
+// única definición: docs/CABECERA.md y tests/nativo/13_cabecera.cfv se
+// comprueban contra ellas (make nativo-check). El código que arma o lee
+// cabeceras a mano está listado en ese documento.
+funcion cab_bits_clase() { retornar 31 }                       // bits 0-4: clase (16 << clase bytes)
+funcion cab_bit_sin_punteros() { retornar 32 }                 // bit 5: el recolector no lo recorre
+funcion cab_bit_libre() { retornar 128 }                       // bit 7: bloque libre
+funcion cab_dueno_desde() { retornar 8 }                       // bits 8-47: hilo dueño
+funcion cab_dueno_bits() { retornar 40 }
+funcion cab_bit_con_dueno() { retornar 62 }                    // bit 62: la cabecera lleva dueño
+funcion cab_dueno_maximo() { retornar __desplazar_izq(1, 40) - 1 }
+funcion cab_bits_dueno() { retornar __desplazar_izq(cab_dueno_maximo(), 8) }
+// Bits sin uso, que deben quedar en cero: 6 y 48-61.
+funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(16383, 48) }
+
+// Identificador de un hilo nuevo, ya en su lugar de la cabecera (bit 62 y
+// bits 8-47). Es un contador que no se repite en la vida del proceso (el
+// principal es el 0 y no marca sus bloques); se guarda junto al caché del
+// hilo (caché + 48). Con el cerrojo de la lista de hilos. Al agotarse
+// (2^40 - 1 hilos creados), el programa termina con un error claro: seguir
+// repetiría identificadores.
+funcion mem_hilo_nuevo() {
+    sea principal = __cargar64(__globales() + 368)
+    sea n = __cargar64(principal + 56) + 1
+    si (n > cab_dueno_maximo()) { rt_panico("se agotaron los identificadores de hilo: este proceso ya creó 1 099 511 627 775 hilos") }
+    __guardar64(principal + 56, n)
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(n, 8)
+}
+
 // Anota la base de un hilo en el índice (con el cerrojo de la lista de hilos).
 funcion mem_cache_anotar(base) {
     sea t = __cargar64(__globales() + 376)
+    __guardar64(base + 288, mem_hilo_nuevo())
     __guardar64(base + 240, 0)
     __guardar64(base + 248, 0)
     __guardar64(base + 256, 0)
@@ -451,9 +486,8 @@ funcion mem_cache_tomar(bytes, bandera) {
     }
     __guardar64(casilla, __cargar64(p))
     __guardar64(p, 0)
-    // dueño (bits 8 en adelante): 0 = hilo principal; si no, su base de pila
-    sea yo = 0
-    si (c != __cargar64(__globales() + 368)) { yo = __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_der(c, 23), 8) }
+    // hilo dueño (docs/CABECERA.md): ya armado junto al caché (0: el principal)
+    sea yo = __cargar64(c + 48)
     si (bandera != 0 o yo != 0) { __guardar64(p - 8, clase + bandera + yo) }
     retornar p
 }
@@ -537,10 +571,14 @@ funcion mem_reservar_con_hilos(bytes, desde, bandera) {
     mem_cerrar()
     sea p = mem_reservar_cuenta(bytes, desde)
     mem_abrir()
-    sea cab = __cargar64(p - 8)
-    si (cab >= 0) {
-        sea c = mem_cache_de_hilo()
-        si (c != 0 y c != __cargar64(__globales() + 368)) { __guardar64(p - 8, cab + __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_der(c, 23), 8)) }
+    // hilo dueño (docs/CABECERA.md): solo en bloques de clase (cabecera >= 0)
+    sea c = mem_cache_de_hilo()
+    si (c != 0) {
+        sea yo = __cargar64(c + 48)
+        si (yo != 0) {
+            sea cab = __cargar64(p - 8)
+            si (cab >= 0) { __guardar64(p - 8, cab + yo) }
+        }
     }
     retornar p
 }

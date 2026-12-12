@@ -121,16 +121,16 @@ en_arena:
     mov rdi, [r12+rcx*8]
     bt rdi, rdx
     jb siguiente
-    ; Cabecera: solo se marca un bloque vivo (ver «cabecera», al final).
+    ; Cabecera: solo se marca un bloque vivo. Vivo = menos de 128 (sin
+    ; dueño) o con el bit 62 (con hilo dueño). Negativa = bloque grande, que
+    ; no se marca aquí; lo demás = libre, o un puntero (lista junta).
     mov rbp, [rax-0x8]
-    jmp cabecera
-    ; (restos del código original, que aquí comparaba la cabecera con 128)
-    nop
-    ; (restos del código original, que aquí comparaba la cabecera con 128)
-    nop
+    test rbp, rbp
+    js siguiente
+    cmp rbp, 0x80
+    jb vivo
+    bt rbp, 62
     jae siguiente
-
-; Marca el bloque y suma su tamaño (16 << clase).
 vivo:
     bts rdi, rdx
     mov [r12+rcx*8], rdi
@@ -265,7 +265,7 @@ salir:
     pop r8
     pop rdi
     pop rsi
-    jmp salida
+    jmp fin
 
 ; ¿Un objeto chico (caja de mapa y valores en un bloque)? Se apila como
 ; x + 3 si su clase es la ya vista (gc + 65456), o como x + 7.
@@ -294,19 +294,4 @@ no_es_lista:
 objeto_todos:
     or rax, 0x7
     jmp apilar
-
-; Fin del bloque original.
-salida:
-    jmp fin
-
-; Cabecera en rbp: sigue en «vivo» si el bloque está vivo (menos de 128,
-; o con el bit 62: tiene hilo dueño); si no, a la palabra siguiente.
-cabecera:
-    cmp rbp, 0x80
-    jb vivo
-    test rbp, rbp
-    js siguiente
-    bt rbp, 0x3e
-    jae siguiente
-    jmp vivo
 fin:

@@ -32,7 +32,7 @@ EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sy
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
-.PHONY: ensamblado ensamblado-check
+.PHONY: ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -330,6 +330,21 @@ ensamblado-check: build
 	echo "  ✓ yunque: 86 formas de instrucción con los bytes esperados y 2 errores detectados"; \
 	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv --check bootstrap/nativo/gen_x64.cfv
 
+## Cabecera de los bloques (docs/CABECERA.md): el mapa de bits del código,
+## el del documento y las cabeceras reales coinciden, y el identificador de
+## hilo termina con un error claro al agotarse.
+cabecera-check: build cforge-nativo
+	@set -e; dir=$$(mktemp -d /tmp/cforge-cab.XXXXXX); \
+	./cforge-nativo -o "$$dir/cabecera" $(RUNTIME_NATIVO) tests/nativo/13_cabecera.cfv >/dev/null; \
+	"$$dir/cabecera" > "$$dir/salida"; \
+	grep -qx '\[OK\] cabecera' "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ cabecera: el mapa de bits"; exit 1; }; \
+	grep -qxF "$$(grep '^mapa: ' "$$dir/salida")" docs/CABECERA.md || { echo "  ✗ cabecera: docs/CABECERA.md no coincide con runtime/mem.cfv"; exit 1; }; \
+	[ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=1099511627772 ./$(TARGET) tests/nativo/limite_hilos.cfv)" = 3000 ] || { echo "  ✗ cabecera: los últimos 3 identificadores de hilo"; exit 1; }; \
+	if CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=1099511627773 ./$(TARGET) tests/nativo/limite_hilos.cfv > "$$dir/limite" 2>&1; then echo "  ✗ cabecera: pasar el límite de hilos debía fallar"; exit 1; fi; \
+	grep -q 'se agotaron los identificadores de hilo' "$$dir/limite" || { cat "$$dir/limite"; echo "  ✗ cabecera: falta el error claro al agotar los hilos"; exit 1; }; \
+	rm -rf "$$dir"; \
+	echo "  ✓ cabecera: mapa de 64 bits sin choques, igual a docs/CABECERA.md, y error claro al agotar los identificadores de hilo"
+
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
@@ -450,7 +465,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build ensamblado-check nativo-check autoalojado-check semilla-check check test \
+release-check: build ensamblado-check cabecera-check nativo-check autoalojado-check semilla-check check test \
 	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
