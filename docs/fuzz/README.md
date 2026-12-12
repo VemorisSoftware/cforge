@@ -11,6 +11,17 @@ a probar.
    `REPORTE.md` completo se guarda aquí como `docs/fuzz/VERSIÓN.md`; el
    workflow comprueba la versión, la duración (≥ 30 min) y
    `Fallas únicas: 0`.
+   **Reglas de Fuzz Lab (desde la 6.25.0, sin excepciones):**
+   - Cada programa corre con límite de memoria, de procesos y de tiempo.
+     Agotarlos tiene que dar un error de C-Forge, no una señal.
+   - Un fallo dentro del runtime de C-Forge o en un programa de `tests/ffi`
+     bloquea siempre.
+   - Un fallo dentro de una biblioteca de C de terceros (SDL…) deja de
+     bloquear solo si la versión anterior (`CFORGE_ANTERIOR`) falla igual
+     con el mismo programa y los mismos límites. Si es nuevo, bloquea.
+   - Esos fallos aparecen siempre en el reporte, en una sección aparte.
+   - La 6.24.2 es la única versión publicada con una falla en su reporte
+     (externa, igual en la 6.24.1): está explicada en `6.24.2.md`.
 3. **Actualizar encima de la versión anterior** con el instalador oficial en
    macOS (Apple Silicon), Linux (x64) y Windows (x64):
    `tests/instalar/actualizar.sh` y `tests/instalar/actualizar.ps1`
@@ -28,7 +39,8 @@ WebAssembly: `--target wasm`, `--wasm`, `--npm` y `bindgen wasm:`).
 
 ```sh
 # Fuzz Lab (repositorio VemorisSoftware/FuzzLab) sobre una copia de cforge
-CFORGE_DIR=/ruta/a/copia sh objetivos/cforge/fuzzlab.sh 30 salida
+CFORGE_DIR=/ruta/a/copia CFORGE_ANTERIOR=/ruta/a/la/versión/publicada \
+    sh objetivos/cforge/fuzzlab.sh 30 salida
 cp salida/REPORTE.md docs/fuzz/6.17.0.md
 ```
 
