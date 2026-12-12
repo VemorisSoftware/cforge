@@ -208,7 +208,7 @@ funcion mem_liberar_sin_cerrojo(puntero) {
         si (mem_grande_guardar(puntero - 8, 0 - cabecera) == 0) { sys_desmapear(puntero - 8, 0 - cabecera) }
         retornar 0
     }
-    si (cabecera >= 128) { retornar 0 }                         // ya libre
+    si (cabecera >= 128 y __desplazar_der(cabecera, 62) == 0) { retornar 0 }  // ya libre (o un puntero: parte de una lista junta)
     // con generaciones las marcas quedan: el bloque reusado sería "viejo"
     sea gcl = __cargar64(__globales() + 144)
     si (gcl != 0) {
@@ -451,7 +451,10 @@ funcion mem_cache_tomar(bytes, bandera) {
     }
     __guardar64(casilla, __cargar64(p))
     __guardar64(p, 0)
-    si (bandera != 0) { __guardar64(p - 8, clase + bandera) }
+    // dueño (bits 8 en adelante): 0 = hilo principal; si no, su base de pila
+    sea yo = 0
+    si (c != __cargar64(__globales() + 368)) { yo = __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_der(c, 23), 8) }
+    si (bandera != 0 o yo != 0) { __guardar64(p - 8, clase + bandera + yo) }
     retornar p
 }
 
@@ -534,6 +537,11 @@ funcion mem_reservar_con_hilos(bytes, desde, bandera) {
     mem_cerrar()
     sea p = mem_reservar_cuenta(bytes, desde)
     mem_abrir()
+    sea cab = __cargar64(p - 8)
+    si (cab >= 0) {
+        sea c = mem_cache_de_hilo()
+        si (c != 0 y c != __cargar64(__globales() + 368)) { __guardar64(p - 8, cab + __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_der(c, 23), 8)) }
+    }
     retornar p
 }
 
@@ -776,7 +784,7 @@ funcion gc_considerar(gc, w) {
             si (gc_bit(__cargar64(r + 16), k) == 0) { retornar 0 }
             si (gc_bit(__cargar64(r + 24), k)) { retornar 0 }
             sea cabecera = __cargar64(bloque)
-            si (cabecera < 0 o cabecera >= 128) { retornar 0 }
+            si (cabecera < 0 o (cabecera >= 128 y __desplazar_der(cabecera, 62) == 0)) { retornar 0 }
             gc_fijar_bit(__cargar64(r + 24), k)
             __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
             gc_apilar(gc, w)
@@ -856,7 +864,7 @@ funcion gc_escanear(gc, desde, hasta) {
                 }
                 si (__y_bits(__cargar8(iniciales + byte), bit) != 0 y __y_bits(__cargar8(marcas + byte), bit) == 0) {
                     sea cabecera = __cargar64(bloque)
-                    si (cabecera >= 0 y cabecera < 128) {
+                    si (cabecera >= 0 y (cabecera < 128 o __desplazar_der(cabecera, 62) != 0)) {
                         __guardar8(marcas + byte, __o_bits(__cargar8(marcas + byte), bit))
                         __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
                         sea tope = __cargar64(gc + 88)
@@ -1016,7 +1024,7 @@ funcion gc_marcar_pila(gc) {
                             __guardar8(b, __o_bits(m, a))
                             m = __cargar64(x - 8)                              // cabecera
                             a = 0
-                            si (m >= 0 y m < 128) {
+                            si (m >= 0 y (m < 128 o __desplazar_der(m, 62) != 0)) {
                                 __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(m, 31)))
                                 // ¿hay algo que recorrer? No en un bloque sin
                                 // punteros ni en una hoja (lista de un bloque con
@@ -1366,7 +1374,7 @@ funcion gc_bloque_vivo(gc, bloque) {
         sea k = __desplazar_der(bloque - __cargar64(r), 4)
         si (gc_bit(__cargar64(r + 16), k) == 0) { retornar 0 }
         sea cab = __cargar64(bloque)
-        si (cab < 0 o cab >= 128) { retornar 0 }
+        si (cab < 0 o (cab >= 128 y __desplazar_der(cab, 62) == 0)) { retornar 0 }
         si (__y_bits(cab, 32) != 0) { retornar 0 }                  // sin punteros
         retornar __desplazar_izq(16, __y_bits(cab, 31))
     }
