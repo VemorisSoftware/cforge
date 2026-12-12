@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.24.1 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.24.2 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -693,6 +693,18 @@ para k en [1, 2, 3, 4] {
 para t en tareas { esperar(t) }
 mostrar(valor_protegido(contador))   // 4
 ```
+
+**Un turno de ejecución (6.24.2).** Con hilos, uno solo ejecuta código
+C-Forge a la vez: el que tiene el turno. Lo suelta mientras espera al
+sistema (red, `dormir`, `esperar`, canales, `con_bloqueo`, entrada) y lo
+cede cada pocos milisegundos en los bucles. Así una lista, un mapa o un
+objeto nunca se modifican desde dos hilos al mismo tiempo, aunque el
+programa los comparta sin protección: puede perderse una suma (usa
+`protegido`), pero la estructura no se rompe. Costo: el cálculo puro
+repartido en hilos no se acelera con más núcleos (límite `hilos-un-turno`);
+la entrada/salida sí. Una función de C que tarda y una función turbo no
+ceden el turno hasta terminar. Es provisional: la 6.25 lo reemplaza por un
+hilo dueño para cada dato.
 
 Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
 y las funciones `async`:

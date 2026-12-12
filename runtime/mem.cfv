@@ -1624,6 +1624,20 @@ funcion dyn_registro_hilo() {
     retornar 0
 }
 
+// 16 bytes propios del hilo con un plazo (timespec) de ms milisegundos: en
+// su registro (base + 272) o, para el principal, en gc + 64488.
+funcion hilo_plazo(ms) {
+    sea p = 0
+    sea base = dyn_registro_hilo()
+    si (base != 0) { p = base + 272 } sino {
+        sea gc = __cargar64(__globales() + 144)
+        si (gc == 0) { p = __pila() - 512 } sino { p = gc + 64488 }      // sin recolector: bajo la pila
+    }
+    __guardar64(p, ms / 1000)
+    __guardar64(p + 8, (ms % 1000) * 1000000)
+    retornar p
+}
+
 funcion gc_estado_de(gc, base) {
     si (base == 0) { retornar gc + 64216 }
     retornar base + 56
@@ -1669,8 +1683,28 @@ funcion gc_punto_seguro() {
     retornar 0
 }
 
+// ── Turno de ejecución (6.24.2) ───────────────────────────────────────────
+// Con hilos, uno solo ejecuta código del programa a la vez: el que tiene el
+// turno. Lo suelta mientras espera al sistema (gc_seguro_entrar: futex,
+// dormir, red, entrada) y cuando otro lo pide (dyn_turno_ceder, que el
+// código compilado llama en las vueltas de sus bucles). Así las listas, los
+// mapas y los objetos nunca se modifican desde dos hilos a la vez.
+//   gc + 64440  candado: 0 libre · 1 tomado · 2 tomado y alguien espera
+//   casilla 38  alguien pide el turno (la mira cada vuelta de bucle)
+// El candado nace en 0; el primer hilo que se anota (dyn_anotar_hilo) lo
+// toma para quien lo crea. Un programa sin hilos nunca lo toca.
+// Las funciones están en runtime/biblioteca.cfv (turno_tomar, turno_soltar)
+// y se llaman por puntero (gc + 64464, lo fija dyn_anotar_hilo): un programa
+// sin hilos no lleva ese código.
+funcion turno_paso(gc, tomar) {
+    sea f = __cargar64(gc + 64464)
+    si (f != 0) { __llamar_dir(f, gc, tomar) }
+    retornar 0
+}
+
 // Espera del sistema: mientras dura, el hilo cuenta como detenido (solo
-// la llamada al sistema va entre gc_seguro_entrar y gc_seguro_salir).
+// la llamada al sistema va entre gc_seguro_entrar y gc_seguro_salir) y
+// deja el turno a otro hilo.
 funcion gc_seguro_entrar() {
     si (__cargar64(__globales() + 272) == 0) { retornar 0 }
     sea gc = __cargar64(__globales() + 144)
@@ -1682,6 +1716,7 @@ funcion gc_seguro_entrar() {
     // (el timespec) que libera al volver
     __guardar64(gc_pila_de(gc, base), __pila() - 1024)
     __intercambiar(gc_estado_de(gc, base), 1)
+    turno_paso(gc, 0)
     retornar 0
 }
 
@@ -1689,6 +1724,7 @@ funcion gc_seguro_salir() {
     si (__cargar64(__globales() + 272) == 0) { retornar 0 }
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0) { retornar 0 }
+    turno_paso(gc, 1)                                          // todavía "detenido" para el recolector
     sea e = gc_estado_de(gc, dyn_registro_hilo())
     mientras (1) {
         __intercambiar(e, 0)

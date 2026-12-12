@@ -3896,6 +3896,19 @@ funcion cociente_potencia_de_2(c) {
     retornar 0
 }
 
+// Cada vuelta de un bucle del programa: si otro hilo pide el turno de
+// ejecución (casilla 38, ver turno_tomar en runtime/biblioteca.cfv), se le
+// cede. Sin hilos es una lectura y un salto.
+funcion punto_de_turno(c) {
+    si (ctx_modo(c) != 2 o es_wasm(c)) { retornar 0 }
+    sea sigue = nueva_etiqueta(c)
+    op_cargar_global(c, 304)
+    op_saltar_si_cero(c, sigue)
+    llamar_runtime(c, "dyn_turno_ceder", 0)
+    definir_etiqueta(c, sigue)
+    retornar 0
+}
+
 funcion llamar_runtime(c, nombre, n) {
     sea f = buscar_funcion_runtime(c, nombre)
     si (f == 0) {
@@ -6700,6 +6713,7 @@ funcion ciclo_para(c) {
     sea siguiente = nueva_etiqueta(c)
     sea fin = nueva_etiqueta(c)
     definir_etiqueta(c, inicio)
+    punto_de_turno(c)
     sea tengo = nueva_etiqueta(c)
     si (es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
         // x86-64: una lista se recorre en línea (largo y elemento sin llamar)
@@ -7118,6 +7132,7 @@ funcion sentencia(c) {
         sea inicio = nueva_etiqueta(c)
         sea fin = nueva_etiqueta(c)
         definir_etiqueta(c, inicio)
+        punto_de_turno(c)
         requerir(c, "(")
         si (dinamico(c) == 0 y condicion_sin_o(c)) {
             __guardar64(c + 568, fin)

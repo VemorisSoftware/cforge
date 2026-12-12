@@ -52,7 +52,8 @@ medí dice **sin medir**.
 | GC frente a ownership | 🟡 | Recolector mark-sweep generacional (`runtime/mem.cfv`). Con hilos detiene a todos y hace recolecciones completas (límite `recolector-hilos`). Las pausas, sin medir. | grande | medio |
 | Modo sin GC | ❌ | Solo el dialecto nativo interno (`__reservar`) va sin recolector; un programa de usuario no puede. Esto cierra la puerta a kernels, tiempo real y microcontroladores. | grande | alto |
 | `unsafe` | 🟰 | `inseguro { }` con punteros verificados (SPEC §3.3 y §13). | — | — |
-| Carreras de datos | 🟡 | Se detectan al compilar (`tests/tipos/error_29` a `36`), pero los cierres guardados en variables no se siguen (SPEC §9.3); Rust lo garantiza con `Send`/`Sync`. *Go:* detector de carreras en ejecución (`-race`) integrado. | mediano | alto |
+| Carreras de datos | 🟡 | Se detectan al compilar los casos directos (`tests/tipos/error_29` a `36`); no los alias, los cierres guardados en variables ni los métodos que modifican `esto`. **6.24.2:** con hilos, un solo hilo ejecuta código a la vez, así que compartir un mapa, una lista o un objeto sin protección ya no rompe la memoria (`tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab lo ataca con el motor `hilos`), pero una suma se puede perder y se paga con el paralelismo (fila siguiente). Rust lo garantiza al compilar con `Send`/`Sync`. Plan 6.25: un hilo dueño por dato, comprobado al ejecutar. | mediano | alto |
+| Paralelismo real | ❌ (6.24.2) | Desde la 6.24.2 el cálculo puro repartido en hilos no usa más de un núcleo: 4 tareas de cálculo en 2 núcleos, 92 ms (45 ms en la 6.24.1; Rust 45, C++ 71). La entrada/salida y las esperas sí corren a la vez. C++, Rust y Go usan todos los núcleos. Provisional hasta la 6.25. | mediano | alto |
 | Atómicos | ❌ | No hay atómicos para el usuario (no aparece `atomic`/`atomico` en `stdlib/` fuera de los shaders); solo `protegido`, canales y mutex. | chico | medio |
 
 ### 3. Rendimiento
@@ -228,7 +229,8 @@ says **not measured**.
 | GC vs ownership | 🟡 | Generational mark-sweep collector (`runtime/mem.cfv`). With threads it stops every thread and runs only full collections (limit `recolector-hilos`). Pauses not measured. | large | medium |
 | GC-free mode | ❌ | Only the internal native dialect (`__reservar`) runs without a GC; user programs cannot. This rules out kernels, real-time and microcontrollers. | large | high |
 | `unsafe` | 🟰 | `inseguro { }` with checked pointers. | — | — |
-| Data races | 🟡 | Detected at compile time (`tests/tipos/error_29` to `36`), but closures stored in variables are not followed (SPEC §9.3); Rust guarantees this with `Send`/`Sync`. *Go:* built-in runtime race detector (`-race`). | medium | high |
+| Data races | 🟡 | Direct cases are detected at compile time (`tests/tipos/error_29` to `36`); aliases, closures stored in variables and methods that modify `esto` are not. **6.24.2:** with threads, only one thread runs code at a time, so sharing a map, a list or an object without protection no longer breaks memory (`tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab attacks it with the `hilos` engine), but an update can be lost and it costs parallelism (next row). Rust guarantees this at compile time with `Send`/`Sync`. Plan for 6.25: one owner thread per value, checked at run time. | medium | high |
+| Real parallelism | ❌ (6.24.2) | Since 6.24.2 pure computation split across threads uses one core: 4 compute tasks on 2 cores, 92 ms (45 ms in 6.24.1; Rust 45, C++ 71). I/O and waits still overlap. C++, Rust and Go use every core. Provisional until 6.25. | medium | high |
 | Atomics | ❌ | No user-facing atomics; only `protegido`, channels and mutexes. | small | medium |
 
 ### 3. Performance

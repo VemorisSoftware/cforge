@@ -2,6 +2,50 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.24.2 — 2026-12-11
+
+<!-- web
+fix | Hilos: un turno de ejecución | Corrección de seguridad para programas con hilos (`tarea`, `hilo`, `paralelo`, `async`): desde esta versión un solo hilo ejecuta código C-Forge a la vez. Los programas siguen funcionando igual; el cálculo puro repartido en hilos ya no se acelera con más núcleos hasta la 6.25. Si usas hilos, actualiza. | Threads: one execution turn | Security fix for programs with threads (`tarea`, `hilo`, `paralelo`, `async`): from this version on, only one thread runs C-Forge code at a time. Programs keep working the same; pure computation split across threads no longer speeds up with more cores until 6.25. If you use threads, update.
+-->
+
+### Corrección de seguridad (hilos)
+
+Afecta a los programas que usan hilos y a las bibliotecas (`--lib`) llamadas
+desde varios hilos, en todas las versiones anteriores. Los detalles están en
+el aviso de seguridad del repositorio. **Si usas hilos, actualiza.**
+
+- **Un turno de ejecución.** Con hilos, uno solo ejecuta código C-Forge a
+  la vez. El turno se suelta mientras el hilo espera al sistema (red,
+  `dormir`, `esperar`, canales, `con_bloqueo`, entrada) y se cede cada
+  pocos milisegundos en los bucles, así que las esperas y la entrada/salida
+  siguen corriendo a la vez. Los programas no cambian.
+- **Qué se pierde, medido** (2 núcleos, tiempo de reloj): 4 tareas de
+  cálculo puro, 45 ms en la 6.24.1 y 92 ms en la 6.24.2: el cálculo ya no se
+  reparte entre núcleos. 10 000 tareas cortas: 112 → 181 ms. Un programa
+  sin hilos no cambia (fib 69/70 ms, primos 111/110, bucle 341/341).
+- **Límites:** una función de C (`extern`) que tarda no suelta el turno: los
+  otros hilos esperan a que vuelva. Una función compilada en modo turbo
+  (enteros con tipo) tampoco lo cede hasta terminar.
+- Es una medida provisional: la 6.25 la reemplaza por "cada dato tiene un
+  hilo dueño" (con `congelar` y `protegido` para compartir), que devuelve el
+  paralelismo real.
+- Las esperas con plazo (`dormir`, `esperar` con límite) ya no reservan
+  memoria mientras el hilo está detenido para el recolector.
+
+### Pruebas
+
+- `tests/cfv/69_hilos_compartidos.cfv`: 4 hilos sobre el mismo mapa, la
+  misma lista y el mismo objeto, espera activa, candados, canales y `dormir`.
+- **Excepción documentada:** la corrida de Fuzz Lab de esta versión
+  (`docs/fuzz/6.24.2.md`) tiene 1 falla y se publica igual por ser una
+  corrección de seguridad. La falla es de una biblioteca externa (SDL se cae
+  cuando una mutación de un ejemplo crea ventanas sin fin hasta agotar la
+  memoria), C-Forge la informa con su pila y en la 6.24.1 ocurre igual.
+  Desde la 6.25.0, otra vez 0 fallas sin excepciones.
+- Fuzz Lab tiene un motor nuevo, `hilos`: programas generados en los que 2
+  a 6 hilos modifican a la vez las mismas estructuras, la mitad con el
+  recolector en estrés. Corre en cada auditoría y en la nocturna.
+
 ## 6.24.1 — 2026-12-09
 
 <!-- web

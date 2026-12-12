@@ -1387,6 +1387,7 @@ funcion dyn_lib_entrar(clave) {
         // gc_seguro_salir con la base ya conocida (sin buscarla)
         sea gc = __cargar64(__globales() + 144)
         si (gc != 0) {
+            turno_tomar(gc)                                    // un hilo a la vez dentro de la biblioteca
             mientras (1) {
                 __intercambiar(base + 56, 0)
                 si (__cargar64(gc + 64208) == 0) { retornar 0 }
@@ -1409,6 +1410,7 @@ funcion dyn_lib_salir() {
             __guardar_registros(base + 88)
             __guardar64(base + 64, __pila() - 1024)
             __intercambiar(base + 56, 1)
+            turno_soltar(__cargar64(__globales() + 144))
         }
         si (__intercambiar(base + 224, 0) != 1) { rt_panico("biblioteca: el contexto salió sin ser de este hilo") }
     }
@@ -2676,6 +2678,49 @@ funcion hilo_dormir(ms) {
 funcion dormir(ms) { retornar hilo_dormir(ms) }
 
 // ── Hilos, canales y mutex (clone + futex) ────────────────────────────────
+
+// Turno de ejecución (ver runtime/mem.cfv, antes de gc_seguro_entrar).
+funcion turno_tomar(gc) {
+    sea l = gc + 64440
+    si (__intercambiar(l, 1) == 0) { retornar 0 }
+    sea vueltas = 0
+    mientras (__intercambiar(l, 2) != 0) {
+        vueltas = vueltas + 1
+        si (vueltas < 40) { sys_ceder() } sino {
+            sys_futex_esperar(l, 2, 2, 128)
+            mem_fijar_global(38, 1)                             // lleva rato: que lo cedan
+        }
+    }
+    retornar 0
+}
+
+funcion turno_soltar(gc) {
+    si (__intercambiar(gc + 64440, 0) == 2) { sys_futex_despertar(gc + 64440) }
+    retornar 0
+}
+
+funcion turno_hacer(gc, tomar) {
+    si (tomar) { retornar turno_tomar(gc) }
+    retornar turno_soltar(gc)
+}
+
+// Lo llama el código compilado (una vuelta de bucle) cuando alguien pide el
+// turno: se suelta, se deja pasar a otro y se vuelve a tomar.
+funcion dyn_turno_ceder() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    mem_fijar_global(38, 0)
+    si (__cargar64(gc + 64440) == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
+    gc_seguro_entrar()
+    sea n = 0
+    mientras (__cargar64(gc + 64440) == 0 y n < 200) {
+        sys_ceder()
+        n = n + 1
+    }
+    gc_seguro_salir()
+    retornar 0
+}
+
 
 funcion futex_esperar(direccion, valor, ms) { retornar futex_esperar_op(direccion, valor, ms, 128) }
 
