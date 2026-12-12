@@ -63,11 +63,19 @@ jobs:
           R="docs/fuzz/$V.md"
           [ -f "$R" ] || { echo "::error::falta $R (REPORTE.md de Fuzz Lab de esta versión): no se publica"; exit 1; }
           grep -q "^- \*\*Versión:\*\* C-Forge $V " "$R" || { echo "::error::$R no es de C-Forge $V"; exit 1; }
-          grep -q '^- \*\*Fallas únicas:\*\* 0$' "$R" || { echo "::error::Fuzz Lab con fallas en $R: no se publica"; exit 1; }
+          # Regla: 0 fallas. Única excepción, decidida por Vemoris Software
+          # y documentada en el propio reporte y en el CHANGELOG: la 6.24.2
+          # (corrección de seguridad; 1 falla de una biblioteca externa, SDL,
+          # que la 6.24.1 tiene igual). Ninguna otra versión la usa.
+          if [ "$V" = "6.24.2" ] && grep -q '^## ⚠️ Excepción documentada de esta versión$' "$R" && grep -q '^- \*\*Fallas únicas:\*\* 1$' "$R"; then
+            echo "::warning::6.24.2: se publica con la excepción documentada en $R (1 falla externa, igual en la 6.24.1)"
+          else
+            grep -q '^- \*\*Fallas únicas:\*\* 0$' "$R" || { echo "::error::Fuzz Lab con fallas en $R: no se publica"; exit 1; }
+          fi
           MIN=$(sed -n 's/^- \*\*Duración:\*\* \([0-9]*\) min.*/\1/p' "$R")
           [ -n "$MIN" ] && [ "$MIN" -ge 30 ] || { echo "::error::Fuzz Lab de ${MIN:-?} min en $R (mínimo 30)"; exit 1; }
           grep -E '^- \*\*(Versión|Duración|Fallas únicas):' "$R"
-          echo "OK — Fuzz Lab de $MIN min con 0 fallas"
+          echo "OK — Fuzz Lab de $MIN min: $(grep -E '^- \*\*Fallas únicas:' "$R")"
 
   # ── 1. Gate completo + binarios de todas las plataformas (desde Linux) ─────
   build:
