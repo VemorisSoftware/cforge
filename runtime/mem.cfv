@@ -469,6 +469,19 @@ funcion mem_cache_anotar(base) {
 }
 
 funcion mem_cache_tomar(bytes, bandera) {
+    si (bandera < 0) {
+        // bytes = un bloque de más de 120 bytes recién reservado: le pone
+        // el hilo dueño si es de clase (cabecera >= 0) y no es del principal
+        sea propio = mem_cache_de_hilo()
+        si (propio != 0) {
+            sea dueno = __cargar64(propio + 48)
+            si (dueno != 0) {
+                sea cab = __cargar64(bytes - 8)
+                si (cab >= 0) { __guardar64(bytes - 8, cab + dueno) }
+            }
+        }
+        retornar bytes
+    }
     sea clase = 3
     si (bytes <= 8) { clase = 0 } sino si (bytes <= 24) { clase = 1 } sino si (bytes <= 56) { clase = 2 }
     sea c = mem_cache_de_hilo()
@@ -571,16 +584,10 @@ funcion mem_reservar_con_hilos(bytes, desde, bandera) {
     mem_cerrar()
     sea p = mem_reservar_cuenta(bytes, desde)
     mem_abrir()
-    // hilo dueño (docs/CABECERA.md): solo en bloques de clase (cabecera >= 0)
-    sea c = mem_cache_de_hilo()
-    si (c != 0) {
-        sea yo = __cargar64(c + 48)
-        si (yo != 0) {
-            sea cab = __cargar64(p - 8)
-            si (cab >= 0) { __guardar64(p - 8, cab + yo) }
-        }
-    }
-    retornar p
+    // hilo dueño (docs/CABECERA.md): por el mismo puntero que el caché
+    // (bandera -1: "marca este bloque"), así un programa sin hilos no lleva
+    // ese código
+    retornar __llamar_dir(__cargar64(__globales() + 384), p, 0 - 1)
 }
 
 // Sin hilos de tarea() (casilla 34 vacía: se anota antes de crear el
