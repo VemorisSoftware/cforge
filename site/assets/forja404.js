@@ -1,4 +1,4 @@
-// c-forge.org — página 404: Forge forja el número en su yunque.
+// c-forge.org — página 404: Igor, el cóndor, forja el número en su yunque.
 // Llega flotando, da cuatro martillazos (chispas y temblor), el 404 se
 // calienta hasta el blanco y se enfría al naranja de C-Forge. Un clic en el
 // yunque vuelve a martillar. Sin dependencias; quieto con reducir movimiento.
@@ -96,7 +96,7 @@
     }
   }
 
-  // Forge.
+  // Igor (antes Forge): el cuerpo y el martillo.
   var forge = $("f4-forge"), cuerpo = $("f4-cuerpo"), martillo = $("f4-martillo"), numero = $("f4-numero"), brillo = $("f4-brillo");
   var pupilas = caja.querySelectorAll(".f4-pupila"), ojos = caja.querySelectorAll(".f4-ojo"), felicesG = $("f4-felices");
   var raton = null;
