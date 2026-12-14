@@ -482,13 +482,25 @@ funcion tan(v) { retornar tangente(v) }
 funcion pi() { retornar dyn_desde_f64(f_pi()) }
 
 // Generador xorshift64* (global 22), sembrado con el reloj.
+// Con hilos, cada hilo lleva su propio estado (caché del hilo + 72): dos
+// hilos no pisan el mismo estado ni sacan la misma secuencia.
 funcion aleatorio_crudo() {
-    sea x = mem_global(22)
-    si (x == 0) { x = __o_bits(sys_reloj_ns(), 1) }
+    sea donde = 0
+    si (__cargar64(__globales() + 384) != 0) {
+        sea c = mem_cache_de_hilo()
+        si (c != 0) { donde = c + 72 }
+    }
+    sea x = 0
+    si (donde != 0) { x = __cargar64(donde) } sino { x = mem_global(22) }
+    si (x == 0) {
+        // semilla: el reloj mezclado con el lugar del estado (distinto en
+        // cada hilo) y con el estado del hilo principal
+        x = __o_bits(__xo_bits(sys_reloj_ns(), __xo_bits(donde * 2654435761, mem_global(22))), 1)
+    }
     x = __xo_bits(x, __desplazar_der(x, 12))
     x = __xo_bits(x, __desplazar_izq(x, 25))
     x = __xo_bits(x, __desplazar_der(x, 27))
-    mem_fijar_global(22, x)
+    si (donde != 0) { __guardar64(donde, x) } sino { mem_fijar_global(22, x) }
     retornar __desplazar_der(x * 2685821657736338717, 11)        // 53 bits
 }
 
@@ -3003,7 +3015,7 @@ funcion mutex_liberar(m) { retornar mutex_desbloquear(m) }
 funcion rt_tablas_tomar() {
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
-    mientras (__intercambiar(gc + 64480, 1) != 0) { sys_ceder() }
+    mientras (__intercambiar(gc + 64480, 1) != 0) { gc_punto_seguro()  sys_ceder() }
     retornar 0
 }
 

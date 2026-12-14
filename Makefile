@@ -32,7 +32,7 @@ EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sy
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
-.PHONY: ensamblado ensamblado-check cabecera-check
+.PHONY: argumentos-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -465,10 +465,22 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build ensamblado-check cabecera-check nativo-check autoalojado-check semilla-check check test \
+release-check: build ensamblado-check cabecera-check argumentos-check nativo-check autoalojado-check semilla-check check test \
 	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## Auditoría de argumentos: ningún programa, ejemplo, prueba, página ni
+## documento llama a una función de la biblioteca estándar con menos
+## argumentos de los que exige (herramientas/auditoria/argumentos.cfv).
+## Con CFORGE_DEV=/ruta/a/c-forge-dev revisa también las recetas y páginas
+## de c-forge.dev.
+argumentos-check: build
+	@set -e; dir=$$(mktemp -d /tmp/cforge-arg.XXXXXX); \
+	{ find ejemplos tests site benchmarks docs README.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
+	  if [ -n "$$CFORGE_DEV" ]; then find "$$CFORGE_DEV" -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' -o -name '*.json' \) -not -path '*/.git/*' -not -path '*/assets/fragua/stdlib*'; fi; } > "$$dir/lista"; \
+	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/auditoria/argumentos.cfv stdlib "$$dir/lista" > "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ argumentos: llamadas a la biblioteca con argumentos de menos"; exit 1; }; \
+	echo "  ✓ $$(tail -1 "$$dir/salida")"; rm -rf "$$dir"
 
 ## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
 ## gdb instalado se comprueban puntos de parada, la pila y las variables.

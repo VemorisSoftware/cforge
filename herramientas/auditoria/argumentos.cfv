@@ -1,0 +1,202 @@
+// Auditoría de argumentos: busca llamadas a funciones de la biblioteca
+// estándar con menos argumentos de los que la función exige.
+//
+// Desde la 6.25 un argumento que falta es un error. Antes llegaba como
+// `nulo`, así que un parámetro que la gente omitía tiene que declarar su
+// valor por defecto. Esta herramienta lee las definiciones de stdlib/ y
+// recorre los archivos que se le pasan (programas .cfv, documentación .md,
+// páginas .html y datos .json: busca en el texto, sin compilar).
+//
+//   cforge herramientas/auditoria/argumentos.cfv STDLIB LISTA
+//
+// STDLIB: carpeta de la biblioteca. LISTA: archivo con una ruta por línea.
+// Termina con código 1 si encuentra alguna llamada con argumentos de menos.
+
+funcion es_letra(b) {
+    retornar (b >= 97 y b <= 122) o (b >= 65 y b <= 90) o b == 95 o (b >= 48 y b <= 57) o b >= 128
+}
+
+// Desde el paréntesis que abre en `i`, cuenta los argumentos de primer
+// nivel. Devuelve [cantidad, posición después del cierre], o [-1, i] si el
+// paréntesis no cierra.
+funcion contar_argumentos(t, i, n) {
+    sea nivel = 0
+    sea comas = 0
+    sea hay = falso
+    sea j = i
+    mientras (j < n) {
+        sea b = byte_en(t, j)
+        si (b == 34 o b == 39 o b == 96) {
+            // texto: hasta la misma comilla, saltando los escapes
+            sea k = j + 1
+            mientras (k < n y byte_en(t, k) != b) {
+                si (byte_en(t, k) == 92) { k = k + 1 }
+                si (byte_en(t, k) == 10 y b != 96) { k = n }
+                k = k + 1
+            }
+            j = k
+            hay = verdadero
+        } sino si (b == 40 o b == 91 o b == 123) {
+            si (nivel > 0) { hay = verdadero }
+            nivel = nivel + 1
+        } sino si (b == 41 o b == 93 o b == 125) {
+            nivel = nivel - 1
+            si (nivel == 0) {
+                si (hay) { retornar [comas + 1, j + 1] }
+                retornar [0, j + 1]
+            }
+        } sino si (b == 44 y nivel == 1) {
+            comas = comas + 1
+        } sino si (b != 32 y b != 10 y b != 13 y b != 9) {
+            hay = verdadero
+        }
+        j = j + 1
+    }
+    retornar [0 - 1, i]
+}
+
+// Parámetros de una definición: [mínimos, máximos]. Con `...resto`, sin máximo.
+funcion aridad(parametros) {
+    sea minimos = 0
+    sea maximos = 0
+    sea nivel = 0
+    sea actual = ""
+    sea partes = []
+    sea i = 0
+    sea n = longitud(parametros)
+    mientras (i < n) {
+        sea c = subtexto(parametros, i, i + 1)
+        si (c == "(" o c == "[" o c == "{") { nivel = nivel + 1 }
+        si (c == ")" o c == "]" o c == "}") { nivel = nivel - 1 }
+        si (c == "," y nivel == 0) { agregar(partes, actual)  actual = "" } sino { actual = actual + c }
+        i = i + 1
+    }
+    si (longitud(texto_recortar(actual)) > 0) { agregar(partes, actual) }
+    para p en partes {
+        maximos = maximos + 1
+        si (texto_contiene(p, "...")) { maximos = 1000000 } sino si (texto_contiene(p, "=") == falso) { minimos = minimos + 1 }
+    }
+    retornar [minimos, maximos]
+}
+
+// Definiciones de un archivo: llama a `anotar(nombre, mínimos, máximos, línea)`.
+funcion definiciones(t, anotar) {
+    sea lineas = texto_dividir(t, "\n")
+    sea num = 0
+    para l en lineas {
+        num = num + 1
+        sea resto = ""
+        si (texto_empieza_con(l, "funcion ")) { resto = subtexto(l, 8, longitud(l)) }
+        si (texto_empieza_con(l, "async funcion ")) { resto = subtexto(l, 14, longitud(l)) }
+        si (texto_empieza_con(l, "exportar funcion ")) { resto = subtexto(l, 17, longitud(l)) }
+        si (longitud(resto) > 0) {
+            sea abre = texto_buscar(resto, "(")
+            si (abre > 0) {
+                sea c = contar_argumentos(resto, abre, longitud(resto))
+                si (c[0] >= 0) {
+                    sea a = aridad(subtexto(resto, abre + 1, c[1] - 1))
+                    anotar(texto_recortar(subtexto(resto, 0, abre)), a[0], a[1], num)
+                }
+            }
+        }
+    }
+}
+
+sea args = argumentos()
+si (longitud(args) < 2) {
+    mostrar("uso: cforge herramientas/auditoria/argumentos.cfv STDLIB LISTA")
+    salir(2)
+}
+sea carpeta = args[0]
+
+// nombre → [mínimos, máximos, módulo, línea]. Si dos módulos definen el
+// mismo nombre, vale la definición que menos exige.
+sea funciones = {}
+sea modulos = 0
+para archivo en ordenar(listar_carpeta(carpeta)) {
+    si (texto_termina_con(archivo, ".cfv")) {
+        modulos = modulos + 1
+        definiciones(leer_archivo(carpeta + "/" + archivo), funcion(nombre, minimos, maximos, linea) {
+            si (tiene_clave(funciones, nombre) == falso o funciones[nombre][0] > minimos) {
+                funciones[nombre] = [minimos, maximos, archivo, linea]
+            }
+        })
+    }
+}
+
+sea hallazgos = []
+sea por_funcion = {}
+sea revisados = 0
+sea llamadas = 0
+para ruta en texto_dividir(leer_archivo(args[1]), "\n") {
+    si (longitud(ruta) > 0 y existe_archivo(ruta)) {
+        revisados = revisados + 1
+        sea t = leer_archivo(ruta)
+        // lo que el propio archivo define tapa a la biblioteca
+        sea propias = {}
+        definiciones(t, funcion(nombre, minimos, maximos, linea) { propias[nombre] = 1 })
+        sea importados = {}
+        para l en texto_dividir(t, "\n") {
+            si (texto_empieza_con(l, "importar \"")) {
+                sea fin = texto_buscar(subtexto(l, 10, longitud(l)), "\"")
+                si (fin > 0) { importados[subtexto(l, 10, 10 + fin) + ".cfv"] = 1 }
+            }
+        }
+        sea n = longitud(t)
+        sea i = 0
+        sea linea = 1
+        sea es_programa = texto_termina_con(ruta, ".cfv")
+        mientras (i < n) {
+            sea b = byte_en(t, i)
+            si (b == 10) { linea = linea + 1 }
+            si (es_programa y b == 47 y i + 1 < n y byte_en(t, i + 1) == 47) {
+                // comentario: hasta el fin de la línea
+                mientras (i < n y byte_en(t, i) != 10) { i = i + 1 }
+                i = i - 1
+            } sino si (es_programa y (b == 34 o b == 39)) {
+                // texto: su contenido no son llamadas
+                i = i + 1
+                mientras (i < n y byte_en(t, i) != b y byte_en(t, i) != 10) {
+                    si (byte_en(t, i) == 92) { i = i + 1 }
+                    i = i + 1
+                }
+                si (i < n y byte_en(t, i) == 10) { linea = linea + 1 }
+            } sino si (es_letra(b) y (b < 48 o b > 57)) {
+                sea inicio = i
+                mientras (i < n y es_letra(byte_en(t, i))) { i = i + 1 }
+                si (i < n y byte_en(t, i) == 40) {
+                    sea nombre = subtexto(t, inicio, i)
+                    sea antes = 0
+                    si (inicio > 0) { antes = byte_en(t, inicio - 1) }
+                    // no es llamada a la biblioteca: método (.), definición (funcion nombre)
+                    sea definicion = inicio >= 8 y subtexto(t, inicio - 8, inicio) == "funcion "
+                    sea visible = tiene_clave(funciones, nombre) y tiene_clave(propias, nombre) == falso
+                    // en un programa, solo los módulos que importa (o él mismo)
+                    si (visible y es_programa) { visible = tiene_clave(importados, funciones[nombre][2]) }
+                    si (antes != 46 y definicion == falso y visible) {
+                        sea c = contar_argumentos(t, i, n)
+                        si (c[0] >= 0) {
+                            llamadas = llamadas + 1
+                            sea f = funciones[nombre]
+                            // en un documento, «nombre()» en una frase no es una llamada
+                            si (c[0] < f[0] y (es_programa o c[0] > 0)) {
+                                agregar(hallazgos, ruta + ":" + linea + ": " + nombre + " espera " + f[0] + " y recibe " + c[0] + " (stdlib/" + f[2] + ":" + f[3] + ")")
+                                si (tiene_clave(por_funcion, nombre) == falso) { por_funcion[nombre] = 0 }
+                                por_funcion[nombre] = por_funcion[nombre] + 1
+                            }
+                        }
+                    }
+                }
+                i = i - 1
+            }
+            i = i + 1
+        }
+    }
+}
+
+para h en hallazgos { mostrar(h) }
+mostrar("auditoría de argumentos: " + longitud(funciones) + " funciones de " + modulos + " módulos, " + revisados + " archivos, " + llamadas + " llamadas revisadas, " + longitud(hallazgos) + " con argumentos de menos en " + longitud(por_funcion) + " funciones")
+si (longitud(hallazgos) > 0) {
+    para nombre en ordenar(claves(por_funcion)) { mostrar("  " + nombre + ": " + por_funcion[nombre] + " llamadas (stdlib/" + funciones[nombre][2] + ":" + funciones[nombre][3] + ")") }
+    salir(1)
+}

@@ -101,7 +101,7 @@ funcion descubre_etcd_rango(cli, clave, opciones = nulo) {
 }
 
 /// Borra una clave (o un prefijo). Devuelve cuántas borró.
-funcion descubre_etcd_borrar(cli, clave, prefijo) {
+funcion descubre_etcd_borrar(cli, clave, prefijo = nulo) {
     sea c = {"key": _ds_b64(clave)}
     si (prefijo ?? falso) { c["range_end"] = _ds_b64(descubre_fin_prefijo(clave)) }
     retornar a_numero("" + (_ds_json(_ds_http(cli, "POST", "/v3/kv/deleterange", c))["deleted"] ?? "0"))
@@ -155,7 +155,7 @@ funcion descubre_etcd_txn(cli, comparar, exito, fallo) {
 }
 
 /// Crea la clave solo si no existe (útil para bloqueos). Devuelve verdadero si la creó.
-funcion descubre_etcd_crear(cli, clave, valor, arriendo) {
+funcion descubre_etcd_crear(cli, clave, valor, arriendo = nulo) {
     sea r = descubre_etcd_txn(cli, [["creado", clave, "==", 0]], [["poner", clave, valor]], nulo)
     si (r["exito"] y arriendo != nulo) { descubre_etcd_poner(cli, clave, valor, {"arriendo": arriendo}) }
     retornar r["exito"]
@@ -163,20 +163,20 @@ funcion descubre_etcd_crear(cli, clave, valor, arriendo) {
 
 /// Bloqueo simple: intenta tomar `nombre` con un arrendamiento de ttl.
 /// Devuelve {"tomado", "arriendo"}.
-funcion descubre_etcd_bloquear(cli, nombre, dueno, ttl) {
+funcion descubre_etcd_bloquear(cli, nombre, dueno, ttl = nulo) {
     sea id = descubre_etcd_arriendo(cli, ttl ?? 15)
     sea ok = descubre_etcd_crear(cli, "/bloqueos/" + nombre, dueno, id)
     si (ok == falso) { descubre_etcd_revocar(cli, id) }
     retornar {"tomado": ok, "arriendo": id}
 }
 
-funcion descubre_etcd_soltar(cli, nombre, b) {
+funcion descubre_etcd_soltar(cli, nombre, b = nulo) {
     descubre_etcd_borrar(cli, "/bloqueos/" + nombre, falso)
     si (b != nulo) { descubre_etcd_revocar(cli, b["arriendo"]) }
 }
 
 /// Elección de líder: el primero en crear la clave gana. Devuelve el líder actual.
-funcion descubre_etcd_elegir(cli, eleccion, candidato, ttl) {
+funcion descubre_etcd_elegir(cli, eleccion, candidato, ttl = nulo) {
     sea clave = "/elecciones/" + eleccion
     sea id = descubre_etcd_arriendo(cli, ttl ?? 15)
     si (descubre_etcd_crear(cli, clave, candidato, id) == falso) { descubre_etcd_revocar(cli, id) }
@@ -236,11 +236,11 @@ funcion descubre_consul_registrar(cli, s) {
 funcion descubre_consul_baja(cli, id) { _ds_http(cli, "PUT", "/v1/agent/service/deregister/" + id, nulo) }
 
 /// Marca un chequeo TTL: estado "pass", "warn" o "fail".
-funcion descubre_consul_ttl(cli, id_chequeo, estado, nota) { _ds_http(cli, "PUT", "/v1/agent/check/" + (estado ?? "pass") + "/" + id_chequeo + "?note=" + (nota ?? ""), nulo) }
+funcion descubre_consul_ttl(cli, id_chequeo, estado = nulo, nota = nulo) { _ds_http(cli, "PUT", "/v1/agent/check/" + (estado ?? "pass") + "/" + id_chequeo + "?note=" + (nota ?? ""), nulo) }
 
 /// Instancias de un servicio: [{"id", "direccion", "puerto", "etiquetas",
 /// "meta", "sano"}]. sanos: solo las que pasan todos los chequeos.
-funcion descubre_consul_servicio(cli, nombre, sanos, etiqueta) {
+funcion descubre_consul_servicio(cli, nombre, sanos = nulo, etiqueta = nulo) {
     sea q = "?"
     si (sanos ?? verdadero) { q = q + "passing=true&" }
     si (etiqueta != nulo) { q = q + "tag=" + etiqueta + "&" }
@@ -284,14 +284,14 @@ funcion descubre_consul_prefijo(cli, prefijo) {
 }
 
 /// Guarda en el KV. cas: índice para comparar y cambiar. Devuelve verdadero si guardó.
-funcion descubre_consul_poner(cli, clave, valor, cas) {
+funcion descubre_consul_poner(cli, clave, valor, cas = nulo) {
     sea q = ""
     si (cas != nulo) { q = "?cas=" + cas }
     sea r = _ds_http(cli, "PUT", "/v1/kv/" + clave + q, "" + valor)
     retornar texto_recortar("" + r["cuerpo"]) == "true"
 }
 
-funcion descubre_consul_borrar(cli, clave, recursivo) {
+funcion descubre_consul_borrar(cli, clave, recursivo = nulo) {
     sea q = ""
     si (recursivo ?? falso) { q = "?recurse=true" }
     _ds_http(cli, "DELETE", "/v1/kv/" + clave + q, nulo)
@@ -300,7 +300,7 @@ funcion descubre_consul_borrar(cli, clave, recursivo) {
 // ---------- balanceo ----------
 
 /// Elige una instancia sana: "round_robin" (con estado en `bal`), "azar" o "primera".
-funcion descubre_elegir(instancias, politica, bal) {
+funcion descubre_elegir(instancias, politica = nulo, bal = nulo) {
     sea sanas = []
     para i en instancias { si (i["sano"] ?? verdadero) { sanas.agregar(i) } }
     si (longitud(sanas) == 0) { retornar nulo }
@@ -314,4 +314,4 @@ funcion descubre_elegir(instancias, politica, bal) {
 }
 
 /// URL "http://direccion:puerto" de una instancia.
-funcion descubre_url(inst, esquema) { retornar (esquema ?? "http") + "://" + inst["direccion"] + ":" + inst["puerto"] }
+funcion descubre_url(inst, esquema = nulo) { retornar (esquema ?? "http") + "://" + inst["direccion"] + ":" + inst["puerto"] }
