@@ -347,6 +347,7 @@ cabecera-check: build cforge-nativo
 	grep -qx '\[OK\] cabecera' "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ cabecera: el mapa de bits"; exit 1; }; \
 	grep -qxF "$$(grep '^mapa: ' "$$dir/salida")" docs/CABECERA.md || { echo "  ✗ cabecera: docs/CABECERA.md no coincide con runtime/mem.cfv"; exit 1; }; \
 	[ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813884 ./$(TARGET) tests/nativo/limite_hilos.cfv)" = 3000 ] || { echo "  ✗ cabecera: los últimos 3 identificadores de hilo"; exit 1; }; \
+	for vuelta in 1 2 3 4 5; do [ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813884 ./$(TARGET) tests/nativo/limite_hilos_reuso.cfv)" = 3000 ] || { echo "  ✗ cabecera: un hilo en una pila reusada gastó más de un identificador"; exit 1; }; done; \
 	if CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813885 ./$(TARGET) tests/nativo/limite_hilos.cfv > "$$dir/limite" 2>&1; then echo "  ✗ cabecera: pasar el límite de hilos debía fallar"; exit 1; fi; \
 	grep -q 'se agotaron los identificadores de hilo' "$$dir/limite" || { cat "$$dir/limite"; echo "  ✗ cabecera: falta el error claro al agotar los hilos"; exit 1; }; \
 	rm -rf "$$dir"; \
