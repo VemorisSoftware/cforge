@@ -252,8 +252,12 @@ try {
   if (([int]$vp[0] -gt 6) -or (([int]$vp[0] -eq 6) -and ([int]$vp[1] -ge 25))) {
     $exigir = ($env:CFORGE_EXIGIR_FIRMA -eq '1')
     if (Get-Command gh -ErrorAction SilentlyContinue) {
+      # (lo que gh escribe en la salida de errores no debe cortar el instalador)
+      $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
       $firma = (& gh attestation verify $Zip --repo $Repo 2>&1 | Out-String)
-      if ($LASTEXITCODE -eq 0) {
+      $codigoFirma = $LASTEXITCODE
+      $ErrorActionPreference = $eap
+      if ($codigoFirma -eq 0) {
         Ok "Firma de procedencia verificada (Sigstore, $Repo)"
       } elseif ($firma -match 'gh auth login|authentication|GH_TOKEN|HTTP 401|HTTP 403') {
         if ($exigir) { Fail 'no se pudo comprobar la firma de procedencia: gh no tiene sesion (gh auth login)' }
