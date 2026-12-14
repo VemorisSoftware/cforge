@@ -2807,7 +2807,9 @@ funcion declarar_variable(c, nombre, desplazamiento) {
     __guardar64(v + 8, desplazamiento)
     __guardar64(v + 16, 0)
     __guardar64(v + 24, 0)
-    si (__cargar64(c + 8) < vec_largo(__cargar64(c))) { __guardar64(v + 24, tok_linea(c)) }
+    // la línea del token anterior: el final de "sea nombre = valor" o el parámetro
+    sea ahora = __cargar64(c + 8)
+    si (ahora > 0 y ahora <= vec_largo(__cargar64(c))) { __guardar64(v + 24, __cargar64(vec_obtener(__cargar64(c), ahora - 1) + 16)) }
     vec_agregar(__cargar64(c + 56), v)
     si (dbg_activo(c)) { dbg_variable(c, v) }
     retornar desplazamiento
@@ -2851,13 +2853,14 @@ funcion linea_de_variable(c, nombre) {
 }
 
 // Tabla de las variables capturadas de un cierre, en los datos del
-// programa: [línea de cada una (8 bytes)]… y después sus nombres, cada uno
-// terminado en 0. El runtime la usa para decir qué variable no puede cruzar
+// programa: [línea del cierre][línea de cada variable (8 bytes)]… y después
+// sus nombres, cada uno terminado en 0. El runtime la usa para decir qué variable no puede cruzar
 // a otro hilo y dónde se creó (dyn_error_cruce). Devuelve su posición.
-funcion tabla_capturas(c, capturas) {
+funcion tabla_capturas(c, capturas, linea_cierre) {
     sea datos = ctx_datos(c)
     mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
     sea tabla = str_largo(datos)
+    bytes_le(datos, linea_cierre, 8)
     sea i = 0
     mientras (i < vec_largo(capturas)) {
         bytes_le(datos, linea_de_variable(c, vec_obtener(capturas, i)), 8)
@@ -2949,7 +2952,8 @@ funcion cargar_celda_captura(c, i) {
 // Una tarea (otro hilo) solo puede usar una global que no se reasigna y que
 // guarda un valor simple o congelado; y nunca puede asignar una. Dentro de
 // una función, cada lectura o asignación de una global lo comprueba al
-// ejecutar, pero solo si el programa ya lanzó algún hilo (casilla 34). El
+// ejecutar, pero solo con las fronteras activas (casilla 38: el programa
+// lanzó un hilo o creó un protegido). El
 // código de nivel superior siempre corre en el hilo principal: no comprueba.
 //
 // Información de la global i (c + 792): [línea donde se declaró][¿se
@@ -3131,8 +3135,8 @@ funcion cargar_var(c, a) {
         sea sin_hilos = nueva_etiqueta(c)
         sea listo = nueva_etiqueta(c)
         empujar(c)                                             // valor
-        op_cargar_global(c, 272)
-        op_saltar_si_cero(c, sin_hilos)                        // el programa no lanzó hilos
+        op_cargar_global(c, 304)
+        op_saltar_si_cero(c, sin_hilos)                        // sin hilos ni protegidos
         op_direccion(c, 1, global_tabla(c, valor))
         empujar(c)
         llamar_runtime(c, "dyn_global_en_hilo", 2)             // a ← valor (o error)
@@ -3166,14 +3170,17 @@ funcion guardar_var(c, a) {
     }
     si (global_comprobada(c)) {
         sea sin_hilos = nueva_etiqueta(c)
+        sea listo = nueva_etiqueta(c)
         empujar(c)                                             // valor
-        op_cargar_global(c, 272)
+        op_cargar_global(c, 304)
         op_saltar_si_cero(c, sin_hilos)
         op_direccion(c, 1, global_tabla(c, valor))
         empujar(c)
-        llamar_runtime(c, "dyn_global_asignada", 1)            // error si no es el hilo principal
+        llamar_runtime(c, "dyn_global_asignada", 2)            // a ← valor a guardar (o error en una tarea)
+        op_saltar(c, listo)
         definir_etiqueta(c, sin_hilos)
         op_sacar(c, 0)
+        definir_etiqueta(c, listo)
     }
     op_guardar_global(c, 512 + valor * 8)
     retornar 0
@@ -4146,18 +4153,6 @@ funcion cociente_potencia_de_2(c) {
     retornar 0
 }
 
-// Cada vuelta de un bucle del programa: si otro hilo pide el turno de
-// ejecución (casilla 38, ver turno_tomar en runtime/biblioteca.cfv), se le
-// cede. Sin hilos es una lectura y un salto.
-funcion punto_de_turno(c) {
-    si (ctx_modo(c) != 2 o es_wasm(c)) { retornar 0 }
-    sea sigue = nueva_etiqueta(c)
-    op_cargar_global(c, 304)
-    op_saltar_si_cero(c, sigue)
-    llamar_runtime(c, "dyn_turno_ceder", 0)
-    definir_etiqueta(c, sigue)
-    retornar 0
-}
 
 funcion llamar_runtime(c, nombre, n) {
     sea f = buscar_funcion_runtime(c, nombre)
@@ -5713,6 +5708,8 @@ funcion llamada_cierre(c) {
 
 // funcion(p1, p2) { ... } como expresión.
 funcion funcion_anonima(c) {
+    sea linea_cierre = 0
+    si (__cargar64(c + 8) > 0) { linea_cierre = __cargar64(vec_obtener(__cargar64(c), __cargar64(c + 8) - 1) + 16) }
     sea saltar = saltar_por_encima(c)
     sea etiqueta = nueva_etiqueta(c)
     sea aridad_turbo = tb_cierre(c, etiqueta)
@@ -5745,7 +5742,7 @@ funcion funcion_anonima(c) {
     // tercer argumento: cuántas capturas (16 bits bajos) y, encima, la
     // dirección de su tabla de nombres y líneas (tabla_capturas)
     si (vec_largo(capturas) > 0 y vec_largo(capturas) < 65536 y dinamico(c) y es_wasm(c) == 0) {
-        op_direccion(c, 1, tabla_capturas(c, capturas))
+        op_direccion(c, 1, tabla_capturas(c, capturas, linea_cierre))
         op_constante_rcx(c, 16)
         op_aritmetica(c, 9)
         op_sumar_constante(c, vec_largo(capturas))
@@ -6973,7 +6970,6 @@ funcion ciclo_para(c) {
     sea siguiente = nueva_etiqueta(c)
     sea fin = nueva_etiqueta(c)
     definir_etiqueta(c, inicio)
-    punto_de_turno(c)
     sea tengo = nueva_etiqueta(c)
     si (es_arm64(c) == 0 y es_riscv(c) == 0 y es_wasm(c) == 0) {
         // x86-64: una lista se recorre en línea (largo y elemento sin llamar)
@@ -7394,7 +7390,6 @@ funcion sentencia(c) {
         sea inicio = nueva_etiqueta(c)
         sea fin = nueva_etiqueta(c)
         definir_etiqueta(c, inicio)
-        punto_de_turno(c)
         requerir(c, "(")
         si (dinamico(c) == 0 y condicion_sin_o(c)) {
             __guardar64(c + 568, fin)
@@ -10690,7 +10685,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " congelar congelado copiar dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " congelar congelado copiar dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?

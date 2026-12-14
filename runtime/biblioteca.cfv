@@ -1260,6 +1260,7 @@ funcion insertar(lista, posicion, v) {
         vec_fijar(l, i, vec_obtener(l, i - 1))
         i = i - 1
     }
+    si (mem_global(38) != 0) { v = dyn_barrera(l, v) }
     vec_fijar(l, p, v)
     retornar 0
 }
@@ -2679,17 +2680,17 @@ funcion dormir(ms) { retornar hilo_dormir(ms) }
 
 // ── Hilos, canales y mutex (clone + futex) ────────────────────────────────
 
-// Turno de ejecución (ver runtime/mem.cfv, antes de gc_seguro_entrar).
+// Candado de las bibliotecas (--lib): un solo hilo del sistema a la vez
+// dentro de la biblioteca (dyn_lib_entrar). Los hilos del programa ya no lo
+// usan: corren en paralelo y lo que comparten está congelado, copiado o en
+// protegido (ver "Fronteras entre hilos" en runtime/dyn.cfv).
 funcion turno_tomar(gc) {
     sea l = gc + 64440
     si (__intercambiar(l, 1) == 0) { retornar 0 }
     sea vueltas = 0
     mientras (__intercambiar(l, 2) != 0) {
         vueltas = vueltas + 1
-        si (vueltas < 40) { sys_ceder() } sino {
-            sys_futex_esperar(l, 2, 2, 128)
-            mem_fijar_global(38, 1)                             // lleva rato: que lo cedan
-        }
+        si (vueltas < 40) { sys_ceder() } sino { sys_futex_esperar(l, 2, 2, 128) }
     }
     retornar 0
 }
@@ -2699,27 +2700,6 @@ funcion turno_soltar(gc) {
     retornar 0
 }
 
-funcion turno_hacer(gc, tomar) {
-    si (tomar) { retornar turno_tomar(gc) }
-    retornar turno_soltar(gc)
-}
-
-// Lo llama el código compilado (una vuelta de bucle) cuando alguien pide el
-// turno: se suelta, se deja pasar a otro y se vuelve a tomar.
-funcion dyn_turno_ceder() {
-    sea gc = __cargar64(__globales() + 144)
-    si (gc == 0) { retornar 0 }
-    mem_fijar_global(38, 0)
-    si (__cargar64(gc + 64440) == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
-    gc_seguro_entrar()
-    sea n = 0
-    mientras (__cargar64(gc + 64440) == 0 y n < 200) {
-        sys_ceder()
-        n = n + 1
-    }
-    gc_seguro_salir()
-    retornar 0
-}
 
 
 funcion futex_esperar(direccion, valor, ms) { retornar futex_esperar_op(direccion, valor, ms, 128) }
@@ -2966,9 +2946,14 @@ funcion canal_cerrar(canal) {
 }
 
 // Mutex: [estado] con futex.
+// Un mutex es [candado][0][0][0]; protegido(v) usa el mismo tipo con
+// [candado][7777][valor][dominio] (ver dyn_protegido_nuevo).
 funcion mutex_crear() {
-    sea r = mem_reservar(8)
+    sea r = mem_reservar(32)
     __guardar64(r, 0)
+    __guardar64(r + 8, 0)
+    __guardar64(r + 16, 0)
+    __guardar64(r + 24, 0)
     retornar dyn_caja(10, r)
 }
 

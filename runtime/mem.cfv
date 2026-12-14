@@ -493,12 +493,34 @@ funcion mem_poner_dueno(p, dueno) {
 
 // Página de las fronteras entre hilos (la reserva dyn_fronteras la primera
 // vez; 0 si el programa nunca congeló ni lanzó un hilo):
-//   [0] quién informa "dato congelado"   [8] barrera de protegido
+//   [0] quién informa "dato congelado"   [8] libre
 //   [16] cerrojo de los sitios   [24] cuántos sitios   [32…] sitios
 funcion mem_fronteras() {
     sea gc = __cargar64(__globales() + 144)
     si (gc == 0) { retornar 0 }
     retornar __cargar64(gc + 64456)
+}
+
+// Cambia la etiqueta de dueño con la que este hilo reserva sus bloques
+// (caché + 48) y devuelve la anterior. Dentro de con_bloqueo es la del
+// dominio del protegido.
+funcion mem_etiqueta_cambiar(nueva) {
+    sea c = mem_cache_de_hilo()
+    si (c == 0) { retornar 0 }
+    sea anterior = __cargar64(c + 48)
+    __guardar64(c + 48, nueva)
+    retornar anterior
+}
+
+// Identificador de un dominio de protegido, ya como etiqueta de cabecera:
+// la mitad alta de los identificadores (bit 39), con su propio contador
+// (principal + 64). Con el cerrojo de la lista de hilos.
+funcion mem_dominio_nuevo() {
+    sea principal = __cargar64(__globales() + 368)
+    sea n = __cargar64(principal + 64) + 1
+    si (n >= __desplazar_izq(1, 39)) { rt_panico("se agotaron los identificadores de protegido: este proceso ya creó 549 755 813 887") }
+    __guardar64(principal + 64, n)
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_izq(1, 39) + n, 8)
 }
 
 // Se quiso escribir en un bloque con marca (p: el vec o el mapa).
@@ -520,7 +542,8 @@ funcion mem_error_marca(p) {
 funcion mem_hilo_nuevo() {
     sea principal = __cargar64(__globales() + 368)
     sea n = __cargar64(principal + 56) + 1
-    si (n > cab_dueno_maximo()) { rt_panico("se agotaron los identificadores de hilo: este proceso ya creó 1 099 511 627 775 hilos") }
+    // la mitad alta (bit 39) es de los dominios de protegido
+    si (n >= __desplazar_izq(1, 39)) { rt_panico("se agotaron los identificadores de hilo: este proceso ya creó 549 755 813 887 hilos") }
     __guardar64(principal + 56, n)
     retornar __desplazar_izq(1, 62) + __desplazar_izq(n, 8)
 }
@@ -1815,7 +1838,7 @@ funcion gc_punto_seguro() {
 // ── Turno de ejecución (6.24.2) ───────────────────────────────────────────
 // Con hilos, uno solo ejecuta código del programa a la vez: el que tiene el
 // turno. Lo suelta mientras espera al sistema (gc_seguro_entrar: futex,
-// dormir, red, entrada) y cuando otro lo pide (dyn_turno_ceder, que el
+// dormir, red, entrada). (Histórico: el turno de la 6.24.2; hoy solo queda
 // código compilado llama en las vueltas de sus bucles). Así las listas, los
 // mapas y los objetos nunca se modifican desde dos hilos a la vez.
 //   gc + 64440  candado: 0 libre · 1 tomado · 2 tomado y alguien espera
@@ -1826,8 +1849,6 @@ funcion gc_punto_seguro() {
 // y se llaman por puntero (gc + 64464, lo fija dyn_anotar_hilo): un programa
 // sin hilos no lleva ese código.
 funcion turno_paso(gc, tomar) {
-    sea f = __cargar64(gc + 64464)
-    si (f != 0) { __llamar_dir(f, gc, tomar) }
     retornar 0
 }
 

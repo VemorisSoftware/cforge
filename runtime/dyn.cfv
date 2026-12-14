@@ -153,7 +153,10 @@ funcion dyn_nombre_tipo(v) {
     si (t == 11) { retornar "puntero" }
     si (t == 9) { retornar "canal" }
     si (t == 13) { retornar "simd" }
-    si (t == 10) { retornar "mutex" }
+    si (t == 10) {
+        si (__cargar64(dyn_dato(v) + 8) == 7777) { retornar "protegido" }
+        retornar "mutex"
+    }
     retornar "numero"
 }
 
@@ -201,16 +204,11 @@ funcion dyn_anotar_hilo(base) {
         sea gc = __cargar64(__globales() + 144)
         si (gc != 0) {
             __guardar64(gc + 64416, __dir("gc_hilos_paso"))
-            // el turno es de quien crea el primer hilo (en WebAssembly,
-            // plataforma 7, no hay hilos: las tareas corren en el mismo)
-            si (__plataforma() != 7) {
-                __guardar64(gc + 64440, 1)
-                __guardar64(gc + 64464, __dir("turno_hacer"))
-            }
         }
         bases = vec_nuevo()
         __guardar64(__globales() + 272, bases)
     }
+    mem_fijar_global(38, 1)                                    // fronteras activas: hay hilos
     vec_agregar(bases, base)
     mem_cache_anotar(base)
     __intercambiar(cerrojo, 0)                                 // liberación (ver mem_abrir)
@@ -259,7 +257,7 @@ funcion dyn_hay_captura(h) {
 // Un error que nadie va a capturar se informa donde ocurre (con su pila de
 // llamadas) y después corren las limpiezas pendientes (destruir,
 // finalmente); al terminar, dyn_relanzar cierra el programa. "Ya informado"
-// va en gc + 64472 (la casilla 38 es de los hilos: alguien pide el turno).
+// va en gc + 64472.
 funcion dyn_informar_si_nadie_captura(h, mensaje) {
     rt_error_informar(mensaje, __cargar64(__marco()))
     sea gc = __cargar64(__globales() + 144)
@@ -340,6 +338,7 @@ funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
 // celda = valor (variable capturada), anotado para el recolector.
 funcion dyn_celda_guardar(valor, celda) {
     si (__cargar8(celda - 2) != 0) { dyn_error_celda(celda) }  // marca: de una tarea, o congelada
+    si (__cargar64(__globales() + 304) != 0) { valor = dyn_barrera(celda, valor) }
     __guardar64(celda, valor)
     gc_anotar(celda, valor)
     retornar valor
@@ -1116,7 +1115,10 @@ funcion dyn_agregar_valor(r, v, comillas) {
         str_agregar_byte(r, 93)
         retornar 0
     }
-    si (t == 10) { str_agregar(r, "<mutex>") retornar 0 }
+    si (t == 10) {
+        si (__cargar64(dyn_dato(v) + 8) == 7777) { str_agregar(r, "<protegido>") } sino { str_agregar(r, "<mutex>") }
+        retornar 0
+    }
     si (t == 8) { str_agregar(r, "<puntero>") retornar 0 }
     si (t == 11) { str_agregar(r, "<puntero>") retornar 0 }
     dyn_error("valor desconocido")
@@ -1947,6 +1949,7 @@ funcion dyn_fijar_indice(c, k, v) {
     sea t = dyn_tipo(c)
     si (t == 2) {
         sea l = dyn_dato(c)
+        si (mem_global(38) != 0) { v = dyn_barrera(l, v) }
         vec_fijar(l, dyn_indice_lista(l, k), v)
         retornar 0
     }
@@ -1960,10 +1963,12 @@ funcion dyn_fijar_indice(c, k, v) {
                 si (dyn_campo_declarado(dyn_valor_clase(m), clave) == 0) { dyn_error_campo_nuevo(m, clave) }
             }
         }
+        si (mem_global(38) != 0) { v = dyn_barrera(map_real(m), v) }
         map_fijar(m, clave, v)
         retornar 0
     }
     si (t == 13) {
+        si (__cargar8(c - 2) != 0) { mem_error_marca(dyn_dato(c)) }
         __guardar64(simd_direccion(c, k), dyn_a_f64(v))
         retornar 0
     }
@@ -2029,6 +2034,7 @@ funcion longitud(v) {
 
 funcion agregar(l, v) {
     si (dyn_tipo(l) != 2) { dyn_error_tipo("agregar", l) }
+    si (mem_global(38) != 0) { v = dyn_barrera(dyn_dato(l), v) }
     vec_agregar(dyn_dato(l), v)
     retornar 0
 }
@@ -4469,7 +4475,7 @@ funcion dyn_que_es(v) {
 
 // Nombre de la captura i en la tabla de un cierre (n capturas).
 funcion dyn_nombre_captura(info, i, n) {
-    sea p = info + n * 8
+    sea p = info + 8 + n * 8
     sea k = 0
     mientras (k < i) {
         mientras (__cargar8(p) != 0) { p = p + 1 }
@@ -4495,7 +4501,7 @@ funcion dyn_error_cruce(info, i, n, v, linea) {
         str_agregar(m, "«")
         str_agregar(m, nombre)
         str_agregar(m, "»")
-        sea creada = dyn_texto_linea(__cargar64(info + i * 8))
+        sea creada = dyn_texto_linea(__cargar64(info + 8 + i * 8))
         si (str_largo(creada) > 0) {
             str_agregar(m, " (creada en ")
             str_agregar(m, creada)
@@ -4552,6 +4558,13 @@ funcion dyn_cierre_para_hilo(f, marca, linea, vistos) {
     sea info = __desplazar_der(__cargar64(r + 16), 16)
     sea copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
     dyn_vistos_poner(vistos, f, copia)
+    // la línea de la tarea: donde se escribió la función (si se sabe)
+    si (info != 0) {
+        si (__cargar64(info) != 0) {
+            linea = __cargar64(info)
+            marca = dyn_sitio_congelar(linea)
+        }
+    }
     sea i = 0
     mientras (i < n) {
         sea v = __cargar64(__cargar64(r + 24 + i * 8))
@@ -4660,10 +4673,17 @@ funcion dyn_global_en_hilo(valor, info) {
     retornar 0
 }
 
-// Una función asigna una global y el programa tiene hilos: solo el hilo principal puede.
-funcion dyn_global_asignada(info) {
+// Una función asigna una global con las fronteras activas: solo el hilo
+// principal puede, y lo que sale de un protegido se guarda como copia.
+// Devuelve el valor a guardar.
+funcion dyn_global_asignada(valor, info) {
     sea t = dyn_tarea_actual()
-    si (t == 0) { retornar 0 }
+    si (t == 0) {
+        si (dyn_es_contenedor(valor)) {
+            si (mem_marca(valor) == 0 y mem_dueno(valor) >= __desplazar_izq(1, 39)) { retornar dyn_copiar_fuera(valor, 0) }
+        }
+        retornar valor
+    }
     sea m = dyn_texto_tarea(t)
     str_agregar(m, " asigna la variable global «")
     sea nombre = str_desde_c(info + 16)
@@ -4684,3 +4704,144 @@ funcion dyn_global_asignada(info) {
 
 // Línea global de la llamada en curso, como entero del lenguaje (para tarea()).
 funcion dyn_linea_de_llamada() { retornar dyn_entero(dyn_linea_llamada()) }
+
+// ── protegido(v) y con_bloqueo(p, f) ─────────────────────────────────────
+//
+// Un protegido guarda un valor junto a su candado y es un dominio aparte:
+// todo lo modificable que hay dentro lleva en su cabecera el identificador
+// del dominio (los identificadores con el bit 39). Nada de adentro se
+// comparte por referencia con el resto del programa:
+//   - lo que entra (protegido(v), lo que se guarda dentro de con_bloqueo en
+//     un dato del dominio) entra como copia, salvo lo simple y lo congelado;
+//   - lo que sale (lo que devuelve con_bloqueo, lo que se guarda en una
+//     variable o en un dato de fuera) sale como copia;
+//   - dentro de con_bloqueo, lo que el hilo crea pertenece al dominio.
+// Así el valor solo se toca con el candado tomado.
+
+// Copia v con otra etiqueta de dueño (0: la del hilo principal) para todo lo que crea.
+funcion dyn_copiar_con_etiqueta(v, etiqueta) {
+    sea anterior = mem_etiqueta_cambiar(etiqueta)
+    sea copia = dyn_copiar_profundo(v, 0)
+    mem_etiqueta_cambiar(anterior)
+    retornar copia
+}
+
+// Etiqueta de cabecera para un dueño (0 se queda en 0: el hilo principal).
+funcion dyn_etiqueta_de(dueno) {
+    si (dueno == 0) { retornar 0 }
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(dueno, 8)
+}
+
+// Copia de algo que sale de un protegido, para el dueño dado.
+funcion dyn_copiar_fuera(v, dueno) {
+    retornar dyn_copiar_con_etiqueta(v, dyn_etiqueta_de(dueno))
+}
+
+// La llaman, con las fronteras activas (casilla 38), las funciones que
+// guardan un valor del programa en un dato que ya existe: dyn_fijar_indice,
+// agregar, insertar, dyn_celda_guardar y la asignación de una global.
+// Se guarda valor en el bloque p (un vec, un mapa o una celda). Si uno de
+// los dos es de un dominio de protegido y el otro no (o es de otro
+// dominio), se guarda una copia que pertenece al dueño de p.
+funcion dyn_barrera(p, valor) {
+    si (dyn_es_contenedor(valor) == 0) { retornar valor }
+    si (mem_marca(valor) != 0) { retornar valor }
+    sea dp = mem_dueno(p)
+    sea dv = mem_dueno(valor)
+    si (dp == dv) { retornar valor }
+    sea limite = __desplazar_izq(1, 39)
+    si (dp < limite y dv < limite) { retornar valor }
+    retornar dyn_copiar_con_etiqueta(valor, dyn_etiqueta_de(dp))
+}
+
+funcion dyn_es_protegido(v) {
+    si (dyn_tipo(v) != 10) { retornar 0 }
+    retornar __cargar64(dyn_dato(v) + 8) == 7777
+}
+
+funcion dyn_protegido_de(v, que) {
+    si (dyn_es_protegido(v) == 0) { dyn_error(str_concatenar(que, ": espera un valor de protegido(…)")) }
+    retornar dyn_dato(v)
+}
+
+// Un valor que va a quedar dentro del dominio: lo simple, lo congelado y lo
+// que ya es del dominio, tal cual; lo demás, una copia del dominio.
+funcion dyn_al_dominio(v, etiqueta) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    si (mem_marca(v) != 0) { retornar v }
+    si (dyn_etiqueta_de(mem_dueno(v)) == etiqueta) { retornar v }
+    retornar dyn_copiar_con_etiqueta(v, etiqueta)
+}
+
+funcion dyn_protegido_nuevo(v) {
+    dyn_fronteras()
+    sea cerrojo = __globales() + 280
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()
+        sys_ceder()
+    }
+    mem_cache_preparar()
+    si (__cargar64(__globales() + 272) == 0) {
+        // desde ahora los bloques se reservan por el camino que lleva dueño
+        sea gc = __cargar64(__globales() + 144)
+        si (gc != 0) { __guardar64(gc + 64416, __dir("gc_hilos_paso")) }
+        __guardar64(__globales() + 272, vec_nuevo())
+    }
+    sea etiqueta = mem_dominio_nuevo()
+    mem_fijar_global(38, 1)                                    // fronteras activas
+    __intercambiar(cerrojo, 0)
+    sea r = mem_reservar(32)
+    __guardar64(r, 0)
+    __guardar64(r + 8, 7777)
+    __guardar64(r + 16, 0)
+    __guardar64(r + 24, etiqueta)
+    sea p = dyn_caja(10, r)
+    sea adentro = dyn_al_dominio(v, etiqueta)
+    __guardar64(r + 16, adentro)
+    gc_anotar(r + 16, adentro)
+    retornar p
+}
+
+// Toma el candado y pone al hilo a reservar para el dominio. Devuelve la
+// etiqueta anterior (para dyn_protegido_salir), como entero del lenguaje.
+funcion dyn_protegido_entrar(p) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    cerrojo_tomar(r)
+    retornar dyn_entero(__desplazar_der(mem_etiqueta_cambiar(__cargar64(r + 24)), 8))
+}
+
+funcion dyn_protegido_valor(p) { retornar __cargar64(dyn_protegido_de(p, "con_bloqueo") + 16) }
+
+funcion dyn_protegido_fijar(p, v) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    sea adentro = dyn_al_dominio(v, __cargar64(r + 24))
+    __guardar64(r + 16, adentro)
+    gc_anotar(r + 16, adentro)
+    retornar 0
+}
+
+// Suelta el candado, devuelve al hilo su etiqueta y entrega v (lo que
+// devuelve con_bloqueo, o el error que sale) como copia de fuera.
+funcion dyn_protegido_salir(p, anterior, v) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    sea etiqueta = __desplazar_izq(dyn_valor_entero(anterior), 8)
+    mem_etiqueta_cambiar(etiqueta)
+    sea fuera = v
+    si (dyn_es_contenedor(v)) {
+        si (mem_marca(v) == 0) { fuera = dyn_copiar_profundo(v, 0) }
+    }
+    cerrojo_soltar(r)
+    retornar fuera
+}
+
+// v si puede cruzar a otro hilo tal cual; si no, un error que dice qué es.
+funcion dyn_exigir_cruzable(v, que) {
+    si (dyn_cruzable(v)) { retornar v }
+    sea m = str_nuevo(96)
+    str_agregar(m, dyn_texto_de(que, "dyn_exigir_cruzable"))
+    str_agregar(m, " es ")
+    str_agregar(m, dyn_que_es(v))
+    str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(…) para leerla desde varios hilos, o protegido(…) para modificarla")
+    dyn_error(m)
+    retornar 0
+}
