@@ -2,6 +2,109 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.25.0 — 2026-12-14
+
+<!-- web
+new | Hilos en paralelo, sin carreras de datos | Los hilos vuelven a usar todos los núcleos y un dato modificable ya no puede quedar en dos hilos a la vez: a otro hilo solo cruza algo congelado (`congelar`), copiado (canales, capturas de una tarea) o dentro de `protegido`. Lo demás es un error al compilar o al lanzar la tarea, con la línea de la tarea y la línea donde se creó el dato. | Parallel threads, no data races | Threads use every core again and a mutable value can no longer live in two threads at once: only a frozen value (`congelar`), a copy (channels, a task's captures) or a value inside `protegido` crosses to another thread. Anything else is an error at compile time or when the task starts, with the line of the task and the line where the value was created.
+new | congelar y copiar | `congelar(x)` deja una lista, un mapa o un objeto de solo lectura, con todo lo que alcanza. `copiar(x)` entrega una copia independiente. | freeze and deep copy | `congelar(x)` (`freeze`) makes a list, a map or an object read-only, with everything it reaches. `copiar(x)` (`deep_copy`) returns an independent copy.
+change | Cuatro reglas más estrictas | Llamar con argumentos de menos, usar un campo sin declarar, guardar `nulo` en un tipo que no es opcional y leer un campo privado con `objeto[clave]` ahora son errores. La tabla de migración está en el changelog. | Four stricter rules | Calling with missing arguments, using an undeclared field, storing `nulo` in a non-optional type and reading a private field with `objeto[clave]` are now errors. The migration table is in the changelog.
+-->
+
+Esta versión cambia programas que antes compilaban. **Lee la tabla de
+migración antes de actualizar.**
+
+### Hilos: fronteras con `congelar`
+
+Reemplaza el turno único de la 6.24.2. Los hilos corren a la vez de verdad y
+la regla es una sola: **a otro hilo solo cruza un dato congelado, copiado o
+dentro de `protegido`.**
+
+- **`congelar(x)`** deja `x` de solo lectura en profundidad (todo lo que
+  alcanza: listas, mapas, objetos, cierres y sus variables, búferes de
+  bytes) y lo devuelve. Escribir sobre algo congelado es un error con dos
+  líneas: la de la escritura y la del `congelar`. `congelado(x)` lo consulta.
+- **`copiar(x)`** entrega una copia independiente en profundidad (lo
+  congelado se comparte, no se copia). `bytes_copia(t)` copia un búfer.
+- **Tareas** (`tarea`, `hilo`, `paralelo`, `async`): cada variable que la
+  función captura debe ser simple (número, texto, booleano), congelada, un
+  canal o un `protegido`. Si no, error al lanzar, con la línea de la tarea y
+  la línea donde se creó el dato. La tarea recibe su propia copia de las
+  variables capturadas: lo que asigne no se ve fuera.
+- **Al compilar** se rechaza la tarea que modifica algo de fuera, también a
+  través de un alias, de un cierre guardado en una variable o de un método
+  que modifica `esto` (`tests/tipos/error_59` a `61`). Al ejecutar queda la
+  misma comprobación como red de seguridad.
+- **Canales:** lo que se envía y no está congelado se copia.
+- **`protegido(v)`** es ahora un tipo propio. Lo que entra y lo que sale se
+  copia; dentro de `con_bloqueo(p, f)` el valor se modifica en su lugar.
+  `con_bloqueo` devuelve lo que devuelve `f`. Nuevo: `fijar_protegido(p, v)`.
+- **Globales:** una tarea solo lee globales que no se reasignan y que
+  guardan un valor simple o congelado, y nunca las asigna. Para un estado
+  global modificable: `protegido`.
+- Alias en inglés: `freeze`, `is_frozen`, `deep_copy`, `bytes_copy`,
+  `set_protected`.
+
+Medido en 2 núcleos (tiempo de reloj, mediana de 7):
+
+| Programa | 6.24.1 | 6.24.2 | 6.25.0 | C++ | Rust |
+|---|---|---|---|---|---|
+| 4 tareas de cálculo puro | 44,6 ms | 86,6 ms | **44,9 ms** | 68,3 ms | 44,0 ms |
+| 10 000 tareas cortas | 140 ms | 227 ms | **160 ms** | 250 ms | 431 ms |
+
+Las tareas cortas quedan un 14 % más lentas que en la 6.24.1: es el costo
+de comprobar y copiar las capturas al lanzar. `congelar` cuesta entre 40 y
+130 ns por bloque (1 000 000 de objetos con una lista cada uno: 121 ms; un
+árbol de 2²⁰ nodos: 134 ms); congelar algo ya congelado, menos de 1 ms.
+`copiar` cuesta entre 3 y 6 veces más. Un programa sin hilos queda igual
+(14 programas, entre −6 % y +5 %; `02_cpu_pi` sube un 6 % con 200 000
+vueltas y baja un 4 % con 4 000 000: sin explicar).
+
+Límites: una biblioteca (`--lib`) llamada desde varios hilos sigue
+atendiendo de a uno. Un puntero de C cruza como número, sin comprobación.
+El mensaje recuerda la línea de hasta 253 `congelar` distintos; después
+dice «congelado» sin línea. Hasta 2³⁹ − 1 hilos por programa.
+
+### Cuatro reglas más estrictas
+
+- Llamar a una función con **argumentos de menos** es un error (antes
+  llegaban como `nulo`).
+- Leer o escribir un **campo que la clase no declara** es un error.
+- **`nulo`** solo se puede guardar en un tipo opcional (`T?`).
+- Un campo **`privado`** tampoco se puede leer con `objeto[clave]`.
+
+### Migración
+
+| Antes | Ahora |
+|---|---|
+| `f(a)` con `funcion f(a, b)` | `f(a, nulo)` o `funcion f(a, b = nulo)` |
+| `esto.extra = 1` sin declarar `extra` | declarar el campo en la clase |
+| `sea n: entero = nulo` | `sea n: entero? = nulo` |
+| `objeto["llave"]` sobre un campo privado | un método público que lo entregue |
+| Una tarea agrega a una lista de fuera | `protegido(lista)` + `con_bloqueo`, un canal, o devolver el resultado y juntarlo con `esperar` |
+| Una tarea lee una lista o un mapa de fuera | `congelar(lista)` antes de lanzar, o `copiar(lista)` |
+| `con_bloqueo(p, funcion(v) { agregar(v, x) retornar v })` para guardar | sigue funcionando; el valor devuelto ahora también es el resultado de `con_bloqueo` |
+| `con_bloqueo(p, funcion(v) { retornar v + 1 })` | igual: con un valor simple, lo devuelto reemplaza al guardado |
+| `mutex` + datos compartidos | `protegido`: un `mutex` solo ya no basta para compartir |
+| Global que se reasigna, leída desde una tarea | copiarla a una variable local antes de lanzar, o `protegido` |
+| `tipo(protegido(1))` daba `"mapa"` | da `"protegido"` |
+| Enviar una lista por un canal y seguir modificándola para el otro lado | el otro lado recibe una copia |
+| `enjambre` y `marea` | misma interfaz; las funciones que reciben se ejecutan sobre datos congelados |
+
+### Por dentro
+
+- Cabecera de bloque con hilo dueño (40 bits) y marca de congelado, sin
+  agrandar ningún objeto: `docs/CABECERA.md`, comprobado con
+  `make cabecera-check`.
+- **Yunque**, el ensamblador propio de C-Forge (`docs/YUNQUE.md`): el
+  marcado y el barrido rápidos del recolector se generan desde su fuente
+  (`make ensamblado-check`).
+
+### Pruebas
+
+- `tests/cfv/69_hilos_compartidos.cfv` (fronteras), `tests/nativo/12_hilos`,
+  `13_cabecera`, `limite_hilos`, `tests/yunque/`, `tests/tipos/error_59` a
+  `61`. Reporte de Fuzz Lab: `docs/fuzz/6.25.0.md`.
+
 ## 6.24.2 — 2026-12-11
 
 <!-- web
