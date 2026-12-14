@@ -261,9 +261,13 @@ try {
   $vp = $Version.Split('.')
   $conFirma = $true
   if (([int]$vp[0] -lt 6) -or (([int]$vp[0] -eq 6) -and ([int]$vp[1] -lt 25))) {
-    if (-not $env:CFORGE_VERSION) { Fail "la ultima version que informa el servidor ($Version) es anterior a las firmas: no se instala. Si de verdad quieres esa version: `$env:CFORGE_VERSION = '$Version'" }
+    # >>> transitorio: se quita al publicar la 6.25.0
+    # Mientras la 6.25.0 no este publicada, la ultima version es la 6.24.2,
+    # que salio sin firma: se instala con una advertencia.
+    if ((-not $env:CFORGE_VERSION) -and ($Version -ne '6.24.2')) { Fail "la ultima version que informa el servidor ($Version) es anterior a las firmas: no se instala. Si de verdad quieres esa version: `$env:CFORGE_VERSION = '$Version'" }
+    # <<< transitorio
     $conFirma = $false
-    Info "La $Version es anterior a las firmas (6.25.0): solo se comprobo la suma SHA-256"
+    Write-Warning "La $Version se publico SIN FIRMA (las firmas empiezan en la 6.25.0). Solo se comprobo la suma SHA-256: eso detecta una descarga danada, no garantiza que los archivos sean los que publico C-Forge."
   }
   if ($conFirma -and ($env:CFORGE_SIN_FIRMA -eq '1')) {
     Write-Warning 'CFORGE_SIN_FIRMA=1. La firma NO se comprobo: nada garantiza que estos archivos sean los que publico C-Forge.'
