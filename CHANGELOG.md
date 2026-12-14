@@ -183,6 +183,10 @@ de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
 - **Puente de C++ y Rust en Windows x64** (`cforge bindgen` con clang++ y
   cargo; necesita el `sh` de Git para Windows en el PATH). Las pruebas de
   C#, C++ y Rust corren ahora también en el CI de Windows x64 y de macOS.
+- Un hilo que reutiliza la pila de otro ya terminado gastaba dos
+  identificadores y quedaba anotado dos veces en la lista de hilos. Ahora
+  uno solo (`tests/nativo/limite_hilos_reuso.cfv`). Lo destapó el gate del
+  release.
 - Una clase que se extiende a sí misma, o un círculo de herencia, es un
   error (`herencia en círculo: …`); antes el compilador no terminaba. Lo
   encontró Fuzz Lab.
