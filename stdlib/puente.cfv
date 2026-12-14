@@ -37,6 +37,14 @@ importar "base64"
 // archivo .def.
 funcion _ptn_windows() { retornar (variable_entorno("OS") ?? "") == "Windows_NT" }
 
+// clang++ con la biblioteca estándar de MSVC: una versión de Visual Studio
+// más nueva que el clang instalado se niega a compilar («expected Clang N
+// or newer») salvo que se le pida seguir.
+funcion _ptn_cxx_windows() {
+    si (_ptn_windows()) { retornar " -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" }
+    retornar ""
+}
+
 funcion _ptn_barras(ruta) { retornar texto_reemplazar(ruta, "\\", "/") }
 
 funcion _ptn_temporal() {
@@ -525,7 +533,7 @@ funcion puente_cpp(cabecera, lib, opciones = nulo) {
     sea nodos = []
     sea nombres = op["nombres"] ?? _ptn_cpp_nombres(leer_archivo(hdr))
     para nm en nombres {
-        sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(nm) + " " + _ptn_comillas(hdr))
+        sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + _ptn_cxx_windows() + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(nm) + " " + _ptn_comillas(hdr))
         si (r["codigo"] != 0) { lanzar "puente: clang++ no pudo leer " + cabecera + ":\n" + r["salida"] }
         para o en _ptn_json_varios(r["salida"]) {
             si ((o["name"] ?? "") == nm y ((o["loc"] ?? {})["file"] ?? hdr) != "" y o["kind"] != "UsingDirectiveDecl") {
@@ -585,7 +593,7 @@ funcion puente_cpp(cabecera, lib, opciones = nulo) {
         si (texto_contiene(maquina, "msvc")) { modo = " -O2 -shared -Wl,/DEF:" + _ptn_comillas(dest + "/capa.def") }
         sino { modo = " -O2 -shared " + _ptn_comillas(dest + "/capa.def") }
     }
-    sea r = _ptn_ejecutar(compilador + " -std=" + std + modo + incluir + " " + _ptn_comillas(dest + "/capa.cpp") + fuentes + " -o " + _ptn_comillas(so) + " " + (op["enlazar"] ?? ""))
+    sea r = _ptn_ejecutar(compilador + " -std=" + std + modo + _ptn_cxx_windows() + incluir + " " + _ptn_comillas(dest + "/capa.cpp") + fuentes + " -o " + _ptn_comillas(so) + " " + (op["enlazar"] ?? ""))
     si (r["codigo"] != 0) { lanzar "puente: no se pudo compilar la capa C++:\n" + r["salida"] }
     sea api = {"lib": lib, "so": so, "origen": cabecera, "lenguaje": "C++", "funciones": funciones, "omitidas": omitidas}
     sea modulo = _ptn_modulo(api)
@@ -661,7 +669,7 @@ funcion _ptn_cpp_instancia(inst, hdr, incluir, std, clases, decls, dest, k) {
     sea fuente = "#include \"" + hdr + "\"\n"
     si (info["clase"]) { fuente = fuente + "template class " + calificado + ";\n" } sino { fuente = fuente + "namespace cfx_instancias { inline auto cfx_f" + k + " = &" + calificado + "; }\n" }
     escribir_archivo(archivo, fuente)
-    sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(corto) + " " + _ptn_comillas(archivo))
+    sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + _ptn_cxx_windows() + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(corto) + " " + _ptn_comillas(archivo))
     si (r["codigo"] != 0) { lanzar "puente: clang++ no pudo instanciar " + inst + ":\n" + r["salida"] }
     sea nombre = _ptn_cpp_nombre_instancia(texto_recortar(inst))
     para o en _ptn_json_varios(r["salida"]) {
