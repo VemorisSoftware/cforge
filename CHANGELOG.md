@@ -179,8 +179,12 @@ de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
   `pthread_create`. Antes compartían el bloque por hilo de libc y `malloc`
   desde varias tareas rompía el programa (5 de 5 corridas; ahora 0 de 5).
   Crear una tarea cuesta un 35 % más en esos programas.
-- **Puente de C++ y Rust en Windows** (`cforge bindgen` con clang++ y
-  cargo, usando el `sh` de Git para Windows).
+- **Puente de C++ y Rust en Windows x64** (`cforge bindgen` con clang++ y
+  cargo; necesita el `sh` de Git para Windows en el PATH). Las pruebas de
+  C#, C++ y Rust corren ahora también en el CI de Windows x64 y de macOS.
+- Una clase que se extiende a sí misma, o un círculo de herencia, es un
+  error (`herencia en círculo: …`); antes el compilador no terminaba. Lo
+  encontró Fuzz Lab.
 
 ### Herramientas
 

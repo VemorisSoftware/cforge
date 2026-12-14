@@ -29,13 +29,13 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 2. Memoria y seguridad | 0 | 3 | 2 | 2 | Sin carreras de datos, 87 % al compilar. Pausas del recolector medidas (hasta 53 ms con 1 M de objetos vivos); sin modo sin GC ni atómicos. |
 | 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× C++ y cierres 1,6× Rust: **no llegan a 1,2×**. Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
 | 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
-| 5. Interoperabilidad | 2 | 1 | 2 | 1 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. |
+| 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
 | 7. Biblioteca estándar | 1 | 1 | 1 | 2 | Sin cambios, salvo Unicode en las funciones básicas. |
 | 8. Mensajes de error | 2 | 0 | 0 | 0 | Sin cambios. |
 | 9. Ecosistema | 0 | 0 | 2 | 2 | Política de compatibilidad en borrador; guías y plantillas para contribuir. 0 paquetes de terceros. |
 | 10. Seguridad del proyecto | 2 | 0 | 2 | 1 | Atestaciones de Sigstore y SBOM, por estrenar con esta publicación. |
-| **Total** | **17** | **15** | **31** | **12** | |
+| **Total** | **17** | **16** | **31** | **11** | |
 
 **Lo que la 6.25 se propuso y no llegó a ✅** (no se anuncia como hecho):
 
@@ -124,7 +124,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | Structs anidados, arreglos y uniones por valor | 🟡 (6.25) | Anidados y arreglos `tipo[n]` por valor: 10 structs nuevos en System V, AAPCS64 y RISC-V (`tests/ffi`), Windows x64 y macOS en CI. Faltan las uniones y sigue el tope de 64 bytes (límite `ffi-structs-forma`). | chico | medio |
 | C++ y Rust | ✅ | `cforge bindgen` genera el puente solo: clases, plantillas y genéricos instanciados, map, optional, unique_ptr, HashMap y Option (`tests/interop`). Rust↔C++ necesita `cxx`/`bindgen` a mano. | — | alto |
 | Java, C#, Go, Zig, Lua, npm, Objective-C | ✅ | `tests/interop/prueba.sh` y la demo `herramientas/videos/interop/` (CI en Apple Silicon). Ni C++ ni Rust traen esto. | — | medio |
-| Puente C++/Rust en Windows | ❌ | Límite `cpp-rust-plataformas`. | mediano | medio |
+| Puente C++/Rust en Windows | 🟰 (6.25) | `cforge bindgen` con clang++ y cargo en Windows x64, con las mismas pruebas que en Linux y macOS (`tests/interop`, paso "Interoperabilidad con C#, C++ y Rust (Windows x64)" del CI). Necesita el `sh` de Git para Windows en el PATH. Windows ARM64: sin probar. | — | — |
 
 ### 6. Herramientas
 
@@ -301,7 +301,7 @@ says **not measured**.
 | Nested structs, arrays and unions by value | 🟡 (6.25) | Nested structs and `type[n]` arrays by value: 10 new structs on System V, AAPCS64 and RISC-V, Windows x64 and macOS in CI. Unions are missing and the 64-byte cap remains. | small | medium |
 | C++ and Rust | ✅ | `cforge bindgen` generates the bridge on its own: classes, instantiated templates and generics, map, optional, unique_ptr, HashMap and Option (`tests/interop`). Rust↔C++ needs `cxx`/`bindgen` by hand. | — | high |
 | Java, C#, Go, Zig, Lua, npm, Objective-C | ✅ | `tests/interop/prueba.sh` and the `herramientas/videos/interop/` demo (CI on Apple Silicon). Neither C++ nor Rust ships this. | — | medium |
-| C++/Rust bridge on Windows | ❌ | Limit `cpp-rust-plataformas`. | medium | medium |
+| C++/Rust bridge on Windows | 🟰 (6.25) | `cforge bindgen` with clang++ and cargo on Windows x64, with the same tests as on Linux and macOS (CI step "Interoperabilidad con C#, C++ y Rust (Windows x64)"). It needs the `sh` from Git for Windows on the PATH. Windows ARM64: untested. | — | — |
 
 ### 6. Tooling
 
