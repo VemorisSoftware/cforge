@@ -466,9 +466,49 @@ smoke-test: build
 
 ## Gate único exigido antes de publicar una versión.
 release-check: build ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## cforge perfilar (muestreo de la CPU, Linux x86-64): la función que más
+## gasta sale primera y el informe trae memoria y muestras.
+perfilar-check: build
+	@if [ "$$(uname -s)-$$(uname -m)" != "Linux-x86_64" ]; then echo "  - perfilar: solo Linux x86-64, se omite"; exit 0; fi; \
+	r=$$(CFORGE_STDLIB=./stdlib ./$(TARGET) perfilar tests/perfilar/primos.cfv 2>&1); \
+	echo "$$r" | grep -q "muestras ──" || { echo "$$r"; echo "  ✗ perfilar: falta el informe"; exit 1; }; \
+	echo "$$r" | grep -A1 "propio    total" | tail -1 | grep -q "es_primo" || { echo "$$r"; echo "  ✗ perfilar: es_primo no sale primera"; exit 1; }; \
+	echo "$$r" | grep "armar_textos" | grep -q "MiB" || { echo "$$r"; echo "  ✗ perfilar: falta la memoria de armar_textos"; exit 1; }; \
+	echo "  ✓ perfilar: tiempo de CPU y memoria por función ($$(echo "$$r" | grep -o '[0-9][0-9]* muestras' | head -1))"
+
+## cforge revisar (linter): las 10 reglas en español y en inglés, los
+## arreglos automáticos y un archivo limpio sin avisos.
+revisar-check: build
+	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \
+	(cd $$dir && CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar malo.cfv > es.txt || true; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) lint malo.cfv --lang en > en.txt || true; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar limpio.cfv > limpio.txt; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar malo.cfv --arreglar > arreglado.txt || true); \
+	diff -u tests/revisar/malo.es.esperado $$dir/es.txt || { echo "  ✗ revisar (español)"; exit 1; }; \
+	diff -u tests/revisar/malo.en.esperado $$dir/en.txt || { echo "  ✗ revisar (inglés)"; exit 1; }; \
+	diff -u tests/revisar/malo.arreglado.esperado $$dir/arreglado.txt || { echo "  ✗ revisar --arreglar"; exit 1; }; \
+	diff -u tests/revisar/malo.cfv.arreglado $$dir/malo.cfv || { echo "  ✗ revisar --arreglar (archivo)"; exit 1; }; \
+	grep -q "^sin avisos en 1 archivo" $$dir/limpio.txt || { cat $$dir/limpio.txt; echo "  ✗ revisar: avisos en un archivo limpio"; exit 1; }; \
+	rm -rf $$dir; \
+	echo "  ✓ revisar: 10 reglas en español e inglés, 4 arreglos automáticos y un archivo limpio sin avisos"
+
+## Paquetes de ejemplo del registro (registry/ejemplos): sus pruebas pasan,
+## el linter no les encuentra nada y cforge pkg build da dos veces el mismo
+## archivo (reproducible).
+paquetes-ejemplo-check: build
+	@set -e; n=0; for p in registry/ejemplos/*/; do \
+		dir=$$(mktemp -d /tmp/cforge-paq.XXXXXX); cp $$p* $$dir/; \
+		(cd $$dir && CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) test prueba.cfv | grep -q '^\[OK\]' || { echo "  ✗ $$p: prueba.cfv"; exit 1; }; \
+		 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar . > revisar.txt || { cat revisar.txt; echo "  ✗ $$p: cforge revisar"; exit 1; }; rm -f revisar.txt; \
+		 a=$$($(CURDIR)/$(TARGET) pkg build | grep sha256); rm -f *.tar.gz; b=$$($(CURDIR)/$(TARGET) pkg build | grep sha256); \
+		 [ -n "$$a" ] && [ "$$a" = "$$b" ] || { echo "  ✗ $$p: cforge pkg build no es reproducible"; exit 1; }); \
+		rm -rf $$dir; n=$$((n + 1)); \
+	done; \
+	echo "  ✓ paquetes de ejemplo: $$n con pruebas, linter limpio y empaquetado reproducible"
 
 ## Auditoría de argumentos: ningún programa, ejemplo, prueba, página ni
 ## documento llama a una función de la biblioteca estándar con menos

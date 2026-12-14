@@ -272,3 +272,246 @@ funcion sys_senal_morir(senal) {
     sys_salir(128 + senal)
     retornar 0
 }
+
+// ── cforge perfilar: muestreo de la CPU (Linux x86-64) ───────────────────
+// Un temporizador de CPU del proceso (ITIMER_PROF, 1 ms) manda SIGPROF; el
+// manejador guarda dónde iba el hilo (rip y hasta 6 direcciones de retorno
+// siguiendo rbp) y cuánta memoria se reservó desde la muestra anterior. No
+// reserva memoria ni toma cerrojos del runtime. Al terminar, perfil_volcar
+// reparte las muestras por función con la tabla de la traza (CFTRAZA1).
+// Estado (gc + 64552): [perfil_volcar][tope][cuántas][cerrojo][uso previo]
+// [inicio ns][muestras…]; cada muestra: [marcos][bytes][7 direcciones].
+funcion perfil_muestra(senal, info, contexto) {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    sea p = __cargar64(gc + 64552)
+    si (p == 0) { retornar 0 }
+    mientras (__intercambiar(p + 24, 1) != 0) { }
+    sea i = __cargar64(p + 16)
+    si (i >= __cargar64(p + 8)) {
+        __intercambiar(p + 24, 0)
+        retornar 0
+    }
+    __guardar64(p + 16, i + 1)
+    sea uso = __cargar64(__globales() + 112)
+    sea delta = uso - __cargar64(p + 32)
+    __guardar64(p + 32, uso)
+    sea m = p + 48 + i * 72
+    sea rip = __cargar64(contexto + 168)
+    sea fp = __cargar64(contexto + 120)
+    sea sp = __cargar64(contexto + 160)
+    __guardar64(m + 16, rip)
+    sea n = 1
+    sea tope = traza_tope(sp)
+    mientras (n < 7 y fp > sp y fp + 16 <= tope y __y_bits(fp, 7) == 0) {
+        __guardar64(m + 16 + n * 8, __cargar64(fp + 8))
+        n = n + 1
+        sea sig = __cargar64(fp)
+        si (sig <= fp) { fp = 0 } sino { fp = sig }
+    }
+    si (delta < 0) { delta = 0 }
+    __guardar64(m + 8, delta)
+    __barrera()
+    __guardar64(m, n)
+    __intercambiar(p + 24, 0)
+    retornar 0
+}
+
+// CPU gastada por el proceso, en ns (CLOCK_PROCESS_CPUTIME_ID).
+funcion perfil_cpu_ns() {
+    sea t = mem_reservar(16)
+    __syscall(228, 2, t)
+    sea r = __cargar64(t) * 1000000000 + __cargar64(t + 8)
+    mem_liberar(t)
+    retornar r
+}
+
+funcion perfil_reloj(encendido) {
+    sea t = mem_reservar(32)
+    __guardar64(t, 0)
+    __guardar64(t + 8, encendido * 1000)
+    __guardar64(t + 16, 0)
+    __guardar64(t + 24, encendido * 1000)
+    __syscall(38, 2, t, 0)                                     // setitimer(ITIMER_PROF)
+    mem_liberar(t)
+    retornar 0
+}
+
+// manejador: entrada de SIGPROF que arma el compilador; volcar: dirección
+// de perfil_volcar (así un programa sin perfilar no lleva nada de esto).
+funcion perfil_iniciar(manejador, volcar) {
+    sea gc = mem_global(18)
+    si (gc == 0 o mem_global(59) == 0) { retornar 0 }
+    sea tope = 262144
+    sea p = sys_mapear(48 + tope * 72)
+    si (p <= 0) { retornar 0 }
+    __guardar64(p, volcar)
+    __guardar64(p + 8, tope)
+    __guardar64(p + 16, 0)
+    __guardar64(p + 24, 0)
+    __guardar64(p + 32, __cargar64(__globales() + 112))
+    __guardar64(p + 40, sys_reloj_ns())
+    __guardar64(gc + 64560, perfil_cpu_ns())
+    // El informe también sale si el programa termina con salir() o con un
+    // error: se anota donde la cobertura deja su volcado (casilla 57,
+    // [ ][ ][función]); un programa no se perfila y se cubre a la vez.
+    si (mem_global(57) == 0) {
+        sea salida = mem_reservar(24)
+        __guardar64(salida, 0)
+        __guardar64(salida + 8, 0)
+        __guardar64(salida + 16, volcar)
+        mem_fijar_global(57, salida)
+    }
+    __barrera()
+    __guardar64(gc + 64552, p)
+    sea act = mem_reservar(32)
+    __guardar64(act, manejador)
+    __guardar64(act + 8, 335544324)                            // SA_SIGINFO | SA_RESTORER | SA_RESTART
+    __guardar64(act + 16, __cargar64(act))
+    __guardar64(act + 24, 0)
+    __syscall(13, 27, act, 0, 8)                               // SIGPROF
+    perfil_reloj(1)
+    retornar 0
+}
+
+// Índice de la función de la tabla de la traza que contiene la dirección
+// (-1: no es código del programa).
+funcion perfil_funcion(t, direccion) {
+    sea pos = direccion - (__cargar64(t + 8) - __cargar64(t + 16))
+    si (pos < 0 o pos >= __cargar64(t + 24)) { retornar 0 - 1 }
+    retornar traza_buscar(t + 64 + __cargar64(t + 32) * 8, __cargar64(t + 40), pos)
+}
+
+funcion perfil_decimal(s, partes, total) {
+    sea x = 0
+    si (total > 0) { x = partes * 1000 / total }
+    sea e = x / 10
+    si (e < 100) { str_agregar_byte(s, 32) }
+    si (e < 10) { str_agregar_byte(s, 32) }
+    str_agregar_entero(s, e)
+    si (mem_global(20) == 1) { str_agregar_byte(s, 46) } sino { str_agregar_byte(s, 44) }
+    str_agregar_entero(s, x % 10)
+    retornar 0
+}
+
+funcion perfil_tamano(s, bytes) {
+    si (bytes >= 10485760) {
+        str_agregar_entero(s, bytes / 1048576)
+        str_agregar(s, " MiB")
+    } sino {
+        str_agregar_entero(s, bytes / 1024)
+        str_agregar(s, " KiB")
+    }
+    retornar 0
+}
+
+funcion perfil_volcar() {
+    sea gc = mem_global(18)
+    si (gc == 0) { retornar 0 }
+    sea p = __cargar64(gc + 64552)
+    si (p == 0) { retornar 0 }
+    perfil_reloj(0)
+    __guardar64(gc + 64552, 0)
+    sea t = mem_global(59)
+    sea ingles = mem_global(20) == 1
+    sea n = __cargar64(p + 16)
+    sea nf = __cargar64(t + 40)
+    sea funcs = t + 64 + __cargar64(t + 32) * 8
+    sea nombres = funcs + nf * 8 + __cargar64(t + 48) * 16
+    sea propio = mem_reservar_datos((nf + 1) * 8)
+    sea total = mem_reservar_datos((nf + 1) * 8)
+    sea bytes = mem_reservar_datos((nf + 1) * 8)
+    mem_llenar(propio, 0, (nf + 1) * 8)
+    mem_llenar(total, 0, (nf + 1) * 8)
+    mem_llenar(bytes, 0, (nf + 1) * 8)
+    sea reservado = 0
+    sea i = 0
+    mientras (i < n) {
+        sea m = p + 48 + i * 72
+        sea marcos = __cargar64(m)
+        sea hoja = nf                                          // nf: fuera del programa (runtime sin marco o C)
+        sea k = 0
+        mientras (k < marcos) {
+            sea f = perfil_funcion(t, __cargar64(m + 16 + k * 8) - (k > 0))
+            si (f >= 0) {
+                si (hoja == nf) { hoja = f }
+                // una vez por muestra aunque la función esté dos veces en la pila
+                sea repetida = 0
+                sea q = 0
+                mientras (q < k) {
+                    si (perfil_funcion(t, __cargar64(m + 16 + q * 8) - (q > 0)) == f) { repetida = 1 }
+                    q = q + 1
+                }
+                si (repetida == 0) { __guardar64(total + f * 8, __cargar64(total + f * 8) + 1) }
+            }
+            k = k + 1
+        }
+        __guardar64(propio + hoja * 8, __cargar64(propio + hoja * 8) + 1)
+        __guardar64(bytes + hoja * 8, __cargar64(bytes + hoja * 8) + __cargar64(m + 8))
+        reservado = reservado + __cargar64(m + 8)
+        i = i + 1
+    }
+    sea s = str_nuevo(1024)
+    sea reloj_ms = (sys_reloj_ns() - __cargar64(p + 40)) / 1000000
+    si (ingles) { str_agregar(s, "\n── cforge profile: ") } sino { str_agregar(s, "\n── cforge perfilar: ") }
+    str_agregar_entero(s, (perfil_cpu_ns() - __cargar64(gc + 64560)) / 1000000)
+    si (ingles) { str_agregar(s, " ms of CPU in ") } sino { str_agregar(s, " ms de CPU en ") }
+    str_agregar_entero(s, reloj_ms)
+    si (ingles) { str_agregar(s, " ms of wall time · ") } sino { str_agregar(s, " ms de reloj · ") }
+    str_agregar_entero(s, n)
+    si (ingles) { str_agregar(s, " samples ──\n") } sino { str_agregar(s, " muestras ──\n") }
+    si (n >= __cargar64(p + 8)) {
+        si (ingles) { str_agregar(s, "  (sample buffer full: the rest of the run was not sampled)\n") } sino { str_agregar(s, "  (búfer de muestras lleno: el resto de la corrida no se muestreó)\n") }
+    }
+    si (ingles) { str_agregar(s, "    self     total    memory   function\n") } sino { str_agregar(s, "   propio    total   memoria   función\n") }
+    sea fila = 0
+    mientras (fila < 25) {
+        sea mejor = 0 - 1
+        sea j = 0
+        mientras (j <= nf) {
+            si (__cargar64(propio + j * 8) > 0 o __cargar64(total + j * 8) > 0) {
+                si (mejor < 0) { mejor = j } sino {
+                    sea a = __cargar64(propio + j * 8)
+                    sea b = __cargar64(propio + mejor * 8)
+                    si (a > b o (a == b y __cargar64(total + j * 8) > __cargar64(total + mejor * 8))) { mejor = j }
+                }
+            }
+            j = j + 1
+        }
+        si (mejor < 0) { fila = 25 } sino {
+            str_agregar(s, "  ")
+            perfil_decimal(s, __cargar64(propio + mejor * 8), n)
+            str_agregar(s, " %  ")
+            si (mejor == nf) { str_agregar(s, "    -  ") } sino {
+                perfil_decimal(s, __cargar64(total + mejor * 8), n)
+                str_agregar(s, " %")
+            }
+            str_agregar(s, "  ")
+            sea antes = str_largo(s)
+            perfil_tamano(s, __cargar64(bytes + mejor * 8))
+            mientras (str_largo(s) - antes < 10) { str_agregar_byte(s, 32) }
+            si (mejor == nf) {
+                si (ingles) { str_agregar(s, "(runtime and C, outside any function of the program)") } sino { str_agregar(s, "(runtime y C, fuera de las funciones del programa)") }
+            } sino {
+                sea nombre = str_desde_c(nombres + __desplazar_der(__cargar64(funcs + mejor * 8), 32))
+                si (ingles y str_igual(nombre, "<principal>")) { nombre = "<main>" }
+                si (ingles y str_igual(nombre, "<anónima>")) { nombre = "<anonymous>" }
+                str_agregar(s, nombre)
+            }
+            str_agregar(s, "\n")
+            __guardar64(propio + mejor * 8, 0)
+            __guardar64(total + mejor * 8, 0)
+            fila = fila + 1
+        }
+    }
+    si (ingles) { str_agregar(s, "   (memory: what was reserved between two samples goes to the function running at the second one)\n") } sino { str_agregar(s, "   (memoria: lo reservado entre dos muestras se anota a la función que corría en la segunda)\n") }
+    si (ingles) { str_agregar(s, "── memory: about ") } sino { str_agregar(s, "── memoria: unos ") }
+    perfil_tamano(s, reservado)
+    si (ingles) { str_agregar(s, " reserved while sampling · ") } sino { str_agregar(s, " reservados durante el muestreo · ") }
+    str_agregar_entero(s, __cargar64(gc + 64))
+    si (ingles) { str_agregar(s, " collections · in use at the end: ") } sino { str_agregar(s, " recolecciones · en uso al final: ") }
+    perfil_tamano(s, __cargar64(__globales() + 112))
+    str_agregar(s, " ──\n")
+    rt_escribir_texto(2, s)
+    retornar 0
+}

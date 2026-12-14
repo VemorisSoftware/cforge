@@ -8933,6 +8933,35 @@ funcion compilar(c) {
         llamar_runtime(c, "dyn_senales_iniciar", 0)
     }
     preparar_cobertura(c)
+    // cforge perfilar: muestreo de la CPU (SIGPROF) y volcado al terminar.
+    sea perfilando = 0
+    si (biblioteca == 0 y rt_argc() > 2) {
+        si (str_igual(rt_argumento(1), "perfilar") o str_igual(rt_argumento(1), "profile")) { perfilando = 1 }
+    }
+    si (perfilando) {
+        sea fmuestra = buscar_funcion(c, "perfil_muestra")
+        sea fvolcar = buscar_funcion(c, "perfil_volcar")
+        si (__cargar64(c + 296) != 0 o es_arm64(c) o fmuestra == 0 o fvolcar == 0 o buscar_funcion(c, "perfil_iniciar") == 0) { error_en(c, "cforge perfilar: por ahora solo en Linux x86-64") }
+        // Manejador de SIGPROF: llama a perfil_muestra(señal, info,
+        // contexto) y vuelve con rt_sigreturn. Solo existe (con el resto
+        // del perfilador) en un programa compilado con cforge perfilar.
+        referenciar(c, fmuestra)
+        referenciar(c, fvolcar)
+        sea saltar_p = saltar_por_encima(c)
+        sea entrada_p = nueva_etiqueta(c)
+        definir_etiqueta(c, entrada_p)
+        e1(c, 87)  e1(c, 86)  e1(c, 82)                         // push rdi; push rsi; push rdx
+        op_llamar(c, __cargar64(fmuestra + 8))
+        e4(c, 72, 131, 196, 32)                                 // add rsp, 32 (argumentos y retorno)
+        e1(c, 184)  e32(c, 15)                                  // mov eax, 15 (rt_sigreturn)
+        e2(c, 15, 5)                                            // syscall
+        definir_etiqueta(c, saltar_p)
+        op_direccion(c, 4, entrada_p)
+        empujar(c)
+        op_direccion(c, 4, __cargar64(fvolcar + 8))
+        empujar(c)
+        llamar_runtime(c, "perfil_iniciar", 2)
+    }
     mientras (tok_tipo(c) != 5) {
         si (ver(c, "funcion") y tok_tipo_en(c, 1) == 1) {
             avanzar(c)
@@ -8955,6 +8984,7 @@ funcion compilar(c) {
     // las dueñas del nivel superior se destruyen al terminar el programa
     limpiar_bloque(c, 0)
     si (mem_global(55) != 0 y buscar_funcion(c, "cobertura_volcar") != 0) { llamar_runtime(c, "cobertura_volcar", 0) }
+    si (perfilando) { llamar_runtime(c, "perfil_volcar", 0) }
     cargar_inmediato(c, 0)
     epilogo(c)
     cerrar_marco(c, marco)
@@ -21750,7 +21780,7 @@ funcion cr_resumenes(c) {
     sea n = vec_largo(tokens)
     sea k = 0
     mientras (k + 2 < n) {
-        si (cr_id(tokens, k, "funcion") y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "(") y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16))) {
+        si (cr_id(tokens, k, "funcion") y cr_id(tokens, k - 2, "extern") == 0 y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "(") y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16))) {
             sea f = mem_reservar(64)
             __guardar64(f, cr_lex(tokens, k + 1))
             __guardar64(f + 56, vec_nuevo())                    // globales que lee

@@ -1,0 +1,472 @@
+// stdlib/revisar.cfv — cforge revisar: el linter de C-Forge.
+//
+// Busca errores probables que el compilador deja pasar y arregla solo los
+// que tienen un arreglo seguro (--arreglar). Mensajes en español o en inglés
+// (--idioma en). Trabaja sobre los tokens del archivo, sin ejecutarlo.
+//
+//   cforge revisar archivo.cfv|carpeta … [--arreglar] [--idioma es|en]
+//
+// Reglas (★ = con arreglo automático):
+//   variable-sin-usar       una variable de una función que nadie lee
+//   codigo-inalcanzable     una sentencia después de retornar, romper o continuar
+//   capturar-vacio          capturar (e) { } que se traga el error
+//   comparacion-consigo     x == x, x < x… (x != x no: así se pregunta por NaN)
+//   condicion-constante     si (verdadero), si (falso), mientras (falso)
+//   parametro-pisado        sea x dentro de una función que ya recibe x
+//   asignacion-a-si-misma ★ x = x
+//   importar-repetido     ★ el mismo importar dos veces
+//   punto-y-coma          ★ «;» al final de la línea
+//   espacios-finales      ★ espacios o tabuladores al final de la línea
+//
+// Una línea con «// revisar: ignorar» no se informa.
+// usar textos_por_bytes
+
+sea _RV_ES = congelar({
+    "variable-sin-usar": "la variable «%» no se usa",
+    "codigo-inalcanzable": "esta sentencia nunca se ejecuta: viene después de «%»",
+    "capturar-vacio": "capturar vacío: el error se pierde sin dejar rastro (regístralo, vuelve a lanzarlo o deja un comentario que diga por qué se ignora)",
+    "comparacion-consigo": "«%» se compara consigo misma: el resultado es siempre el mismo",
+    "condicion-constante": "la condición es siempre «%»",
+    "parametro-pisado": "«sea %» pisa al parámetro del mismo nombre: desde aquí el argumento ya no se puede leer",
+    "asignacion-a-si-misma": "«%» se asigna a sí misma: la línea no hace nada",
+    "importar-repetido": "el módulo «%» ya está importado más arriba",
+    "punto-y-coma": "el «;» del final de la línea sobra",
+    "espacios-finales": "espacios al final de la línea",
+    "resumen": "% aviso(s) en % archivo(s)",
+    "limpio": "sin avisos en % archivo(s)",
+    "arreglados": "% arreglado(s) solo(s)",
+    "con-arreglo": "% se arregla(n) con --arreglar",
+    "aviso": "aviso",
+    "no-existe": "cforge revisar: no existe ",
+    "uso": "uso: cforge revisar archivo.cfv|carpeta … [--arreglar] [--idioma es|en]"
+})
+
+sea _RV_EN = congelar({
+    "variable-sin-usar": "variable '%' is never used",
+    "codigo-inalcanzable": "this statement never runs: it comes after '%'",
+    "capturar-vacio": "empty catch: the error is lost without a trace (log it, rethrow it, or leave a comment saying why it is ignored)",
+    "comparacion-consigo": "'%' is compared with itself: the result is always the same",
+    "condicion-constante": "the condition is always '%'",
+    "parametro-pisado": "'sea %' shadows the parameter of the same name: from here on the argument cannot be read",
+    "asignacion-a-si-misma": "'%' is assigned to itself: the line does nothing",
+    "importar-repetido": "module '%' is already imported above",
+    "punto-y-coma": "the ';' at the end of the line is not needed",
+    "espacios-finales": "trailing whitespace",
+    "resumen": "% warning(s) in % file(s)",
+    "limpio": "no warnings in % file(s)",
+    "arreglados": "% fixed automatically",
+    "con-arreglo": "% can be fixed with --fix",
+    "aviso": "warning",
+    "no-existe": "cforge lint: no such file ",
+    "uso": "usage: cforge lint file.cfv|folder … [--fix] [--lang es|en]"
+})
+
+sea _RV_NOMBRES_EN = congelar({
+    "variable-sin-usar": "unused-variable",
+    "codigo-inalcanzable": "unreachable-code",
+    "capturar-vacio": "empty-catch",
+    "comparacion-consigo": "self-comparison",
+    "condicion-constante": "constant-condition",
+    "parametro-pisado": "shadowed-parameter",
+    "asignacion-a-si-misma": "self-assignment",
+    "importar-repetido": "duplicate-import",
+    "punto-y-coma": "semicolon",
+    "espacios-finales": "trailing-whitespace"
+})
+
+funcion _rv_mensaje(idioma, clave, a = nulo, b = nulo) {
+    sea m = _RV_ES[clave]
+    si (idioma == "en") { m = _RV_EN[clave] }
+    si (a != nulo) {
+        sea i = texto_indice(m, "%")
+        si (i >= 0) { m = subtexto(m, 0, i) + a + subtexto(m, i + 1, longitud(m)) }
+    }
+    si (b != nulo) {
+        sea j = texto_indice(m, "%")
+        si (j >= 0) { m = subtexto(m, 0, j) + b + subtexto(m, j + 1, longitud(m)) }
+    }
+    retornar m
+}
+
+funcion _rv_letra(b) {
+    retornar (b >= 97 y b <= 122) o (b >= 65 y b <= 90) o b == 95 o b >= 128
+}
+
+// Tokens del archivo: {"t": id | num | txt | sim, "v": texto, "l": línea
+// (desde 1), "c": columna (desde 1)}. Devuelve {"tokens", "comentarios"
+// (líneas que tienen un comentario)}.
+funcion _rv_tokens(fuente) {
+    sea tokens = []
+    sea comentarios = {}
+    sea n = longitud(fuente)
+    sea i = 0
+    sea linea = 1
+    sea inicio_linea = 0
+    mientras (i < n) {
+        sea b = byte_en(fuente, i)
+        si (b == 10) {
+            linea = linea + 1
+            i = i + 1
+            inicio_linea = i
+        } sino si (b == 32 o b == 9 o b == 13) {
+            i = i + 1
+        } sino si (b == 47 y i + 1 < n y byte_en(fuente, i + 1) == 47) {
+            comentarios["" + linea] = verdadero
+            mientras (i < n y byte_en(fuente, i) != 10) { i = i + 1 }
+        } sino si (b == 47 y i + 1 < n y byte_en(fuente, i + 1) == 42) {
+            comentarios["" + linea] = verdadero
+            i = i + 2
+            mientras (i + 1 < n y (byte_en(fuente, i) != 42 o byte_en(fuente, i + 1) != 47)) {
+                si (byte_en(fuente, i) == 10) {
+                    linea = linea + 1
+                    inicio_linea = i + 1
+                    comentarios["" + linea] = verdadero
+                }
+                i = i + 1
+            }
+            i = i + 2
+        } sino si (b == 34 o b == 39 o b == 96) {
+            sea a = i
+            sea l0 = linea
+            sea c0 = i - inicio_linea + 1
+            i = i + 1
+            mientras (i < n y byte_en(fuente, i) != b) {
+                si (byte_en(fuente, i) == 92) { i = i + 1 }
+                si (i < n y byte_en(fuente, i) == 10) {
+                    linea = linea + 1
+                    inicio_linea = i + 1
+                }
+                i = i + 1
+            }
+            i = i + 1
+            tokens.agregar({"t": "txt", "v": subtexto(fuente, a, i), "l": l0, "c": c0, "lf": linea})
+        } sino si (_rv_letra(b)) {
+            sea a = i
+            mientras (i < n y (_rv_letra(byte_en(fuente, i)) o (byte_en(fuente, i) >= 48 y byte_en(fuente, i) <= 57))) { i = i + 1 }
+            tokens.agregar({"t": "id", "v": subtexto(fuente, a, i), "l": linea, "c": a - inicio_linea + 1, "lf": linea})
+        } sino si (b >= 48 y b <= 57) {
+            sea a = i
+            mientras (i < n y (_rv_letra(byte_en(fuente, i)) o (byte_en(fuente, i) >= 48 y byte_en(fuente, i) <= 57) o (byte_en(fuente, i) == 46 y i + 1 < n y byte_en(fuente, i + 1) >= 48 y byte_en(fuente, i + 1) <= 57))) { i = i + 1 }
+            tokens.agregar({"t": "num", "v": subtexto(fuente, a, i), "l": linea, "c": a - inicio_linea + 1, "lf": linea})
+        } sino {
+            sea a = i
+            i = i + 1
+            // operadores de dos caracteres: == != <= >= => -> ?? && ||
+            si (i < n) {
+                sea b2 = byte_en(fuente, i)
+                si ((b2 == 61 y (b == 61 o b == 33 o b == 60 o b == 62)) o (b2 == 62 y (b == 61 o b == 45)) o (b == 63 y b2 == 63) o (b == 38 y b2 == 38) o (b == 124 y b2 == 124)) { i = i + 1 }
+            }
+            tokens.agregar({"t": "sim", "v": subtexto(fuente, a, i), "l": linea, "c": a - inicio_linea + 1, "lf": linea})
+        }
+    }
+    retornar {"tokens": tokens, "comentarios": comentarios}
+}
+
+funcion _rv_es(tk, i, tipo, valor) {
+    si (i < 0 o i >= longitud(tk)) { retornar falso }
+    retornar tk[i]["t"] == tipo y tk[i]["v"] == valor
+}
+
+// Índice del cierre que corresponde a la apertura de i.
+funcion _rv_cierre(tk, i, abre, cierra) {
+    sea nivel = 0
+    sea k = i
+    mientras (k < longitud(tk)) {
+        si (tk[k]["t"] == "sim") {
+            si (tk[k]["v"] == abre) { nivel = nivel + 1 }
+            si (tk[k]["v"] == cierra) {
+                nivel = nivel - 1
+                si (nivel == 0) { retornar k }
+            }
+        }
+        k = k + 1
+    }
+    retornar longitud(tk) - 1
+}
+
+funcion _rv_aviso(avisos, regla, linea, columna, dato, arreglo = nulo) {
+    avisos.agregar({"regla": regla, "l": linea, "c": columna, "dato": dato, "arreglo": arreglo})
+}
+
+funcion _rv_clave_sentencia(v) {
+    retornar v == "sea" o v == "si" o v == "mientras" o v == "para" o v == "retornar" o v == "romper" o v == "continuar" o v == "lanzar" o v == "intentar" o v == "mostrar"
+}
+
+// Avisos de un archivo: lista de {"regla", "l", "c", "dato", "arreglo"}.
+funcion revisar_fuente(fuente) {
+    sea avisos = []
+    sea r = _rv_tokens(fuente)
+    sea tk = r["tokens"]
+    sea comentarios = r["comentarios"]
+    sea n = longitud(tk)
+    sea lineas = texto_dividir(fuente, "\n")
+    // tokens por línea (para las reglas de «la línea entera»)
+    sea por_linea = {}
+    para i en rango(0, n) {
+        sea clave = "" + tk[i]["l"]
+        si (tiene_clave(por_linea, clave) == falso) { por_linea[clave] = [] }
+        por_linea[clave].agregar(i)
+    }
+    // líneas que quedan dentro de un texto de varias líneas
+    sea en_texto = {}
+    para i en rango(0, n) {
+        si (tk[i]["t"] == "txt" y tk[i]["lf"] > tk[i]["l"]) {
+            para l en rango(tk[i]["l"], tk[i]["lf"]) { en_texto["" + l] = verdadero }
+        }
+    }
+    sea importados = {}
+    sea nivel = 0
+    sea parentesis = 0
+    para i en rango(0, n) {
+        sea t = tk[i]
+        sea v = t["v"]
+        si (t["t"] == "sim") {
+            si (v == "{") { nivel = nivel + 1 }
+            si (v == "}") { nivel = nivel - 1 }
+            si (v == "(") { parentesis = parentesis + 1 }
+            si (v == ")") { parentesis = parentesis - 1 }
+            // punto-y-coma: último token de su línea, fuera de un para (;;)
+            si (v == ";" y parentesis == 0 y (i + 1 >= n o tk[i + 1]["l"] > t["l"])) {
+                _rv_aviso(avisos, "punto-y-coma", t["l"], t["c"], nulo, {"tipo": "quitar", "c": t["c"]})
+            }
+            // comparacion-consigo: a OP a, con a un nombre suelto
+            // (x != x no: es la forma de preguntar si un número es NaN)
+            si ((v == "==" o v == "<" o v == ">" o v == "<=" o v == ">=") y i > 0 y i + 1 < n) {
+                si (tk[i - 1]["t"] == "id" y tk[i + 1]["t"] == "id" y tk[i - 1]["v"] == tk[i + 1]["v"]) {
+                    sea antes = i - 2 >= 0 y tk[i - 2]["t"] == "sim" y (tk[i - 2]["v"] == "." o tk[i - 2]["v"] == "]" o tk[i - 2]["v"] == ")")
+                    sea despues = i + 2 < n y tk[i + 2]["t"] == "sim" y (tk[i + 2]["v"] == "." o tk[i + 2]["v"] == "[" o tk[i + 2]["v"] == "(")
+                    si (antes == falso y despues == falso) { _rv_aviso(avisos, "comparacion-consigo", t["l"], tk[i - 1]["c"], tk[i - 1]["v"]) }
+                }
+            }
+        }
+        si (t["t"] == "id") {
+            // importar-repetido
+            si (v == "importar" y i + 1 < n y tk[i + 1]["t"] == "txt") {
+                sea modulo = tk[i + 1]["v"]
+                si (tiene_clave(importados, modulo)) {
+                    sea arreglo = nulo
+                    si (longitud(por_linea["" + t["l"]]) == 2) { arreglo = {"tipo": "borrar"} }
+                    _rv_aviso(avisos, "importar-repetido", t["l"], t["c"], subtexto(modulo, 1, longitud(modulo) - 1), arreglo)
+                }
+                importados[modulo] = verdadero
+            }
+            // condicion-constante
+            si ((v == "si" o v == "mientras") y _rv_es(tk, i + 1, "sim", "(") y i + 3 < n y tk[i + 2]["t"] == "id" y _rv_es(tk, i + 3, "sim", ")")) {
+                sea cond = tk[i + 2]["v"]
+                si (cond == "falso" o (cond == "verdadero" y v == "si")) { _rv_aviso(avisos, "condicion-constante", t["l"], tk[i + 2]["c"], cond) }
+            }
+            // capturar-vacio
+            si (v == "capturar" y _rv_es(tk, i + 1, "sim", "(")) {
+                sea fin = _rv_cierre(tk, i + 1, "(", ")")
+                si (_rv_es(tk, fin + 1, "sim", "{") y _rv_es(tk, fin + 2, "sim", "}")) {
+                    sea comentado = falso
+                    para l en rango(tk[fin + 1]["l"], tk[fin + 2]["l"] + 1) { si (tiene_clave(comentarios, "" + l)) { comentado = verdadero } }
+                    si (comentado == falso) { _rv_aviso(avisos, "capturar-vacio", t["l"], t["c"], nulo) }
+                }
+            }
+            // asignacion-a-si-misma: la línea es exactamente «x = x»
+            sea de_linea = por_linea["" + t["l"]]
+            si (longitud(de_linea) == 3 y de_linea[0] == i y _rv_es(tk, i + 1, "sim", "=") y tk[i + 2]["t"] == "id" y tk[i + 2]["v"] == v) {
+                _rv_aviso(avisos, "asignacion-a-si-misma", t["l"], t["c"], v, {"tipo": "borrar"})
+            }
+            // codigo-inalcanzable: retornar / romper / continuar como
+            // sentencia de un bloque, seguida de otra sentencia
+            si ((v == "retornar" o v == "romper" o v == "continuar") y i > 0 y (_rv_es(tk, i - 1, "sim", "{") o tk[i - 1]["l"] < t["l"])) {
+                sea suelta = _rv_es(tk, i - 1, "sim", ")") o _rv_es(tk, i - 1, "id", "sino")
+                si (suelta == falso) {
+                    // fin de la sentencia: último token de la línea con los paréntesis cerrados
+                    sea k = i
+                    sea prof = 0
+                    sea seguir = verdadero
+                    mientras (seguir y k < n) {
+                        si (tk[k]["t"] == "sim") {
+                            si (tk[k]["v"] == "(" o tk[k]["v"] == "[" o tk[k]["v"] == "{") { prof = prof + 1 }
+                            si (tk[k]["v"] == ")" o tk[k]["v"] == "]" o tk[k]["v"] == "}") { prof = prof - 1 }
+                        }
+                        si (prof < 0) { seguir = falso } sino si (prof == 0 y k + 1 < n y tk[k + 1]["l"] > tk[k]["lf"]) { seguir = falso } sino { k = k + 1 }
+                    }
+                    si (prof == 0 y k + 1 < n y tk[k + 1]["t"] == "id" y _rv_clave_sentencia(tk[k + 1]["v"]) y tk[k]["t"] != "sim") {
+                        _rv_aviso(avisos, "codigo-inalcanzable", tk[k + 1]["l"], tk[k + 1]["c"], v)
+                    } sino si (prof == 0 y k + 1 < n y tk[k + 1]["t"] == "id" y _rv_clave_sentencia(tk[k + 1]["v"]) y (tk[k]["v"] == ")" o tk[k]["v"] == "]")) {
+                        _rv_aviso(avisos, "codigo-inalcanzable", tk[k + 1]["l"], tk[k + 1]["c"], v)
+                    }
+                }
+            }
+            // variable-sin-usar: «sea x» dentro de una función
+            si (v == "funcion" y i + 1 < n) {
+                sea p = i + 1
+                si (tk[p]["t"] == "id") { p = p + 1 }
+                si (_rv_es(tk, p, "sim", "(")) {
+                    sea pc = _rv_cierre(tk, p, "(", ")")
+                    sea b = pc + 1
+                    mientras (b < n y _rv_es(tk, b, "sim", "{") == falso y tk[b]["l"] == tk[pc]["l"]) { b = b + 1 }
+                    si (_rv_es(tk, b, "sim", "{") y nivel == 0) {
+                        sea e = _rv_cierre(tk, b, "{", "}")
+                        // parámetros: los nombres seguidos de «,», «)», «:» o «=» dentro del paréntesis
+                        sea parametros = {}
+                        sea prof = 0
+                        para k en rango(p, pc) {
+                            si (tk[k]["t"] == "sim" y (tk[k]["v"] == "(" o tk[k]["v"] == "[" o tk[k]["v"] == "{")) { prof = prof + 1 }
+                            si (tk[k]["t"] == "sim" y (tk[k]["v"] == ")" o tk[k]["v"] == "]" o tk[k]["v"] == "}")) { prof = prof - 1 }
+                            si (prof == 1 y tk[k]["t"] == "id" y (_rv_es(tk, k - 1, "sim", "(") o _rv_es(tk, k - 1, "sim", ","))) { parametros[tk[k]["v"]] = verdadero }
+                        }
+                        sea usos = {}
+                        para k en rango(b, e) {
+                            si (tk[k]["t"] == "id" y _rv_es(tk, k - 1, "sim", ".") == falso) { usos[tk[k]["v"]] = (usos[tk[k]["v"]] ?? 0) + 1 }
+                            // un nombre dentro de un texto con ${…} también cuenta
+                            si (tk[k]["t"] == "txt" y texto_indice(tk[k]["v"], "${") >= 0) { usos["__interpolado"] = 1 }
+                        }
+                        para k en rango(b, e) {
+                            si (tk[k]["t"] == "id" y tk[k]["v"] == "sea" y tk[k + 1]["t"] == "id" y (_rv_es(tk, k + 2, "sim", "=") o _rv_es(tk, k + 2, "sim", ":"))) {
+                                sea nombre = tk[k + 1]["v"]
+                                si (tiene_clave(parametros, nombre)) { _rv_aviso(avisos, "parametro-pisado", tk[k + 1]["l"], tk[k + 1]["c"], nombre) }
+                                si ((usos[nombre] ?? 0) == 1 y byte_en(nombre, 0) != 95 y tiene_clave(usos, "__interpolado") == falso) {
+                                    _rv_aviso(avisos, "variable-sin-usar", tk[k + 1]["l"], tk[k + 1]["c"], nombre)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // espacios-finales
+    para l en rango(0, longitud(lineas)) {
+        sea texto = lineas[l]
+        sea m = longitud(texto)
+        si (m > 0 y byte_en(texto, m - 1) == 13) { m = m - 1 }
+        si (m > 0 y (byte_en(texto, m - 1) == 32 o byte_en(texto, m - 1) == 9) y tiene_clave(en_texto, "" + (l + 1)) == falso) {
+            _rv_aviso(avisos, "espacios-finales", l + 1, m, nulo, {"tipo": "recortar"})
+        }
+    }
+    // «// revisar: ignorar» en la línea
+    sea r2 = []
+    para a en avisos {
+        sea texto = lineas[a["l"] - 1]
+        si (texto_indice(texto, "revisar: ignorar") < 0 y texto_indice(texto, "lint: ignore") < 0) { r2.agregar(a) }
+    }
+    retornar r2
+}
+
+// Aplica los arreglos automáticos; devuelve {"fuente", "arreglados"}.
+funcion revisar_arreglar(fuente, avisos) {
+    sea lineas = texto_dividir(fuente, "\n")
+    sea borrar = {}
+    sea arreglados = 0
+    // de derecha a izquierda dentro de cada línea, para que las columnas valgan
+    sea k = longitud(avisos) - 1
+    mientras (k >= 0) {
+        sea a = avisos[k]
+        sea arreglo = a["arreglo"]
+        si (arreglo != nulo) {
+            sea l = a["l"] - 1
+            si (arreglo["tipo"] == "borrar") { borrar["" + l] = verdadero }
+            si (arreglo["tipo"] == "quitar") {
+                sea texto = lineas[l]
+                lineas[l] = subtexto(texto, 0, arreglo["c"] - 1) + subtexto(texto, arreglo["c"], longitud(texto))
+            }
+            arreglados = arreglados + 1
+        }
+        k = k - 1
+    }
+    sea salida = []
+    para l en rango(0, longitud(lineas)) {
+        si (tiene_clave(borrar, "" + l) == falso) {
+            sea texto = lineas[l]
+            sea m = longitud(texto)
+            sea cr = m > 0 y byte_en(texto, m - 1) == 13
+            si (cr) { m = m - 1 }
+            sea recortar = falso
+            para a en avisos { si (a["l"] - 1 == l y a["arreglo"] != nulo y (a["arreglo"]["tipo"] == "recortar" o a["arreglo"]["tipo"] == "quitar")) { recortar = verdadero } }
+            si (recortar) {
+                mientras (m > 0 y (byte_en(texto, m - 1) == 32 o byte_en(texto, m - 1) == 9)) { m = m - 1 }
+                texto = subtexto(texto, 0, m)
+                si (cr) { texto = texto + "\r" }
+            }
+            salida.agregar(texto)
+        }
+    }
+    retornar {"fuente": texto_unir(salida, "\n"), "arreglados": arreglados}
+}
+
+funcion _rv_archivos(ruta, lista) {
+    sea nombres = nulo
+    intentar { nombres = listar_carpeta(ruta) } capturar (e) { nombres = nulo }
+    si (nombres == nulo) {
+        lista.agregar(ruta)
+        retornar lista
+    }
+    para nombre en ordenar(nombres) {
+        si (nombre != "." y nombre != ".." y byte_en(nombre, 0) != 46) {
+            sea hijo = ruta + "/" + nombre
+            sea dentro = nulo
+            intentar { dentro = listar_carpeta(hijo) } capturar (e) { dentro = nulo }
+            si (dentro != nulo) { _rv_archivos(hijo, lista) } sino si (texto_termina_con(nombre, ".cfv")) { lista.agregar(hijo) }
+        }
+    }
+    retornar lista
+}
+
+/// cforge revisar: revisa los archivos o carpetas de `args` y devuelve el
+/// código de salida (0 sin avisos, 1 con avisos, 2 si falta un archivo).
+funcion revisar_principal(args) {
+    sea idioma = "es"
+    sea arreglar = falso
+    sea rutas = []
+    sea i = 0
+    mientras (i < longitud(args)) {
+        sea a = args[i]
+        si (a == "--arreglar" o a == "--fix") { arreglar = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
+            idioma = args[i + 1]
+            i = i + 1
+        } sino { rutas.agregar(a) }
+        i = i + 1
+    }
+    si (idioma != "en") { idioma = "es" }
+    si (longitud(rutas) == 0) {
+        mostrar(_rv_mensaje(idioma, "uso"))
+        retornar 2
+    }
+    sea archivos = []
+    para ruta en rutas {
+        si (existe_archivo(ruta) == falso) {
+            sea carpeta = nulo
+            intentar { carpeta = listar_carpeta(ruta) } capturar (e) { carpeta = nulo }
+            si (carpeta == nulo) {
+                mostrar(_rv_mensaje(idioma, "no-existe") + ruta)
+                retornar 2
+            }
+        }
+        _rv_archivos(ruta, archivos)
+    }
+    sea total = 0
+    sea arreglados = 0
+    sea con_arreglo = 0
+    para archivo en archivos {
+        sea fuente = leer_archivo(archivo)
+        sea avisos = revisar_fuente(fuente)
+        si (arreglar y longitud(avisos) > 0) {
+            sea r = revisar_arreglar(fuente, avisos)
+            si (r["arreglados"] > 0) {
+                escribir_archivo(archivo, r["fuente"])
+                arreglados = arreglados + r["arreglados"]
+                avisos = revisar_fuente(r["fuente"])
+            }
+        }
+        para a en avisos {
+            sea regla = a["regla"]
+            sea nombre = regla
+            si (idioma == "en") { nombre = _RV_NOMBRES_EN[regla] }
+            mostrar(archivo + ":" + a["l"] + ":" + a["c"] + ": " + _rv_mensaje(idioma, "aviso") + " [" + nombre + "] " + _rv_mensaje(idioma, regla, a["dato"]))
+            si (a["arreglo"] != nulo) { con_arreglo = con_arreglo + 1 }
+        }
+        total = total + longitud(avisos)
+    }
+    sea resumen = _rv_mensaje(idioma, "limpio", "" + longitud(archivos))
+    si (total > 0) { resumen = _rv_mensaje(idioma, "resumen", "" + total, "" + longitud(archivos)) }
+    si (arreglados > 0) { resumen = resumen + " · " + _rv_mensaje(idioma, "arreglados", "" + arreglados) }
+    si (con_arreglo > 0) { resumen = resumen + " · " + _rv_mensaje(idioma, "con-arreglo", "" + con_arreglo) }
+    mostrar(resumen)
+    si (total > 0) { retornar 1 }
+    retornar 0
+}

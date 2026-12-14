@@ -1214,6 +1214,60 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 | LSP completo (diagnósticos, autocompletado, ir a definición) | ✅ |
 | `cforge build -g` (DWARF, símbolos y CFI) y `cforge depurar archivo.cfv` (gdb/lldb) en Linux x86-64 y ARM64 | ✅ (6.0) |
 
+### 12.a `cforge revisar` — el linter 🟡 (6.25)
+
+```sh
+cforge revisar archivo.cfv|carpeta … [--arreglar] [--idioma es|en]    # también: cforge lint … --fix --lang en
+```
+
+Busca errores probables que el compilador deja pasar, sin ejecutar el
+programa. Sale con código 1 si queda algún aviso (sirve en CI).
+
+| Regla (en inglés) | Qué avisa | `--arreglar` |
+|---|---|---|
+| `variable-sin-usar` (`unused-variable`) | una variable de una función que nadie lee (las que empiezan con `_` no) | |
+| `parametro-pisado` (`shadowed-parameter`) | `sea x` dentro de una función que ya recibe `x` | |
+| `codigo-inalcanzable` (`unreachable-code`) | una sentencia después de `retornar`, `romper` o `continuar` | |
+| `capturar-vacio` (`empty-catch`) | `capturar (e) { }` sin nada (con un comentario adentro no avisa) | |
+| `comparacion-consigo` (`self-comparison`) | `x == x`, `x < x`… (`x != x` no: así se pregunta por NaN) | |
+| `condicion-constante` (`constant-condition`) | `si (verdadero)`, `si (falso)`, `mientras (falso)` | |
+| `asignacion-a-si-misma` (`self-assignment`) | la línea `x = x` | borra la línea |
+| `importar-repetido` (`duplicate-import`) | el mismo `importar` dos veces | borra la línea |
+| `punto-y-coma` (`semicolon`) | `;` al final de la línea | lo quita |
+| `espacios-finales` (`trailing-whitespace`) | espacios al final de la línea | los quita |
+
+Una línea con `// revisar: ignorar` (o `// lint: ignore`) no se informa.
+Límites: trabaja sobre los tokens de cada archivo, sin tipos ni análisis
+entre archivos; no hay archivo de configuración para apagar reglas ni
+integración con el LSP todavía.
+
+### 12.b `cforge perfilar` — el profiler 🟡 (6.25, Linux x86-64)
+
+```sh
+cforge perfilar programa.cfv [argumentos]      # también: cforge profile
+```
+
+Corre el programa y, al terminar (también con `salir()` o con un error),
+escribe en la salida de errores cuánto tiempo de CPU se fue en cada función
+y cuánta memoria se reservó mientras corría:
+
+```
+── cforge perfilar: 1527 ms de CPU en 1548 ms de reloj · 386 muestras ──
+   propio    total   memoria   función
+   83,6 %   83,6 %  0 KiB     es_primo
+   11,6 %   11,6 %  250 MiB   armar_textos
+    2,3 %   86,0 %  32 MiB    contar_primos
+```
+
+Es un muestreo: un temporizador de CPU del proceso interrumpe al programa
+(cada 1 a 4 ms según el kernel) y anota qué función corría (`propio`) y
+cuáles la llamaron (`total`, hasta 7 niveles). No cambia el código del
+programa y su costo no se alcanza a medir (menos de 5 %). Límites: solo
+Linux x86-64; la memoria es aproximada (lo reservado entre dos muestras se
+anota a la función que corría en la segunda); una función que dura menos
+que el intervalo puede no aparecer; sin gráfico de llamas ni archivo de
+salida.
+
 ### 12.0 Errores con ubicación ✅ (6.24)
 
 **Al compilar:** archivo, línea y columna, la línea de código con `^` bajo
