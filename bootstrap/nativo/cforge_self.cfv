@@ -19860,26 +19860,43 @@ funcion revisar_cierre_tarea(c, tokens, sitio, a) {
         si (cr_id(tokens, k, "esperar") o cr_id(tokens, k, "await")) { fin = k }
         k = k + 1
     }
-    // Lo que la tarea modifica es solo suyo hasta esperar: si se lanza en un
-    // ciclo (varias tareas) o quien la lanza lo usa antes, es una carrera.
-    sea q = 0
-    mientras (q < vec_largo(modificados)) {
-        sea m = vec_obtener(modificados, q)
-        sea choca = __cargar64(region) < sitio
-        k = __cargar64(region)
-        mientras (k < fin y choca == 0) {
-            si (k >= a y k <= e) { k = e } sino {
-                si (cr_id(tokens, k, m) y tras_punto(tokens, k) == 0) { choca = 1 }
+    // Una tarea no modifica nada de fuera: a otro hilo solo cruza lo
+    // congelado (que no se modifica), una copia o un protegido. (Al ejecutar
+    // lo comprueba el runtime: dyn_cierre_para_hilo y la marca de congelado.)
+    si (vec_largo(modificados) > 0) {
+        sea m = vec_obtener(modificados, 0)
+        sea msg = str_concatenar("carrera de datos: ", cr_texto_tarea(c, tokens, sitio))
+        si (__cargar64(region) < sitio) { str_agregar(msg, " (lanzada en un ciclo)") }
+        str_agregar(msg, " modifica ")
+        str_agregar(msg, cr_texto_creada(c, tokens, m, a))
+        str_agregar(msg, ", que viene de fuera: a otro hilo solo cruzan datos congelados (de solo lectura), copias o protegido(…)")
+        str_agregar(msg, cr_aviso_compartir())
+        cr_error(c, tokens, vec_obtener(donde, 0), msg)
+    }
+    // Un método que modifica su objeto (esto), llamado sobre un objeto de fuera.
+    k = b + 1
+    mientras (k + 3 < e) {
+        si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_sim(tokens, k + 1, ".") y cr_tipo(tokens, k + 2) == 1 y cr_sim(tokens, k + 3, "(")) {
+            sea objeto = cr_lex(tokens, k)
+            si (cr_contiene(locales, objeto) == 0) {
+                sea campo = cr_metodo_modifica_esto(tokens, objeto, cr_lex(tokens, k + 2), k)
+                si (campo != 0) {
+                    sea msg = str_concatenar("carrera de datos: ", cr_texto_tarea(c, tokens, sitio))
+                    str_agregar(msg, " llama a ")
+                    str_agregar(msg, objeto)
+                    str_agregar(msg, ".")
+                    str_agregar(msg, cr_lex(tokens, k + 2))
+                    str_agregar(msg, "(), que modifica el objeto (")
+                    str_agregar(msg, campo)
+                    str_agregar(msg, "), y ")
+                    str_agregar(msg, cr_texto_creada(c, tokens, objeto, a))
+                    str_agregar(msg, " viene de fuera")
+                    str_agregar(msg, cr_aviso_compartir())
+                    cr_error(c, tokens, k, msg)
+                }
             }
-            k = k + 1
         }
-        si (choca) {
-            sea msg = str_concatenar(str_concatenar("carrera de datos: la tarea modifica «", m), "», que también usa quien la lanza")
-            si (__cargar64(region) < sitio) { msg = str_concatenar(str_concatenar("carrera de datos: la tarea se lanza en un ciclo y modifica «", m), "» (las tareas la comparten)") }
-            str_agregar(msg, cr_aviso_compartir())
-            cr_error(c, tokens, vec_obtener(donde, q), msg)
-        }
-        q = q + 1
+        k = k + 1
     }
     // Quien la lanza no modifica lo que la tarea usa mientras corre.
     bloqueo = 0
@@ -19903,6 +19920,96 @@ funcion revisar_cierre_tarea(c, tokens, sitio, a) {
 }
 
 funcion dbg_linea_o(tokens, k) { retornar __cargar64(vec_obtener(tokens, k) + 16) }
+
+// Si «objeto» se declaró como sea objeto = Clase(…) y el método de esa
+// clase modifica esto (esto.campo = …, esto.lista.agregar(…)), devuelve
+// "esto.campo"; si no, 0.
+funcion cr_metodo_modifica_esto(tokens, objeto, metodo, uso) {
+    sea n = vec_largo(tokens)
+    sea clase = 0
+    // la declaración más cercana antes del uso
+    sea k = uso - 1
+    mientras (k >= 0 y clase == 0) {
+        si (cr_id(tokens, k, "sea") y cr_id(tokens, k + 1, objeto)) {
+            si (cr_sim(tokens, k + 2, "=") y cr_tipo(tokens, k + 3) == 1 y cr_sim(tokens, k + 4, "(")) { clase = cr_lex(tokens, k + 3) } sino { retornar 0 }
+        }
+        k = k - 1
+    }
+    si (clase == 0) { retornar 0 }
+    k = 0
+    mientras (k + 2 < n) {
+        si ((cr_id(tokens, k, "clase") o cr_id(tokens, k, "class")) y cr_id(tokens, k + 1, clase)) {
+            sea abre = k + 2
+            mientras (abre < n y cr_sim(tokens, abre, "{") == 0) { abre = abre + 1 }
+            sea cierra = cr_cierre(tokens, abre, "{", "}")
+            sea j = abre + 1
+            mientras (j + 2 < cierra) {
+                si (cr_id(tokens, j, "funcion") y cr_id(tokens, j + 1, metodo) y cr_sim(tokens, j + 2, "(")) {
+                    sea b = j + 2
+                    mientras (b < cierra y cr_sim(tokens, b, "{") == 0) { b = b + 1 }
+                    sea e = cr_cierre(tokens, b, "{", "}")
+                    sea x = b + 1
+                    mientras (x < e) {
+                        si (cr_id(tokens, x, "esto") o cr_id(tokens, x, "this")) {
+                            sea m = cr_modifica(tokens, x)
+                            si (m != 0) {
+                                sea campo = str_concatenar("esto", "")
+                                si (cr_sim(tokens, x + 1, ".") y cr_tipo(tokens, x + 2) == 1) {
+                                    str_agregar(campo, ".")
+                                    str_agregar(campo, cr_lex(tokens, x + 2))
+                                }
+                                retornar campo
+                            }
+                        }
+                        x = x + 1
+                    }
+                    retornar 0
+                }
+                j = j + 1
+            }
+            retornar 0
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// Posición de "funcion" en sea nombre = funcion(…) { … }, o -1.
+// "la tarea de la línea N" (N: donde se lanza).
+funcion cr_texto_tarea(c, tokens, sitio) {
+    sea m = str_concatenar("la tarea de la línea ", str_desde_entero(dbg_linea_relativa(c, dbg_linea_o(tokens, sitio))))
+    retornar m
+}
+
+// "«nombre» (creada en la línea N)": la declaración más cercana antes del uso.
+funcion cr_texto_creada(c, tokens, nombre, uso) {
+    sea m = str_concatenar("«", nombre)
+    str_agregar(m, "»")
+    sea k = uso - 1
+    mientras (k >= 0) {
+        si ((cr_id(tokens, k, "sea") o cr_id(tokens, k, "para")) y cr_id(tokens, k + 1, nombre)) {
+            str_agregar(m, " (creada en la línea ")
+            str_agregar(m, str_desde_entero(dbg_linea_relativa(c, dbg_linea_o(tokens, k + 1))))
+            str_agregar(m, ")")
+            retornar m
+        }
+        k = k - 1
+    }
+    retornar m
+}
+
+// (la declaración más cercana antes del uso)
+funcion cr_cierre_en_variable(tokens, nombre, uso) {
+    sea k = uso - 1
+    mientras (k >= 0) {
+        si (cr_id(tokens, k, "sea") y cr_id(tokens, k + 1, nombre)) {
+            si (cr_sim(tokens, k + 2, "=") y cr_id(tokens, k + 3, "funcion") y cr_sim(tokens, k + 4, "(")) { retornar k + 3 }
+            retornar 0 - 1
+        }
+        k = k - 1
+    }
+    retornar 0 - 1
+}
 
 // Función con nombre lanzada en un hilo (o async): no modifica globales.
 funcion revisar_funcion_tarea(c, tokens, nombre, sitio) {
@@ -19965,7 +20072,13 @@ funcion revisar_carreras(c) {
                     revisar_cierre_tarea(c, tokens, i, i + 2)
                 } sino {
                     si (cr_tipo(tokens, i + 2) == 1 y (cr_sim(tokens, i + 3, ")") o cr_sim(tokens, i + 3, ","))) {
-                        revisar_funcion_tarea(c, tokens, cr_lex(tokens, i + 2), i)
+                        // una función con nombre, o una anónima guardada en una variable
+                        sea guardada = cr_cierre_en_variable(tokens, cr_lex(tokens, i + 2), i)
+                        si (guardada >= 0) {
+                            revisar_cierre_tarea(c, tokens, i, guardada)
+                        } sino {
+                            revisar_funcion_tarea(c, tokens, cr_lex(tokens, i + 2), i)
+                        }
                     }
                 }
             }
