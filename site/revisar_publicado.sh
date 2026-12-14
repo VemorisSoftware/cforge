@@ -2,7 +2,8 @@
 # site/revisar_publicado.sh VERSIÓN — revisa que c-forge.org (lo que ve un
 # visitante, sin parámetros) muestre la versión en inicio, instalar y
 # novedades (español e inglés), en el pie de cada página y en llms.txt,
-# llms-full.txt, version.json, sitemap.xml y robots.txt. Espera a que el despliegue llegue
+# llms-full.txt, version.json, sitemap.xml, robots.txt y los datos
+# estructurados (versión y fecha en el JSON-LD). Espera a que el despliegue llegue
 # (hasta 20 minutos), purga la caché de Cloudflare (CF_TOKEN y CF_ZONA) y
 # revisa. Sale con 1 si no la muestra.
 VERSION=$1
@@ -20,11 +21,14 @@ pares() {
     "/novedades|id=\"v$VERSION\"" "/en/|Install v$VERSION" "/en/install|cforge_${VERSION}_amd64.deb" \
     "/en/changelog|id=\"v$VERSION\"" "/version.json|\"version\": \"$VERSION\"" \
     "/llms.txt|Versión actual: $VERSION · Actualizado: $FECHA" "/llms-full.txt|Versión actual: $VERSION · Actualizado: $FECHA" \
-    "/robots.txt|Sitemap: https://c-forge.org/sitemap.xml"
+    "/robots.txt|Sitemap: https://c-forge.org/sitemap.xml" \
+    "/|\"softwareVersion\":\"$VERSION\"" "/en/|\"softwareVersion\":\"$VERSION\"" "/instalar|\"softwareVersion\":\"$VERSION\"" \
+    "/|https://c-forge.org/assets/og/c-forge-org-es.png"
   if [ -n "$FECHA" ]; then
     corta=$(echo "$FECHA" | awk -F- '{print $3"-"$2"-"$1}')
     printf '%s\n' "/sitemap.xml|<lastmod>$FECHA</lastmod>" "/|C-Forge v$VERSION · actualizado el $corta" \
-      "/aprende|C-Forge v$VERSION · actualizado el $corta" "/en/|C-Forge v$VERSION · updated on $corta"
+      "/aprende|C-Forge v$VERSION · actualizado el $corta" "/en/|C-Forge v$VERSION · updated on $corta" \
+      "/|\"dateModified\":\"${FECHA}T00:00:00-03:00\"" "/vs-rust|\"dateModified\":\"${FECHA}T00:00:00-03:00\""
   fi
 }
 # Encabezados que tienen que venir: [ruta, encabezado (minúsculas)].

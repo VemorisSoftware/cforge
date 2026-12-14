@@ -649,24 +649,32 @@ funcion version_json(raiz, rel) {
 // sitemap.xml: cada página con la fecha de la versión publicada (las
 // páginas se regeneran en cada versión).
 funcion sitemap_xml(rel, paginas) {
-    sea r = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"]
+    sea r = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">"]
     para p en paginas {
         si (p[1] != "404.html") {
-            sea ruta = texto_reemplazar(p[1], ".html", "")
-            si (ruta == "index") { ruta = "" }
-            si (acaba(ruta, "/index")) { ruta = subcadena(ruta, 0, longitud(ruta) - 5) }
-            agregar(r, "  <url><loc>" + URL_SITIO + "/" + ruta + "</loc><lastmod>" + rel["date"] + "</lastmod></url>")
+            sea url = url_de(p[1])
+            sea otra = URL_SITIO + p[3]
+            sea es = url
+            sea en = otra
+            si (p[2] == "en") {
+                es = otra
+                en = url
+            }
+            agregar(r, "  <url>")
+            agregar(r, "    <loc>" + url + "</loc>")
+            agregar(r, "    <lastmod>" + rel["date"] + "</lastmod>")
+            agregar(r, "    <xhtml:link rel=\"alternate\" hreflang=\"es\" href=\"" + es + "\"/>")
+            agregar(r, "    <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"" + en + "\"/>")
+            agregar(r, "    <xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"" + es + "\"/>")
+            agregar(r, "  </url>")
         }
-    }
-    para extra en ["llms.txt", "llms-full.txt", "version.json"] {
-        agregar(r, "  <url><loc>" + URL_SITIO + "/" + extra + "</loc><lastmod>" + rel["date"] + "</lastmod></url>")
     }
     agregar(r, "</urlset>")
     retornar unir(r, "\n") + "\n"
 }
 
 funcion robots_txt() {
-    retornar "User-agent: *\nAllow: /\n\nSitemap: " + URL_SITIO + "/sitemap.xml\n"
+    retornar "User-agent: *\nAllow: /\n\n# Resumen para modelos de lenguaje: " + URL_SITIO + "/llms.txt\nSitemap: " + URL_SITIO + "/sitemap.xml\n"
 }
 
 // Igor, la mascota de C-Forge: un cóndor de 8 bits (assets/igor/). Cada página le pone un traje.
@@ -676,7 +684,164 @@ funcion igor_img(traje, idioma) {
     retornar "<img class=\"mascota-svg igor\" src=\"/assets/igor/traje-" + traje + ".svg?v=1\" width=\"280\" height=\"240\" alt=\"" + alt + "\">"
 }
 
-funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
+// ── SEO: Open Graph, Twitter, hreflang x-default y datos estructurados ──
+// Todo sale de la página ya armada (título, descripción y canonical) y de
+// datos verdaderos (versión publicada, fecha, licencia, preguntas visibles).
+
+// Texto entre `antes` y `despues` (la primera vez), o "".
+funcion entre(t, antes, despues) {
+    sea i = texto_indice(t, antes)
+    si (i < 0) { retornar "" }
+    sea resto = subcadena(t, i + longitud(antes), longitud(t))
+    sea j = texto_indice(resto, despues)
+    si (j < 0) { retornar "" }
+    retornar subcadena(resto, 0, j)
+}
+
+// HTML a texto plano: sin etiquetas, con las entidades comunes resueltas y
+// los espacios juntos.
+funcion texto_plano(h) {
+    sea r = []
+    sea dentro = falso
+    sea i = 0
+    sea desde = 0
+    mientras (i < longitud(h)) {
+        sea b = byte_en(h, i)
+        si (b == 60) {
+            si (no dentro) { agregar(r, subcadena(h, desde, i)) }
+            dentro = verdadero
+        } sino si (b == 62 y dentro) {
+            dentro = falso
+            desde = i + 1
+        }
+        i = i + 1
+    }
+    si (no dentro) { agregar(r, subcadena(h, desde, longitud(h))) }
+    sea t = unir(r, "")
+    para par en [["&amp;", "&"], ["&lt;", "<"], ["&gt;", ">"], ["&quot;", "\""], ["&#39;", "'"], ["&nbsp;", " "], ["\n", " "]] {
+        t = texto_reemplazar(t, par[0], par[1])
+    }
+    mientras (texto_indice(t, "  ") >= 0) { t = texto_reemplazar(t, "  ", " ") }
+    retornar texto_recortar(t)
+}
+
+funcion atributo(t) { retornar texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "\"", "&quot;") }
+
+// Preguntas frecuentes visibles en la página (<details><summary>…</summary>…</details>).
+funcion preguntas_de(pagina) {
+    sea r = []
+    sea zona = texto_indice(pagina, "class=\"preguntas")
+    si (zona < 0) { retornar r }
+    sea resto = subcadena(pagina, zona, longitud(pagina))
+    sea i = texto_indice(resto, "<details>")
+    mientras (i >= 0) {
+        resto = subcadena(resto, i + 9, longitud(resto))
+        sea fin = texto_indice(resto, "</details>")
+        si (fin < 0) { romper }
+        sea bloque = subcadena(resto, 0, fin)
+        sea q = texto_plano(entre(bloque, "<summary>", "</summary>"))
+        sea a = texto_plano(subcadena(bloque, texto_indice(bloque, "</summary>") + 10, longitud(bloque)))
+        si (q != "" y a != "") {
+            agregar(r, {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}})
+        }
+        resto = subcadena(resto, fin + 10, longitud(resto))
+        i = texto_indice(resto, "<details>")
+    }
+    retornar r
+}
+
+funcion url_de(destino) {
+    sea ruta = texto_reemplazar(destino, ".html", "")
+    si (ruta == "index") { retornar URL_SITIO + "/" }
+    si (acaba(ruta, "/index")) { retornar URL_SITIO + "/" + subcadena(ruta, 0, longitud(ruta) - 5) }
+    retornar URL_SITIO + "/" + ruta
+}
+
+funcion seo_bloque(sitio, raiz, pagina, idioma, otro, destino, nombre) {
+    sea rel = version_actual(sitio)
+    sea v = version(raiz)
+    sea titulo = texto_plano(entre(pagina, "<title>", "</title>"))
+    sea descripcion = entre(pagina, "<meta name=\"description\" content=\"", "\"")
+    sea url = url_de(destino)
+    sea inicio = URL_SITIO + "/"
+    sea imagen = URL_SITIO + "/assets/og/c-forge-org-es.png"
+    sea locale = "es_CL"
+    sea otro_locale = "en_US"
+    sea inicio_nombre = "Inicio"
+    si (idioma == "en") {
+        inicio = URL_SITIO + "/en/"
+        imagen = URL_SITIO + "/assets/og/c-forge-org-en.png"
+        locale = "en_US"
+        otro_locale = "es_CL"
+        inicio_nombre = "Home"
+    }
+    sea l = []
+    si (destino == "404.html") {
+        agregar(l, "<meta name=\"robots\" content=\"noindex\">")
+        retornar unir(l, "\n  ")
+    }
+    // x-default: la versión en español
+    sea x_default = url
+    si (idioma == "en") { x_default = URL_SITIO + otro }
+    agregar(l, "<link rel=\"alternate\" hreflang=\"x-default\" href=\"" + x_default + "\">")
+    agregar(l, "<meta property=\"og:type\" content=\"website\">")
+    agregar(l, "<meta property=\"og:site_name\" content=\"C-Forge\">")
+    agregar(l, "<meta property=\"og:url\" content=\"" + url + "\">")
+    agregar(l, "<meta property=\"og:title\" content=\"" + atributo(titulo) + "\">")
+    agregar(l, "<meta property=\"og:description\" content=\"" + descripcion + "\">")
+    agregar(l, "<meta property=\"og:image\" content=\"" + imagen + "\">")
+    agregar(l, "<meta property=\"og:image:width\" content=\"1200\">")
+    agregar(l, "<meta property=\"og:image:height\" content=\"630\">")
+    agregar(l, "<meta property=\"og:image:alt\" content=\"C-Forge\">")
+    agregar(l, "<meta property=\"og:locale\" content=\"" + locale + "\">")
+    agregar(l, "<meta property=\"og:locale:alternate\" content=\"" + otro_locale + "\">")
+    agregar(l, "<meta name=\"twitter:card\" content=\"summary_large_image\">")
+    agregar(l, "<meta name=\"twitter:title\" content=\"" + atributo(titulo) + "\">")
+    agregar(l, "<meta name=\"twitter:description\" content=\"" + descripcion + "\">")
+    agregar(l, "<meta name=\"twitter:image\" content=\"" + imagen + "\">")
+
+    sea org = {"@type": "Organization", "@id": URL_SITIO + "/#vemoris", "name": "Vemoris Software", "url": "https://vemorissoftware.com", "logo": {"@type": "ImageObject", "url": URL_SITIO + "/assets/og/cfv-512.png", "width": 512, "height": 512}}
+    sea web = {"@type": "WebSite", "@id": URL_SITIO + "/#sitio", "name": "C-Forge", "url": URL_SITIO + "/", "inLanguage": ["es", "en"], "publisher": {"@id": URL_SITIO + "/#vemoris"}}
+    sea grafo = [org, web]
+    agregar(grafo, {"@type": "WebPage", "@id": url + "#pagina", "url": url, "name": titulo, "description": texto_plano(descripcion), "inLanguage": idioma, "isPartOf": {"@id": URL_SITIO + "/#sitio"}, "dateModified": rel["date"] + "T00:00:00-03:00"})
+    si (destino == "index.html" o destino == "en/index.html" o destino == "instalar.html" o destino == "en/install.html") {
+        agregar(grafo, {
+            "@type": "SoftwareApplication",
+            "@id": URL_SITIO + "/#c-forge",
+            "name": "C-Forge",
+            "applicationCategory": "DeveloperApplication",
+            "applicationSubCategory": "Compiler",
+            "operatingSystem": "Linux, macOS, Windows",
+            "softwareVersion": v,
+            "datePublished": rel["date"] + "T00:00:00-03:00",
+            "license": URL_REPO + "/blob/main/LICENSE",
+            "url": URL_SITIO + "/",
+            "downloadUrl": URL_REPO + "/releases/tag/v" + v,
+            "installUrl": url_de(texto_reemplazar(texto_reemplazar(destino, "index.html", "instalar.html"), "en/instalar.html", "en/install.html")),
+            "releaseNotes": URL_REPO + "/blob/main/CHANGELOG.md",
+            "image": imagen,
+            "inLanguage": ["es", "en"],
+            "isAccessibleForFree": verdadero,
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+            "author": {"@id": URL_SITIO + "/#vemoris"},
+            "publisher": {"@id": URL_SITIO + "/#vemoris"}
+        })
+    }
+    si (url != inicio) {
+        agregar(grafo, {"@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": inicio_nombre, "item": inicio},
+            {"@type": "ListItem", "position": 2, "name": nombre, "item": url}
+        ]})
+    }
+    sea preguntas = preguntas_de(pagina)
+    si (longitud(preguntas) > 0) {
+        agregar(grafo, {"@type": "FAQPage", "@id": url + "#preguntas", "mainEntity": preguntas})
+    }
+    agregar(l, "<script type=\"application/ld+json\">" + texto_reemplazar(json_texto({"@context": "https://schema.org", "@graph": grafo}), "</", "<\\/") + "</script>")
+    retornar unir(l, "\n  ")
+}
+
+funcion renderizar(sitio, raiz, plantilla, idioma, otro, destino, nombre) {
     plantilla = expandir_parciales(sitio, plantilla, idioma)
     sea reemplazos = {
         "otro": otro,
@@ -733,13 +898,14 @@ funcion renderizar(sitio, raiz, plantilla, idioma, otro) {
     }
     agregar(partes, subcadena(plantilla, pos, longitud(plantilla)))
     sea pagina = unir(partes, "")
+    pagina = texto_reemplazar(pagina, "</head>", "  " + seo_bloque(sitio, raiz, pagina, idioma, otro, destino, nombre) + "\n</head>")
     // Versión de cada recurso según su contenido: así el navegador no usa un
     // estilo viejo con una página nueva.
     // El tema va dentro de la página: así no bloquea la primera pintura con
     // una petición extra.
     sea tema = texto_recortar(leer_archivo(sitio + "/assets/tema.js"))
     pagina = texto_reemplazar(pagina, "<script src=\"/assets/tema.js\"></script>", "<script>" + tema + "</script>")
-    para recurso en ["estilo.css", "app.js", "igor.js", "pesca404.js"] {
+    para recurso en ["estilo.css", "app.js", "igor.js", "pesca404.js", "forja.js", "logo.svg"] {
         sea huella = subcadena(cfv_sha256(leer_archivo(sitio + "/assets/" + recurso)), 0, 10)
         pagina = texto_reemplazar(pagina, "\"/assets/" + recurso + "\"", "\"/assets/" + recurso + "?v=" + huella + "\"")
     }
@@ -759,23 +925,33 @@ mientras (k < longitud(args)) {
 si (no existe_archivo(sitio + "/plantillas/es/index.html") y existe_archivo("plantillas/es/index.html")) { sitio = "." }
 sea raiz = sitio + "/.."
 
-// [plantilla, destino, idioma, la misma página en el otro idioma]
+// [plantilla, destino, idioma, la misma página en el otro idioma, nombre en la ruta de migas]
 sea PAGINAS = [
-    ["es/index.html", "index.html", "es", "/en/"],
-    ["es/aprende.html", "aprende.html", "es", "/en/learn"],
-    ["es/comparar.html", "comparar.html", "es", "/en/compare"],
-    ["es/ejemplos.html", "ejemplos.html", "es", "/en/examples"],
-    ["es/instalar.html", "instalar.html", "es", "/en/install"],
-    ["es/estado.html", "estado.html", "es", "/en/status"],
-    ["es/novedades.html", "novedades.html", "es", "/en/changelog"],
-    ["es/404.html", "404.html", "es", "/en/"],
-    ["en/index.html", "en/index.html", "en", "/"],
-    ["en/learn.html", "en/learn.html", "en", "/aprende"],
-    ["en/compare.html", "en/compare.html", "en", "/comparar"],
-    ["en/examples.html", "en/examples.html", "en", "/ejemplos"],
-    ["en/install.html", "en/install.html", "en", "/instalar"],
-    ["en/status.html", "en/status.html", "en", "/estado"],
-    ["en/changelog.html", "en/changelog.html", "en", "/novedades"]
+    ["es/index.html", "index.html", "es", "/en/", "Inicio"],
+    ["es/aprende.html", "aprende.html", "es", "/en/learn", "Aprende"],
+    ["es/primer-programa.html", "primer-programa.html", "es", "/en/first-program", "Tu primer programa"],
+    ["es/programar-en-espanol.html", "programar-en-espanol.html", "es", "/en/programming-in-spanish", "Programar en español"],
+    ["es/comparar.html", "comparar.html", "es", "/en/compare", "Comparar"],
+    ["es/vs-cpp.html", "vs-cpp.html", "es", "/en/vs-cpp", "C-Forge vs C++"],
+    ["es/vs-rust.html", "vs-rust.html", "es", "/en/vs-rust", "C-Forge vs Rust"],
+    ["es/vs-python.html", "vs-python.html", "es", "/en/vs-python", "C-Forge vs Python"],
+    ["es/ejemplos.html", "ejemplos.html", "es", "/en/examples", "Ejemplos"],
+    ["es/instalar.html", "instalar.html", "es", "/en/install", "Instalar"],
+    ["es/estado.html", "estado.html", "es", "/en/status", "Estado"],
+    ["es/novedades.html", "novedades.html", "es", "/en/changelog", "Novedades"],
+    ["es/404.html", "404.html", "es", "/en/", "404"],
+    ["en/index.html", "en/index.html", "en", "/", "Home"],
+    ["en/learn.html", "en/learn.html", "en", "/aprende", "Learn"],
+    ["en/first-program.html", "en/first-program.html", "en", "/primer-programa", "Your first program"],
+    ["en/programming-in-spanish.html", "en/programming-in-spanish.html", "en", "/programar-en-espanol", "Programming in Spanish"],
+    ["en/compare.html", "en/compare.html", "en", "/comparar", "Compare"],
+    ["en/vs-cpp.html", "en/vs-cpp.html", "en", "/vs-cpp", "C-Forge vs C++"],
+    ["en/vs-rust.html", "en/vs-rust.html", "en", "/vs-rust", "C-Forge vs Rust"],
+    ["en/vs-python.html", "en/vs-python.html", "en", "/vs-python", "C-Forge vs Python"],
+    ["en/examples.html", "en/examples.html", "en", "/ejemplos", "Examples"],
+    ["en/install.html", "en/install.html", "en", "/instalar", "Install"],
+    ["en/status.html", "en/status.html", "en", "/estado", "Status"],
+    ["en/changelog.html", "en/changelog.html", "en", "/novedades", "Changelog"]
 ]
 
 sea desactualizadas = []
@@ -788,7 +964,7 @@ si (leer_archivo(sitio + "/data/releases.json") != releases) {
     }
 }
 para p en PAGINAS {
-    sea resultado = renderizar(sitio, raiz, leer_archivo(sitio + "/plantillas/" + p[0]), p[2], p[3])
+    sea resultado = renderizar(sitio, raiz, leer_archivo(sitio + "/plantillas/" + p[0]), p[2], p[3], p[1], p[4])
     sea destino = sitio + "/" + p[1]
     si (comprobar) {
         si (no existe_archivo(destino) o leer_archivo(destino) != resultado) { agregar(desactualizadas, p[1]) }
