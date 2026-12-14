@@ -4043,3 +4043,404 @@ funcion simd_suma_lenta(a, n) {
     }
     retornar s
 }
+
+// ── Fronteras entre hilos: congelar, cruzar y copiar ─────────────────────
+//
+// A otro hilo solo cruza lo que no puede dar una carrera de datos: un valor
+// simple (número, texto, booleano, nulo), un dato congelado (en profundidad:
+// nada de lo que alcanza se puede modificar), un objeto que se sincroniza
+// solo (canal, mutex, tarea, protegido) o una copia. La marca vive en la
+// cabecera del bloque (docs/CABECERA.md, mem_marca): 1 = compartido, 2 o
+// más = congelado en el sitio marca - 2.
+
+// La página de las fronteras (ver mem_fronteras), creada la primera vez.
+funcion dyn_fronteras() {
+    sea gc = mem_global(18)
+    si (gc == 0) { dyn_error("congelar y los hilos necesitan el recolector de memoria") }
+    sea f = __cargar64(gc + 64456)
+    si (f != 0) { retornar f }
+    sea cerrojo = __globales() + 280
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()
+        sys_ceder()
+    }
+    f = __cargar64(gc + 64456)
+    si (f == 0) {
+        f = sys_mapear(4096)
+        __guardar64(f, __dir("dyn_error_marca"))
+        __barrera()
+        __guardar64(gc + 64456, f)
+    }
+    __intercambiar(cerrojo, 0)
+    retornar f
+}
+
+// Línea (global) del programa desde donde se llamó a la función del runtime
+// en curso: el primer marco hacia arriba que es código del programa. 0 si el
+// programa no lleva la tabla de líneas.
+funcion dyn_linea_llamada() {
+    sea t = mem_global(59)
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 3549217217945290307) { retornar 0 }
+    sea m = __marco()
+    sea tope = traza_tope(m)
+    sea vueltas = 0
+    mientras (m != 0 y vueltas < 64) {
+        sea linea = traza_linea(t, __cargar64(m + 8))
+        si (linea != 0) { retornar linea }
+        sea sig = __cargar64(m)
+        si (sig <= m o sig >= tope) { m = 0 } sino { m = sig }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+// "archivo.cfv:12" para una línea global ("" si no se sabe).
+funcion dyn_texto_linea(linea) {
+    sea m = str_nuevo(32)
+    sea t = mem_global(59)
+    si (t == 0 o linea == 0) { retornar m }
+    si (__cargar64(t) != 3549217217945290307) { retornar m }
+    sea nl = __cargar64(t + 32)
+    sea nf = __cargar64(t + 40)
+    sea na = __cargar64(t + 48)
+    sea archs = t + 64 + nl * 8 + nf * 8
+    sea nombres = archs + na * 16
+    sea k = na - 1
+    mientras (k >= 0) {
+        si (__cargar64(archs + k * 16) <= linea) {
+            str_agregar(m, str_desde_c(nombres + __cargar64(archs + k * 16 + 8)))
+            str_agregar_byte(m, 58)
+            str_agregar_entero(m, linea - __cargar64(archs + k * 16) + 1)
+            retornar m
+        }
+        k = k - 1
+    }
+    retornar m
+}
+
+// Marca de "congelado" para un sitio (una línea global del programa): 2 + su
+// número en la tabla de sitios. Con la tabla llena (253 sitios), la marca
+// 255: congelado, sitio desconocido.
+funcion dyn_sitio_congelar(linea) {
+    sea f = dyn_fronteras()
+    sea n = __cargar64(f + 24)
+    sea i = 0
+    mientras (i < n) {
+        si (__cargar64(f + 32 + i * 8) == linea) { retornar i + 2 }
+        i = i + 1
+    }
+    mientras (__intercambiar(f + 16, 1) != 0) { sys_ceder() }
+    n = __cargar64(f + 24)
+    sea marca = 255
+    i = 0
+    mientras (i < n y marca == 255) {
+        si (__cargar64(f + 32 + i * 8) == linea) { marca = i + 2 }
+        i = i + 1
+    }
+    si (marca == 255 y n < 253) {
+        __guardar64(f + 32 + n * 8, linea)
+        __barrera()
+        __guardar64(f + 24, n + 1)
+        marca = n + 2
+    }
+    __intercambiar(f + 16, 0)
+    retornar marca
+}
+
+// " (congelado en archivo.cfv:12)" para una marca de congelado.
+funcion dyn_texto_sitio(marca) {
+    sea f = mem_fronteras()
+    sea m = str_nuevo(32)
+    si (f == 0 o marca < 2 o marca == 255) { retornar m }
+    si (marca - 2 >= __cargar64(f + 24)) { retornar m }
+    retornar dyn_texto_linea(__cargar64(f + 32 + (marca - 2) * 8))
+}
+
+// ¿Una caja de lista, mapa, función o simd (lo que se puede modificar)?
+funcion dyn_es_contenedor(v) {
+    si (__y_bits(v, 1) != 0 o v < 8) { retornar 0 }
+    sea t = __cargar64(v)
+    retornar t == 2 o t == 3 o t == 7 o t == 13
+}
+
+// Marca de un valor (0 si no es un contenedor o no tiene).
+funcion dyn_marca(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 0 }
+    retornar mem_marca(v)
+}
+
+// Pone la marca en un contenedor: en el bloque de su caja y, si su vec, su
+// mapa o su cierre viven en otro bloque, también ahí (es lo que ven
+// vec_fijar, map_fijar…).
+funcion dyn_marcar(v, marca) {
+    mem_poner_marca(v, marca)
+    sea d = dyn_dato(v)
+    si (__cargar64(v) == 3) { d = map_real(d) }
+    si (d != v + 16) { mem_poner_marca(d, marca) }
+    retornar 0
+}
+
+// Congela v y todo lo que alcanza (listas, mapas, objetos, funciones con sus
+// variables capturadas). Lo ya congelado o compartido no se recorre: así
+// termina con ciclos y no repite trabajo.
+funcion dyn_congelar_profundo(v, marca) {
+    si (dyn_es_contenedor(v) == 0) { retornar 0 }
+    si (mem_marca(v) != 0) { retornar 0 }
+    sea pila = vec_nuevo()
+    vec_agregar(pila, v)
+    mientras (vec_largo(pila) > 0) {
+        sea x = vec_quitar_ultimo(pila)
+        si (dyn_es_contenedor(x)) {
+            si (mem_marca(x) == 0) {
+                sea t = __cargar64(x)
+                si (t == 2) {
+                    sea l = dyn_dato(x)
+                    sea n = vec_largo(l)
+                    sea datos = __cargar64(l + 16)
+                    sea i = 0
+                    mientras (i < n) {
+                        sea e = __cargar64(datos + i * 8)
+                        si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        i = i + 1
+                    }
+                }
+                si (t == 3) {
+                    sea m = dyn_dato(x)
+                    sea n = map_entradas(m)
+                    sea i = 0
+                    mientras (i < n) {
+                        si (map_clave_en(m, i) != 0) {
+                            sea e = map_valor_en(m, i)
+                            si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        }
+                        i = i + 1
+                    }
+                }
+                si (t == 7) {
+                    sea r = dyn_dato(x)
+                    sea n = __y_bits(__cargar64(r + 16), 65535)
+                    sea i = 0
+                    mientras (i < n) {
+                        sea celda = __cargar64(r + 24 + i * 8)
+                        si (mem_marca(celda) == 0) {
+                            mem_poner_marca(celda, marca)
+                            sea e = __cargar64(celda)
+                            si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        }
+                        i = i + 1
+                    }
+                }
+                dyn_marcar(x, marca)
+            }
+        }
+    }
+    vec_liberar(pila)
+    retornar 0
+}
+
+// congelar(v): v queda de solo lectura para siempre, con todo lo que
+// alcanza, y así se puede compartir entre hilos. Devuelve v.
+funcion congelar(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    si (mem_marca(v) != 0) { retornar v }
+    dyn_congelar_profundo(v, dyn_sitio_congelar(dyn_linea_llamada()))
+    retornar v
+}
+
+// congelado(v): ¿v se puede compartir tal cual? (un valor simple o algo congelado)
+funcion congelado(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 4 }
+    retornar dyn_bool(mem_marca(v) >= 2)
+}
+
+// Se quiso modificar algo con marca (lo llaman vec_fijar, map_fijar… por
+// mem_error_marca). p: el vec o el mapa.
+funcion dyn_error_marca(p) {
+    sea marca = mem_marca(p)
+    sea m = str_nuevo(96)
+    si (marca == 1) {
+        str_agregar(m, "este valor es de una tarea o de protegido(…) y no se modifica directamente: usa esperar(…) o con_bloqueo(…)")
+        dyn_error(m)
+    }
+    str_agregar(m, "no se puede modificar un dato congelado")
+    sea donde = dyn_texto_linea(dyn_linea_llamada())
+    sea sitio = dyn_texto_sitio(marca)
+    si (str_largo(donde) > 0 o str_largo(sitio) > 0) {
+        str_agregar(m, " (")
+        si (str_largo(donde) > 0) {
+            str_agregar(m, "escritura en ")
+            str_agregar(m, donde)
+        }
+        si (str_largo(sitio) > 0) {
+            si (str_largo(donde) > 0) { str_agregar(m, "; ") }
+            str_agregar(m, "congelado en ")
+            str_agregar(m, sitio)
+        }
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ". Para cambiarlo, trabaja sobre una copia: copiar(…)")
+    dyn_error(m)
+    retornar 0
+}
+
+// ¿v puede cruzar a otro hilo tal cual? Valores simples, textos, punteros,
+// canales, mutex, y los contenedores con marca (congelados o compartidos).
+// Una función sin variables capturadas también.
+funcion dyn_cruzable(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 1 }
+    si (mem_marca(v) != 0) { retornar 1 }
+    si (__cargar64(v) == 7) {
+        si (__y_bits(__cargar64(dyn_dato(v) + 16), 65535) == 0) { retornar 1 }
+    }
+    retornar 0
+}
+
+// Tabla de punteros vistos → copia (direccionamiento abierto): [cap][n][claves][valores].
+funcion dyn_vistos_nuevo() {
+    sea t = mem_reservar(32)
+    __guardar64(t, 64)
+    __guardar64(t + 8, 0)
+    sea c = mem_reservar_datos(64 * 8)
+    mem_llenar(c, 0, 64 * 8)
+    __guardar64(t + 16, c)
+    sea v = mem_reservar(64 * 8)
+    mem_llenar(v, 0, 64 * 8)
+    __guardar64(t + 24, v)
+    retornar t
+}
+
+funcion dyn_vistos_buscar(t, clave) {
+    sea cap = __cargar64(t)
+    sea claves = __cargar64(t + 16)
+    sea i = __y_bits(__desplazar_der(clave, 4) * 2654435761, cap - 1)
+    mientras (__cargar64(claves + i * 8) != 0) {
+        si (__cargar64(claves + i * 8) == clave) { retornar __cargar64(__cargar64(t + 24) + i * 8) }
+        i = __y_bits(i + 1, cap - 1)
+    }
+    retornar 0
+}
+
+funcion dyn_vistos_poner(t, clave, valor) {
+    sea cap = __cargar64(t)
+    si (__cargar64(t + 8) * 2 >= cap) {
+        sea viejas = __cargar64(t + 16)
+        sea viejos = __cargar64(t + 24)
+        sea nueva = cap * 2
+        sea c = mem_reservar_datos(nueva * 8)
+        mem_llenar(c, 0, nueva * 8)
+        sea v = mem_reservar(nueva * 8)
+        mem_llenar(v, 0, nueva * 8)
+        __guardar64(t, nueva)
+        __guardar64(t + 8, 0)
+        __guardar64(t + 16, c)
+        gc_anotar(t + 16, c)
+        __guardar64(t + 24, v)
+        gc_anotar(t + 24, v)
+        sea j = 0
+        mientras (j < cap) {
+            si (__cargar64(viejas + j * 8) != 0) { dyn_vistos_poner(t, __cargar64(viejas + j * 8), __cargar64(viejos + j * 8)) }
+            j = j + 1
+        }
+        cap = nueva
+    }
+    sea claves = __cargar64(t + 16)
+    sea i = __y_bits(__desplazar_der(clave, 4) * 2654435761, cap - 1)
+    mientras (__cargar64(claves + i * 8) != 0) { i = __y_bits(i + 1, cap - 1) }
+    __guardar64(claves + i * 8, clave)
+    __guardar64(__cargar64(t + 24) + i * 8, valor)
+    gc_anotar(__cargar64(t + 24) + i * 8, valor)
+    __guardar64(t + 8, __cargar64(t + 8) + 1)
+    retornar 0
+}
+
+// Copia en profundidad: listas, mapas y objetos nuevos; lo congelado, lo
+// compartido y los valores simples no se copian (se pueden compartir). Las
+// referencias repetidas y los ciclos se conservan. Una función con variables
+// capturadas se copia con sus propias variables.
+// todo = 1 (copiar(v)): también copia lo congelado, para poder modificarlo.
+funcion dyn_copiar_profundo(v, todo) {
+    si (dyn_copia_igual(v, todo)) { retornar v }
+    sea vistos = dyn_vistos_nuevo()
+    sea pendientes = vec_nuevo()
+    vec_agregar(pendientes, todo)
+    sea raiz = dyn_copia_vacia(v, vistos, pendientes)
+    mientras (vec_largo(pendientes) > 1) {
+        sea copia = vec_quitar_ultimo(pendientes)
+        sea x = vec_quitar_ultimo(pendientes)
+        sea t = __cargar64(x)
+        si (t == 2) {
+            sea l = dyn_dato(x)
+            sea n = vec_largo(l)
+            sea i = 0
+            mientras (i < n) {
+                vec_agregar(dyn_dato(copia), dyn_copia_vacia(vec_obtener(l, i), vistos, pendientes))
+                i = i + 1
+            }
+        }
+        si (t == 3) {
+            sea m = dyn_dato(x)
+            sea n = map_entradas(m)
+            sea i = 0
+            mientras (i < n) {
+                sea k = map_clave_en(m, i)
+                si (k != 0) { map_fijar(dyn_dato(copia), k, dyn_copia_vacia(map_valor_en(m, i), vistos, pendientes)) }
+                i = i + 1
+            }
+        }
+        si (t == 7) {
+            sea r = dyn_dato(x)
+            sea n = __y_bits(__cargar64(r + 16), 65535)
+            sea i = 0
+            mientras (i < n) {
+                sea celda = dyn_celda_nueva(dyn_copia_vacia(__cargar64(__cargar64(r + 24 + i * 8)), vistos, pendientes))
+                dyn_cierre_fijar(copia, i, celda)
+                i = i + 1
+            }
+        }
+    }
+    vec_liberar(pendientes)
+    retornar raiz
+}
+
+// ¿x se entrega tal cual, sin copiarlo? (pendientes[0] lleva "todo")
+funcion dyn_copia_igual(x, todo) {
+    si (dyn_es_contenedor(x) == 0) { retornar 1 }
+    si (todo == 0) { retornar dyn_cruzable(x) }
+    si (mem_marca(x) == 1) { retornar 1 }
+    si (__cargar64(x) == 7) {
+        si (__y_bits(__cargar64(dyn_dato(x) + 16), 65535) == 0) { retornar 1 }
+    }
+    retornar 0
+}
+
+// La copia (todavía vacía) de un valor: la crea la primera vez y la deja
+// pendiente de llenar; después devuelve la misma.
+funcion dyn_copia_vacia(x, vistos, pendientes) {
+    si (dyn_copia_igual(x, vec_obtener(pendientes, 0))) { retornar x }
+    sea copia = dyn_vistos_buscar(vistos, x)
+    si (copia != 0) { retornar copia }
+    sea t = __cargar64(x)
+    si (t == 2) { copia = dyn_caja(2, dyn_lista_cap(0, vec_largo(dyn_dato(x)) + 1)) }
+    si (t == 3) { copia = dyn_mapa_nuevo() }
+    si (t == 7) {
+        sea r = dyn_dato(x)
+        copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
+    }
+    si (t == 13) {
+        copia = simd_reservar(simd_largo(x))
+        mem_copiar(simd_datos(copia), simd_datos(x), simd_largo(x) * 8)
+        dyn_vistos_poner(vistos, x, copia)
+        retornar copia
+    }
+    dyn_vistos_poner(vistos, x, copia)
+    vec_agregar(pendientes, x)
+    vec_agregar(pendientes, copia)
+    retornar copia
+}
+
+// copiar(v): copia en profundidad, modificable, de un dato (también de uno congelado).
+funcion copiar(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    retornar dyn_copiar_profundo(v, 1)
+}

@@ -22,6 +22,7 @@ vec_agregar(campos, cab_bit_sin_punteros())
 vec_agregar(campos, cab_bit_libre())
 vec_agregar(campos, cab_bits_dueno())
 vec_agregar(campos, cab_bits_reservados())
+vec_agregar(campos, cab_bits_marca())
 vec_agregar(campos, con_dueno)
 vec_agregar(campos, grande)
 sea todo = 0
@@ -51,16 +52,33 @@ sea b = mem_hilo_nuevo()
 fallas = fallas + revisar(a == con_dueno + __desplazar_izq(1, cab_dueno_desde()), "primer hilo: no es bit 62 + 1 en el bit 8")
 fallas = fallas + revisar(b == con_dueno + __desplazar_izq(2, cab_dueno_desde()), "segundo hilo: el contador no avanza de a uno")
 fallas = fallas + revisar(__y_bits(b, 0 - 1 - cab_bits_dueno() - con_dueno) == 0, "el identificador toca bits de otro campo")
+
+// 3b. La marca: se pone y se lee sin tocar la clase ni el dueño, también en
+//     un vec que vive en el bloque de su caja (lista junta).
+sea bloque = mem_reservar(40)
+fallas = fallas + revisar(mem_marca(bloque) == 0, "un bloque nuevo ya tiene marca")
+mem_poner_marca(bloque, 7)
+fallas = fallas + revisar(mem_marca(bloque) == 7, "la marca no se lee como se puso")
+fallas = fallas + revisar(__cargar64(bloque - 8) == con_dueno + __desplazar_izq(7, 48) + 2, "la marca tocó la clase o el dueño")
+mem_poner_dueno(bloque, 5)
+fallas = fallas + revisar(mem_dueno(bloque) == 5 y mem_marca(bloque) == 7, "dueño y marca se pisan")
+sea junta = mem_reservar(56)
+__guardar64(junta, 2)
+__guardar64(junta + 8, junta + 16)
+fallas = fallas + revisar(mem_cab_de(junta + 16) == junta - 8, "lista junta: la cabecera no es la de su caja")
+mem_poner_marca(junta + 16, 3)
+fallas = fallas + revisar(mem_marca(junta) == 3 y mem_marca(junta + 16) == 3, "lista junta: la marca no se ve desde la caja y desde el vec")
+fallas = fallas + revisar(__cargar8(junta - 2) == 3 y __cargar8(bloque - 2) == 7, "la marca no es el byte de dirección caja - 2")
 fallas = fallas + revisar(b > 0, "el identificador no puede ser negativo (sería un bloque grande)")
 
 // 4. El mapa, en una línea: tiene que estar igual en docs/CABECERA.md.
 sea linea = "mapa: clase="
 linea = str_concatenar(linea, "0-4 sin_punteros=5 reservado=6 libre=7 dueno=")
 linea = str_concatenar(linea, texto_rango(cab_dueno_desde(), cab_dueno_bits()))
-linea = str_concatenar(linea, " reservados=48-61 con_dueno=")
+linea = str_concatenar(linea, " marca=48-55 reservados=56-61 extendida=")
 linea = str_concatenar(linea, str_desde_entero(cab_bit_con_dueno()))
 linea = str_concatenar(linea, " grande=63")
 rt_mostrar(linea)
 fallas = fallas + revisar(cab_bits_clase() == 31 y cab_bit_sin_punteros() == 32 y cab_bit_libre() == 128, "clase, sin punteros o libre cambiaron de bit")
-fallas = fallas + revisar(cab_bits_reservados() == 64 + __desplazar_izq(16383, 48), "bits reservados")
+fallas = fallas + revisar(cab_bits_reservados() == 64 + __desplazar_izq(63, 56) y cab_bits_marca() == __desplazar_izq(255, 48), "bit reservado o marca")
 si (fallas == 0) { rt_mostrar("[OK] cabecera") }

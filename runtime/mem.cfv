@@ -429,11 +429,87 @@ funcion cab_bit_sin_punteros() { retornar 32 }                 // bit 5: el reco
 funcion cab_bit_libre() { retornar 128 }                       // bit 7: bloque libre
 funcion cab_dueno_desde() { retornar 8 }                       // bits 8-47: hilo dueño
 funcion cab_dueno_bits() { retornar 40 }
-funcion cab_bit_con_dueno() { retornar 62 }                    // bit 62: la cabecera lleva dueño
+funcion cab_bit_con_dueno() { retornar 62 }                    // bit 62: cabecera extendida (lleva dueño o marca)
+funcion cab_bits_marca() { retornar __desplazar_izq(255, 48) }  // bits 48-55: marca (0 normal, 1 compartido, 2+ congelado)
 funcion cab_dueno_maximo() { retornar __desplazar_izq(1, 40) - 1 }
 funcion cab_bits_dueno() { retornar __desplazar_izq(cab_dueno_maximo(), 8) }
-// Bits sin uso, que deben quedar en cero: 6 y 48-61.
-funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(16383, 48) }
+// Bits sin uso, que deben quedar en cero: 6 y 56-61.
+funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(63, 56) }
+
+// ── Marca de un bloque (bits 48-55 de su cabecera: un byte) ───────────
+// 0: normal. 1: compartido (un objeto que se sincroniza solo: tarea,
+// protegido). 2 o más: congelado; marca - 2 es el sitio del programa donde
+// se congeló (dyn_sitio_congelar; 255: sitio desconocido). Un bloque con
+// marca no se modifica: lo revisan las funciones que escriben (vec_agregar,
+// vec_fijar, map_fijar…) y el código en línea del compilador, que mira ese
+// byte (el de dirección caja - 2).
+//
+// p puede ser una caja, un vec o un mapa. Una lista junta y un objeto chico
+// viven en el bloque de su caja: la palabra anterior al vec o al mapa es un
+// puntero a sí mismo y la cabecera está 24 bytes antes.
+funcion mem_cab_de(p) {
+    si (__cargar64(p - 8) == p) { retornar p - 24 }
+    retornar p - 8
+}
+
+funcion mem_marca(p) {
+    sea cab = __cargar64(mem_cab_de(p))
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 48), 255)
+}
+
+funcion mem_poner_marca(p, marca) {
+    sea dir = mem_cab_de(p)
+    sea cab = __cargar64(dir)
+    si (cab < 0) { retornar 0 }                                // bloque grande: no lleva marca
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }                         // no es una cabecera viva
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    cab = __y_bits(cab, 0 - 1 - cab_bits_marca()) + __desplazar_izq(marca, 48)
+    __guardar64(dir, cab)
+    retornar 1
+}
+
+// Dueño de un bloque (bits 8-47): 0 = el hilo principal.
+funcion mem_dueno(p) {
+    sea cab = __cargar64(mem_cab_de(p))
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 8), cab_dueno_maximo())
+}
+
+funcion mem_poner_dueno(p, dueno) {
+    sea dir = mem_cab_de(p)
+    sea cab = __cargar64(dir)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    cab = __y_bits(cab, 0 - 1 - cab_bits_dueno()) + __desplazar_izq(dueno, 8)
+    __guardar64(dir, cab)
+    retornar 1
+}
+
+// Página de las fronteras entre hilos (la reserva dyn_fronteras la primera
+// vez; 0 si el programa nunca congeló ni lanzó un hilo):
+//   [0] quién informa "dato congelado"   [8] barrera de protegido
+//   [16] cerrojo de los sitios   [24] cuántos sitios   [32…] sitios
+funcion mem_fronteras() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    retornar __cargar64(gc + 64456)
+}
+
+// Se quiso escribir en un bloque con marca (p: el vec o el mapa).
+funcion mem_error_marca(p) {
+    sea f = mem_fronteras()
+    si (f != 0) {
+        si (__cargar64(f) != 0) { retornar __llamar_dir(__cargar64(f), p) }
+    }
+    rt_panico("no se puede modificar un dato congelado")
+    retornar 0
+}
 
 // Identificador de un hilo nuevo, ya en su lugar de la cabecera (bit 62 y
 // bits 8-47). Es un contador que no se repite en la vida del proceso (el
