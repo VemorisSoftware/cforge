@@ -680,48 +680,108 @@ crearse (sin hilos todavía), con el mismo resultado.
 
 ---
 
-### 9.3 Hilos seguros ✅ (6.0)
+### 9.3 Hilos sin carreras de datos ✅ (6.25)
+
+Las tareas corren en paralelo, cada una en su hilo. Para que dos hilos nunca
+lean y modifiquen lo mismo a la vez, **a otro hilo solo cruza**:
+
+- un valor simple (número, texto, booleano, nulo), un canal o un protegido;
+- un dato **congelado**: `congelar(x)`;
+- una **copia**: lo que se envía por un canal;
+- lo que va dentro de **`protegido(x)`**.
+
+Cualquier otra cosa (una lista, un mapa, un objeto, un búfer de bytes o una
+función que los captura) es un error: al compilar cuando se ve en el código,
+y siempre al ejecutar.
 
 ```cfv
-sea contador = protegido(0)
+sea precios = congelar({"pan": 900, "leche": 1200})      // de solo lectura, para todos
+sea total = protegido(0)                                    // se modifica con el candado
 sea tareas = []
-para k en [1, 2, 3, 4] {
+para producto en ["pan", "leche"] {
     tareas.agregar(tarea(funcion() {
-        con_bloqueo(contador, funcion(v) { retornar v + 1 })
+        con_bloqueo(total, funcion(v) { retornar v + precios[producto] })
     }))
 }
 para t en tareas { esperar(t) }
-mostrar(valor_protegido(contador))   // 4
+mostrar(valor_protegido(total))                             // 2100
 ```
 
-**Un turno de ejecución (6.24.2).** Con hilos, uno solo ejecuta código
-C-Forge a la vez: el que tiene el turno. Lo suelta mientras espera al
-sistema (red, `dormir`, `esperar`, canales, `con_bloqueo`, entrada) y lo
-cede cada pocos milisegundos en los bucles. Así una lista, un mapa o un
-objeto nunca se modifican desde dos hilos al mismo tiempo, aunque el
-programa los comparta sin protección: puede perderse una suma (usa
-`protegido`), pero la estructura no se rompe. Costo: el cálculo puro
-repartido en hilos no se acelera con más núcleos (límite `hilos-un-turno`);
-la entrada/salida sí. Una función de C que tarda y una función turbo no
-ceden el turno hasta terminar. Es provisional: la 6.25 lo reemplaza por un
-hilo dueño para cada dato.
+**`congelar(x)`** deja `x` de solo lectura para siempre, en profundidad:
+todo lo que alcanza (listas dentro de mapas, objetos, las variables que
+captura una función) queda congelado. Devuelve `x`. Modificarlo es un error
+que dice dónde fue la escritura y dónde se congeló:
 
-Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
-y las funciones `async`:
+```
+no se puede modificar un dato congelado (escritura en app.cfv:14; congelado en app.cfv:3)
+```
 
-- una tarea puede modificar algo de fuera solo si es suyo hasta `esperar`:
-  no se lanza en un ciclo y quien la lanza no lo usa mientras tanto;
-- quien lanza la tarea no puede modificar lo que la tarea usa hasta
-  `esperar`/`await`;
-- `paralelo` no puede modificar nada de fuera, y una función con nombre que
-  corre en otro hilo no puede modificar globales.
+`congelado(x)` dice si un valor se puede compartir tal cual; `copiar(x)`
+entrega una copia en profundidad que sí se puede modificar.
 
-Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
-el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
-canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión sigue las funciones del programa que llama la tarea (y las que
-esas llaman): si modifican una global o un argumento que les pasa la tarea,
-cuenta como modificado por la tarea. Las funciones que se pasan como valor
-(cierres guardados en variables) no se siguen.
+**Una tarea trabaja con lo suyo.** La función de una tarea lleva su propia
+copia de las variables que captura (cada una tiene que poder cruzar) y no
+puede asignarlas: el resultado se devuelve con `retornar` y se recibe con
+`esperar`. Lo que la tarea crea es suyo; cuando termina, su resultado pasa a
+quien la espera.
+
+```
+la tarea de app.cfv:9 usa «datos» (creada en app.cfv:4), que es una lista sin congelar:
+dos hilos no pueden compartirla así. Usa congelar(datos) para leerla desde varios hilos,
+protegido(datos) para modificarla, o pásala por un canal
+```
+
+**Canales.** `canal_enviar(c, v)` envía lo congelado y lo simple tal cual, y
+todo lo demás como copia en profundidad: quien envía sigue con el suyo.
+
+**`protegido(x)`** guarda un valor con su candado. El valor vive aparte:
+
+- `con_bloqueo(p, f)` llama `f(valor)` con el candado tomado y devuelve lo
+  que devuelve `f`;
+- lo que entra (el valor inicial, lo que se guarda dentro) y lo que sale (lo
+  que devuelve `f`, lo que `f` guarda en una variable o en una lista de
+  fuera) es una copia, salvo lo simple y lo congelado: ninguna referencia a
+  lo de adentro queda fuera del candado;
+- si el valor es simple o está congelado y `f` devuelve algo distinto de
+  `nulo`, ese es el nuevo valor (`funcion(v) { retornar v + 1 }`); una
+  lista, un mapa o un objeto se modifican dentro de `f`;
+- `valor_protegido(p)` entrega una copia del valor y `fijar_protegido(p, v)`
+  lo reemplaza.
+
+**Variables globales.** El código de nivel superior corre en el hilo
+principal. Una tarea solo puede leer una global que el programa no reasigna
+y que guarda un valor simple, congelado o un protegido; nunca puede
+asignarla. Una global que cambia y que usan las tareas va en `protegido`.
+
+**Búferes de bytes.** Un texto no se modifica; un búfer (`bytes_ceros(n)`,
+`bytes_bufer(n)`, `bytes_copia(t)`) sí, y por eso cruza como una lista:
+congelado, copiado o en protegido. Con hilos en marcha, `bytes_fijar` y
+compañía solo aceptan búferes.
+
+**`paralelo(f, lista)`** reparte la lista entre 8 hilos: cada elemento tiene
+que poder cruzar y cada hilo devuelve su parte.
+
+**Al compilar** se rechaza lo que se ve en el código de `tarea`, `hilo`,
+`paralelo` y las funciones `async`:
+
+- una tarea que modifica algo de fuera (una variable, una lista, un alias);
+- una función guardada en una variable que hace lo mismo y se lanza después;
+- una tarea que llama a un método que modifica su objeto (`esto.campo = …`)
+  sobre un objeto de fuera;
+- quien lanza la tarea y modifica lo que ella usa antes de `esperar`;
+- una función con nombre que corre en otro hilo y modifica una global,
+  directamente o a través de las funciones que llama.
+
+Lo que el compilador no ve (una función que llega por una lista, un
+parámetro, un resultado) lo frena la ejecución con los mismos mensajes. El
+mapa de bits que lo sostiene está en `docs/CABECERA.md`.
+
+**Bibliotecas (`--lib`).** Un solo hilo del sistema a la vez dentro de la
+biblioteca, como en la 6.24.2.
+
+**Límites.** `borrar_texto(t)` borra un secreto en su lugar aunque otro hilo
+lo tenga: es su trabajo. Un `puntero` cruza como número: lo que hay detrás
+es de C y lo cuida quien lo usa.
 
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 

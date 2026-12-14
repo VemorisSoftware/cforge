@@ -1475,6 +1475,13 @@ funcion dyn_empieza(s, prefijo) {
 }
 
 funcion dyn_abrir_biblioteca(nombre) {
+    rt_tablas_tomar()
+    sea h = dyn_abrir_biblioteca_una(nombre)
+    rt_tablas_soltar()
+    retornar h
+}
+
+funcion dyn_abrir_biblioteca_una(nombre) {
     si (sys_dl_disponible() == 0) { retornar 0 }
     sea cache = mem_global(31)
     si (cache == 0) {
@@ -2990,6 +2997,33 @@ funcion mutex_liberar(m) { retornar mutex_desbloquear(m) }
 // ── Servidor HTTP (socket, bind, listen, accept) ──────────────────────────
 // Servidores en la global 32: [descriptor del socket][cliente activo].
 
+// Candado de las tablas internas del runtime que varios hilos pueden tocar
+// a la vez (servidores HTTP, bibliotecas abiertas): gc + 64480.
+// Tramos cortos y sin reservar esperas: gira con sys_ceder.
+funcion rt_tablas_tomar() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
+    mientras (__intercambiar(gc + 64480, 1) != 0) { sys_ceder() }
+    retornar 0
+}
+
+funcion rt_tablas_soltar() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
+    __intercambiar(gc + 64480, 0)
+    retornar 0
+}
+
+// Agrega un servidor a la tabla y devuelve su número.
+funcion http_servidor_anotar(r) {
+    rt_tablas_tomar()
+    sea v = http_servidores()
+    vec_agregar(v, r)
+    sea n = vec_largo(v) - 1
+    rt_tablas_soltar()
+    retornar n
+}
+
 funcion http_servidores() {
     sea v = mem_global(32)
     si (v == 0) {
@@ -3003,7 +3037,10 @@ funcion http_servidor(id) {
     sea v = http_servidores()
     sea i = dyn_entero_arg(id)
     si (__y_bits(id, 1) != 1 o i < 0 o i >= vec_largo(v)) { dyn_error("servidor http: id inválido") }
-    retornar vec_obtener(v, i)
+    rt_tablas_tomar()
+    sea servidor = vec_obtener(v, i)
+    rt_tablas_soltar()
+    retornar servidor
 }
 
 // IPv4 "a.b.c.d" (o "localhost") como entero; -1 si no es válida.
@@ -3061,9 +3098,7 @@ funcion servidor_http_escuchar_en(host, puerto) {
     __guardar64(r + 24, 16777216)
     __guardar64(r + 32, 10000)
     __guardar64(r + 40, 5000)
-    sea v = http_servidores()
-    vec_agregar(v, r)
-    retornar dyn_entero(vec_largo(v) - 1)
+    retornar dyn_entero(http_servidor_anotar(r))
 }
 
 // Otro servidor sobre el mismo socket (para atender con varios hilos: cada
@@ -3074,9 +3109,7 @@ funcion servidor_http_compartir(id) {
     sea r = mem_reservar(48)
     mem_copiar(r, srv, 48)
     __guardar64(r + 8, 0 - 1)
-    sea v = http_servidores()
-    vec_agregar(v, r)
-    retornar dyn_entero(vec_largo(v) - 1)
+    retornar dyn_entero(http_servidor_anotar(r))
 }
 
 funcion http_linea_hasta(s, desde, aguja) {
