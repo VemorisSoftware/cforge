@@ -327,8 +327,10 @@ funcion dyn_celda_nueva(v) {
     retornar celda
 }
 
+// capturas: cuántas (16 bits bajos) y, encima, la dirección de la tabla de
+// sus nombres y líneas (0 si no hay: ver tabla_capturas en el compilador).
 funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
-    sea r = mem_reservar(24 + capturas * 8)
+    sea r = mem_reservar(24 + __y_bits(capturas, 65535) * 8)
     __guardar64(r, codigo)
     __guardar64(r + 8, aridad)
     __guardar64(r + 16, capturas)
@@ -337,6 +339,7 @@ funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
 
 // celda = valor (variable capturada), anotado para el recolector.
 funcion dyn_celda_guardar(valor, celda) {
+    si (__cargar8(celda - 2) != 0) { dyn_error_celda(celda) }  // marca: de una tarea, o congelada
     __guardar64(celda, valor)
     gc_anotar(celda, valor)
     retornar valor
@@ -4444,3 +4447,240 @@ funcion copiar(v) {
     si (dyn_es_contenedor(v) == 0) { retornar v }
     retornar dyn_copiar_profundo(v, 1)
 }
+
+// ── Cruzar a otro hilo ───────────────────────────────────────────────────
+
+// "una lista", "un mapa", "un objeto Clase", "una función", "un simd".
+funcion dyn_que_es(v) {
+    sea m = str_nuevo(24)
+    sea t = __cargar64(v)
+    si (t == 2) { str_agregar(m, "una lista") }
+    si (t == 3) {
+        si (dyn_mapa_es_instancia(dyn_dato(v))) {
+            str_agregar(m, "un objeto ")
+            sea clase = dyn_valor_clase(dyn_dato(v))
+            si (dyn_tipo(clase) == 1) { str_agregar(m, dyn_dato(clase)) }
+        } sino { str_agregar(m, "un mapa") }
+    }
+    si (t == 7) { str_agregar(m, "una función") }
+    si (t == 13) { str_agregar(m, "un simd") }
+    retornar m
+}
+
+// Nombre de la captura i en la tabla de un cierre (n capturas).
+funcion dyn_nombre_captura(info, i, n) {
+    sea p = info + n * 8
+    sea k = 0
+    mientras (k < i) {
+        mientras (__cargar8(p) != 0) { p = p + 1 }
+        p = p + 1
+        k = k + 1
+    }
+    retornar str_desde_c(p)
+}
+
+// La variable capturada i de un cierre no puede cruzar a otro hilo.
+funcion dyn_error_cruce(info, i, n, v, linea) {
+    sea m = str_nuevo(160)
+    str_agregar(m, "la tarea")
+    sea donde = dyn_texto_linea(linea)
+    si (str_largo(donde) > 0) {
+        str_agregar(m, " de ")
+        str_agregar(m, donde)
+    }
+    str_agregar(m, " usa ")
+    sea nombre = str_nuevo(0)
+    si (info != 0) {
+        nombre = dyn_nombre_captura(info, i, n)
+        str_agregar(m, "«")
+        str_agregar(m, nombre)
+        str_agregar(m, "»")
+        sea creada = dyn_texto_linea(__cargar64(info + i * 8))
+        si (str_largo(creada) > 0) {
+            str_agregar(m, " (creada en ")
+            str_agregar(m, creada)
+            str_agregar(m, ")")
+        }
+        str_agregar(m, ", que es ")
+    }
+    str_agregar(m, dyn_que_es(v))
+    str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(")
+    si (str_largo(nombre) > 0) { str_agregar(m, nombre) } sino { str_agregar(m, "…") }
+    str_agregar(m, ") para leerla desde varios hilos, protegido(")
+    si (str_largo(nombre) > 0) { str_agregar(m, nombre) } sino { str_agregar(m, "…") }
+    str_agregar(m, ") para modificarla, o pásala por un canal")
+    dyn_error(m)
+    retornar 0
+}
+
+// Se quiso asignar una variable capturada que tiene marca: la copia que
+// lleva una tarea, o la de una función congelada.
+funcion dyn_error_celda(celda) {
+    sea m = str_nuevo(160)
+    str_agregar(m, "una tarea no puede modificar una variable de fuera: trabaja con su propia copia")
+    sea donde = dyn_texto_linea(dyn_linea_llamada())
+    sea sitio = dyn_texto_sitio(mem_marca(celda))
+    si (str_largo(donde) > 0 o str_largo(sitio) > 0) {
+        str_agregar(m, " (")
+        si (str_largo(donde) > 0) {
+            str_agregar(m, "escritura en ")
+            str_agregar(m, donde)
+        }
+        si (str_largo(sitio) > 0) {
+            si (str_largo(donde) > 0) { str_agregar(m, "; ") }
+            str_agregar(m, "tarea lanzada o función congelada en ")
+            str_agregar(m, sitio)
+        }
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ". Devuelve el resultado con retornar y recíbelo con esperar(…), o usa protegido(…) o un canal")
+    dyn_error(m)
+    retornar 0
+}
+
+// La función que va a correr en otro hilo: una copia del cierre con sus
+// propias variables capturadas, cada una comprobada (solo cruza lo
+// congelado, lo compartido y los valores simples) y marcada: la tarea no
+// puede asignarlas. Una función capturada lleva a su vez su copia.
+funcion dyn_cierre_para_hilo(f, marca, linea, vistos) {
+    sea r = dyn_dato(f)
+    sea n = __y_bits(__cargar64(r + 16), 65535)
+    si (n == 0) { retornar f }
+    si (mem_marca(f) != 0) { retornar f }
+    sea ya = dyn_vistos_buscar(vistos, f)
+    si (ya != 0) { retornar ya }
+    sea info = __desplazar_der(__cargar64(r + 16), 16)
+    sea copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
+    dyn_vistos_poner(vistos, f, copia)
+    sea i = 0
+    mientras (i < n) {
+        sea v = __cargar64(__cargar64(r + 24 + i * 8))
+        si (dyn_cruzable(v) == 0) {
+            si (__cargar64(v) == 7) {
+                v = dyn_cierre_para_hilo(v, marca, linea, vistos)
+            } sino {
+                dyn_error_cruce(info, i, n, v, linea)
+            }
+        }
+        sea celda = dyn_celda_nueva(v)
+        mem_poner_marca(celda, marca)
+        dyn_cierre_fijar(copia, i, celda)
+        i = i + 1
+    }
+    dyn_marcar(copia, marca)
+    retornar copia
+}
+
+funcion dyn_funcion_para_hilo(f) {
+    si (dyn_tipo(f) != 7) { dyn_error_tipo("tarea: se esperaba una función", f) }
+    sea linea = dyn_linea_llamada()
+    retornar dyn_cierre_para_hilo(f, dyn_sitio_congelar(linea), linea, dyn_vistos_nuevo())
+}
+
+// Marca un mapa del runtime (una tarea) como compartido: el programa no lo
+// modifica; el runtime escribe sus casillas con dyn_compartido_fijar.
+funcion dyn_compartir(v) {
+    dyn_fronteras()
+    dyn_marcar(v, 1)
+    retornar v
+}
+
+// mapa[clave] = valor en un mapa compartido, sin cambiar su estructura (la
+// clave ya existe): una sola palabra, visible entera para los otros hilos.
+funcion dyn_compartido_fijar(mapa, clave, valor) {
+    sea m = map_real(dyn_dato(mapa))
+    sea i = map_buscar(m, dyn_clave(clave))
+    si (i < 0) { dyn_error("dyn_compartido_fijar: la clave no existe") }
+    sea dir = 0
+    si (map_compacto(m)) { dir = m + 16 + i * 8 } sino { dir = __cargar64(__cargar64(m + 32) + 16) + i * 8 }
+    __guardar64(dir, valor)
+    gc_anotar(dir, valor)
+    retornar valor
+}
+
+// ── Variables globales y tareas ──────────────────────────────────────────
+
+// La tarea que corre en este hilo (su mapa), o 0 en el hilo principal y en
+// los contextos de biblioteca.
+funcion dyn_tarea_actual() {
+    sea registro = dyn_registro_hilo()
+    si (registro == 0) { retornar 0 }
+    retornar __cargar64(registro + 72)
+}
+
+// "la tarea de archivo.cfv:12" (o "la tarea") para la tarea de este hilo.
+funcion dyn_texto_tarea(t) {
+    sea m = str_nuevo(48)
+    str_agregar(m, "la tarea")
+    si (dyn_tipo(t) == 3) {
+        sea linea = map_obtener_o(dyn_dato(t), "linea", 1)
+        si (__y_bits(linea, 1) == 1) {
+            sea donde = dyn_texto_linea(dyn_valor_entero(linea))
+            si (str_largo(donde) > 0) {
+                str_agregar(m, " de ")
+                str_agregar(m, donde)
+            }
+        }
+    }
+    retornar m
+}
+
+// Una función leyó una global (info: [línea][¿se reasigna?][nombre]) y el
+// programa tiene hilos. En una tarea solo vale una global que no se
+// reasigna y guarda un valor simple, congelado o compartido.
+funcion dyn_global_en_hilo(valor, info) {
+    si (__cargar64(info + 8) == 0) {
+        si (dyn_cruzable(valor)) { retornar valor }
+    }
+    sea t = dyn_tarea_actual()
+    si (t == 0) { retornar valor }
+    sea m = dyn_texto_tarea(t)
+    str_agregar(m, " usa la variable global «")
+    sea nombre = str_desde_c(info + 16)
+    str_agregar(m, nombre)
+    str_agregar(m, "»")
+    sea creada = dyn_texto_linea(__cargar64(info))
+    si (str_largo(creada) > 0) {
+        str_agregar(m, " (creada en ")
+        str_agregar(m, creada)
+        str_agregar(m, ")")
+    }
+    si (__cargar64(info + 8) != 0) {
+        str_agregar(m, ", que el programa modifica: desde una tarea solo se usa con protegido(…). Guárdala como sea ")
+        str_agregar(m, nombre)
+        str_agregar(m, " = protegido(…) y úsala con con_bloqueo(")
+        str_agregar(m, nombre)
+        str_agregar(m, ", …)")
+    } sino {
+        str_agregar(m, ", que es ")
+        str_agregar(m, dyn_que_es(valor))
+        str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(…) al crearla para leerla desde varios hilos, o protegido(…) para modificarla")
+    }
+    dyn_error(m)
+    retornar 0
+}
+
+// Una función asigna una global y el programa tiene hilos: solo el hilo principal puede.
+funcion dyn_global_asignada(info) {
+    sea t = dyn_tarea_actual()
+    si (t == 0) { retornar 0 }
+    sea m = dyn_texto_tarea(t)
+    str_agregar(m, " asigna la variable global «")
+    sea nombre = str_desde_c(info + 16)
+    str_agregar(m, nombre)
+    str_agregar(m, "»")
+    sea creada = dyn_texto_linea(__cargar64(info))
+    si (str_largo(creada) > 0) {
+        str_agregar(m, " (creada en ")
+        str_agregar(m, creada)
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ": una tarea no modifica variables globales. Devuelve el resultado con retornar, o guarda la global como protegido(…) y usa con_bloqueo(")
+    str_agregar(m, nombre)
+    str_agregar(m, ", …)")
+    dyn_error(m)
+    retornar 0
+}
+
+// Línea global de la llamada en curso, como entero del lenguaje (para tarea()).
+funcion dyn_linea_de_llamada() { retornar dyn_entero(dyn_linea_llamada()) }

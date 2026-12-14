@@ -1374,7 +1374,10 @@ funcion registrar_funciones(c) {
         }
         si (profundidad == 0 y modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "sea") y __cargar64(vec_obtener(tokens, i + 1)) == 1) {
             sea global = __cargar64(vec_obtener(tokens, i + 1) + 8)
-            si (indice_global(c, global) < 0) { vec_agregar(__cargar64(c + 224), global) }
+            si (indice_global(c, global) < 0) {
+                vec_agregar(__cargar64(c + 224), global)
+                __guardar64(global_info(c, vec_largo(__cargar64(c + 224)) - 1), __cargar64(vec_obtener(tokens, i + 1) + 16))
+            }
         }
         si (modo >= 2 y __cargar64(t) == 1 y str_igual(lex, "extern") y i + 2 < vec_largo(tokens) y str_igual(lexema_en(tokens, i + 1), "estructura") y __cargar64(vec_obtener(tokens, i + 2)) == 1) {
             i = registrar_estructura_c(c, i)
@@ -2795,14 +2798,16 @@ funcion marco_nuevo(base, celdas, padre, es_cierre) {
     retornar m
 }
 
-// Variable: [nombre][desplazamiento][en celda]
+// Variable: [nombre][desplazamiento][en celda][línea donde se declaró]
 funcion declarar_variable(c, nombre, desplazamiento) {
     anotar_tipo_variable(c, nombre, __cargar64(c + 368))
     __guardar64(c + 368, 0)
-    sea v = mem_reservar(24)
+    sea v = mem_reservar(32)
     __guardar64(v, nombre)
     __guardar64(v + 8, desplazamiento)
     __guardar64(v + 16, 0)
+    __guardar64(v + 24, 0)
+    si (__cargar64(c + 8) < vec_largo(__cargar64(c))) { __guardar64(v + 24, tok_linea(c)) }
     vec_agregar(__cargar64(c + 56), v)
     si (dbg_activo(c)) { dbg_variable(c, v) }
     retornar desplazamiento
@@ -2830,6 +2835,46 @@ funcion declarar_usuario(c, nombre) {
     }
     guardar_local(c, declarar_local(c, nombre))
     retornar 0
+}
+
+// Línea donde se declaró la variable local más cercana con ese nombre (0 si
+// no está entre las locales a la vista).
+funcion linea_de_variable(c, nombre) {
+    sea locales = __cargar64(c + 56)
+    sea i = vec_largo(locales) - 1
+    mientras (i >= 0) {
+        sea v = vec_obtener(locales, i)
+        si (str_igual(__cargar64(v), nombre)) { retornar __cargar64(v + 24) }
+        i = i - 1
+    }
+    retornar 0
+}
+
+// Tabla de las variables capturadas de un cierre, en los datos del
+// programa: [línea de cada una (8 bytes)]… y después sus nombres, cada uno
+// terminado en 0. El runtime la usa para decir qué variable no puede cruzar
+// a otro hilo y dónde se creó (dyn_error_cruce). Devuelve su posición.
+funcion tabla_capturas(c, capturas) {
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea tabla = str_largo(datos)
+    sea i = 0
+    mientras (i < vec_largo(capturas)) {
+        bytes_le(datos, linea_de_variable(c, vec_obtener(capturas, i)), 8)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < vec_largo(capturas)) {
+        sea nombre = vec_obtener(capturas, i)
+        sea j = 0
+        mientras (j < str_largo(nombre)) {
+            str_agregar_byte(datos, str_byte(nombre, j))
+            j = j + 1
+        }
+        str_agregar_byte(datos, 0)
+        i = i + 1
+    }
+    retornar tabla
 }
 
 funcion indice_global(c, nombre) {
@@ -2900,6 +2945,173 @@ funcion cargar_celda_captura(c, i) {
     retornar 0
 }
 
+// ── Variables globales y tareas ───────────────────────────────────────
+// Una tarea (otro hilo) solo puede usar una global que no se reasigna y que
+// guarda un valor simple o congelado; y nunca puede asignar una. Dentro de
+// una función, cada lectura o asignación de una global lo comprueba al
+// ejecutar, pero solo si el programa ya lanzó algún hilo (casilla 34). El
+// código de nivel superior siempre corre en el hilo principal: no comprueba.
+//
+// Información de la global i (c + 792): [línea donde se declaró][¿se
+// reasigna? 0 sin calcular, 1 no, 2 sí][posición + 1 de su tabla en los datos].
+funcion global_info(c, i) {
+    si (__cargar64(c + 792) == 0) { __guardar64(c + 792, vec_nuevo()) }
+    sea infos = __cargar64(c + 792)
+    mientras (vec_largo(infos) <= i) {
+        sea g = mem_reservar(24)
+        __guardar64(g, 0)
+        __guardar64(g + 8, 0)
+        __guardar64(g + 16, 0)
+        vec_agregar(infos, g)
+    }
+    retornar vec_obtener(infos, i)
+}
+
+// ¿El identificador j es una palabra que declara la variable siguiente?
+funcion tok_declara(tokens, j) {
+    si (j < 0) { retornar 0 }
+    sea t = vec_obtener(tokens, j)
+    si (__cargar64(t) != 1) { retornar 0 }
+    sea l = __cargar64(t + 8)
+    retornar str_igual(l, "sea") o str_igual(l, "let") o str_igual(l, "const") o str_igual(l, "constante") o str_igual(l, "para") o str_igual(l, "for")
+}
+
+// La asignación a «nombre» en el token j, ¿es a la variable global? No lo
+// es si una función que la rodea declara ese nombre (parámetro, sea, para,
+// capturar): ahí es una variable local. Recorre hacia atrás los bloques
+// que encierran a j.
+funcion asignacion_a_global(tokens, j, nombre) {
+    sea nivel = 0
+    sea declarada = 0
+    sea k = j - 1
+    mientras (k >= 0) {
+        sea t = vec_obtener(tokens, k)
+        si (es_simbolo(t, "}")) {
+            nivel = nivel + 1
+        } sino si (es_simbolo(t, "{")) {
+            si (nivel > 0) {
+                nivel = nivel - 1
+            } sino {
+                // un bloque que encierra a j: ¿es el cuerpo de una función?
+                sea q = k - 1
+                sea pasos = 0
+                mientras (q >= 0 y pasos < 6 y es_simbolo(vec_obtener(tokens, q), ")") == 0) {
+                    q = q - 1
+                    pasos = pasos + 1
+                }
+                si (q >= 0 y es_simbolo(vec_obtener(tokens, q), ")")) {
+                    sea abre = q - 1
+                    sea par = 1
+                    mientras (abre >= 0 y par > 0) {
+                        si (es_simbolo(vec_obtener(tokens, abre), ")")) { par = par + 1 }
+                        si (es_simbolo(vec_obtener(tokens, abre), "(")) { par = par - 1 }
+                        si (par > 0) { abre = abre - 1 }
+                    }
+                    sea es_funcion = 0
+                    sea es_captura = 0
+                    si (abre >= 1) {
+                        sea a1 = vec_obtener(tokens, abre - 1)
+                        si (__cargar64(a1) == 1) {
+                            sea l1 = __cargar64(a1 + 8)
+                            si (str_igual(l1, "funcion") o str_igual(l1, "function") o str_igual(l1, "fn")) { es_funcion = 1 }
+                            si (str_igual(l1, "capturar") o str_igual(l1, "catch")) { es_captura = 1 }
+                            si (abre >= 2 y es_funcion == 0) {
+                                sea a2 = vec_obtener(tokens, abre - 2)
+                                si (__cargar64(a2) == 1) {
+                                    sea l2 = __cargar64(a2 + 8)
+                                    si (str_igual(l2, "funcion") o str_igual(l2, "function") o str_igual(l2, "fn")) { es_funcion = 1 }
+                                }
+                            }
+                        }
+                    }
+                    si (es_funcion o es_captura) {
+                        sea x = abre + 1
+                        mientras (x < q) {
+                            sea tp = vec_obtener(tokens, x)
+                            si (__cargar64(tp) == 1) { si (str_igual(__cargar64(tp + 8), nombre)) { retornar 0 } }
+                            x = x + 1
+                        }
+                    }
+                    si (es_funcion) {
+                        si (declarada) { retornar 0 }
+                    }
+                }
+            }
+        } sino si (nivel == 0 y __cargar64(t) == 1) {
+            si (str_igual(__cargar64(t + 8), nombre) y tok_declara(tokens, k - 1)) { declarada = 1 }
+        }
+        k = k - 1
+    }
+    retornar 1
+}
+
+// ¿Algún lugar del programa asigna la global después de declararla?
+// (nombre seguido de =, +=, -=…, ++ o --, sin "sea" ni "." antes, y que no
+// sea una variable local con el mismo nombre).
+funcion global_se_reasigna(c, i) {
+    sea g = global_info(c, i)
+    si (__cargar64(g + 8) != 0) { retornar __cargar64(g + 8) == 2 }
+    sea nombre = vec_obtener(__cargar64(c + 224), i)
+    sea tokens = __cargar64(c)
+    sea n = vec_largo(tokens)
+    sea j = 0
+    sea si_ = 1
+    mientras (j + 1 < n y si_ == 1) {
+        sea t = vec_obtener(tokens, j)
+        si (__cargar64(t) == 1) {
+            si (str_igual(__cargar64(t + 8), nombre)) {
+                sea antes = 0
+                si (j > 0) { antes = vec_obtener(tokens, j - 1) }
+                sea declara = 0
+                si (antes != 0) {
+                    si (es_simbolo(antes, ".")) { declara = 1 }
+                    si (__cargar64(antes) == 1) {
+                        si (str_igual(__cargar64(antes + 8), "sea") o str_igual(__cargar64(antes + 8), "let") o str_igual(__cargar64(antes + 8), "const") o str_igual(__cargar64(antes + 8), "constante")) { declara = 1 }
+                    }
+                }
+                si (declara == 0) {
+                    sea sig = vec_obtener(tokens, j + 1)
+                    sea asigna = 0
+                    si (es_simbolo(sig, "=") o es_simbolo(sig, "+=") o es_simbolo(sig, "-=") o es_simbolo(sig, "*=") o es_simbolo(sig, "/=") o es_simbolo(sig, "%=") o es_simbolo(sig, "++") o es_simbolo(sig, "--")) { asigna = 1 }
+                    si (asigna == 0 y es_operador_compuesto(sig) y j + 2 < n) {
+                        si (es_simbolo(vec_obtener(tokens, j + 2), "=")) { asigna = 1 }
+                    }
+                    si (asigna) { si (asignacion_a_global(tokens, j, nombre)) { si_ = 2 } }
+                }
+            }
+        }
+        j = j + 1
+    }
+    __guardar64(g + 8, si_)
+    retornar si_ == 2
+}
+
+// Tabla de la global en los datos: [línea][¿se reasigna?] y su nombre con 0 final.
+funcion global_tabla(c, i) {
+    sea g = global_info(c, i)
+    si (__cargar64(g + 16) != 0) { retornar __cargar64(g + 16) - 1 }
+    sea datos = ctx_datos(c)
+    mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
+    sea tabla = str_largo(datos)
+    bytes_le(datos, __cargar64(g), 8)
+    bytes_le(datos, global_se_reasigna(c, i), 8)
+    sea nombre = vec_obtener(__cargar64(c + 224), i)
+    sea j = 0
+    mientras (j < str_largo(nombre)) {
+        str_agregar_byte(datos, str_byte(nombre, j))
+        j = j + 1
+    }
+    str_agregar_byte(datos, 0)
+    __guardar64(g + 16, tabla + 1)
+    retornar tabla
+}
+
+// ¿Este acceso a una global lleva la comprobación? Solo el código de un
+// programa (no el del runtime), dentro de una función y con hilos posibles.
+funcion global_comprobada(c) {
+    retornar ctx_modo(c) == 2 y __cargar64(c + 456) > 0 y es_wasm(c) == 0
+}
+
 funcion cargar_var(c, a) {
     sea tipo = __cargar64(a)
     sea valor = __cargar64(a + 8)
@@ -2915,6 +3127,20 @@ funcion cargar_var(c, a) {
         retornar 0
     }
     op_cargar_global(c, 512 + valor * 8)
+    si (global_comprobada(c)) {
+        sea sin_hilos = nueva_etiqueta(c)
+        sea listo = nueva_etiqueta(c)
+        empujar(c)                                             // valor
+        op_cargar_global(c, 272)
+        op_saltar_si_cero(c, sin_hilos)                        // el programa no lanzó hilos
+        op_direccion(c, 1, global_tabla(c, valor))
+        empujar(c)
+        llamar_runtime(c, "dyn_global_en_hilo", 2)             // a ← valor (o error)
+        op_saltar(c, listo)
+        definir_etiqueta(c, sin_hilos)
+        op_sacar(c, 0)
+        definir_etiqueta(c, listo)
+    }
     retornar 0
 }
 
@@ -2937,6 +3163,17 @@ funcion guardar_var(c, a) {
         empujar(c)
         llamar_runtime(c, "dyn_celda_guardar", 2)
         retornar 0
+    }
+    si (global_comprobada(c)) {
+        sea sin_hilos = nueva_etiqueta(c)
+        empujar(c)                                             // valor
+        op_cargar_global(c, 272)
+        op_saltar_si_cero(c, sin_hilos)
+        op_direccion(c, 1, global_tabla(c, valor))
+        empujar(c)
+        llamar_runtime(c, "dyn_global_asignada", 1)            // error si no es el hilo principal
+        definir_etiqueta(c, sin_hilos)
+        op_sacar(c, 0)
     }
     op_guardar_global(c, 512 + valor * 8)
     retornar 0
@@ -5505,7 +5742,16 @@ funcion funcion_anonima(c) {
     empujar(c)
     cargar_inmediato(c, n)
     empujar(c)
-    cargar_inmediato(c, vec_largo(capturas))
+    // tercer argumento: cuántas capturas (16 bits bajos) y, encima, la
+    // dirección de su tabla de nombres y líneas (tabla_capturas)
+    si (vec_largo(capturas) > 0 y vec_largo(capturas) < 65536 y dinamico(c) y es_wasm(c) == 0) {
+        op_direccion(c, 1, tabla_capturas(c, capturas))
+        op_constante_rcx(c, 16)
+        op_aritmetica(c, 9)
+        op_sumar_constante(c, vec_largo(capturas))
+    } sino {
+        cargar_inmediato(c, vec_largo(capturas))
+    }
     empujar(c)
     llamar_runtime(c, "dyn_cierre_nuevo", 3)
     sea i = 0
@@ -10444,7 +10690,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " congelar congelado copiar simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " congelar congelado copiar dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?

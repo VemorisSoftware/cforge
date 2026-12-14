@@ -9,17 +9,22 @@
 funcion tarea(f) {
     // Todas las claves existen antes de lanzar el hilo: después solo se
     // reemplazan valores (sin modificar la estructura del mapa en paralelo).
-    sea t = {"__tarea": verdadero, "f": f, "resultado": nulo, "error": nulo, "fallo": falso, "hilo": nulo}
-    t["hilo"] = dyn_hilo_lanzar(t)
+    // La función cruza con su propia copia de las variables que captura
+    // (solo lo congelado, lo compartido y los valores simples); la tarea
+    // queda "compartida": el programa no la modifica.
+    sea g = dyn_funcion_para_hilo(f)
+    sea t = {"__tarea": verdadero, "f": g, "resultado": nulo, "error": nulo, "fallo": falso, "hilo": nulo, "linea": dyn_linea_de_llamada()}
+    dyn_compartir(t)
+    dyn_compartido_fijar(t, "hilo", dyn_hilo_lanzar(t))
     retornar t
 }
 
 funcion tarea_ejecutar(t) {
     intentar {
-        t["resultado"] = t["f"]()
+        dyn_compartido_fijar(t, "resultado", t["f"]())
     } capturar (e) {
-        t["error"] = e
-        t["fallo"] = verdadero
+        dyn_compartido_fijar(t, "error", e)
+        dyn_compartido_fijar(t, "fallo", verdadero)
     }
 }
 
