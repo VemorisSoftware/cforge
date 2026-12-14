@@ -27,7 +27,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 |---|---:|---:|---:|---:|---|
 | 1. Lenguaje | 6 | 5 | 7 | 2 | Textos por caracteres y matemática a ≤ 0,84 ulp (🟰). Faltan sobrecarga de operadores y macros. |
 | 2. Memoria y seguridad | 0 | 3 | 2 | 2 | Sin carreras de datos, 87 % al compilar. Pausas del recolector medidas (hasta 53 ms con 1 M de objetos vivos); sin modo sin GC ni atómicos. |
-| 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× C++ y cierres 1,6× Rust: **no llegan a 1,2×**. Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
+| 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
 | 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
 | 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
@@ -37,19 +37,19 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 10. Seguridad del proyecto | 2 | 0 | 2 | 1 | Atestaciones de Sigstore y SBOM, por estrenar con esta publicación. |
 | **Total** | **17** | **16** | **31** | **11** | |
 
-**Lo que la 6.25 se propuso y no llegó a ✅** (no se anuncia como hecho):
+**Queda para la 6.26.0** (con los números de hoy; nada de esto se anuncia como hecho):
 
-| Meta | Resultado medido | Qué falta |
+| Tema | Hoy (medido en la 6.25.0) | Qué falta |
 |---|---|---|
-| Objetos a 1,2× de C++ | 266 ms contra 97,5 ms: **2,7×** (antes 11,8×) | Que el modo turbo acepte llamadas a métodos |
-| Cierres a 1,2× de Rust | 108 ms contra 68 ms: **1,6×** | Que el modo turbo acepte llamadas a cierres |
-| Matemática a 0,5 ulp (CORE-MATH) | 0,50–0,84 ulp con la adaptación de musl | Adaptar CORE-MATH |
-| Normalización NFC | Disponible como `unicode_nfc`, no automática | Decidir si comparar textos normaliza (cuesta en cada comparación) |
-| Callbacks de C en todas las plataformas | Solo x86-64 | Guardar la pila del lenguaje por hilo en ARM64 y RISC-V |
-| Punteros de C que no crucen entre hilos | Al compilar, cuando el puntero está en una variable | Un tipo puntero propio al ejecutar |
-| WASM: listas y decimales fuera de la máquina emulada; `mayusculas` a 2× JS | Sin cambios; 2,4 ms contra 0,1 ms (ASCII) | Rehacer el backend; y 2× con ASCII no es alcanzable mientras el texto cruce copiado |
+| Objetos y métodos | 266 ms contra 97,5 ms de C++: 2,7× más lento (en la 6.24.2: 11,8×) | Que el modo turbo acepte llamadas a métodos |
+| Cierres | 108 ms contra 68 ms de Rust: 1,6× más lento | Que el modo turbo acepte llamadas a cierres |
+| WebAssembly | Listas y decimales en la máquina emulada; `mayusculas` de 300 KB: 2,4 ms contra 0,1 ms de JavaScript (ASCII), 3,2 contra 0,6 con tildes | Rehacer el backend; el cruce del texto (1,1 ms ida y vuelta) pone un piso |
+| Matemática | 0,50–0,84 ulp con la adaptación de musl | CORE-MATH (0,5 ulp garantizado) |
+| Normalización NFC | `unicode_nfc`, no automática | Decidir si comparar textos normaliza |
+| Callbacks de C | Solo x86-64; en ARM64 (también Apple Silicon) y RISC-V, error claro al compilar | Guardar la pila del lenguaje por hilo en cada llamada a C |
+| Punteros de C entre hilos | Al compilar, cuando el puntero está en una variable | Un tipo puntero propio al ejecutar |
 | Profiler | Solo Linux x86-64 | macOS, Windows y ARM64 |
-| Paquetes de ejemplo en el registro | 2 listos en `registry/ejemplos/`, sin publicar | Firmarlos con una clave de publicador |
+| Paquetes en el registro | 2 de ejemplo listos, sin publicar | Firmarlos con una clave de publicador |
 | Carreras al compilar | 87 % (21 de 24) | Los 3 casos que llegan por parámetros |
 
 ### 1. Lenguaje
@@ -94,7 +94,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Código entero y numérico (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primos 107 (105), adler 52 (64), bucle_suma 329 (392), ordenar 13 (16). `docs/fuzz/6.23.0.md`: ordenar_200k 3 ms (Rust 2). | — | — |
-| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **JSON** 408 ms (Rust con serde 375–451: empate; antes 708). **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). Meta de la 6.25 era 1,2× en los tres: se cumple en JSON y no en objetos ni cierres (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
+| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **JSON** 408 ms (Rust con serde 375–451: empate; antes 708). **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
 | Optimizador general | 🟡 | Registros solo en funciones turbo; inlining solo de funciones de un `retornar` (SPEC §3.2). No hay asignación de registros global, auto-vectorización ni pasadas tipo LLVM. | grande | alto |
 | SIMD | 🟡 | Tipo `simd` explícito, solo de decimales, con SSE2/NEON (SPEC §3.6). No hay SIMD de enteros ni AVX, y en WASM es un bucle. | mediano | medio |
 | LTO | 🟰 | Programa completo por diseño, y `--release` elimina el código que no se usa. | — | — |
@@ -271,7 +271,7 @@ says **not measured**.
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | Integer and numeric code (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primes 107 (105), adler 52 (64), loop_sum 329 (392), sort 13 (16). `docs/fuzz/6.23.0.md`: sort_200k 3 ms (Rust 2). | — | — |
-| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **JSON** 408 ms (Rust with serde 375–451: tie; was 708). **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). The 6.25 goal was 1.2× on all three: met for JSON, not for objects or closures (turbo mode must accept method and closure calls). | medium | high |
+| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **JSON** 408 ms (Rust with serde 375–451: tie; was 708). **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
 | General optimizer | 🟡 | Registers only in turbo functions; inlining only of single-`return` functions. No global register allocation, auto-vectorization or LLVM-style passes. | large | high |
 | SIMD | 🟡 | Explicit `simd` type, floats only, with SSE2/NEON. No integer SIMD or AVX, and in WASM it is a plain loop. | medium | medium |
 | LTO | 🟰 | Whole-program by design, and `--release` removes unused code. | — | — |

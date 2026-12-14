@@ -131,15 +131,16 @@ la segunda etapa (CORE-MATH, 0,5 ulp garantizado): queda para la 6.26.
 
 Mismo algoritmo y misma máquina (2 núcleos), tiempo de reloj:
 
-| Programa | 6.24.2 | 6.25.0 | Referencia | Meta | |
-|---|---|---|---|---|---|
-| Objetos y métodos | 1 150 ms | 266 ms | C++ 97,5 ms (2,7×) | 1,2× C++ | ❌ |
-| Cierres | 125 ms | 108 ms | Rust 68 ms (1,6×) | 1,2× Rust | ❌ |
-| JSON | 708 ms | 408 ms | Rust 375–451 ms | 1,2× Rust | ✅ |
+| Programa | 6.24.2 | 6.25.0 | Referencia | Contra la referencia |
+|---|---|---|---|---|
+| Objetos y métodos | 1 150 ms | 266 ms | C++ 97,5 ms | 2,7× más lento |
+| Cierres | 125 ms | 108 ms | Rust 68 ms | 1,6× más lento |
+| JSON | 708 ms | 408 ms | Rust 375–451 ms | empate |
 
 Las llamadas a métodos usan un caché por sitio de llamada, seguro con
-hilos. Objetos y cierres mejoran pero **no llegan a la meta**: hace falta
-que el modo turbo acepte llamadas a métodos y a cierres. Pausas del
+hilos. Objetos y cierres mejoran pero siguen por detrás de C++ y de Rust:
+acercarlos queda para la 6.26.0 (hace falta que el modo turbo acepte
+llamadas a métodos y a cierres). Pausas del
 recolector medidas (`benchmarks/10_pausas_recolector.cfv`): 3 000 000 de
 objetos de vida corta, 6,8 ms detenido en total (máxima 3,5 ms); 1 000 000
 de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
@@ -204,15 +205,18 @@ de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
   issues y de pull request, y dos paquetes de ejemplo en
   `registry/ejemplos/`.
 
-### Lo que no entró
+### Lo que queda para la 6.26.0
 
-- Objetos a 1,2× de C++ y cierres a 1,2× de Rust (quedan en 2,7× y 1,6×).
+- Objetos y métodos (hoy 2,7× más lentos que C++) y cierres (1,6× más
+  lentos que Rust).
 - CORE-MATH (0,5 ulp garantizado) y la normalización NFC automática.
 - WebAssembly: las listas y los decimales siguen en la máquina emulada, y
   `bindgen wasm:` sigue experimental. `mayusculas` a 2× de JavaScript no es
   alcanzable con texto ASCII mientras el texto cruce copiado (solo ir y
   volver cuesta 1,1 ms contra 0,1 ms).
-- Callbacks de C en ARM64 y el profiler fuera de Linux x86-64.
+- Callbacks de C en ARM64 (también Apple Silicon) y RISC-V: hoy
+  `c_callback` da ahí un error claro al compilar. El profiler fuera de
+  Linux x86-64.
 - El registro de paquetes sigue vacío: los paquetes de ejemplo no están
   firmados ni publicados.
 

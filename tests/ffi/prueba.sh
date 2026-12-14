@@ -102,7 +102,7 @@ case "$libc_ok" in
 esac
 case "$callback_ok" in
   si) echo "[OK] callbacks de C: qsort desde el hilo principal y 4 tareas (también con el recolector en estrés)" ;;
-  omitido) echo "- callbacks de C: esta arquitectura todavía no los tiene (solo x86-64)" ;;
+  omitido) echo "- callbacks de C: esta arquitectura todavía no los tiene (solo x86-64; aquí c_callback da un error claro al compilar)" ;;
   *) echo "✗ callbacks de C"; exit 1 ;;
 esac
 case "$hilos_ok" in
