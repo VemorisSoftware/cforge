@@ -4,7 +4,13 @@
 
 **[c-forge.org](https://c-forge.org)** · [GitHub](https://github.com/VemorisSoftware/cforge) · [Releases](https://github.com/VemorisSoftware/cforge/releases)
 
-C-Forge es un lenguaje de programación creado por Vemoris Group. Su objetivo es ofrecer una sintaxis clara, ejecución nativa y una biblioteca estándar escrita en el propio lenguaje.
+**C-Forge es un lenguaje de programación en español y en inglés** que compila a código nativo para Linux, macOS y Windows, y a WebAssembly. Un solo ejecutable, `cforge`, compila, ejecuta, prueba y formatea. Es gratis y de uso libre, y lo desarrolla Vemoris Software.
+
+*C-Forge is a programming language you can write in English or Spanish. It compiles to native code for Linux, macOS and Windows, and to WebAssembly. [Read the English site](https://c-forge.org/en/).*
+
+**Empieza:** [Tu primer programa](https://c-forge.org/primer-programa) · [Cómo programar en español](https://c-forge.org/programar-en-espanol) · [Guía del lenguaje](https://c-forge.org/aprende) · [Instalar en Windows, macOS y Linux](https://c-forge.org/instalar)
+**Compara:** [C-Forge vs C++](https://c-forge.org/vs-cpp) · [C-Forge vs Rust](https://c-forge.org/vs-rust) · [C-Forge vs Python](https://c-forge.org/vs-python) · [Lo que falta (BRECHAS)](docs/BRECHAS.md)
+**Blog y comunidad:** [c-forge.dev](https://c-forge.dev)
 
 > **C-Forge 6.24.2** — Lenguaje **100 % autoalojado** (compilador, runtime y biblioteca estándar escritos en C-Forge, sin C ni C++), verificado en cada cambio con **fuzzing y pruebas ofensivas** (entradas hostiles, bombas de compresión, ataques a HTTP/WebSocket y al gestor de paquetes) y **listo para producción**: el gate reproducible `make release-check` pasa en macOS (ARM64 e Intel), Linux (x64 y ARM64) y Windows x64. La criptografía está probada contra vectores oficiales, pero aún no tiene una auditoría externa independiente.
 
