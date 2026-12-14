@@ -32,6 +32,8 @@ $puerto = 21000 + ($PID % 20000)
 $srv = Start-Process python -ArgumentList '-m', 'http.server', $puerto, '--bind', '127.0.0.1', '--directory', (Join-Path $T 'srv') -PassThru -WindowStyle Hidden
 Start-Sleep 3
 try {
+  # (paquete recien compilado, sin la firma de una version publicada; la firma se prueba en ensayo-firma.yml)
+  $env:CFORGE_SIN_FIRMA = '1'
   $env:CFORGE_VERSION = $Version; $env:CFORGE_GITHUB_URL = "http://127.0.0.1:$puerto"
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Raiz 'install.ps1')
   if ($LASTEXITCODE -ne 0) { throw "install.ps1 falló con la $Version" }

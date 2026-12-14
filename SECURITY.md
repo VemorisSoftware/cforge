@@ -4,9 +4,8 @@ Sitio oficial: **[c-forge.org](https://c-forge.org)**
 
 ## Versiones con soporte
 
-Reciben correcciones de seguridad **la última versión publicada** y, si la
-corrección cambia el comportamiento, también la última de la serie menor
-anterior. Hoy: `6.25.x` y `6.24.x`. Las anteriores no: actualiza con el
+Reciben correcciones de seguridad **la versión menor actual y la anterior**
+(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.25.x` y `6.24.x`. Las anteriores no: actualiza con el
 instalador (`install.sh` o `install.ps1`), que instala encima.
 
 C-Forge no tiene certificación regulatoria para entornos críticos. No

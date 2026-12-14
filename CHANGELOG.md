@@ -197,9 +197,13 @@ de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
   proyecto en los tres lenguajes): `cforge build` 0,98 s y `--release`
   1,5 s; `g++ -O0` 3,7 s; `rustc` sin optimizar 3,3 s
   (`benchmarks/tiempo_compilacion`).
-- **Releases firmadas:** cada binario lleva una atestación de procedencia
-  de Sigstore (`gh attestation verify`), y la versión publica su SBOM en
-  SPDX 2.3.
+- **Releases firmadas:** `SHA256SUMS` va firmado con la llave de C-Forge
+  (RSA-4096) y `install.sh` e `install.ps1` comprueban esa firma siempre,
+  con `openssl` (macOS y Linux) o .NET (Windows) y la llave pública que
+  llevan dentro: sin firma válida no instalan (`CFORGE_SIN_FIRMA=1` instala
+  con una advertencia). Además cada binario lleva una atestación de
+  procedencia de Sigstore (se comprueba sola si hay GitHub CLI con sesión)
+  y la versión publica su SBOM en SPDX 2.3.
 - `docs/COMPATIBILIDAD.md` (política de compatibilidad), `SECURITY.md` al
   día, `CONTRIBUTING.md`, guía "Cómo publicar tu paquete", plantillas de
   issues y de pull request, y dos paquetes de ejemplo en

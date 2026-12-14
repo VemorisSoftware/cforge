@@ -1,11 +1,18 @@
 name: Ensayo de la firma y el SBOM (release de prueba en borrador)
 
 # Ensaya lo que release.yml hace por primera vez en la 6.25.0, sin publicar
-# nada: empaqueta las 6 plataformas, genera el SBOM, firma la procedencia
-# (Sigstore) y crea un release EN BORRADOR (nunca Latest). Después, en las 6
-# plataformas reales, el instalador descarga, comprueba SHA-256 y firma e
-# instala; y un paquete alterado (con su SHA-256 "arreglado") se rechaza por
-# la firma. Al final el borrador se borra.
+# nada: empaqueta las 6 plataformas, genera el SBOM, firma SHA256SUMS con una
+# llave RSA-4096 y la procedencia con Sigstore, y crea un release EN BORRADOR
+# (nunca Latest). Después, en las 6 plataformas reales y SIN GitHub CLI, el
+# instalador descarga, comprueba SHA-256 y firma (openssl o .NET, con la
+# llave pública que lleva dentro) e instala; y un paquete alterado (con su
+# SHA-256 "arreglado") se rechaza por la firma. Al final el borrador se borra.
+#
+# La llave: si existe el secreto CFORGE_LLAVE_FIRMA se usa (y los
+# instaladores se prueban tal como están en el repositorio). Si no, el
+# ensayo crea una llave de un solo uso que no sale del runner y pone su
+# parte pública en una copia de los instaladores con
+# herramientas/firma/poner-llave.sh.
 #
 # Se lanza subiendo una rama ensayo/firma-… o a mano.
 on:
@@ -71,6 +78,23 @@ jobs:
           python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['spdxVersion']=='SPDX-2.3' and len(d['files'])>=6, 'SBOM incompleto'; print('SBOM:', d['spdxVersion'], len(d['files']), 'archivos')" "release-assets/cforge-${VERSION}.spdx.json"
       - name: SHA-256
         run: cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Firmar SHA256SUMS (llave de C-Forge o, si no hay secreto, una de un solo uso)
+        env:
+          CFORGE_LLAVE_FIRMA: ${{ secrets.CFORGE_LLAVE_FIRMA }}
+        run: |
+          set -eu
+          umask 077
+          if [ -n "$CFORGE_LLAVE_FIRMA" ]; then
+            printf '%s\n' "$CFORGE_LLAVE_FIRMA" > "$RUNNER_TEMP/llave.pem"
+            echo "llave: la de C-Forge (secreto CFORGE_LLAVE_FIRMA)"
+          else
+            openssl genrsa -out "$RUNNER_TEMP/llave.pem" 4096 2>/dev/null
+            openssl rsa -in "$RUNNER_TEMP/llave.pem" -pubout -out release-assets/llave-ensayo-publica.pem 2>/dev/null
+            echo "llave: de un solo uso para este ensayo (no hay secreto CFORGE_LLAVE_FIRMA)"
+          fi
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/llave.pem" -out release-assets/SHA256SUMS.sig release-assets/SHA256SUMS
+          rm -f "$RUNNER_TEMP/llave.pem"
+          ls -la release-assets/SHA256SUMS.sig
       - name: Firmar la procedencia de cada archivo
         uses: actions/attest-build-provenance@v2
         with:
@@ -113,28 +137,38 @@ jobs:
           - { runner: windows-latest, plataforma: windows-x64 }
           - { runner: windows-11-arm, plataforma: windows-arm64 }
     env:
-      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.firmar.outputs.version }}
       TAG: ${{ needs.firmar.outputs.tag }}
       CFORGE_SIMPLE: "1"
       CFORGE_SIN_ICONOS: "1"
-      CFORGE_EXIGIR_FIRMA: "1"
+      CFORGE_PRUEBA_SIN_GH: "1"     # el instalador no ve gh: solo openssl o .NET
     steps:
       - uses: actions/checkout@v4
       - name: Descargar el release en borrador y servirlo en local
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}   # solo para bajar el borrador; el instalador corre sin sesión
         run: |
           mkdir -p "servidor/releases/download/v${VERSION}"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "servidor/releases/download/v${VERSION}"
           ls -la "servidor/releases/download/v${VERSION}"
+          if [ -f "servidor/releases/download/v${VERSION}/llave-ensayo-publica.pem" ]; then
+            sh herramientas/firma/poner-llave.sh "servidor/releases/download/v${VERSION}/llave-ensayo-publica.pem" .
+          else
+            echo "instaladores tal como están en el repositorio (llave de C-Forge)"
+          fi
       - name: (Unix) descarga, SHA-256, firma e instalación
         if: runner.os != 'Windows'
         run: |
+          # límite de tiempo que existe en Linux y en macOS (macOS no trae timeout)
+          limite() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "no se pudo ejecutar\n"' "$s" "$@"; }
           (cd servidor && python3 -m http.server 8765 >/dev/null 2>&1 &)
           sleep 2
-          CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/ensayo" sh install.sh 2>&1 | tee instalar.txt
+          echo "openssl del sistema: $(openssl version)"
+          CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/ensayo" limite 300 sh install.sh 2>&1 | tee instalar.txt
           grep -q "SHA-256 verificado" instalar.txt
-          grep -q "Firma de procedencia verificada" instalar.txt
+          grep -q "Firma verificada (llave de C-Forge" instalar.txt
+          ! grep -q "Sigstore" instalar.txt
           "$HOME/ensayo/bin/cforge" --version
           echo 'mostrar("instalado y funcionando")' > hola.cfv && "$HOME/ensayo/bin/cforge" hola.cfv
       - name: (Unix) un paquete alterado se rechaza por la firma
@@ -147,12 +181,16 @@ jobs:
           despues=$(suma "$d/$p"); [ "$antes" != "$despues" ]
           grep -v " $p\$" "$d/SHA256SUMS" > sumas && echo "$despues  $p" >> sumas && mv sumas "$d/SHA256SUMS"
           echo "paquete alterado: $antes → $despues (SHA256SUMS también cambiado para que la suma pase)"
-          if CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/alterado" sh install.sh > rechazo.txt 2>&1; then cat rechazo.txt; echo "✗ se instaló un paquete alterado"; exit 1; fi
+          limite() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "no se pudo ejecutar\n"' "$s" "$@"; }
+          if CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/alterado" limite 300 sh install.sh > rechazo.txt 2>&1; then cat rechazo.txt; echo "✗ se instaló un paquete alterado"; exit 1; fi
           cat rechazo.txt
           grep -q "SHA-256 verificado" rechazo.txt
-          grep -q "la firma de procedencia no corresponde a este archivo" rechazo.txt
+          grep -q "la firma no corresponde: estos archivos no son los que publicó C-Forge" rechazo.txt
           [ ! -e "$HOME/alterado/bin/cforge" ]
           echo "✓ paquete alterado rechazado por la firma (la suma SHA-256 sola no lo habría visto)"
+          # sin firma a propósito: instala, con la advertencia
+          CFORGE_SIN_FIRMA=1 CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/sinfirma" limite 300 sh install.sh > sinfirma.txt 2>&1 || { cat sinfirma.txt; exit 1; }
+          grep "ADVERTENCIA" sinfirma.txt
       - name: (Windows) descarga, SHA-256, firma e instalación
         if: runner.os == 'Windows'
         shell: pwsh
@@ -162,7 +200,9 @@ jobs:
           $env:CFORGE_GITHUB_URL = 'http://127.0.0.1:8765'; $env:CFORGE_VERSION = $env:VERSION
           ./install.ps1 *>&1 | Tee-Object instalar.txt
           if (-not (Select-String -Path instalar.txt -Pattern 'SHA-256 verificado' -Quiet)) { throw 'falta SHA-256 verificado' }
-          if (-not (Select-String -Path instalar.txt -Pattern 'Firma de procedencia verificada' -Quiet)) { throw 'falta la firma verificada' }
+          if (-not (Select-String -Path instalar.txt -Pattern 'Firma verificada \(llave de C-Forge' -Quiet)) { throw 'falta la firma verificada' }
+          if (Select-String -Path instalar.txt -Pattern 'Sigstore' -Quiet) { throw 'el ensayo es sin gh' }
+          Write-Host "PowerShell $($PSVersionTable.PSVersion) · .NET $([Environment]::Version)"
           $c = Join-Path $env:LOCALAPPDATA 'Programs\cforge\cforge.exe'
           if (-not (Test-Path $c)) { $c = (Get-ChildItem -Recurse -Filter cforge.exe "$env:LOCALAPPDATA\Programs" | Select-Object -First 1).FullName }
           & $c --version
@@ -183,8 +223,12 @@ jobs:
           $salida = (pwsh -NoProfile -File ./install.ps1 *>&1 | Out-String); $codigo = $LASTEXITCODE
           Write-Host $salida
           if ($codigo -eq 0) { throw 'se instaló un paquete alterado' }
-          if ($salida -notmatch 'la firma de procedencia no corresponde a este archivo') { throw 'no lo rechazó por la firma' }
+          if ($salida -notmatch 'la firma no corresponde: estos archivos no son los que public') { throw 'no lo rechazó por la firma' }
           Write-Host "✓ paquete alterado rechazado por la firma (código $codigo)"
+          # y con Windows PowerShell 5.1, el que trae Windows (.NET Framework)
+          $salida51 = (powershell -NoProfile -ExecutionPolicy Bypass -File ./install.ps1 *>&1 | Out-String)
+          if ($salida51 -notmatch 'la firma no corresponde') { Write-Host $salida51; throw 'Windows PowerShell 5.1 no lo rechazó por la firma' }
+          Write-Host "✓ también lo rechaza Windows PowerShell 5.1"
           exit 0
 
   limpiar:

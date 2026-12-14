@@ -389,6 +389,24 @@ jobs:
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
+      # SHA256SUMS firmado con la llave de C-Forge (RSA-4096). La privada sale
+      # del secreto CFORGE_LLAVE_FIRMA y nunca se escribe en el registro; la
+      # firma se comprueba aquí mismo con la llave pública que trae
+      # install.sh. Sin secreto o sin firma válida, no se publica.
+      - name: Firmar SHA256SUMS con la llave de C-Forge
+        env:
+          CFORGE_LLAVE_FIRMA: ${{ secrets.CFORGE_LLAVE_FIRMA }}
+        run: |
+          set -eu
+          [ -n "$CFORGE_LLAVE_FIRMA" ] || { echo "✗ falta el secreto CFORGE_LLAVE_FIRMA (ver herramientas/firma/poner-llave.sh)"; exit 1; }
+          umask 077
+          printf '%s\n' "$CFORGE_LLAVE_FIRMA" > "$RUNNER_TEMP/llave.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/llave.pem" -out release-assets/SHA256SUMS.sig release-assets/SHA256SUMS
+          rm -f "$RUNNER_TEMP/llave.pem"
+          sed -n "/^LLAVE_PUBLICA='/,/^-----END PUBLIC KEY-----'/p" install.sh | sed "s/^LLAVE_PUBLICA='//; s/'\$//" > "$RUNNER_TEMP/publica.pem"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/publica.pem" -signature release-assets/SHA256SUMS.sig release-assets/SHA256SUMS
+          echo "✓ SHA256SUMS.sig corresponde a la llave pública de install.sh"
+
       - name: Generar release-manifest.json y latest.json
         run: |
           VERSION="${{ env.VERSION }}"
@@ -471,6 +489,7 @@ jobs:
           EXTRA="--latest"
           gh release create "v${VERSION}" --target "${GITHUB_SHA}" \
             release-assets/cforge-${VERSION}-linux-x64.tar.gz \
+            release-assets/SHA256SUMS.sig \
             release-assets/cforge-${VERSION}-linux-arm64.tar.gz \
             release-assets/cforge_${VERSION}_amd64.deb \
             release-assets/cforge_${VERSION}_arm64.deb \

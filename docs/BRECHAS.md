@@ -33,7 +33,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
 | 7. Biblioteca estándar | 1 | 1 | 1 | 2 | Sin cambios, salvo Unicode en las funciones básicas. |
 | 8. Mensajes de error | 2 | 0 | 0 | 0 | Sin cambios. |
-| 9. Ecosistema | 0 | 0 | 2 | 2 | Política de compatibilidad en borrador; guías y plantillas para contribuir. 0 paquetes de terceros. |
+| 9. Ecosistema | 0 | 0 | 2 | 2 | Política de compatibilidad escrita y aprobada; guías y plantillas para contribuir. 0 paquetes de terceros. |
 | 10. Seguridad del proyecto | 2 | 0 | 2 | 1 | Atestaciones de Sigstore y SBOM, por estrenar con esta publicación. |
 | **Total** | **17** | **16** | **31** | **11** | |
 
@@ -165,7 +165,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | Paquetes de terceros | ❌ | 0 en el registro. crates.io y vcpkg/conan tienen miles. | grande | alto |
 | Comunidad y adopción | ❌ | GitHub (API, hoy): 0 estrellas, 0 forks, 1 contribuidor y 996 commits desde el 20 de julio de 2026. | grande | alto |
 | Documentación y tutoriales | 🟡 | SPEC, sitio y guía; la documentación completa está solo en español (límite `docs-ingles`). No hay libro ni curso como "The Rust Book". | mediano | alto |
-| Estabilidad del lenguaje | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` escribe qué puede romper cada tipo de versión y cómo se avisa (borrador de la 6.25, pendiente de tu aprobación). Sin ediciones como Rust. La 6.25 misma rompe programas (textos por caracteres, reglas estrictas): trae tabla de migración. | chico | alto |
+| Estabilidad del lenguaje | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` escribe qué puede romper cada tipo de versión y cómo se avisa (aprobada con la 6.25). Sin ediciones como Rust. La 6.25 misma rompe programas (textos por caracteres, reglas estrictas): trae tabla de migración. | chico | alto |
 
 ### 10. Seguridad del proyecto
 
@@ -182,7 +182,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | # | Prioridad | Esfuerzo | Impacto |
 |---|---|---|---|
 | 1 | ~~Errores en ejecución con archivo, línea y traza.~~ ✅ 6.24 | — | — |
-| 2 | ~~Política de compatibilidad escrita y `SECURITY.md` al día.~~ 🟡 6.25 (borrador por aprobar) | chico | alto |
+| 2 | ~~Política de compatibilidad escrita y `SECURITY.md` al día.~~ ✅ 6.25 | chico | alto |
 | 3 | ~~Firmar los binarios publicados (atestación de Sigstore + SBOM)~~ 🟡 6.25; después, Authenticode y notarización. | chico | alto |
 | 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: JSON empata; objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
 | 5 | ~~Errores de compilación con columna, marcador `^` y "¿quisiste decir…?".~~ ✅ 6.24 | — | — |
@@ -342,7 +342,7 @@ says **not measured**.
 | Third-party packages | ❌ | 0 in the registry. crates.io and vcpkg/conan have thousands. | large | high |
 | Community and adoption | ❌ | GitHub (API, today): 0 stars, 0 forks, 1 contributor and 996 commits since July 20, 2026. | large | high |
 | Docs and tutorials | 🟡 | SPEC, site and guide; the full documentation is only in Spanish (limit `docs-ingles`). There is no book or course like "The Rust Book". | medium | high |
-| Language stability | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` states what each kind of version may break and how it is announced (6.25 draft, pending approval). No editions like Rust. 6.25 itself breaks programs (strings by characters, strict rules): it ships a migration table. | small | high |
+| Language stability | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` states what each kind of version may break and how it is announced (approved with 6.25). No editions like Rust. 6.25 itself breaks programs (strings by characters, strict rules): it ships a migration table. | small | high |
 
 ### 10. Project security
 
@@ -359,7 +359,7 @@ says **not measured**.
 | # | Priority | Effort | Impact |
 |---|---|---|---|
 | 1 | ~~Runtime errors with file, line and trace.~~ ✅ 6.24 | — | — |
-| 2 | ~~A written compatibility policy and an up-to-date `SECURITY.md`.~~ 🟡 6.25 (draft pending approval) | small | high |
+| 2 | ~~A written compatibility policy and an up-to-date `SECURITY.md`.~~ ✅ 6.25 | small | high |
 | 3 | ~~Sign the release binaries (Sigstore attestation + SBOM)~~ 🟡 6.25; later, Authenticode and notarization. | small | high |
 | 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: JSON ties; objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
 | 5 | ~~Compile errors with a column, a `^` marker and "did you mean…?".~~ ✅ 6.24 | — | — |

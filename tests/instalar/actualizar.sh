@@ -33,7 +33,9 @@ python3 -m http.server "$PUERTO" --bind 127.0.0.1 --directory "$T/srv" >/dev/nul
 SERVIDOR=$!
 trap 'kill $SERVIDOR 2>/dev/null; rm -rf "$T"' EXIT
 sleep 2
-CFORGE_GITHUB_URL="http://127.0.0.1:$PUERTO" CFORGE_VERSION=$VERSION sh "$RAIZ/install.sh"
+# (el paquete de esta prueba se acaba de compilar: no lleva la firma de una
+# versión publicada. La firma se prueba en .github/workflows/ensayo-firma.yml)
+CFORGE_SIN_FIRMA=1 CFORGE_GITHUB_URL="http://127.0.0.1:$PUERTO" CFORGE_VERSION=$VERSION sh "$RAIZ/install.sh"
 "$BIN" --version
 "$BIN" --version | grep -q "^C-Forge $VERSION " || { echo "el binario nuevo no es la $VERSION"; exit 1; }
 # Apple Silicon: firma válida (en Intel el binario va sin firma)
