@@ -72,6 +72,10 @@ dice «congelado» sin línea. Hasta 2³⁹ − 1 hilos por programa.
 - **`nulo`** solo se puede guardar en un tipo opcional (`T?`).
 - Un campo **`privado`** tampoco se puede leer con `objeto[clave]`.
 
+En la biblioteca estándar, las 626 funciones que reciben `opciones` (o
+`config`) como último parámetro lo declaran opcional: se pueden seguir
+llamando sin él, como antes.
+
 ### Migración
 
 | Antes | Ahora |
