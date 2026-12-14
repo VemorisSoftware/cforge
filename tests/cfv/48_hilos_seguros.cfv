@@ -1,5 +1,6 @@
 // Hilos seguros: protegido + con_bloqueo, canales, y lo que la revisión de
-// carreras de datos acepta (cada tarea con lo suyo hasta esperar).
+// carreras de datos acepta (cada tarea con lo suyo; lo de fuera, congelado,
+// copiado o en protegido).
 
 sea contador = protegido(0)
 sea tareas = []
@@ -24,14 +25,15 @@ para k in [1, 2, 3] {
 }
 afirmar(longitud(valor_protegido(lista)) == 3, "lista protegida")
 
-// Una tarea con sus propios datos hasta esperar.
-sea vistos = []
+// Una tarea trabaja con lo suyo y lo devuelve (6.25: nada de fuera se modifica).
 sea t = tarea(funcion() {
+    sea vistos = []
     vistos.agregar("hola")
-    retornar 1
+    retornar vistos
 })
-esperar(t)
-afirmar(vistos == ["hola"], "datos de la tarea después de esperar")
+sea vistos = esperar(t)
+vistos.agregar("chao")
+afirmar(vistos == ["hola", "chao"], "datos de la tarea después de esperar")
 
 // Copia por iteración en un ciclo.
 funcion cuadrados(n) {
@@ -64,16 +66,12 @@ intentar { con_bloqueo(3, funcion(v) { retornar v }) ; afirmar(falso, "no llega"
 // Funciones que solo trabajan con sus propios datos o con un mutex.
 funcion cuadrado(x) { sea l = [] l.agregar(x * x) retornar l }
 afirmar(paralelo(funcion(v) { retornar cuadrado(v) }, [1, 2]) == [[1], [4]], "función auxiliar con datos propios")
-sea m = mutex_crear()
-sea global_protegida = 0
-funcion sumar_seguro() {
-    mutex_bloquear(m)
-    global_protegida = global_protegida + 1
-    mutex_desbloquear(m)
-}
+// Una global que modifican varias tareas va en protegido (6.25).
+sea global_protegida = protegido(0)
+funcion sumar_seguro() { con_bloqueo(global_protegida, funcion(v) { retornar v + 1 }) }
 sea ts2 = []
 para k en [1, 2, 3] { ts2.agregar(tarea(funcion() { sumar_seguro() })) }
 para t2 en ts2 { esperar(t2) }
-afirmar(global_protegida == 3, "global modificada con mutex en una función")
+afirmar(valor_protegido(global_protegida) == 3, "global protegida modificada desde una función")
 
 mostrar("[OK] hilos seguros")

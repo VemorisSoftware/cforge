@@ -1,5 +1,5 @@
 // Generado por cforge build --target wasm. No editar.
-const FUNCIONES = {"forja_entrada": 4051, "forja_listas": 4054, "tsen": 4095, "tcos": 4104, "azar": 4116, "gauss": 4130, "forja_paso": 4612};
+const FUNCIONES = {"forja_entrada": 4335, "forja_listas": 4338, "tsen": 4379, "tcos": 4388, "azar": 4400, "gauss": 4414, "forja_paso": 4896};
 const EXTERNAS = [["js", "forja_entrada", [5], 5], ["js", "forja_listas", [0, 0, 0, 0, 5], 4]];
 const EXPORTADAS = [];
 const WASM = "./forja.wasm";

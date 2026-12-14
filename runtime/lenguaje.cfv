@@ -871,7 +871,11 @@ funcion aguardar(v) {
 
 // El valor vive aparte (ver "protegido" en runtime/dyn.cfv): lo que entra y
 // lo que sale es una copia, salvo lo simple y lo congelado. con_bloqueo
-// devuelve lo que devuelve f; valor_protegido(p), una copia del valor.
+// devuelve lo que devuelve f. Si el valor es simple o está congelado (no se
+// puede modificar en su lugar) y f devuelve algo distinto de nulo, ese es el
+// nuevo valor: con_bloqueo(c, funcion(v) { retornar v + 1 }). Una lista, un
+// mapa o un objeto se modifican dentro de f; para cambiarlos enteros,
+// fijar_protegido(p, v). valor_protegido(p) entrega una copia del valor.
 funcion protegido(v) { retornar dyn_protegido_nuevo(v) }
 
 funcion con_bloqueo(p, f) {
@@ -879,7 +883,7 @@ funcion con_bloqueo(p, f) {
     sea r = nulo
     intentar {
         r = f(dyn_protegido_valor(p))
-        si (r != nulo) { dyn_protegido_fijar(p, r) }
+        si (r != nulo y dyn_protegido_simple(p)) { dyn_protegido_fijar(p, r) }
     } capturar (e) {
         lanzar dyn_protegido_salir(p, anterior, e)
     }
@@ -887,3 +891,10 @@ funcion con_bloqueo(p, f) {
 }
 
 funcion valor_protegido(p) { retornar con_bloqueo(p, funcion(v) { retornar v }) }
+
+funcion fijar_protegido(p, v) {
+    sea anterior = dyn_protegido_entrar(p)
+    dyn_protegido_fijar(p, v)
+    dyn_protegido_salir(p, anterior, nulo)
+    retornar nulo
+}
