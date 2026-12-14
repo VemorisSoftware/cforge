@@ -433,8 +433,30 @@ funcion cab_bit_con_dueno() { retornar 62 }                    // bit 62: cabece
 funcion cab_bits_marca() { retornar __desplazar_izq(255, 48) }  // bits 48-55: marca (0 normal, 1 compartido, 2+ congelado)
 funcion cab_dueno_maximo() { retornar __desplazar_izq(1, 40) - 1 }
 funcion cab_bits_dueno() { retornar __desplazar_izq(cab_dueno_maximo(), 8) }
-// Bits sin uso, que deben quedar en cero: 6 y 56-61.
-funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(63, 56) }
+funcion cab_bit_bufer() { retornar 56 }                        // bit 56: búfer de bytes (un texto que se puede modificar)
+// Bits sin uso, que deben quedar en cero: 6 y 57-61.
+funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(31, 57) }
+
+// Búfer de bytes: el texto (su bloque de 32 bytes) que bytes_fijar y
+// compañía pueden modificar. Lo marcan bytes_ceros, bytes_bufer y
+// bytes_copia; un búfer cuenta como un dato modificable (no cruza a otro
+// hilo sin congelar, copiar o protegido).
+funcion mem_es_bufer(s) {
+    sea cab = __cargar64(s - 8)
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 56), 1)
+}
+
+funcion mem_poner_bufer(s) {
+    sea cab = __cargar64(s - 8)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    __guardar64(s - 8, __o_bits(cab, __desplazar_izq(1, 56)))
+    retornar 1
+}
 
 // ── Marca de un bloque (bits 48-55 de su cabecera: un byte) ───────────
 // 0: normal. 1: compartido (un objeto que se sincroniza solo: tarea,

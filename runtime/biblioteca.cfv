@@ -3598,6 +3598,7 @@ funcion bytes_ceros(n) {
     sea r = str_nuevo(k)
     mem_llenar(str_datos(r), 0, k + 1)
     __guardar64(r, k)
+    mem_poner_bufer(r)
     retornar dyn_texto(r)
 }
 
@@ -3609,6 +3610,7 @@ funcion dyn_bytes_mutable(t, quien, pos, ancho) {
     // Un literal del programa es compartido por todo el código que lo usa:
     // cambiarlo en el sitio lo cambiaría en todas partes.
     si (str_propio(s) == 0) { dyn_error(str_concatenar(quien, ": un texto literal no se puede modificar; usa bytes_ceros(n) o una copia")) }
+    dyn_exigir_bufer(s, quien)
     str_asegurar(s, str_largo(s))
     retornar s
 }
@@ -3670,6 +3672,7 @@ funcion bytes_crecer(t, n) {
     si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_crecer: largo inválido") }
     sea s = dyn_texto_de(t, "bytes_crecer")
     si (str_propio(s) == 0) { dyn_error("bytes_crecer: un texto literal no se puede modificar; usa bytes_ceros(n) o una copia") }
+    dyn_exigir_bufer(s, "bytes_crecer")
     sea viejo = str_largo(s)
     str_asegurar(s, viejo + k + 1)
     mem_llenar(str_datos(s) + viejo, 0, k + 1)
@@ -3834,7 +3837,9 @@ funcion bytes_bufer(capacidad) {
     sea c = dyn_entero_arg(capacidad)
     si (c < 16) { c = 16 }
     si (c > 16777216) { dyn_error("bytes_bufer: capacidad mayor que 16 MiB") }
-    retornar dyn_texto(str_nuevo(c))
+    sea r = str_nuevo(c)
+    mem_poner_bufer(r)
+    retornar dyn_texto(r)
 }
 
 // Lee exactamente n bytes del socket dentro de buf (lo reemplaza) sin
@@ -3845,6 +3850,7 @@ funcion net_recibir_en(sock, buf, n) {
     si (total < 0) { dyn_error("net_recibir_en: largo negativo") }
     sea r = dyn_a_str(buf)
     si (str_propio(r) == 0) { dyn_error("net_recibir_en: el búfer no puede ser un texto literal; usa bytes_bufer(n)") }
+    dyn_exigir_bufer(r, "net_recibir_en")
     __guardar64(r, 0)
     str_asegurar(r, total + 1)
     mientras (str_largo(r) < total) {
@@ -3866,6 +3872,10 @@ funcion bytes_desenmascarar(datos, clave) {
     sea k = dyn_a_str(clave)
     si (str_largo(k) < 4) { dyn_error("bytes_desenmascarar: la máscara tiene 4 bytes") }
     si (str_propio(d) != 1) { retornar bytes_xor(datos, dyn_texto(str_rebanar(k, 0, 4))) }   // texto prestado: copia
+    // en su lugar solo si nadie más puede estar leyéndolo: sin hilos, o un búfer sin congelar
+    si (mem_global(38) != 0) {
+        si (dyn_str_es_bufer(d) == 0 o __cargar8(d - 2) != 0) { retornar bytes_xor(datos, dyn_texto(str_rebanar(k, 0, 4))) }
+    }
     sea p = str_datos(d)
     sea n = str_largo(d)
     sea m4 = __y_bits(__cargar64(str_datos(k)), 4294967295)

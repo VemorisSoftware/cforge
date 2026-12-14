@@ -4158,11 +4158,48 @@ funcion dyn_texto_sitio(marca) {
     retornar dyn_texto_linea(__cargar64(f + 32 + (marca - 2) * 8))
 }
 
-// ¿Una caja de lista, mapa, función o simd (lo que se puede modificar)?
+// ¿Una caja de lista, mapa, función, simd o búfer de bytes (lo que se puede modificar)?
 funcion dyn_es_contenedor(v) {
     si (__y_bits(v, 1) != 0 o v < 8) { retornar 0 }
     sea t = __cargar64(v)
+    si (t == 1) { retornar dyn_str_es_bufer(__cargar64(v + 8)) }
     retornar t == 2 o t == 3 o t == 7 o t == 13
+}
+
+// ¿El texto s es un búfer de bytes? (un literal del programa nunca lo es)
+funcion dyn_str_es_bufer(s) {
+    sea propio = str_propio(s)
+    si (propio != 1 y propio != 3) { retornar 0 }                // 1: datos propios · 3: datos en el mismo bloque
+    retornar mem_es_bufer(s)
+}
+
+// El texto s (de quien) como búfer que se puede escribir ahora: tiene que
+// ser un búfer de bytes (o pasar a serlo, si el programa no tiene hilos) y
+// no estar congelado.
+funcion dyn_exigir_bufer(s, quien) {
+    si (dyn_str_es_bufer(s) == 0) {
+        // Sin hilos ni protegidos (casilla 38) nadie más puede estar leyendo
+        // el texto: pasa a ser un búfer con su primera modificación. Con
+        // ellos, un texto cualquiera puede estar compartido: no se modifica.
+        si (mem_global(38) != 0 o (str_propio(s) != 1 y str_propio(s) != 3)) {
+            dyn_error(str_concatenar(quien, ": con hilos en marcha solo se modifica un búfer de bytes; créalo con bytes_ceros(n), bytes_bufer(n) o bytes_copia(texto)"))
+        }
+        mem_poner_bufer(s)
+    }
+    si (__cargar8(s - 2) != 0) { mem_error_marca(s) }
+    retornar s
+}
+
+// bytes_copia(t): un búfer de bytes nuevo con el contenido del texto t.
+funcion bytes_copia(t) {
+    sea o = dyn_texto_de(t, "bytes_copia")
+    sea n = str_largo(o)
+    sea r = str_nuevo(n)
+    mem_copiar(str_datos(r), str_datos(o), n)
+    __guardar8(str_datos(r) + n, 0)
+    __guardar64(r, n)
+    mem_poner_bufer(r)
+    retornar dyn_texto(r)
 }
 
 // Marca de un valor (0 si no es un contenedor o no tiene).
@@ -4428,6 +4465,11 @@ funcion dyn_copia_vacia(x, vistos, pendientes) {
         sea r = dyn_dato(x)
         copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
     }
+    si (t == 1) {
+        copia = bytes_copia(x)
+        dyn_vistos_poner(vistos, x, copia)
+        retornar copia
+    }
     si (t == 13) {
         copia = simd_reservar(simd_largo(x))
         mem_copiar(simd_datos(copia), simd_datos(x), simd_largo(x) * 8)
@@ -4462,6 +4504,7 @@ funcion dyn_que_es(v) {
     }
     si (t == 7) { str_agregar(m, "una función") }
     si (t == 13) { str_agregar(m, "un simd") }
+    si (t == 1) { str_agregar(m, "un búfer de bytes") }
     retornar m
 }
 

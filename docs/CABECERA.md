@@ -15,14 +15,15 @@ falla si este mapa, esas funciones o las cabeceras reales dejan de coincidir.
 | 7 | libre | El bloque está libre (en una lista libre): la cabecera es `clase + 128`. |
 | 8-47 | dueño | Identificador de quien reservó el bloque (40 bits). 0: el hilo principal. Menos de 2^39: un hilo. Desde 2^39: el dominio de un `protegido`. |
 | 48-55 | marca | Un byte. 0: normal. 1: compartido (se sincroniza solo: una tarea). 2 a 254: congelado; marca - 2 es el sitio del programa donde se congeló. 255: congelado, sitio desconocido. |
-| 56-61 | reservados | Siempre 0. |
-| 62 | extendida | La cabecera lleva dueño o marca (bits 8-55). |
+| 56 | búfer | El bloque es un búfer de bytes: un texto que `bytes_fijar` y compañía pueden modificar (`bytes_ceros`, `bytes_bufer`, `bytes_copia`). |
+| 57-61 | reservados | Siempre 0. |
+| 62 | extendida | La cabecera lleva dueño, marca o búfer (bits 8-56). |
 | 63 | grande | Cabecera negativa: bloque grande (más de 32 KiB), la cabecera es `-tamaño`. Un bloque grande no lleva dueño ni marca. |
 
 Línea de comprobación (la imprime `tests/nativo/13_cabecera.cfv`; no editar a mano):
 
 ```
-mapa: clase=0-4 sin_punteros=5 reservado=6 libre=7 dueno=8-47 marca=48-55 reservados=56-61 extendida=62 grande=63
+mapa: clase=0-4 sin_punteros=5 reservado=6 libre=7 dueno=8-47 marca=48-55 bufer=56 reservados=57-61 extendida=62 grande=63
 ```
 
 ## Cómo se lee
