@@ -212,6 +212,8 @@ funcion mem_liberar_sin_cerrojo(puntero) {
     // con generaciones las marcas quedan: el bloque reusado sería "viejo"
     sea gcl = __cargar64(__globales() + 144)
     si (gcl != 0) {
+        // un texto con entrada en una caché de caracteres: las cachés se vacían
+        si (__y_bits(__desplazar_der(cabecera, 57), 1) == 1) { __guardar64(gcl + 64536, __cargar64(gcl + 64536) + 1) }
         si (__cargar64(gcl + 64152) != 0) {
             // si el barrido todavía no pasa por aquí, se deja (lo hará la
             // recolección); si ya pasó, se libera sin su marca
@@ -434,8 +436,28 @@ funcion cab_bits_marca() { retornar __desplazar_izq(255, 48) }  // bits 48-55: m
 funcion cab_dueno_maximo() { retornar __desplazar_izq(1, 40) - 1 }
 funcion cab_bits_dueno() { retornar __desplazar_izq(cab_dueno_maximo(), 8) }
 funcion cab_bit_bufer() { retornar 56 }                        // bit 56: búfer de bytes (un texto que se puede modificar)
-// Bits sin uso, que deben quedar en cero: 6 y 57-61.
-funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(31, 57) }
+funcion cab_bit_cache_texto() { retornar 57 }                  // bit 57: texto con entrada en una caché de caracteres
+// Bits sin uso, que deben quedar en cero: 6 y 58-61.
+funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(15, 58) }
+
+// El texto s (del montón) tiene una entrada en la caché de caracteres de
+// algún hilo (txt_entrada): si se libera a mano, esas cachés dejan de valer
+// (mem_liberar_sin_cerrojo cuenta la liberación en gc + 64536).
+funcion mem_poner_cache_texto(s) {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    si (gc_arena_de(gc, s) == 0) { retornar 0 }                // un literal: no se libera
+    sea h = s - 8
+    si (__cargar64(s + 16) == s + 24) { h = s - 24 }           // texto junto: la cabecera es la de su caja
+    sea cab = __cargar64(h)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    __guardar64(h, __o_bits(cab, __desplazar_izq(1, 57)))
+    retornar 1
+}
 
 // Búfer de bytes: el texto (su bloque de 32 bytes) que bytes_fijar y
 // compañía pueden modificar. Lo marcan bytes_ceros, bytes_bufer y

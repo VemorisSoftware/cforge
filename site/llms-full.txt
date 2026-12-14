@@ -43,7 +43,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
 - Structs de C por valor: de 1 a 64 bytes con campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`); todavía no arreglos, structs anidados ni uniones dentro del struct (por puntero, sí).
 - Plantillas de C++ y genéricos de Rust: se generan las instancias que pides (`cforge bindgen … --instancias "Caja<double>; maximo<int>"` o `[cpp]` / `[rust]` `instancias` en cforge.toml), no todas. El puente de C++ y Rust (clang++ y cargo) funciona en Linux y macOS, todavía no en Windows; la prueba en CI de C++, Rust, Java y C# corre en Linux.
-- Textos: `longitud(t)`, `t[i]` y `para c en t` cuentan bytes de UTF-8, no caracteres (`longitud("ñ")` es 2 y `"año"[1]` es medio carácter). Para caracteres, `stdlib/unicode.cfv`.
+- Textos (desde la 6.25.0): `longitud(t)`, `t[i]`, `para c en t`, `subtexto` y `texto_indice` cuentan caracteres (puntos de código Unicode). Límites: un carácter es un punto de código, no un grafema (`e` + tilde suelta son dos; `unicode_nfc` y `unicode_grafemas` en `stdlib/unicode.cfv`); la biblioteca estándar sigue por bytes por dentro, así que una posición que devuelve un módulo es en bytes; las expresiones regulares recorren bytes; un texto que no es UTF-8 válido va por bytes.
 - Un argumento que falta en una llamada vale `nulo` (así se escriben los parámetros opcionales), aunque el parámetro no declare un valor por defecto; que sobren sí es un error. `nulo` también se acepta en un parámetro o variable con tipo anotado (salvo `*T`, `entero` y los de tamaño fijo).
 - Los tipos de los elementos (`lista<u8>`, `mapa<texto, i32>`) se aceptan pero no se comprueban; un campo con tipo fijo o `privado` se comprueba con `objeto.campo`, no con `objeto["campo"]`; asignar un campo que la clase no declara lo crea.
 - Errores en WebAssembly: el mensaje, sin pila de llamadas.
@@ -94,7 +94,7 @@ Fuente de verdad: este archivo se genera en cada versión desde capabilities.jso
 - Parameters: no practical limit; those that do not fit in registers (System V: 6 integers and 8 floats; AAPCS64: 8 and 8; Windows: 4) go on the stack.
 - C structs by value: 1 to 64 bytes with scalar fields (8- to 64-bit integers, `float`, `double`, pointers, `bool`); not yet arrays, nested structs or unions inside the struct (by pointer, yes).
 - C++ templates and Rust generics: the instances you ask for are generated (`cforge bindgen … --instancias "Caja<double>; maximo<int>"` or `[cpp]` / `[rust]` `instancias` in cforge.toml), not all of them. The C++ and Rust bridge (clang++ and cargo) works on Linux and macOS, not yet on Windows; the CI test for C++, Rust, Java and C# runs on Linux.
-- Strings: `longitud(t)`, `t[i]` and `para c en t` count UTF-8 bytes, not characters (`longitud("ñ")` is 2 and `"año"[1]` is half a character). For characters, use `stdlib/unicode.cfv`.
+- Strings (since 6.25.0): `longitud(t)`, `t[i]`, `para c en t`, `subtexto` and `texto_indice` count characters (Unicode code points). Limits: a character is a code point, not a grapheme (`e` + combining accent are two; `unicode_nfc` and `unicode_grafemas` in `stdlib/unicode.cfv`); the standard library still works in bytes internally, so a position returned by a module is in bytes; regular expressions walk bytes; a string that is not valid UTF-8 is handled by bytes.
 - A missing argument in a call is `nulo` (that is how optional parameters are written), even when the parameter declares no default; extra arguments are an error. `nulo` is also accepted in a parameter or variable with an annotated type (except `*T`, `entero` and the fixed-size ones).
 - Element types (`lista<u8>`, `mapa<texto, i32>`) are accepted but not checked; a fixed-size or `privado` field is checked through `objeto.campo`, not `objeto["campo"]`; assigning a field the class does not declare creates it.
 - Errors in WebAssembly: the message, without a call stack.
@@ -215,6 +215,36 @@ resultado es un entero grande exacto (`potencia(2, 100)`, `30!`,
 cabe. División, `%` y `cociente` truncan igual que con enteros chicos. Los
 enteros chicos siguen en la ruta rápida; solo se paga por los grandes.
 `bits_y`/`bits_o`/`bits_xo` aceptan hasta 62 bits.
+
+**Textos por caracteres ✅ (6.25).** Un texto es UTF-8 y se cuenta por
+caracteres (puntos de código Unicode): `longitud("ñandú")` es 5, `"año"[1]`
+es `"ñ"` y `para c en t` recorre caracteres. `subtexto`, `subcadena`,
+`texto_subcadena`, `texto_indice`, `texto_buscar` y `texto_indice_desde`
+usan posiciones en caracteres, y `texto_invertir` no parte un carácter.
+
+```cfv
+sea t = "ñandú 🔥"
+mostrar(longitud(t))            // 7
+mostrar(t[6])                   // 🔥
+mostrar(longitud_bytes(t))      // 11
+mostrar(byte_en(t, 0))          // 195
+```
+
+- **Bytes, cuando se piden:** `longitud_bytes(t)`, `byte_en(t, i)`,
+  `subtexto_bytes(t, a, b)`, `texto_indice_bytes(t, x)` y `bytes(t)` (una
+  copia como búfer). Un búfer (`bytes_ceros`, `bytes(t)`) y un texto que no
+  es UTF-8 válido (datos binarios: un hash, un archivo comprimido) siempre
+  van por bytes.
+- **`// usar textos_por_bytes`** como línea de un archivo hace que ese
+  archivo trate los textos por bytes, como antes de la 6.25: sirve para
+  migrar de a poco. Así sigue por dentro la biblioteca estándar: una
+  posición que devuelve un módulo de la biblioteca es una posición en bytes.
+- Un texto ASCII no cuesta más. En los demás, recorrer en orden (hacia
+  adelante o hacia atrás) es un paso por carácter; saltar a una posición
+  lejana cuesta lo que haya que caminar desde la última.
+- Un carácter es un punto de código: "é" escrita como `e` + tilde suelta son
+  dos. `unicode_nfc(t)` (`importar "unicode"`) deja las dos formas iguales, y
+  `unicode_grafemas(t)` separa lo que se ve como una letra.
 
 `==` y `!=` comparan listas y mapas por contenido (`[1, [2]] == [1, [2]]`,
 `{"a": 1} == {"a": 1}` y `[] == []` son `verdadero`; el orden de las claves
@@ -505,6 +535,9 @@ funcion crear_sumador(base) {
 Las funciones del programa tienen prioridad sobre las integradas con el mismo
 nombre.
 
+Un parámetro con valor por defecto se puede omitir (`funcion f(x, y = 0)`);
+omitir uno sin valor por defecto es un error al compilar (6.25).
+
 ---
 
 ## 6. Clases ✅ y RAII
@@ -518,6 +551,12 @@ clase Cuenta {
     funcion depositar(monto) { esto.saldo = esto.saldo + monto }
 }
 ```
+
+Los métodos y el constructor aceptan valores por defecto, igual que las
+funciones (6.25): con `funcion saludar(prefijo = "Hola")`, `c.saludar()` y
+`c.saludar("Chao")` valen; con `funcion constructor(saldo = 0)`,
+`Cuenta()` también. Llamar con argumentos de más, o de menos sin valor por
+defecto, es un error.
 
 ### 6.2 `interfaz`, `abstracto` y `privado` ✅ (6.24)
 
@@ -543,6 +582,9 @@ clase Circulo implementa Forma {
   objeto se conoce (`sea c = Cuenta()`, `c: Cuenta`) y, si no, un error al
   ejecutar (`«saldo» es privado de la clase Cuenta`). `objeto["x"]` (la
   clave como dato) no se comprueba.
+
+`claves(objeto)` no lista los campos privados, salvo dentro de la clase que
+los declara (6.25).
 
 Hasta la 6.23 `interfaz` y `privado` se leían pero no se exigían.
 

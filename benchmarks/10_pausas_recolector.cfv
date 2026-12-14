@@ -1,0 +1,32 @@
+// Pausas del recolector en cuatro cargas distintas.
+funcion informe(nombre, t0, antes) {
+    sea m = memoria_estadisticas()
+    sea n = m["recolecciones"] - antes["recolecciones"]
+    sea total = (m["pausa_total_us"] - antes["pausa_total_us"]) / 1000
+    sea ms = reloj_ms() - t0
+    mostrar(nombre + ": " + ms + " ms en total, " + n + " recolecciones, " + redondear(total, 1) + " ms detenido (" + redondear(total * 100 / ms, 1) + " %), pausa más larga hasta aquí " + redondear(m["pausa_maxima_us"] / 1000, 2) + " ms, memoria en uso " + redondear(m["en_uso"] / 1048576, 1) + " MiB")
+}
+// 1. muchos objetos chicos que mueren pronto
+sea antes = memoria_estadisticas()
+sea t0 = reloj_ms()
+sea suma = 0
+para i en rango(0, 3000000) { sea p = {"x": i, "y": i + 1}  suma = suma + p["x"] }
+informe("3 000 000 de objetos que mueren pronto", t0, antes)
+// 2. un millón de objetos que quedan vivos
+antes = memoria_estadisticas()
+t0 = reloj_ms()
+sea vivos = []
+para i en rango(0, 1000000) { agregar(vivos, {"id": i, "nombre": "n" + i}) }
+informe("1 000 000 de objetos que quedan vivos", t0, antes)
+// 3. con ese millón vivo, basura nueva encima
+antes = memoria_estadisticas()
+t0 = reloj_ms()
+para i en rango(0, 3000000) { sea p = [i, i + 1, "t" + i]  suma = suma + longitud(p) }
+informe("3 000 000 de listas con 1 000 000 de objetos vivos", t0, antes)
+// 4. cuatro hilos reservando a la vez
+antes = memoria_estadisticas()
+t0 = reloj_ms()
+sea ts = []
+para h en rango(0, 4) { agregar(ts, tarea(funcion() { sea s = 0  para i en rango(0, 1000000) { sea p = {"a": i, "b": [i]}  s = s + p["a"] }  retornar s })) }
+para t en ts { suma = suma + esperar(t) }
+informe("4 hilos, 1 000 000 de objetos cada uno (con el millón vivo)", t0, antes)

@@ -73,6 +73,21 @@ funcion malla_plano(ancho = 1, profundo = 1, divisiones = 1) {
     retornar m
 }
 
+// Seno y coseno del paso i de una vuelta de n pasos. El último paso cierra
+// justo sobre el primero y media vuelta cae justo en el eje (el seno de pi
+// calculado no es 0, es 1,2e-16): así la costura y los polos quedan con
+// los mismos números y la malla cierra.
+funcion _malla_seno_vuelta(i, n) {
+    si (i == 0 o i == n o i * 2 == n) { retornar 0 }
+    retornar seno(i / n * 6.283185307179586)
+}
+funcion _malla_coseno_vuelta(i, n) {
+    si (i == 0 o i == n) { retornar 1 }
+    si (i * 2 == n) { retornar -1 }
+    si (i * 4 == n o i * 4 == n * 3) { retornar 0 }
+    retornar coseno(i / n * 6.283185307179586)
+}
+
 funcion malla_esfera(radio = 0.5, segmentos = 24, anillos = 16) {
     sea m = malla_nueva()
     sea j = 0
@@ -83,7 +98,9 @@ funcion malla_esfera(radio = 0.5, segmentos = 24, anillos = 16) {
         mientras (i <= segmentos) {
             sea u = i / segmentos
             sea th = u * 6.283185307179586
-            sea n = [seno(fi) * seno(th), coseno(fi), seno(fi) * coseno(th)]
+            // fi es media vuelta en `anillos` pasos: una vuelta de 2·anillos
+            sea sf = _malla_seno_vuelta(j, anillos * 2)
+            sea n = [sf * _malla_seno_vuelta(i, segmentos), _malla_coseno_vuelta(j, anillos * 2), sf * _malla_coseno_vuelta(i, segmentos)]
             _malla_vertice(m, v3_escalar(n, radio), n, [u, 1 - v])
             i = i + 1
         }
@@ -111,7 +128,7 @@ funcion malla_cilindro(radio = 0.5, alto = 1, segmentos = 24) {
     mientras (i <= segmentos) {
         sea u = i / segmentos
         sea a = u * 6.283185307179586
-        sea n = [seno(a), 0, coseno(a)]
+        sea n = [_malla_seno_vuelta(i, segmentos), 0, _malla_coseno_vuelta(i, segmentos)]
         _malla_vertice(m, [n[0] * radio, 0 - h, n[2] * radio], n, [u, 0])
         _malla_vertice(m, [n[0] * radio, h, n[2] * radio], n, [u, 1])
         i = i + 1
@@ -129,8 +146,9 @@ funcion malla_cilindro(radio = 0.5, alto = 1, segmentos = 24) {
         sea primero = longitud(m["posiciones"]) / 3
         i = 0
         mientras (i <= segmentos) {
-            sea a = i / segmentos * 6.283185307179586
-            _malla_vertice(m, [seno(a) * radio, h * lado, coseno(a) * radio], [0, lado, 0], [0.5 + seno(a) * 0.5, 0.5 + coseno(a) * 0.5])
+            sea sa = _malla_seno_vuelta(i, segmentos)
+            sea ca = _malla_coseno_vuelta(i, segmentos)
+            _malla_vertice(m, [sa * radio, h * lado, ca * radio], [0, lado, 0], [0.5 + sa * 0.5, 0.5 + ca * 0.5])
             i = i + 1
         }
         i = 0

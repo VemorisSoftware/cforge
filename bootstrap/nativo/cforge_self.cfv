@@ -57,10 +57,11 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(800)                                   // 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
-    mem_llenar(c, 0, 800)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(832)                                   // 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
+    mem_llenar(c, 0, 832)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
+    __guardar64(c + 800, 0 - 1)                                 // 800/808/816: último archivo consultado por por_bytes_linea
     // c + 464: posición del código antes de apilar el operando izquierdo;
     // c + 472: posición al terminar un operando derecho literal (ver
     // operador_rapido_literal).
@@ -2594,6 +2595,7 @@ funcion registrar_clase(c, i) {
         j = j + 1
     }
     j = j + 1
+    sea puentes = vec_nuevo()
     sea nivel = 1
     mientras (nivel > 0) {
         sea t = vec_obtener(tokens, j)
@@ -2612,11 +2614,29 @@ funcion registrar_clase(c, i) {
         si (nivel == 1 y __cargar64(t) == 1) {
             sea siguiente = vec_obtener(tokens, j + 1)
             si ((str_igual(lex, "funcion") o str_igual(lex, "metodo")) y __cargar64(siguiente) == 1) {
-                sea m = mem_reservar(24)
+                // [nombre][código][aridad con esto][obligatorios con esto][0]
+                sea m = mem_reservar(40)
                 __guardar64(m, __cargar64(siguiente + 8))
                 __guardar64(m + 8, nueva_etiqueta(c))
                 __guardar64(m + 16, contar_parametros(tokens, j + 3) + 1)
+                __guardar64(m + 24, contar_requeridos(tokens, j + 3) + 1)
+                __guardar64(m + 32, 0)
                 vec_agregar(__cargar64(k + 16), m)
+                // parámetros con valor por defecto: un puente por cada
+                // cantidad de argumentos que se puede omitir (van al final
+                // de la lista, después de los métodos de verdad):
+                // [nombre][código][aridad][aridad][método al que llama]
+                sea faltan = __cargar64(m + 24)
+                mientras (faltan < __cargar64(m + 16)) {
+                    sea puente = mem_reservar(40)
+                    __guardar64(puente, __cargar64(m))
+                    __guardar64(puente + 8, nueva_etiqueta(c))
+                    __guardar64(puente + 16, faltan)
+                    __guardar64(puente + 24, faltan)
+                    __guardar64(puente + 32, m)
+                    vec_agregar(puentes, puente)
+                    faltan = faltan + 1
+                }
                 j = j + 1
             } sino {
                 si (str_igual(lex, "sea") o str_igual(lex, "campo")) {
@@ -2641,8 +2661,56 @@ funcion registrar_clase(c, i) {
         }
         j = j + 1
     }
+    sea ip = 0
+    mientras (ip < vec_largo(puentes)) {
+        vec_agregar(__cargar64(k + 16), vec_obtener(puentes, ip))
+        ip = ip + 1
+    }
+    vec_liberar(puentes)
     vec_agregar(__cargar64(c + 160), k)
     retornar j - 1
+}
+
+// Puentes de los métodos con valores por defecto: reciben menos argumentos
+// y llaman al método con nulo en los que faltan (el método pone el valor).
+funcion emitir_puentes_metodos(c, k) {
+    sea metodos = __cargar64(k + 16)
+    sea i = 0
+    mientras (i < vec_largo(metodos)) {
+        sea m = vec_obtener(metodos, i)
+        sea real = __cargar64(m + 32)
+        si (real != 0) {
+            sea n = __cargar64(m + 16)
+            sea total = __cargar64(real + 16)
+            sea nombres = un_nombre("esto")
+            sea j = 1
+            mientras (j < n) {
+                vec_agregar(nombres, str_concatenar("_p", str_desde_entero(j)))
+                j = j + 1
+            }
+            sea nombre_metodo = str_concatenar(__cargar64(k), ".")
+            str_agregar(nombre_metodo, __cargar64(m))
+            dbg_nombre(c, nombre_metodo)
+            sea estado = abrir_funcion(c, __cargar64(m + 8), nombres)
+            j = 0
+            mientras (j < n) {
+                cargar_local(c, 16 + (n - 1 - j) * 8)
+                empujar(c)
+                j = j + 1
+            }
+            mientras (j < total) {
+                cargar_inmediato(c, 0)
+                empujar(c)
+                j = j + 1
+            }
+            llamar_etiqueta(c, __cargar64(real + 8), total)
+            epilogo(c)
+            cerrar_funcion(c, estado)
+            vec_liberar(nombres)
+        }
+        i = i + 1
+    }
+    retornar 0
 }
 
 // ¿Una estructura que se arma por posición? (sin padre, sin constructor ni
@@ -2756,9 +2824,12 @@ funcion finalizar_clases(c) {
     mientras (i < vec_largo(clases)) {
         sea k = vec_obtener(clases, i)
         sea aridad = 0
+        sea obligatorios = 0 - 1
         sea ctor = metodo_en_cadena(c, k, "constructor")
         si (ctor != 0) {
             aridad = __cargar64(ctor + 16) - 1
+            // constructor(a, b = 2): Clase(1) pasa nulo en b y el constructor pone el 2
+            obligatorios = __cargar64(ctor + 24) - 1
         } sino {
             si (__cargar64(k + 48)) { aridad = vec_largo(__cargar64(k + 24)) }
         }
@@ -2766,7 +2837,8 @@ funcion finalizar_clases(c) {
             rt_panico(str_concatenar("nombre usado por una clase y una función: ", __cargar64(k)))
         }
         sea f = mem_reservar(88)                               // mismo tamaño que registrar_funcion
-        __guardar64(f + 80, aridad)
+        si (obligatorios < 0) { obligatorios = aridad }
+        __guardar64(f + 80, obligatorios)
         __guardar64(f + 64, 0)
         __guardar64(f + 72, 0)
         __guardar64(f + 32, 0)
@@ -3949,6 +4021,8 @@ funcion funcion_publica(c, f) {
 funcion funcion_llamable(c, nombre) {
     sea f = buscar_funcion(c, nombre)
     si (f == 0 y alias_funcion(nombre) != 0) { f = buscar_funcion(c, alias_funcion(nombre)) }
+    // archivo por bytes: longitud, subtexto… del lenguaje son las *_bytes
+    si (f != 0) { f = funcion_segun_textos(c, f) }
     si (f == 0) { error_nombre(c, nombre, str_concatenar("función desconocida ", nombre), sugerir_nombre(c, nombre, 1)) }
     si (dinamico(c) y __cargar64(f + 24) == 0) {
         error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
@@ -3958,6 +4032,35 @@ funcion funcion_llamable(c, nombre) {
         error_nombre(c, nombre, str_concatenar("función interna del runtime: ", nombre), 0)
     }
     retornar f
+}
+
+// ¿Esa línea (global) es de un archivo del runtime del lenguaje?
+funcion linea_del_runtime(c, linea) {
+    sea archivos = __cargar64(c + 208)
+    si (archivos == 0) { retornar 0 }
+    sea i = vec_largo(archivos) - 1
+    mientras (i >= 0) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) {
+            sea nombre = __cargar64(a + 8)
+            si (str_largo(nombre) < 8) { retornar 0 }
+            retornar str_igual(str_rebanar(nombre, 0, 8), "runtime/")
+        }
+        i = i - 1
+    }
+    retornar 0
+}
+
+funcion funcion_segun_textos(c, f) {
+    si (dinamico(c) == 0) { retornar f }
+    sea otra = funcion_por_bytes(__cargar64(f))
+    si (otra == 0) { retornar f }
+    // solo las del lenguaje (no una que el programa definió con ese nombre)
+    si (__cargar64(f + 24) != 1) { si (linea_del_runtime(c, __cargar64(f + 64)) == 0) { retornar f } }
+    si (por_bytes(c) == 0) { retornar f }
+    sea g = buscar_funcion(c, otra)
+    si (g == 0) { retornar f }
+    retornar g
 }
 
 // Llama a f con n argumentos ya apilados y los retira.
@@ -4091,7 +4194,7 @@ funcion x64_indice_literal(c, k) {
     e1(c, 80)                                                  // push rax
     e3(c, 72, 199, 192)  e32(c, k * 2 + 1)                     // mov rax, k (etiquetado)
     e1(c, 80)
-    llamar_runtime(c, "dyn_indice", 2)
+    si (por_bytes(c)) { llamar_runtime(c, "dyn_indice_bytes", 2) } sino { llamar_runtime(c, "dyn_indice", 2) }
     definir_etiqueta(c, fin)
     retornar 0
 }
@@ -4105,7 +4208,7 @@ funcion indice_rapido(c) {
     op_liberar_pila(c, 16)
     op_saltar(c, fin)
     definir_etiqueta(c, lento)
-    llamar_runtime(c, "dyn_indice", 2)
+    si (por_bytes(c)) { llamar_runtime(c, "dyn_indice_bytes", 2) } sino { llamar_runtime(c, "dyn_indice", 2) }
     definir_etiqueta(c, fin)
     retornar 0
 }
@@ -4220,17 +4323,24 @@ funcion llamada(c, nombre) {
             e4(c, 72, 141, 80, 248)                                 // lea rdx, [rax - 8]
             e3(c, 246, 194, 15)                                     // test dl, 15 (caja)
             e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
-            e3(c, 72, 139, 16)                                      // mov rdx, [rax] (tipo)
-            e3(c, 72, 255, 202)                                     // dec rdx
-            e4(c, 72, 131, 250, 1)                                  // cmp rdx, 1 (texto o lista)
-            e2(c, 15, 135)  nuevo_arreglo(c, 0, lento)
+            sea largo_bytes = por_bytes(c)
+            si (largo_bytes) {
+                e3(c, 72, 139, 16)                                  // mov rdx, [rax] (tipo)
+                e3(c, 72, 255, 202)                                 // dec rdx
+                e4(c, 72, 131, 250, 1)                              // cmp rdx, 1 (texto o lista)
+                e2(c, 15, 135)  nuevo_arreglo(c, 0, lento)
+            } sino {
+                // por caracteres: en línea solo la lista; el texto, al runtime
+                e4(c, 72, 131, 56, 2)                               // cmp qword [rax], 2 (lista)
+                e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+            }
             e4(c, 72, 139, 64, 8)                                   // mov rax, [rax + 8]
             e3(c, 72, 139, 0)                                       // mov rax, [rax] (largo)
             e5(c, 72, 141, 68, 0, 1)                                // lea rax, [rax + rax + 1]
             e1(c, 233)  nuevo_arreglo(c, 0, fin)
             definir_etiqueta(c, lento)
             empujar(c)
-            llamar_runtime(c, "longitud", 1)
+            si (largo_bytes) { llamar_runtime(c, "longitud_bytes", 1) } sino { llamar_runtime(c, "longitud", 1) }
             definir_etiqueta(c, fin)
             mem_fijar_global(51, 0 - 1)
             fijar_tipo(c, 0)
@@ -4351,6 +4461,21 @@ funcion llamada(c, nombre) {
             sea m_abs = str_concatenar("no se puede crear un objeto de la clase abstracta ", nombre)
             error_nombre(c, nombre, m_abs, "crea una de sus subclases")
         }
+    }
+    // claves(x) dentro de una clase: ve también los campos privados que esa
+    // clase declara (fuera, claves() no los lista)
+    si (dinamico(c) y __cargar64(c + 168) != 0 y __cargar64(f + 24) == 1 y (str_igual(nombre, "claves") o str_igual(nombre, "keys"))) {
+        sea n_claves = argumentos(c)
+        si (n_claves == 1) {
+            cargar_caja(c, __cargar64(__cargar64(c + 168)))
+            empujar(c)
+            llamar_runtime(c, "dyn_claves_de", 2)
+            fijar_tipo(c, 0)
+            retornar 0
+        }
+        emitir_llamada(c, f, n_claves)
+        fijar_tipo(c, 0)
+        retornar 0
     }
     emitir_llamada(c, f, argumentos(c))
     fijar_tipo(c, 0)
@@ -5244,6 +5369,17 @@ funcion llamada_metodo(c, nombre) {
     sea n = argumentos(c)
     sea fin = nueva_etiqueta(c)
     si (n == 1 y (str_igual(nombre, "agregar") o str_igual(nombre, "append"))) { agregar_rapido(c, fin) }
+    // Con la celda de caché del sitio (no en WebAssembly): si el objeto es
+    // de una clase ya vista aquí, se llama directo a su método.
+    sea celda = 0 - 1
+    si (es_wasm(c) == 0) {
+        sea datos = ctx_datos(c)
+        mientras (str_largo(datos) % 16 != 0) { str_agregar_byte(datos, 0) }
+        celda = str_largo(datos)
+        sea ic = 0
+        mientras (ic < 9) { bytes_le(datos, 0, 8)  ic = ic + 1 }
+        si (es_arm64(c) == 0 y es_riscv(c) == 0) { x64_metodo_cache(c, n, celda, fin) }
+    }
     // Buscar el método: dyn_buscar_metodo(objeto, "nombre", n + 1).
     op_cargar32(c, 0, 4, n * 8)
     empujar(c)
@@ -5251,7 +5387,11 @@ funcion llamada_metodo(c, nombre) {
     empujar(c)
     cargar_inmediato(c, n + 1)
     empujar(c)
-    llamar_runtime(c, "dyn_buscar_metodo", 3)
+    si (celda >= 0) {
+        op_direccion(c, 1, celda)
+        empujar(c)
+        llamar_runtime(c, "dyn_buscar_metodo_cache", 4)
+    } sino { llamar_runtime(c, "dyn_buscar_metodo", 3) }
     sea alterna = nueva_etiqueta(c)
     op_saltar_si_cero(c, alterna)
     op_llamar_reg(c, 0)
@@ -5259,6 +5399,7 @@ funcion llamada_metodo(c, nombre) {
     definir_etiqueta(c, alterna)
     sea f = buscar_funcion(c, nombre)
     si (f == 0 y alias_funcion(nombre) != 0) { f = buscar_funcion(c, alias_funcion(nombre)) }
+    si (f != 0) { f = funcion_segun_textos(c, f) }
     si (f != 0 y __cargar64(f + 16) == n + 1 y __cargar64(f + 24) != 0) {
         referenciar(c, f)
         op_llamar(c, __cargar64(f + 8))
@@ -5271,6 +5412,38 @@ funcion llamada_metodo(c, nombre) {
     }
     definir_etiqueta(c, fin)
     op_liberar_pila(c, (n + 1) * 8)
+    retornar 0
+}
+
+// objeto.metodo(args), x86-64, con el objeto en [rsp + n·8]: compara la
+// forma del objeto y la caja de su clase con la celda del sitio
+// ([forma | 1]([clase][código])×4, la llena dyn_buscar_metodo_cache) y, si
+// coincide, llama directo y salta a `fin`. Si no, sigue de largo.
+funcion x64_metodo_cache(c, n, celda, fin) {
+    sea lento = nueva_etiqueta(c)
+    e4(c, 72, 139, 132, 36)  e32(c, n * 8)                     // mov rax, [rsp + n·8]
+    e4(c, 72, 141, 80, 248)                                    // lea rdx, [rax - 8]
+    e3(c, 246, 194, 15)                                        // test dl, 15: ¿caja?
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)                 // jne
+    e4(c, 72, 131, 56, 3)                                      // cmp qword [rax], 3: ¿mapa?
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+    e4(c, 72, 139, 64, 8)                                      // mov rax, [rax + 8]
+    e4(c, 72, 139, 80, 8)                                      // mov rdx, [rax + 8]: forma
+    e4(c, 72, 131, 226, 253)                                   // and rdx, -3
+    x64_mem_abs(c, 72, 59, 2, 1, celda)                        // cmp rdx, [celda]
+    e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+    e4(c, 72, 139, 80, 16)                                     // mov rdx, [rax + 16]: clase
+    sea k = 0
+    mientras (k < 4) {
+        sea otra = nueva_etiqueta(c)
+        x64_mem_abs(c, 72, 59, 2, 1, celda + 8 + k * 16)       // cmp rdx, [clase k]
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, otra)
+        x64_mem_abs(c, 0, 255, 2, 1, celda + 16 + k * 16)      // call [código k]
+        e1(c, 233)  nuevo_arreglo(c, 0, fin)
+        definir_etiqueta(c, otra)
+        k = k + 1
+    }
+    definir_etiqueta(c, lento)
     retornar 0
 }
 
@@ -5336,7 +5509,13 @@ funcion llamada_super(c) {
     cargar_var(c, variable(c, "esto"))
     empujar(c)
     sea n = argumentos(c)
-    si (n + 1 != __cargar64(m + 16)) { error_en(c, str_concatenar("cantidad de argumentos incorrecta en ", nombre)) }
+    si (n + 1 > __cargar64(m + 16) o n + 1 < __cargar64(m + 24)) { error_en(c, str_concatenar("cantidad de argumentos incorrecta en ", nombre)) }
+    // los que faltan tienen valor por defecto: llegan nulo
+    mientras (n + 1 < __cargar64(m + 16)) {
+        cargar_inmediato(c, 0)
+        empujar(c)
+        n = n + 1
+    }
     llamar_etiqueta(c, __cargar64(m + 8), n + 1)
     retornar 0
 }
@@ -5725,12 +5904,32 @@ funcion valor_funcion(c, f) {
 funcion llamada_cierre(c) {
     empujar(c)
     sea n = argumentos(c)
+    // x86-64: si es un cierre con esa cantidad de parámetros, se llama a su
+    // código directo, sin pasar por el runtime
+    sea listo = 0 - 1
+    si (dinamico(c) y es_wasm(c) == 0 y es_arm64(c) == 0 y es_riscv(c) == 0 y n < 128) {
+        listo = nueva_etiqueta(c)
+        sea lento = nueva_etiqueta(c)
+        e4(c, 72, 139, 132, 36)  e32(c, n * 8)                 // mov rax, [rsp + n·8]
+        e4(c, 72, 141, 80, 248)                                // lea rdx, [rax - 8]
+        e3(c, 246, 194, 15)                                    // test dl, 15: ¿caja?
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+        e4(c, 72, 131, 56, 7)                                  // cmp qword [rax], 7: ¿cierre?
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+        e4(c, 72, 139, 64, 8)                                  // mov rax, [rax + 8]: registro
+        e4(c, 72, 131, 120, 8)  e1(c, n)                       // cmp qword [rax + 8], n: aridad
+        e2(c, 15, 133)  nuevo_arreglo(c, 0, lento)
+        e2(c, 255, 16)                                         // call [rax]
+        e1(c, 233)  nuevo_arreglo(c, 0, listo)
+        definir_etiqueta(c, lento)
+    }
     op_cargar32(c, 0, 4, n * 8)
     empujar(c)
     cargar_inmediato(c, n)
     empujar(c)
     llamar_runtime(c, "dyn_codigo_cierre", 2)
     op_llamar_reg(c, 0)
+    si (listo >= 0) { definir_etiqueta(c, listo) }
     op_liberar_pila(c, (n + 1) * 8)
     retornar 0
 }
@@ -7023,7 +7222,8 @@ funcion ciclo_para(c) {
     }
     cargar_local(c, coleccion)
     empujar(c)
-    llamar_runtime(c, "dyn_iter_largo", 1)
+    sea iter_bytes = por_bytes(c)
+    si (iter_bytes) { llamar_runtime(c, "dyn_iter_largo_bytes", 1) } sino { llamar_runtime(c, "dyn_iter_largo", 1) }
     op_mov(c, 1, 0)
     cargar_local(c, indice)
     op_saltar_si_mayor_igual(c, fin)
@@ -7031,7 +7231,7 @@ funcion ciclo_para(c) {
     empujar(c)
     cargar_local(c, indice)
     empujar(c)
-    llamar_runtime(c, "dyn_iter_obtener", 2)
+    si (iter_bytes) { llamar_runtime(c, "dyn_iter_obtener_bytes", 2) } sino { llamar_runtime(c, "dyn_iter_obtener", 2) }
     definir_etiqueta(c, tengo)
     mem_fijar_global(51, 0 - 1)
     si (celdas) {
@@ -8408,6 +8608,7 @@ funcion definicion_clase(c) {
     epilogo(c)
     cerrar_funcion(c, estado)
     vec_liberar(ocultos)
+    emitir_puentes_metodos(c, k)
     emitir_registro_clase(c, k)
     __guardar64(c + 168, clase_previa)
     definir_etiqueta(c, saltar)
@@ -10145,10 +10346,64 @@ funcion contar_lineas(s) {
 }
 
 // Agrega un archivo a la fuente y anota en qué línea global empieza.
+// Textos por bytes en este archivo (6.25: por defecto van por caracteres):
+// la biblioteca estándar y el runtime del lenguaje por dentro, y el archivo
+// que lo pide con una línea "// usar textos_por_bytes".
+funcion fuente_por_bytes(texto, nombre) {
+    si (str_largo(nombre) >= 8) { si (str_igual(str_rebanar(nombre, 0, 8), "runtime/")) { retornar 1 } }
+    si (str_posicion(nombre, "stdlib/", 0) >= 0) { retornar 1 }
+    sea marca = "// usar textos_por_bytes"
+    sea i = str_posicion(texto, marca, 0)
+    mientras (i >= 0) {
+        si (i == 0) { retornar 1 }
+        si (str_byte(texto, i - 1) == 10) { retornar 1 }
+        i = str_posicion(texto, marca, i + 1)
+    }
+    retornar 0
+}
+
+// ¿El código de esa línea (global) trata los textos por bytes?
+funcion por_bytes_linea(c, linea) {
+    si (linea >= __cargar64(c + 800) y linea < __cargar64(c + 808) y __cargar64(c + 800) >= 0) { retornar __cargar64(c + 816) }
+    sea archivos = __cargar64(c + 208)
+    si (archivos == 0) { retornar 0 }
+    sea i = vec_largo(archivos) - 1
+    sea hasta = 4611686018427387904
+    mientras (i >= 0) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) {
+            __guardar64(c + 800, __cargar64(a))
+            __guardar64(c + 808, hasta)
+            __guardar64(c + 816, __cargar64(a + 16))
+            retornar __cargar64(a + 16)
+        }
+        hasta = __cargar64(a)
+        i = i - 1
+    }
+    retornar 0
+}
+
+funcion por_bytes(c) { retornar por_bytes_linea(c, tok_linea(c)) }
+
+// En un archivo por bytes, las funciones de textos con posiciones son las
+// *_bytes (0 si esta no cambia).
+funcion funcion_por_bytes(nombre) {
+    si (str_igual(nombre, "longitud")) { retornar "longitud_bytes" }
+    si (str_igual(nombre, "subtexto")) { retornar "subtexto_bytes" }
+    si (str_igual(nombre, "subcadena")) { retornar "subcadena_bytes" }
+    si (str_igual(nombre, "texto_subcadena")) { retornar "texto_subcadena_bytes" }
+    si (str_igual(nombre, "texto_indice")) { retornar "texto_indice_bytes" }
+    si (str_igual(nombre, "texto_buscar")) { retornar "texto_buscar_bytes" }
+    si (str_igual(nombre, "texto_indice_desde")) { retornar "texto_indice_desde_bytes" }
+    si (str_igual(nombre, "texto_invertir")) { retornar "texto_invertir_bytes" }
+    retornar 0
+}
+
 funcion agregar_fuente(fuente, modo, texto, nombre, archivos) {
-    sea registro = mem_reservar(16)
+    sea registro = mem_reservar(24)
     __guardar64(registro, contar_lineas(fuente) + 3)
     __guardar64(registro + 8, nombre)
+    __guardar64(registro + 16, fuente_por_bytes(texto, nombre))
     vec_agregar(archivos, registro)
     str_agregar(fuente, "\n__dialecto ")
     str_agregar(fuente, str_desde_entero(modo))
@@ -10714,7 +10969,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " bytes longitud_bytes longitud_caracteres subtexto_bytes subtexto_caracteres subcadena_bytes texto_subcadena_bytes texto_indice_bytes texto_indice_caracteres texto_buscar_bytes texto_indice_desde_bytes texto_invertir_bytes dyn_indice_bytes dyn_iter_largo_bytes dyn_iter_obtener_bytes bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?
@@ -10943,7 +11198,10 @@ funcion tb_primario(p) {
             }
             __guardar64(c + 8, guardado_b)
         }
-        si (str_igual(nombre, "longitud") y ver(c, "(")) {
+        si ((str_igual(nombre, "longitud") o str_igual(nombre, "longitud_bytes")) y ver(c, "(")) {
+            // longitud(t) por caracteres no es el largo en bytes: con ella,
+            // un parámetro texto no entra crudo (ver tb_es_param_texto)
+            si (str_igual(nombre, "longitud") y __cargar64(p + 80) == 0) { __guardar64(p + 88, 1) }
             avanzar(c)
             sea arg = tb_suma(p)
             si (tomar(c, ")") == 0) { retornar tb_fallar(p) }
@@ -11269,10 +11527,11 @@ funcion tb_analizar_funcion(c) { retornar tb_analizar_con(c, 0) }
 // crudo = 1: dialecto nativo (turbo del runtime): una condición sin
 // comparador vale "distinto de 0".
 funcion tb_analizar_con(c, crudo) {
-    sea p = mem_reservar(80)
-    mem_llenar(p, 0, 80)
+    sea p = mem_reservar(96)
+    mem_llenar(p, 0, 96)
     __guardar64(p, c)
     __guardar64(p + 56, crudo)
+    __guardar64(p + 80, por_bytes(c) o crudo)                  // ¿textos por bytes en este archivo?
     __guardar64(p + 16, vec_nuevo())
     sea nombres = vec_nuevo()
     __guardar64(p + 40, nombres)
@@ -11932,7 +12191,12 @@ funcion tb_lee_bytes(v, nombre) {
 
 // Parámetro texto: se lee con byte_en y, aparte, solo con longitud (lo
 // revisa tb_validar). Entra como el texto crudo, con elementos de 1 byte.
-funcion tb_es_param_texto(p, nombre) { retornar tb_declarada(__cargar64(p + 40), nombre) y tb_lee_bytes(__cargar64(p + 48), nombre) }
+// Solo en un archivo por bytes: por caracteres, longitud(t) no es el largo
+// en bytes y la función va por el camino general.
+funcion tb_es_param_texto(p, nombre) {
+    si (__cargar64(p + 80) == 0 y __cargar64(p + 88) != 0) { retornar 0 }
+    retornar tb_declarada(__cargar64(p + 40), nombre) y tb_lee_bytes(__cargar64(p + 48), nombre)
+}
 
 funcion tb_es_param_lista(p, nombre) { retornar tb_declarada(__cargar64(p + 40), nombre) y tb_usa_como_lista(__cargar64(p + 48), nombre) }
 

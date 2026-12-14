@@ -110,6 +110,36 @@ cabe. División, `%` y `cociente` truncan igual que con enteros chicos. Los
 enteros chicos siguen en la ruta rápida; solo se paga por los grandes.
 `bits_y`/`bits_o`/`bits_xo` aceptan hasta 62 bits.
 
+**Textos por caracteres ✅ (6.25).** Un texto es UTF-8 y se cuenta por
+caracteres (puntos de código Unicode): `longitud("ñandú")` es 5, `"año"[1]`
+es `"ñ"` y `para c en t` recorre caracteres. `subtexto`, `subcadena`,
+`texto_subcadena`, `texto_indice`, `texto_buscar` y `texto_indice_desde`
+usan posiciones en caracteres, y `texto_invertir` no parte un carácter.
+
+```cfv
+sea t = "ñandú 🔥"
+mostrar(longitud(t))            // 7
+mostrar(t[6])                   // 🔥
+mostrar(longitud_bytes(t))      // 11
+mostrar(byte_en(t, 0))          // 195
+```
+
+- **Bytes, cuando se piden:** `longitud_bytes(t)`, `byte_en(t, i)`,
+  `subtexto_bytes(t, a, b)`, `texto_indice_bytes(t, x)` y `bytes(t)` (una
+  copia como búfer). Un búfer (`bytes_ceros`, `bytes(t)`) y un texto que no
+  es UTF-8 válido (datos binarios: un hash, un archivo comprimido) siempre
+  van por bytes.
+- **`// usar textos_por_bytes`** como línea de un archivo hace que ese
+  archivo trate los textos por bytes, como antes de la 6.25: sirve para
+  migrar de a poco. Así sigue por dentro la biblioteca estándar: una
+  posición que devuelve un módulo de la biblioteca es una posición en bytes.
+- Un texto ASCII no cuesta más. En los demás, recorrer en orden (hacia
+  adelante o hacia atrás) es un paso por carácter; saltar a una posición
+  lejana cuesta lo que haya que caminar desde la última.
+- Un carácter es un punto de código: "é" escrita como `e` + tilde suelta son
+  dos. `unicode_nfc(t)` (`importar "unicode"`) deja las dos formas iguales, y
+  `unicode_grafemas(t)` separa lo que se ve como una letra.
+
 `==` y `!=` comparan listas y mapas por contenido (`[1, [2]] == [1, [2]]`,
 `{"a": 1} == {"a": 1}` y `[] == []` son `verdadero`; el orden de las claves
 no importa). Los objetos de clase se comparan por identidad, y
@@ -399,6 +429,9 @@ funcion crear_sumador(base) {
 Las funciones del programa tienen prioridad sobre las integradas con el mismo
 nombre.
 
+Un parámetro con valor por defecto se puede omitir (`funcion f(x, y = 0)`);
+omitir uno sin valor por defecto es un error al compilar (6.25).
+
 ---
 
 ## 6. Clases ✅ y RAII
@@ -412,6 +445,12 @@ clase Cuenta {
     funcion depositar(monto) { esto.saldo = esto.saldo + monto }
 }
 ```
+
+Los métodos y el constructor aceptan valores por defecto, igual que las
+funciones (6.25): con `funcion saludar(prefijo = "Hola")`, `c.saludar()` y
+`c.saludar("Chao")` valen; con `funcion constructor(saldo = 0)`,
+`Cuenta()` también. Llamar con argumentos de más, o de menos sin valor por
+defecto, es un error.
 
 ### 6.2 `interfaz`, `abstracto` y `privado` ✅ (6.24)
 
@@ -437,6 +476,9 @@ clase Circulo implementa Forma {
   objeto se conoce (`sea c = Cuenta()`, `c: Cuenta`) y, si no, un error al
   ejecutar (`«saldo» es privado de la clase Cuenta`). `objeto["x"]` (la
   clave como dato) no se comprueba.
+
+`claves(objeto)` no lista los campos privados, salvo dentro de la clase que
+los declara (6.25).
 
 Hasta la 6.23 `interfaz` y `privado` se leían pero no se exigían.
 
