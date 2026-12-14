@@ -14,6 +14,31 @@ BENCH_CPP=../FuzzLab/objetivos/cforge/lenguajes/nativo_vs.cpp sh benchmarks/nati
 
 Lo corre el job `nativo-vs` de `.github/workflows/herramientas.yml`.
 
+
+## Python
+
+`bench.py` tiene las mismas 5 pruebas escritas igual en Python. Se mide a
+mano (el CI no instala Python para esto):
+
+```sh
+./cforge build benchmarks/nativo_vs/bench.cfv --release -o /tmp/cf && /tmp/cf
+python3 benchmarks/nativo_vs/bench.py
+```
+
+### 6.24.2 (Linux x86-64, Python 3.13.18, 14 de diciembre de 2026)
+
+| Prueba | C-Forge | Python | Python / C-Forge |
+|---|---:|---:|---:|
+| fib(38) | 73 | 3 573 | 49× |
+| primos(1 000 000) | 111 | 4 198 | 38× |
+| adler (16 MiB) | 54 | 868 | 16× |
+| bucle_suma (100 M) | 344 | 6 934 | 20× |
+| ordenar (1 M) | 18 | 409 | 23× |
+
+Los dos dan los mismos resultados. En `ordenar` Python usa `sorted` (escrito
+en C). Son pruebas de cálculo puro: con bibliotecas de Python escritas en C
+(NumPy, pandas) la diferencia es mucho menor.
+
 ## 6.21.0 (Linux x86-64, gcc 13, rustc 1.97)
 
 | Prueba | C-Forge | C | C++ | Rust | C-Forge / Rust |
