@@ -4,10 +4,12 @@
 // recogen a medida que terminan, canales con espera limitada y selección
 // entre varios, difusión (cada suscriptor recibe todo), vigía (último valor
 // con aviso de cambio), semáforos, barreras, cancelación cooperativa e
-// intervalos. Todo lo compartido entre hilos se protege con mutex y los
-// mapas compartidos se crean con todas sus claves (C-Forge no permite
-// cambiar su forma desde varios hilos a la vez). Idea de Tokio (MIT). En
-// inglés: importar "asyncrt".
+// intervalos. Lo que comparten los hilos va congelado o en protegido(…)
+// (C-Forge 6.25): un canal, una difusión, un vigía, un semáforo, una
+// barrera, un contador y una ficha de marea se pueden usar desde cualquier
+// tarea. Lo que envías por un canal o guardas en un vigía viaja como copia,
+// salvo que esté congelado. Idea de Tokio (MIT). En inglés: importar
+// "asyncrt".
 //
 //   importar "marea"
 //   sea h = marea_lanzar(funcion() { retornar consultar_api() })
@@ -140,10 +142,10 @@ funcion marea_conjunto_cantidad(cj) { retornar longitud(cj["tareas"]) }
 // ---------- canales ----------
 
 /// Canal con capacidad (0 = sin límite). Seguro entre hilos.
-funcion marea_canal(capacidad) { retornar {"c": canal_nuevo(capacidad ?? 0), "cerrado": falso} }
+funcion marea_canal(capacidad) { retornar congelar({"c": canal_nuevo(capacidad ?? 0), "cerrado": protegido(falso)}) }
 
 funcion marea_enviar(c, v) {
-    si (c["cerrado"]) { lanzar "marea: canal cerrado" }
+    si (valor_protegido(c["cerrado"])) { lanzar "marea: canal cerrado" }
     canal_enviar(c["c"], [v])
 }
 
@@ -158,7 +160,7 @@ funcion marea_recibir(c, ms) {
     sea limite = _mar_ahora() + ms
     mientras (verdadero) {
         si (canal_tam(c["c"]) > 0) { retornar canal_recibir(c["c"])[0] }
-        si (c["cerrado"]) { lanzar "marea: canal cerrado" }
+        si (valor_protegido(c["cerrado"])) { lanzar "marea: canal cerrado" }
         si (_mar_ahora() >= limite) { lanzar "marea: tiempo agotado" }
         _mar_dormir(1)
     }
@@ -173,7 +175,7 @@ funcion marea_probar_recibir(c) {
 funcion marea_pendientes(c) { retornar canal_tam(c["c"]) }
 
 funcion marea_cerrar(c) {
-    c["cerrado"] = verdadero
+    fijar_protegido(c["cerrado"], verdadero)
     canal_cerrar(c["c"])
 }
 
@@ -197,58 +199,43 @@ funcion marea_seleccionar(canales, ms) {
 
 /// Canal de difusión: cada suscriptor recibe todos los mensajes enviados
 /// después de suscribirse.
-funcion marea_difusion() { retornar {"m": mutex_crear(), "subs": [[]]} }
+funcion marea_difusion() { retornar congelar({"subs": protegido([])}) }
 
 /// Nuevo suscriptor (un canal propio).
 funcion marea_suscribir(d) {
     sea c = marea_canal(0)
-    mutex_bloquear(d["m"])
-    sea nuevos = []
-    para s en d["subs"][0] { nuevos.agregar(s) }
-    nuevos.agregar(c)
-    d["subs"][0] = nuevos
-    mutex_desbloquear(d["m"])
+    con_bloqueo(d["subs"], funcion(l) { l.agregar(c) })
     retornar c
 }
 
 /// Envía a todos; devuelve a cuántos llegó.
 funcion marea_difundir(d, v) {
-    mutex_bloquear(d["m"])
-    sea l = d["subs"][0]
-    mutex_desbloquear(d["m"])
-    para c en l { si (c["cerrado"] == falso) { marea_enviar(c, v) } }
+    sea l = valor_protegido(d["subs"])
+    para c en l { si (valor_protegido(c["cerrado"]) == falso) { marea_enviar(c, v) } }
     retornar longitud(l)
 }
 
 // ---------- vigía ----------
 
 /// Vigía: guarda el último valor; los que esperan se enteran del cambio.
-funcion marea_vigia(inicial) { retornar {"m": mutex_crear(), "v": inicial, "version": 0} }
+funcion marea_vigia(inicial) { retornar congelar({"e": protegido({"v": inicial, "version": 0})}) }
 
 funcion marea_vigia_poner(w, v) {
-    mutex_bloquear(w["m"])
-    w["v"] = v
-    w["version"] = w["version"] + 1
-    mutex_desbloquear(w["m"])
+    con_bloqueo(w["e"], funcion(e) {
+        e["v"] = v
+        e["version"] = e["version"] + 1
+    })
 }
 
-funcion marea_vigia_leer(w) {
-    mutex_bloquear(w["m"])
-    sea v = w["v"]
-    mutex_desbloquear(w["m"])
-    retornar v
-}
+funcion marea_vigia_leer(w) { retornar con_bloqueo(w["e"], funcion(e) { retornar e["v"] }) }
 
 /// Espera un cambio posterior a la versión vista ([versión, valor]).
 funcion marea_vigia_esperar(w, vista, ms) {
     sea limite = nulo
     si (ms != nulo) { limite = _mar_ahora() + ms }
     mientras (verdadero) {
-        mutex_bloquear(w["m"])
-        sea ver = w["version"]
-        sea v = w["v"]
-        mutex_desbloquear(w["m"])
-        si (ver > vista) { retornar [ver, v] }
+        sea ahora = con_bloqueo(w["e"], funcion(e) { retornar [e["version"], e["v"]] })
+        si (ahora[0] > vista) { retornar ahora }
         si (limite != nulo y _mar_ahora() > limite) { lanzar "marea: tiempo agotado" }
         _mar_dormir(1)
     }
@@ -264,7 +251,7 @@ funcion marea_semaforo(n) {
         canal_enviar(c, 1)
         i = i + 1
     }
-    retornar {"c": c}
+    retornar congelar({"c": c})
 }
 
 funcion marea_adquirir(s) { canal_recibir(s["c"]) }
@@ -286,24 +273,23 @@ funcion marea_disponibles(s) { retornar canal_tam(s["c"]) }
 
 /// Barrera para n hilos: marea_barrera_esperar bloquea hasta que lleguen
 /// todos (reutilizable).
-funcion marea_barrera(n) { retornar {"m": mutex_crear(), "n": n, "llegados": 0, "ronda": 0} }
+funcion marea_barrera(n) { retornar congelar({"e": protegido({"n": n, "llegados": 0, "ronda": 0})}) }
 
 funcion marea_barrera_esperar(b) {
-    mutex_bloquear(b["m"])
-    sea ronda = b["ronda"]
-    b["llegados"] = b["llegados"] + 1
-    sea ultimo = b["llegados"] == b["n"]
-    si (ultimo) {
-        b["llegados"] = 0
-        b["ronda"] = ronda + 1
-    }
-    mutex_desbloquear(b["m"])
-    si (ultimo) { retornar verdadero }
+    // [mi ronda, ¿soy el último?]
+    sea yo = con_bloqueo(b["e"], funcion(e) {
+        sea ronda = e["ronda"]
+        e["llegados"] = e["llegados"] + 1
+        sea ultimo = e["llegados"] == e["n"]
+        si (ultimo) {
+            e["llegados"] = 0
+            e["ronda"] = ronda + 1
+        }
+        retornar [ronda, ultimo]
+    })
+    si (yo[1]) { retornar verdadero }
     mientras (verdadero) {
-        mutex_bloquear(b["m"])
-        sea r = b["ronda"]
-        mutex_desbloquear(b["m"])
-        si (r != ronda) { retornar falso }
+        si (con_bloqueo(b["e"], funcion(e) { retornar e["ronda"] }) != yo[0]) { retornar falso }
         _mar_dormir(1)
     }
 }
@@ -320,31 +306,29 @@ funcion marea_con_mutex(m, f) {
 }
 
 /// Contador atómico.
-funcion marea_contador(inicial) { retornar {"m": mutex_crear(), "v": inicial ?? 0} }
-funcion marea_sumar(c, d) {
-    mutex_bloquear(c["m"])
-    c["v"] = c["v"] + d
-    sea v = c["v"]
-    mutex_desbloquear(c["m"])
-    retornar v
-}
+funcion marea_contador(inicial) { retornar congelar({"v": protegido(inicial ?? 0)}) }
+funcion marea_sumar(c, d) { retornar con_bloqueo(c["v"], funcion(x) { retornar x + d }) }
 funcion marea_valor(c) { retornar marea_sumar(c, 0) }
 
 // ---------- cancelación e intervalos ----------
 
 /// Ficha de cancelación cooperativa.
-funcion marea_ficha() { retornar {"cancelada": falso, "motivo": nulo} }
+funcion marea_ficha() { retornar congelar({"e": protegido({"cancelada": falso, "motivo": nulo})}) }
 funcion marea_cancelar(f, motivo) {
-    f["motivo"] = motivo ?? "cancelada"
-    f["cancelada"] = verdadero
+    con_bloqueo(f["e"], funcion(e) {
+        e["motivo"] = motivo ?? "cancelada"
+        e["cancelada"] = verdadero
+    })
 }
-funcion marea_cancelada(f) { retornar f["cancelada"] }
+funcion marea_cancelada(f) { retornar con_bloqueo(f["e"], funcion(e) { retornar e["cancelada"] }) }
+/// Motivo de la cancelación (nulo si no se canceló).
+funcion marea_motivo(f) { retornar con_bloqueo(f["e"], funcion(e) { retornar e["motivo"] }) }
 
 /// Duerme ms, pero despierta antes (devolviendo falso) si se cancela.
 funcion marea_dormir(ms, ficha) {
     sea limite = _mar_ahora() + ms
     mientras (_mar_ahora() < limite) {
-        si (ficha != nulo y ficha["cancelada"]) { retornar falso }
+        si (ficha != nulo y marea_cancelada(ficha)) { retornar falso }
         sea resto = limite - _mar_ahora()
         si (resto > 10) { resto = 10 }
         si (resto > 0) { _mar_dormir(resto) }
@@ -358,10 +342,10 @@ funcion marea_intervalo(ms, f, veces, ficha) {
     retornar marea_lanzar(funcion() {
         sea k = 0
         sea siguiente = _mar_ahora() + ms
-        mientras ((veces == nulo o k < veces) y (ficha == nulo o ficha["cancelada"] == falso)) {
+        mientras ((veces == nulo o k < veces) y (ficha == nulo o marea_cancelada(ficha) == falso)) {
             sea espera = siguiente - _mar_ahora()
             si (espera > 0 y marea_dormir(espera, ficha) == falso) { retornar k }
-            si (ficha != nulo y ficha["cancelada"]) { retornar k }
+            si (ficha != nulo y marea_cancelada(ficha)) { retornar k }
             f(k)
             k = k + 1
             siguiente = siguiente + ms

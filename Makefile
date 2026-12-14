@@ -312,7 +312,7 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
-## Verificador de tipos: 58 errores detectados al compilar y un programa
+## Verificador de tipos: 61 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 ## Código máquina escrito a mano (bootstrap/nativo/ens/*.ens): Yunque, el
 ## ensamblador de C-Forge (herramientas/yunque), genera sus bytes dentro del
@@ -339,8 +339,8 @@ cabecera-check: build cforge-nativo
 	"$$dir/cabecera" > "$$dir/salida"; \
 	grep -qx '\[OK\] cabecera' "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ cabecera: el mapa de bits"; exit 1; }; \
 	grep -qxF "$$(grep '^mapa: ' "$$dir/salida")" docs/CABECERA.md || { echo "  ✗ cabecera: docs/CABECERA.md no coincide con runtime/mem.cfv"; exit 1; }; \
-	[ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=1099511627772 ./$(TARGET) tests/nativo/limite_hilos.cfv)" = 3000 ] || { echo "  ✗ cabecera: los últimos 3 identificadores de hilo"; exit 1; }; \
-	if CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=1099511627773 ./$(TARGET) tests/nativo/limite_hilos.cfv > "$$dir/limite" 2>&1; then echo "  ✗ cabecera: pasar el límite de hilos debía fallar"; exit 1; fi; \
+	[ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813884 ./$(TARGET) tests/nativo/limite_hilos.cfv)" = 3000 ] || { echo "  ✗ cabecera: los últimos 3 identificadores de hilo"; exit 1; }; \
+	if CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813885 ./$(TARGET) tests/nativo/limite_hilos.cfv > "$$dir/limite" 2>&1; then echo "  ✗ cabecera: pasar el límite de hilos debía fallar"; exit 1; fi; \
 	grep -q 'se agotaron los identificadores de hilo' "$$dir/limite" || { cat "$$dir/limite"; echo "  ✗ cabecera: falta el error claro al agotar los hilos"; exit 1; }; \
 	rm -rf "$$dir"; \
 	echo "  ✓ cabecera: mapa de 64 bits sin choques, igual a docs/CABECERA.md, y error claro al agotar los identificadores de hilo"
@@ -349,7 +349,7 @@ tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 58 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 61 errores detectados antes de ejecutar y un programa válido"
 
 ## extern con structs de C por valor (1 a 64 bytes, en registros y en
 ## memoria), float de 32 bits y variádicas contra una biblioteca de C

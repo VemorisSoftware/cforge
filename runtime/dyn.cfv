@@ -337,8 +337,8 @@ funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
 
 // celda = valor (variable capturada), anotado para el recolector.
 funcion dyn_celda_guardar(valor, celda) {
-    si (__cargar8(celda - 2) != 0) { dyn_error_celda(celda) }  // marca: de una tarea, o congelada
-    si (__cargar64(__globales() + 304) != 0) { valor = dyn_barrera(celda, valor) }
+    si (__cargar8(celda - 2) != 0) { mem_frontera(2064, celda, 0) }  // marca: de una tarea, o congelada
+    si (__cargar64(__globales() + 304) != 0) { valor = mem_frontera(8, celda, valor) }
     __guardar64(celda, valor)
     gc_anotar(celda, valor)
     retornar valor
@@ -838,18 +838,6 @@ funcion dyn_gc_iniciar() {
         sea ge = sys_variable_entorno("CFORGE_GC_GENERACIONAL")
         si (ge != 0) { si (str_igual(ge, "0")) { __guardar64(gc + 64152, 0) } }
         si (sys_variable_entorno("CFORGE_GC_VERIFICAR") != 0) { __guardar64(gc + 64168, 1) }
-        // CFORGE_HILOS_DESDE=N: el contador de identificadores de hilo parte
-        // de N (solo para probar su límite: ver mem_hilo_nuevo)
-        sea hd = sys_variable_entorno("CFORGE_HILOS_DESDE")
-        si (hd != 0) {
-            sea n = 0
-            sea i = 0
-            mientras (i < str_largo(hd)) {
-                n = n * 10 + str_byte(hd, i) - 48
-                i = i + 1
-            }
-            __guardar64(gc + 64448, n)
-        }
     }
     retornar 0
 }
@@ -1949,7 +1937,7 @@ funcion dyn_fijar_indice(c, k, v) {
     sea t = dyn_tipo(c)
     si (t == 2) {
         sea l = dyn_dato(c)
-        si (mem_global(38) != 0) { v = dyn_barrera(l, v) }
+        si (mem_global(38) != 0) { v = mem_frontera(8, l, v) }
         vec_fijar(l, dyn_indice_lista(l, k), v)
         retornar 0
     }
@@ -1963,7 +1951,7 @@ funcion dyn_fijar_indice(c, k, v) {
                 si (dyn_campo_declarado(dyn_valor_clase(m), clave) == 0) { dyn_error_campo_nuevo(m, clave) }
             }
         }
-        si (mem_global(38) != 0) { v = dyn_barrera(map_real(m), v) }
+        si (mem_global(38) != 0) { v = mem_frontera(8, map_real(m), v) }
         map_fijar(m, clave, v)
         retornar 0
     }
@@ -2034,7 +2022,7 @@ funcion longitud(v) {
 
 funcion agregar(l, v) {
     si (dyn_tipo(l) != 2) { dyn_error_tipo("agregar", l) }
-    si (mem_global(38) != 0) { v = dyn_barrera(dyn_dato(l), v) }
+    si (mem_global(38) != 0) { v = mem_frontera(8, dyn_dato(l), v) }
     vec_agregar(dyn_dato(l), v)
     retornar 0
 }
@@ -4077,6 +4065,10 @@ funcion dyn_fronteras() {
     si (f == 0) {
         f = sys_mapear(4096)
         __guardar64(f, __dir("dyn_error_marca"))
+        __guardar64(f + 8, __dir("dyn_barrera"))
+        __guardar64(f + 2064, __dir("dyn_error_celda"))
+        __guardar64(f + 2072, __dir("dyn_global_en_hilo_lento"))
+        __guardar64(f + 2080, __dir("dyn_global_asignada_lento"))
         __barrera()
         __guardar64(gc + 64456, f)
     }
@@ -4521,7 +4513,7 @@ funcion dyn_error_cruce(info, i, n, v, linea) {
 
 // Se quiso asignar una variable capturada que tiene marca: la copia que
 // lleva una tarea, o la de una función congelada.
-funcion dyn_error_celda(celda) {
+funcion dyn_error_celda(celda, sin_uso) {
     sea m = str_nuevo(160)
     str_agregar(m, "una tarea no puede modificar una variable de fuera: trabaja con su propia copia")
     sea donde = dyn_texto_linea(dyn_linea_llamada())
@@ -4645,6 +4637,10 @@ funcion dyn_global_en_hilo(valor, info) {
     si (__cargar64(info + 8) == 0) {
         si (dyn_cruzable(valor)) { retornar valor }
     }
+    retornar mem_frontera(2072, info, valor)
+}
+
+funcion dyn_global_en_hilo_lento(info, valor) {
     sea t = dyn_tarea_actual()
     si (t == 0) { retornar valor }
     sea m = dyn_texto_tarea(t)
@@ -4676,7 +4672,9 @@ funcion dyn_global_en_hilo(valor, info) {
 // Una función asigna una global con las fronteras activas: solo el hilo
 // principal puede, y lo que sale de un protegido se guarda como copia.
 // Devuelve el valor a guardar.
-funcion dyn_global_asignada(valor, info) {
+funcion dyn_global_asignada(valor, info) { retornar mem_frontera(2080, info, valor) }
+
+funcion dyn_global_asignada_lento(info, valor) {
     sea t = dyn_tarea_actual()
     si (t == 0) {
         si (dyn_es_contenedor(valor)) {

@@ -493,7 +493,10 @@ funcion mem_poner_dueno(p, dueno) {
 
 // Página de las fronteras entre hilos (la reserva dyn_fronteras la primera
 // vez; 0 si el programa nunca congeló ni lanzó un hilo):
-//   [0] quién informa "dato congelado"   [8] libre
+//   [0] quién informa "dato congelado"   [8] barrera de protegido
+//   [2064] quién informa "variable capturada con marca"
+//   [2072] global leída en una tarea   [2080] global asignada en una tarea
+// (por puntero: un programa que no congela ni lanza hilos no lleva ese código)
 //   [16] cerrojo de los sitios   [24] cuántos sitios   [32…] sitios
 funcion mem_fronteras() {
     sea gc = __cargar64(__globales() + 144)
@@ -523,6 +526,15 @@ funcion mem_dominio_nuevo() {
     retornar __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_izq(1, 39) + n, 8)
 }
 
+// Llama a la función de la página de fronteras que está en la casilla dada
+// (ver mem_fronteras), con dos argumentos; devuelve b si no hay página.
+funcion mem_frontera(casilla, a, b) {
+    sea f = mem_fronteras()
+    si (f == 0) { retornar b }
+    si (__cargar64(f + casilla) == 0) { retornar b }
+    retornar __llamar_dir(__cargar64(f + casilla), a, b)
+}
+
 // Se quiso escribir en un bloque con marca (p: el vec o el mapa).
 funcion mem_error_marca(p) {
     sea f = mem_fronteras()
@@ -537,7 +549,7 @@ funcion mem_error_marca(p) {
 // bits 8-47). Es un contador que no se repite en la vida del proceso (el
 // principal es el 0 y no marca sus bloques); se guarda junto al caché del
 // hilo (caché + 48). Con el cerrojo de la lista de hilos. Al agotarse
-// (2^40 - 1 hilos creados), el programa termina con un error claro: seguir
+// (2^39 - 1 hilos creados), el programa termina con un error claro: seguir
 // repetiría identificadores.
 funcion mem_hilo_nuevo() {
     sea principal = __cargar64(__globales() + 368)
