@@ -9,21 +9,26 @@
 funcion tarea(f) {
     // Todas las claves existen antes de lanzar el hilo: después solo se
     // reemplazan valores (sin modificar la estructura del mapa en paralelo).
-    sea t = {"__tarea": verdadero, "f": f, "resultado": nulo, "error": nulo, "fallo": falso, "hilo": nulo}
-    t["hilo"] = dyn_hilo_lanzar(t)
+    // La función cruza con su propia copia de las variables que captura
+    // (solo lo congelado, lo compartido y los valores simples); la tarea
+    // queda "compartida": el programa no la modifica.
+    sea g = dyn_funcion_para_hilo(f)
+    sea t = {"__tarea": verdadero, "f": g, "resultado": nulo, "error": nulo, "fallo": falso, "hilo": nulo, "linea": dyn_linea_de_llamada()}
+    dyn_compartir(t)
+    dyn_compartido_fijar(t, "hilo", dyn_hilo_lanzar(t))
     retornar t
 }
 
 funcion tarea_ejecutar(t) {
     intentar {
-        t["resultado"] = t["f"]()
+        dyn_compartido_fijar(t, "resultado", t["f"]())
     } capturar (e) {
-        t["error"] = e
-        t["fallo"] = verdadero
+        dyn_compartido_fijar(t, "error", e)
+        dyn_compartido_fijar(t, "fallo", verdadero)
     }
 }
 
-funcion esperar(t, limite_ms) {
+funcion esperar(t, limite_ms = nulo) {
     si (no dyn_hilo_esperar(t["hilo"], limite_ms)) { lanzar "esperar: la tarea no terminó en " + limite_ms + " ms" }
     si (t["fallo"]) { lanzar t["error"] }
     retornar t["resultado"]
@@ -32,32 +37,39 @@ funcion esperar(t, limite_ms) {
 funcion hilo(f) { retornar tarea(f) }
 
 // paralelo(f, lista): f(x) para cada elemento, repartido en 8 hilos; los
-// resultados quedan en el orden de la lista.
+// resultados quedan en el orden de la lista. Cada hilo recibe su parte
+// (congelada) y devuelve la suya: no comparten nada que se modifique.
 funcion paralelo(f, elementos) {
     si (tipo_de(f) == "texto") { lanzar "paralelo: pasa la función (paralelo(f, lista)), no su nombre" }
     sea n = longitud(elementos)
-    sea resultados = []
-    sea i = 0
-    mientras (i < n) {
-        agregar(resultados, nulo)
-        i = i + 1
-    }
     sea grupos = 8
     sea tareas = []
     sea g = 0
-    mientras (g < grupos) {
-        sea primero = g
+    mientras (g < grupos y g < n) {
+        // Lo que le toca a este hilo: una lista propia y congelada. Cada
+        // elemento tiene que poder cruzar (simple o congelado).
+        sea parte = []
+        sea k = g
+        mientras (k < n) {
+            agregar(parte, dyn_exigir_cruzable(elementos[k], "paralelo: un elemento de la lista"))
+            k = k + grupos
+        }
+        congelar(parte)
         agregar(tareas, tarea(funcion() {
-            sea k = primero
-            mientras (k < n) {
-                resultados[k] = f(elementos[k])
-                k = k + grupos
-            }
-            retornar nulo
+            sea salida = []
+            para x en parte { agregar(salida, f(x)) }
+            retornar salida
         }))
         g = g + 1
     }
-    para t en tareas { esperar(t) }
+    sea partes = []
+    para t en tareas { agregar(partes, esperar(t)) }
+    sea resultados = []
+    sea i = 0
+    mientras (i < n) {
+        agregar(resultados, partes[i % grupos][piso(i / grupos)])
+        i = i + 1
+    }
     retornar resultados
 }
 
@@ -531,7 +543,7 @@ funcion cfv_regex_dividir(patron, texto) {
 // ── Ordenamiento (mergesort estable) ──────────────────────────────────────
 // comparar(a, b) < 0 si a va antes que b; sin función se usa el orden natural.
 
-funcion ordenar(lista, comparar) {
+funcion ordenar(lista, comparar = nulo) {
     si (comparar == nulo) { retornar dyn_ordenar_natural(lista) }
     // Con función: mergesort estable de abajo arriba sobre dos listas.
     sea n = longitud(lista)
@@ -599,7 +611,7 @@ funcion para_cada(lista, f) {
 }
 
 // rango(fin) · rango(inicio, fin) · rango(inicio, fin, paso)
-funcion rango(a, b, paso) {
+funcion rango(a, b = nulo, paso = nulo) {
     si (b == nulo) {
         b = a
         a = 0
@@ -636,13 +648,20 @@ funcion tipo(v) { retornar tipo_de(v) }
 funcion separar(t, separador) { retornar texto_dividir(t, separador) }
 funcion unir(lista, separador) { retornar texto_unir(lista, separador) }
 funcion lista_unir(lista, separador) { retornar texto_unir(lista, separador) }
-funcion texto_buscar(t, buscado) { retornar texto_indice(t, buscado) }
+funcion texto_buscar(t, buscado) { retornar texto_indice_caracteres(t, buscado) }
+funcion texto_buscar_bytes(t, buscado) { retornar texto_indice_bytes(t, buscado) }
 funcion lista_filtrar(lista, f) { retornar filtrar(lista, f) }
 funcion lista_mapear(lista, f) { retornar mapear(lista, f) }
 
-funcion texto_subcadena(t, inicio, fin) {
-    si (fin == nulo) { fin = longitud(t) }
-    retornar subtexto(t, inicio, fin)
+// (este archivo va por bytes por dentro: las versiones por caracteres se
+// piden por su nombre completo)
+funcion texto_subcadena(t, inicio, fin = nulo) {
+    si (fin == nulo) { fin = longitud_caracteres(t) }
+    retornar subtexto_caracteres(t, inicio, fin)
+}
+funcion texto_subcadena_bytes(t, inicio, fin = nulo) {
+    si (fin == nulo) { fin = longitud_bytes(t) }
+    retornar subtexto_bytes(t, inicio, fin)
 }
 
 // Elementos [inicio, fin) de una lista, como lista nueva.
@@ -751,7 +770,7 @@ funcion http_sin_saltos(t, que) {
 
 // opciones: {"cuerpo", "tipo", "cabeceras": mapa, "redirecciones": n}
 // → {"estado", "cuerpo", "cabeceras" (mapa en minúsculas), "cabeceras_texto"}
-funcion http_solicitud(metodo, url, opciones) {
+funcion http_solicitud(metodo, url, opciones = nulo) {
     si (opciones == nulo) { opciones = {} }
     sea saltos = 5
     si (tiene_clave(opciones, "redirecciones")) { saltos = opciones["redirecciones"] }
@@ -857,24 +876,32 @@ funcion aguardar(v) {
 }
 
 
-// Datos compartidos entre hilos: protegido(v) guarda v junto a un mutex y
-// con_bloqueo(p, f) llama f(valor) con el mutex tomado; si f retorna algo
-// distinto de nulo, ese es el nuevo valor. Devuelve el valor final.
-funcion protegido(v) { retornar {"__protegido": mutex_crear(), "valor": v} }
+// El valor vive aparte (ver "protegido" en runtime/dyn.cfv): lo que entra y
+// lo que sale es una copia, salvo lo simple y lo congelado. con_bloqueo
+// devuelve lo que devuelve f. Si el valor es simple o está congelado (no se
+// puede modificar en su lugar) y f devuelve algo distinto de nulo, ese es el
+// nuevo valor: con_bloqueo(c, funcion(v) { retornar v + 1 }). Una lista, un
+// mapa o un objeto se modifican dentro de f; para cambiarlos enteros,
+// fijar_protegido(p, v). valor_protegido(p) entrega una copia del valor.
+funcion protegido(v) { retornar dyn_protegido_nuevo(v) }
 
 funcion con_bloqueo(p, f) {
-    si (tipo_de(p) != "mapa" o no tiene_clave(p, "__protegido")) { lanzar "con_bloqueo: espera un valor de protegido(…)" }
-    mutex_bloquear(p["__protegido"])
+    sea anterior = dyn_protegido_entrar(p)
+    sea r = nulo
     intentar {
-        sea r = f(p["valor"])
-        si (r != nulo) { p["valor"] = r }
+        r = f(dyn_protegido_valor(p))
+        si (r != nulo y dyn_protegido_simple(p)) { dyn_protegido_fijar(p, r) }
     } capturar (e) {
-        mutex_desbloquear(p["__protegido"])
-        lanzar e
+        lanzar dyn_protegido_salir(p, anterior, e)
     }
-    sea final = p["valor"]
-    mutex_desbloquear(p["__protegido"])
-    retornar final
+    retornar dyn_protegido_salir(p, anterior, r)
 }
 
-funcion valor_protegido(p) { retornar con_bloqueo(p, funcion(v) { retornar nulo }) }
+funcion valor_protegido(p) { retornar con_bloqueo(p, funcion(v) { retornar v }) }
+
+funcion fijar_protegido(p, v) {
+    sea anterior = dyn_protegido_entrar(p)
+    dyn_protegido_fijar(p, v)
+    dyn_protegido_salir(p, anterior, nulo)
+    retornar nulo
+}

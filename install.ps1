@@ -13,6 +13,15 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'VemorisSoftware/cforge'
+
+# Llave publica de C-Forge (RSA-4096: modulo y exponente en base64) con la
+# que se firma SHA256SUMS de cada version. La pone
+# herramientas/firma/poner-llave.sh; la privada vive solo en los secretos de
+# GitHub del repositorio.
+# >>> llave publica
+$LlaveModulo = 'i/2CDhUeqhPkriU1FSKYKqJDqTVTOd1OkXQIp/ONHZHbSVnH0fJ8vhM+/b+GPp9QzaihIYuPF+6/2+xJfKnjIyvrxqZWJXrX3IN5JcfWb7F9SZzGSQZ/6RG/T9hBvuVNuQjYULXm1GrnJBWdyNNMZlKHuEtWb5F49l3yRa8nKG6o1wyrugNe75So7yvlyuQ4lf865g+GPtSRfh7QVfNm6S8HP9yOlLEqmsBvQmsSTxrWfR4CU4c/lx0WNtWped6LTXMh1D7OVh7a1PhsQGfkMzBc2JZDHLnJIRF7ywUOYcR5RzxiwXR9qjLE7OIu8ET3NgY108iSTPQkjlSQyYDn2I8xSIAPWETJsj6Diy/yQzClWMLk0XMmNRDpribTOuDV4tPmklzaS9yBvrROEWKInjlNnViIEs33CJ0dvp92osSSG6OJAGXcSzYAgf381WZEXan0NK++U2gDtsn6aj3NHwJGCN+ruA6fjuRu+HHPsO4Z134x7T04UG+0QatoXwa2hNxvC0yYKThdmacrYN3XrOCVIaqo6SeA8aYYrYm+wUh06jp2QbUaZOlodE5Y4QEKj0BmH6XkhVJF3cE692wZ8RnG57se9OIEpbzAEx3qsNJeEhKsnVi4ra8E5S2fq5wFR4m90v6b4BRMYn05VunG44IkRJg5eYnt/GlZTWvVf4E='
+$LlaveExponente = 'AQAB'
+# <<< llave publica
 # CFORGE_GITHUB_URL solo sirve para probar el instalador con un servidor local.
 $GitHub = if ($env:CFORGE_GITHUB_URL) { $env:CFORGE_GITHUB_URL } else { "https://github.com/$Repo" }
 $Reloj = [Diagnostics.Stopwatch]::StartNew()
@@ -233,9 +242,9 @@ try {
 
   # Verificacion SHA-256 obligatoria: sin SHA256SUMS no se instala nada.
   try {
-    $sums = (Invoke-WebRequest "$Base/SHA256SUMS" -UseBasicParsing).Content
+    $sumsBytes = (New-Object Net.WebClient).DownloadData("$Base/SHA256SUMS")
   } catch { Fail 'no se pudo descargar SHA256SUMS para verificar la descarga' }
-  if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+  $sums = [Text.Encoding]::UTF8.GetString($sumsBytes)
   $line = ($sums -split "`n") | Where-Object { $_ -match " $([regex]::Escape("$Name.zip"))\s*$" } | Select-Object -First 1
   if (-not $line) { Fail "SHA256SUMS no incluye $Name.zip" }
   $expected = ($line -split '\s+')[0].ToLower()
@@ -243,6 +252,47 @@ try {
   if ($actual -is [array]) { $actual = $actual[-1] }
   if ($expected -ne "$actual") { Fail 'la suma SHA-256 no coincide; descarga corrupta' }
   if (-not $Animar) { Info 'SHA-256 verificado' }
+
+  # -- Firma --------------------------------------------------------------
+  # Desde la 6.25.0, SHA256SUMS va firmado (RSA-4096, SHA-256) con la llave
+  # de C-Forge; la llave publica viene en este instalador y se comprueba con
+  # .NET, que trae Windows. Sin firma valida no se instala nada.
+  # CFORGE_SIN_FIRMA=1 instala sin comprobarla, con una advertencia.
+  $vp = $Version.Split('.')
+  $conFirma = $true
+  if (([int]$vp[0] -lt 6) -or (([int]$vp[0] -eq 6) -and ([int]$vp[1] -lt 25))) {
+    if (-not $env:CFORGE_VERSION) { Fail "la ultima version que informa el servidor ($Version) es anterior a las firmas: no se instala. Si de verdad quieres esa version: `$env:CFORGE_VERSION = '$Version'" }
+    $conFirma = $false
+    Info "La $Version es anterior a las firmas (6.25.0): solo se comprobo la suma SHA-256"
+  }
+  if ($conFirma -and ($env:CFORGE_SIN_FIRMA -eq '1')) {
+    Write-Warning 'CFORGE_SIN_FIRMA=1. La firma NO se comprobo: nada garantiza que estos archivos sean los que publico C-Forge.'
+  } elseif ($conFirma) {
+    $comoSeguir = "Para instalar sin comprobar la firma (no recomendado): `$env:CFORGE_SIN_FIRMA = '1'"
+    if ($LlaveModulo -match 'PENDIENTE') { Fail "este instalador todavia no trae la llave publica de C-Forge: no puede comprobar la firma. $comoSeguir" }
+    try { $firmaBytes = (New-Object Net.WebClient).DownloadData("$Base/SHA256SUMS.sig") }
+    catch { Fail "esta descarga no trae la firma (SHA256SUMS.sig): no se instala. Revisa tu conexion y vuelve a intentar. $comoSeguir" }
+    $firmaValida = $false
+    try {
+      $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+      $par = New-Object System.Security.Cryptography.RSAParameters
+      $par.Modulus = [Convert]::FromBase64String($LlaveModulo)
+      $par.Exponent = [Convert]::FromBase64String($LlaveExponente)
+      $rsa.ImportParameters($par)
+      $firmaValida = $rsa.VerifyData($sumsBytes, 'SHA256', $firmaBytes)
+    } catch { Fail "no se pudo comprobar la firma con .NET ($($_.Exception.Message)). $comoSeguir" }
+    if (-not $firmaValida) { Fail "la firma no corresponde: estos archivos no son los que publico C-Forge. No se instala. Vuelve a descargar desde https://c-forge.org; si se repite, avisa en https://github.com/$Repo/security" }
+    Ok 'Firma verificada (llave de C-Forge, RSA-4096)'
+    # Comprobacion extra: procedencia de Sigstore, si hay GitHub CLI con sesion.
+    if (($env:CFORGE_PRUEBA_SIN_GH -ne '1') -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+      $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+      $sigstore = (& gh attestation verify $Zip --repo $Repo 2>&1 | Out-String)
+      $codigoSigstore = $LASTEXITCODE
+      $ErrorActionPreference = $eap
+      if ($codigoSigstore -eq 0) { Ok "Procedencia verificada tambien con Sigstore ($Repo)" }
+      elseif ($sigstore -notmatch 'gh auth login|authentication|GH_TOKEN|HTTP 401|HTTP 403') { Fail "la procedencia de Sigstore no corresponde a este archivo: no se instala ($(($sigstore.Trim() -split "`n")[-1]))" }
+    }
+  }
 
   Paso "Forjando en $Dest" "Instalado en $Dest" {
     Expand-Archive $Zip -DestinationPath $Tmp -Force

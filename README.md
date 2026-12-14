@@ -140,6 +140,8 @@ s.decir()                     // Hola desde C-Forge
 | `cforge install` | Descargar las dependencias de `cforge.lock` |
 | `cforge install nombre[@versión]` | Agregar un paquete del registro (`CFORGE_REGISTRO`) |
 | `cforge publish` | Registrar este paquete; las versiones son los tags de GitHub |
+| `cforge revisar archivo\|carpeta [--arreglar] [--idioma en]` | Linter: errores probables (variable sin usar, código inalcanzable, capturar vacío…) y arreglos seguros |
+| `cforge perfilar archivo.cfv` | Tiempo de CPU y memoria por función (muestreo; Linux x86-64) |
 | `cforge pkg keygen \| build \| sign` | Crear la clave, el `.tar.gz` reproducible y su firma Ed25519 |
 | `cforge pkg verify \| install nombre[@versión]` | Verificar o instalar desde el registro firmado (formato 2) |
 | `cforge doctor` | Diagnosticar entorno |

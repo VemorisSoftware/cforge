@@ -1,9 +1,9 @@
-// 6.24.2 — varios hilos sobre el mismo mapa, la misma lista y el mismo
-// objeto: la memoria nunca se corrompe (un hilo a la vez ejecuta código).
-// (No corre en WebAssembly: ahí no hay hilos y la espera activa no termina.)
-// Las tareas llaman a través de una lista de funciones (obra[…]) a propósito:
-// así el compilador no ve la carrera y la prueba ejercita la red de
-// seguridad de la ejecución.
+// 6.25 — fronteras entre hilos. A otro hilo solo cruza lo congelado (en
+// profundidad), lo copiado (canales) o lo que va en protegido; lo demás es
+// un error claro, nunca memoria corrupta. Los hilos corren en paralelo.
+// Las tareas "tramposas" llaman a través de una lista de funciones
+// (obra[…]) a propósito: así el compilador no ve la carrera y la prueba
+// ejercita la red de seguridad de la ejecución.
 sea fallas = 0
 funcion ver(que, obtenido, esperado) {
     si (obtenido != esperado) {
@@ -11,45 +11,78 @@ funcion ver(que, obtenido, esperado) {
         mostrar("✗ " + que + ": " + obtenido + " (se esperaba " + esperado + ")")
     }
 }
+// f() debe fallar con un mensaje que contenga el fragmento.
+funcion debe_fallar(que, f, fragmento) {
+    sea mensaje = ""
+    intentar { f() } capturar (e) { mensaje = "" + e }
+    si (texto_indice(mensaje, fragmento) < 0) {
+        fallas = fallas + 1
+        mostrar("✗ " + que + ": se esperaba un error con «" + fragmento + "» y salió «" + mensaje + "»")
+    }
+}
 
-sea obra = []
-
-// ── un mapa, 4 hilos insertando claves distintas ───────────
-sea m = {}
-funcion llenar_mapa(pre, n) { para i en rango(0, n) { m[pre + i] = i } }
-agregar(obra, llenar_mapa)
+// ── 1. Congelado: 4 hilos leen la misma estructura ─────────
+clase Punto {
+    sea x = 0
+    sea y = 0
+    funcion mover(d) { esto.x = esto.x + d }
+}
+funcion crear_tabla(n) {
+    sea filas = []
+    para i en rango(0, n) {
+        sea p = Punto()
+        p.x = i
+        p.y = i * 2
+        agregar(filas, {"id": i, "punto": p, "etiquetas": ["a" + i, "b" + i]})
+    }
+    retornar {"filas": filas, "nombre": "tabla"}
+}
+sea tabla = congelar(crear_tabla(20000))
 sea ts = []
 para k en rango(0, 4) {
-    sea pre = "h" + k + "_"
-    agregar(ts, tarea(funcion() { obra[0](pre, 40000) }))
+    agregar(ts, tarea(funcion() {
+        sea s = 0
+        para f en tabla["filas"] { s = s + f["punto"].x + f["punto"].y + longitud(f["etiquetas"]) }
+        retornar s
+    }))
 }
-para t en ts { esperar(t) }
-ver("claves del mapa", longitud(m), 160000)
+para t en ts { ver("lectura de lo congelado", esperar(t), 3 * (20000 * 19999 / 2) + 2 * 20000) }
+ver("congelado(tabla)", congelado(tabla), verdadero)
+ver("congelado en profundidad", congelado(tabla["filas"][7]["etiquetas"]), verdadero)
+debe_fallar("escribir en una lista congelada", funcion() { agregar(tabla["filas"], 1) }, "congelado")
+debe_fallar("escribir en un mapa congelado", funcion() { tabla["otra"] = 1 }, "congelado")
+debe_fallar("índice con un entero en lo congelado", funcion() { tabla["filas"][0]["etiquetas"][0] = 5 }, "congelado")
+debe_fallar("campo de un objeto congelado", funcion() { tabla["filas"][3]["punto"].x = 9 }, "congelado")
+debe_fallar("método que modifica un objeto congelado", funcion() { tabla["filas"][3]["punto"].mover(1) }, "congelado")
+debe_fallar("el mensaje dice dónde se congeló", funcion() { quitar_clave(tabla, "nombre") }, "congelado en ")
+sea mia = copiar(tabla)
+mia["filas"][0]["punto"].x = 77
+agregar(mia["filas"], "nueva")
+ver("copiar(…) se puede modificar", mia["filas"][0]["punto"].x, 77)
+ver("copiar(…) no toca el original", tabla["filas"][0]["punto"].x, 0)
+ver("copiar(…) no toca el largo del original", longitud(tabla["filas"]), 20000)
+
+// ── 2. Cada hilo con lo suyo: lo devuelve y el principal lo junta ──
+ts = []
+para k en rango(0, 4) {
+    sea pre = "h" + k + "_"
+    agregar(ts, tarea(funcion() {
+        sea m = {}
+        para i en rango(0, 40000) { m[pre + i] = i }
+        retornar m
+    }))
+}
+sea junto = {}
+para t en ts {
+    sea parte = esperar(t)
+    para clave en claves(parte) { junto[clave] = parte[clave] }
+}
+ver("claves del mapa", longitud(junto), 160000)
 sea suma = 0
-para k en rango(0, 4) { para i en rango(0, 40000) { suma = suma + m["h" + k + "_" + i] } }
+para k en rango(0, 4) { para i en rango(0, 40000) { suma = suma + junto["h" + k + "_" + i] } }
 ver("valores del mapa", suma, 4 * (40000 * 39999 / 2))
 
-// ── una lista, 4 hilos agregando y uno quitando ────────────
-sea l = []
-funcion llenar_lista(n) { para i en rango(0, n) { agregar(l, "x" + i) } }
-funcion vaciar_algo(n) {
-    sea quitados = 0
-    para i en rango(0, n) { si (longitud(l) > 0) { quitar_ultimo(l)  quitados = quitados + 1 } }
-    retornar quitados
-}
-agregar(obra, llenar_lista)
-agregar(obra, vaciar_algo)
-ts = []
-para k en rango(0, 4) { agregar(ts, tarea(funcion() { obra[1](50000) })) }
-sea q = tarea(funcion() { retornar obra[2](30000) })
-para t en ts { esperar(t) }
-sea quitados = esperar(q)
-sea nulos = 0
-para x en l { si (x == nulo) { nulos = nulos + 1 } }
-ver("elementos de la lista", longitud(l) + quitados, 200000)
-ver("huecos en la lista", nulos, 0)
-
-// ── un objeto, 4 hilos cambiando sus campos y su lista ─────
+// ── 3. protegido: 4 hilos sobre el mismo mapa, lista y objeto ──
 clase Registro {
     sea eventos = []
     sea por_nombre = {}
@@ -60,34 +93,118 @@ clase Registro {
         esto.total = esto.total + 1
     }
 }
-sea reg = Registro()
-funcion anotar_muchos(pre, n) { para i en rango(0, n) { reg.anotar(pre + i) } }
-agregar(obra, anotar_muchos)
+sea reg = protegido(Registro())
+sea lista = protegido([])
+sea mapa = protegido({})
 ts = []
 para k en rango(0, 4) {
     sea pre = "e" + k + "_"
-    agregar(ts, tarea(funcion() { obra[3](pre, 30000) }))
+    agregar(ts, tarea(funcion() {
+        para i en rango(0, 5000) {
+            con_bloqueo(reg, funcion(r) { r.anotar(pre + i) })
+            con_bloqueo(lista, funcion(l) { agregar(l, [pre, i]) })
+            con_bloqueo(mapa, funcion(m) { m[pre + i] = {"n": i} })
+        }
+    }))
 }
+sea quita = tarea(funcion() {
+    sea quitados = 0
+    para i en rango(0, 3000) {
+        quitados = quitados + con_bloqueo(lista, funcion(l) {
+            si (longitud(l) > 0) { quitar_ultimo(l)  retornar 1 }
+            retornar 0
+        })
+    }
+    retornar quitados
+})
 para t en ts { esperar(t) }
-ver("eventos del objeto", longitud(reg.eventos), 120000)
-ver("claves del objeto", longitud(reg.por_nombre), 120000)
+sea quitados = esperar(quita)
+ver("eventos del objeto", con_bloqueo(reg, funcion(r) { retornar longitud(r.eventos) }), 20000)
+ver("claves del objeto", con_bloqueo(reg, funcion(r) { retornar longitud(r.por_nombre) }), 20000)
+ver("total del objeto", con_bloqueo(reg, funcion(r) { retornar r.total }), 20000)
+ver("elementos de la lista", con_bloqueo(lista, funcion(l) { retornar longitud(l) }) + quitados, 20000)
+ver("claves del mapa protegido", con_bloqueo(mapa, funcion(m) { retornar longitud(m) }), 20000)
+// lo que entra a un protegido es una copia; lo que sale, también
+sea mio = [1, 2]
+sea sacado = []
+con_bloqueo(lista, funcion(l) {
+    agregar(l, mio)
+    agregar(sacado, l[0])
+})
+agregar(mio, 3)
+agregar(sacado[0], "fuera")
+ver("lo que entra se copia", con_bloqueo(lista, funcion(l) { retornar longitud(l[longitud(l) - 1]) }), 2)
+ver("lo que sale se copia", con_bloqueo(lista, funcion(l) { retornar longitud(l[0]) }), 2)
+sea copia_reg = valor_protegido(reg)
+copia_reg.anotar("solo en la copia")
+ver("valor_protegido es una copia", con_bloqueo(reg, funcion(r) { retornar r.total }), 20000)
+ver("tipo de un protegido", tipo_de(reg), "protegido")
+debe_fallar("con_bloqueo valida", funcion() { con_bloqueo(3, funcion(v) { retornar v }) }, "protegido")
 
-// ── espera activa: el principal gira hasta que una tarea avisa ─
-sea aviso = [falso]
-funcion avisar() {
-    sea x = 0
-    para i en rango(0, 200000) { x = x + i }
-    aviso[0] = verdadero
-    retornar x
+// ── 4. Canales: lo que no está congelado viaja como copia ──
+sea ch = canal_nuevo(8)
+sea productor = tarea(funcion() {
+    sea paquete = [0, "x"]
+    para i en rango(0, 1000) {
+        paquete[0] = i
+        canal_enviar(ch, paquete)
+    }
+})
+sea recibidos = 0
+para i en rango(0, 1000) {
+    sea p = canal_recibir(ch)
+    si (p[0] == i y p[1] == "x") { recibidos = recibidos + 1 }
 }
-funcion listo() { retornar aviso[0] }
-agregar(obra, avisar)
-sea a = tarea(funcion() { retornar obra[4]() })
-sea giros = 0
-mientras (no listo()) { giros = giros + 1 }
-ver("la tarea avisó", esperar(a), 200000 * 199999 / 2)
+esperar(productor)
+ver("mensajes del canal (copias)", recibidos, 1000)
+sea ida = canal_nuevo(1)
+sea enviado = [1, 2, 3]
+canal_enviar(ida, enviado)
+agregar(enviado, 4)
+ver("el que envía sigue con el suyo", longitud(canal_recibir(ida)), 3)
 
-// ── candados, canales y dormir siguen funcionando ──────────
+// ── 5. La red de seguridad al ejecutar ─────────────────────
+sea obra = []
+sea suelta = [1, 2, 3]
+sea cuenta = 0
+funcion lee_suelta() { retornar longitud(suelta) }
+funcion asigna_global() { cuenta = 5 }
+funcion lee_cuenta() { retornar cuenta }
+agregar(obra, lee_suelta)
+agregar(obra, asigna_global)
+agregar(obra, lee_cuenta)
+sea trabajos = congelar(obra)
+debe_fallar("global sin congelar desde una tarea", funcion() { esperar(tarea(funcion() { retornar trabajos[0]() })) }, "sin congelar")
+debe_fallar("el mensaje nombra la global y su línea", funcion() { esperar(tarea(funcion() { retornar trabajos[0]() })) }, "«suelta» (creada en ")
+debe_fallar("asignar una global desde una tarea", funcion() { esperar(tarea(funcion() { retornar trabajos[1]() })) }, "no modifica variables globales")
+debe_fallar("global que el programa modifica, desde una tarea", funcion() { esperar(tarea(funcion() { retornar trabajos[2]() })) }, "protegido")
+funcion fabrica() {
+    sea n = 0
+    retornar funcion() {
+        n = n + 1
+        retornar n
+    }
+}
+sea sumar = fabrica()
+ver("el cierre funciona en su hilo", sumar() + sumar(), 3)
+debe_fallar("una tarea no asigna variables capturadas", funcion() { esperar(tarea(sumar)) }, "no puede modificar una variable de fuera")
+ver("la variable de fuera no cambió", sumar(), 3)
+funcion lanzar_con(dato) { retornar tarea(funcion() { retornar longitud(dato) }) }
+debe_fallar("una lista sin congelar no cruza", funcion() { esperar(lanzar_con([1, 2])) }, "sin congelar")
+debe_fallar("el mensaje nombra la variable y dónde se creó", funcion() { esperar(lanzar_con({"a": 1})) }, "«dato» (creada en ")
+ver("congelada sí cruza", esperar(lanzar_con(congelar([1, 2]))), 2)
+ver("un texto cruza", esperar(lanzar_con("hola")), 4)
+debe_fallar("paralelo no comparte lo modificable", funcion() { paralelo(funcion(x) { retornar longitud(x) }, [[1], [2]]) }, "sin congelar")
+ver("paralelo con lo congelado", paralelo(funcion(x) { retornar longitud(x) }, [congelar([1]), congelar([2, 3])]), [1, 2])
+ver("paralelo con números", paralelo(funcion(x) { retornar x * x }, rango(0, 20))[19], 361)
+sea t_ajena = tarea(funcion() { retornar 1 })
+// (a través de una función: escrito directo, lo frena el compilador;
+// ver tests/tipos/error_62.cfv)
+funcion tocar_tarea(t) { t["resultado"] = 5 }
+debe_fallar("una tarea no se modifica a mano", funcion() { tocar_tarea(t_ajena) }, "tarea")
+ver("la tarea sigue bien", esperar(t_ajena), 1)
+
+// ── 6. Paralelo de verdad, contadores y dormir ─────────────
 sea contador = protegido(0)
 ts = []
 para k en rango(0, 4) {
@@ -96,14 +213,8 @@ para k en rango(0, 4) {
     }))
 }
 para t en ts { esperar(t) }
-ver("contador protegido", con_bloqueo(contador, funcion(v) { retornar v }), 20000)
-sea ch = canal_nuevo(8)
-sea productor = tarea(funcion() { para i en rango(0, 1000) { canal_enviar(ch, i) } })
-sea recibidos = 0
-para i en rango(0, 1000) { si (canal_recibir(ch) == i) { recibidos = recibidos + 1 } }
-esperar(productor)
-ver("mensajes del canal", recibidos, 1000)
+ver("contador protegido", valor_protegido(contador), 20000)
 sea dormilon = tarea(funcion() { dormir(30)  retornar 7 })
 ver("tarea que duerme", esperar(dormilon), 7)
 
-si (fallas == 0) { mostrar("[OK] 6.24.2: mapa, lista y objeto compartidos entre hilos sin corromper la memoria") } sino { mostrar("✗ " + fallas + " fallas") }
+si (fallas == 0) { mostrar("[OK] 6.25: fronteras entre hilos (congelar, copiar, protegido) sin carreras de datos") } sino { mostrar("✗ " + fallas + " fallas") }

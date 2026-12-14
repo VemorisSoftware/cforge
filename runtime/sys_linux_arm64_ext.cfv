@@ -58,6 +58,30 @@ funcion sys_futex_despertar(direccion) {
 // Hilo con clone en la pila [base, base + tam) que ejecuta dyn_hilo_inicio(t);
 // al terminar, el kernel pone en 0 el tid de base + 16 y despierta (futex).
 funcion sys_hilo_crear(base, tam, t) {
+    // Con libc cargada (el programa usa extern), el hilo se crea con
+    // pthread_create: así tiene su propio bloque de libc (errno, malloc…) y
+    // las funciones de C se pueden llamar desde varias tareas a la vez. El
+    // trampolín del compilador cambia a la pila [base, base + tam), llama a
+    // dyn_hilo_inicio(t) y al volver pone en 0 el tid de base + 16.
+    // (RISC-V, plataforma 8: todavía sin trampolín; sigue con clone)
+    si (__plataforma() != 8 y __simbolo_dinamico(0) != 0) {
+        sea h = __ccall(__simbolo_dinamico(0), 0, 258)
+        sea crear = 0
+        si (h != 0) { crear = __ccall(__simbolo_dinamico(1), h, str_c("pthread_create")) }
+        si (crear != 0) {
+            __guardar64(base + 24, t)
+            __guardar64(base + 32, __dir("dyn_hilo_inicio"))
+            sea id = mem_reservar(8)
+            sea r = __y_bits(__ccall(crear, id, 0, __trampolin_hilo(), base), 4294967295)
+            sea hilo = __cargar64(id)
+            mem_liberar(id)
+            si (r == 0) {
+                sea soltar = __ccall(__simbolo_dinamico(1), h, str_c("pthread_detach"))
+                si (soltar != 0) { __ccall(soltar, hilo) }
+                retornar 0
+            }
+        }
+    }
     retornar __hilo(base + tam, __dir("dyn_hilo_inicio"), t, base + 16)
 }
 

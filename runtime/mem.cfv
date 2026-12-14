@@ -208,10 +208,12 @@ funcion mem_liberar_sin_cerrojo(puntero) {
         si (mem_grande_guardar(puntero - 8, 0 - cabecera) == 0) { sys_desmapear(puntero - 8, 0 - cabecera) }
         retornar 0
     }
-    si (cabecera >= 128) { retornar 0 }                         // ya libre
+    si (cabecera >= 128 y __desplazar_der(cabecera, 62) == 0) { retornar 0 }  // ya libre (o un puntero: parte de una lista junta)
     // con generaciones las marcas quedan: el bloque reusado sería "viejo"
     sea gcl = __cargar64(__globales() + 144)
     si (gcl != 0) {
+        // un texto con entrada en una caché de caracteres: las cachés se vacían
+        si (__y_bits(__desplazar_der(cabecera, 57), 1) == 1) { __guardar64(gcl + 64536, __cargar64(gcl + 64536) + 1) }
         si (__cargar64(gcl + 64152) != 0) {
             // si el barrido todavía no pasa por aquí, se deja (lo hará la
             // recolección); si ya pasó, se libera sin su marca
@@ -407,6 +409,10 @@ funcion mem_cache_preparar() {
     si (principal < 0 o t < 0) { rt_panico("sin memoria") }
     __guardar64(g + 368, principal)
     __guardar64(g + 376, t)
+    // contador de hilos (principal + 56): parte de 0, o de CFORGE_HILOS_DESDE
+    // (solo para probar el límite; lo deja dyn_iniciar en gc + 64448)
+    sea gc0 = __cargar64(g + 144)
+    si (gc0 != 0) { __guardar64(principal + 56, __cargar64(gc0 + 64448)) }
     // por puntero (casillas 48 y 49): un programa sin hilos no lleva este
     // código
     __guardar64(g + 392, __dir("gc_vaciar_caches"))
@@ -415,9 +421,193 @@ funcion mem_cache_preparar() {
     retornar 0
 }
 
+// ── Cabecera de un bloque (docs/CABECERA.md) ──────────────────────────
+// Los 64 bits de la palabra anterior a cada bloque. Estas funciones son la
+// única definición: docs/CABECERA.md y tests/nativo/13_cabecera.cfv se
+// comprueban contra ellas (make nativo-check). El código que arma o lee
+// cabeceras a mano está listado en ese documento.
+funcion cab_bits_clase() { retornar 31 }                       // bits 0-4: clase (16 << clase bytes)
+funcion cab_bit_sin_punteros() { retornar 32 }                 // bit 5: el recolector no lo recorre
+funcion cab_bit_libre() { retornar 128 }                       // bit 7: bloque libre
+funcion cab_dueno_desde() { retornar 8 }                       // bits 8-47: hilo dueño
+funcion cab_dueno_bits() { retornar 40 }
+funcion cab_bit_con_dueno() { retornar 62 }                    // bit 62: cabecera extendida (lleva dueño o marca)
+funcion cab_bits_marca() { retornar __desplazar_izq(255, 48) }  // bits 48-55: marca (0 normal, 1 compartido, 2+ congelado)
+funcion cab_dueno_maximo() { retornar __desplazar_izq(1, 40) - 1 }
+funcion cab_bits_dueno() { retornar __desplazar_izq(cab_dueno_maximo(), 8) }
+funcion cab_bit_bufer() { retornar 56 }                        // bit 56: búfer de bytes (un texto que se puede modificar)
+funcion cab_bit_cache_texto() { retornar 57 }                  // bit 57: texto con entrada en una caché de caracteres
+// Bits sin uso, que deben quedar en cero: 6 y 58-61.
+funcion cab_bits_reservados() { retornar 64 + __desplazar_izq(15, 58) }
+
+// El texto s (del montón) tiene una entrada en la caché de caracteres de
+// algún hilo (txt_entrada): si se libera a mano, esas cachés dejan de valer
+// (mem_liberar_sin_cerrojo cuenta la liberación en gc + 64536).
+funcion mem_poner_cache_texto(s) {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    si (gc_arena_de(gc, s) == 0) { retornar 0 }                // un literal: no se libera
+    sea h = s - 8
+    si (__cargar64(s + 16) == s + 24) { h = s - 24 }           // texto junto: la cabecera es la de su caja
+    sea cab = __cargar64(h)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    __guardar64(h, __o_bits(cab, __desplazar_izq(1, 57)))
+    retornar 1
+}
+
+// Búfer de bytes: el texto (su bloque de 32 bytes) que bytes_fijar y
+// compañía pueden modificar. Lo marcan bytes_ceros, bytes_bufer y
+// bytes_copia; un búfer cuenta como un dato modificable (no cruza a otro
+// hilo sin congelar, copiar o protegido).
+funcion mem_es_bufer(s) {
+    sea cab = __cargar64(s - 8)
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 56), 1)
+}
+
+funcion mem_poner_bufer(s) {
+    sea cab = __cargar64(s - 8)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    __guardar64(s - 8, __o_bits(cab, __desplazar_izq(1, 56)))
+    retornar 1
+}
+
+// ── Marca de un bloque (bits 48-55 de su cabecera: un byte) ───────────
+// 0: normal. 1: compartido (un objeto que se sincroniza solo: tarea,
+// protegido). 2 o más: congelado; marca - 2 es el sitio del programa donde
+// se congeló (dyn_sitio_congelar; 255: sitio desconocido). Un bloque con
+// marca no se modifica: lo revisan las funciones que escriben (vec_agregar,
+// vec_fijar, map_fijar…) y el código en línea del compilador, que mira ese
+// byte (el de dirección caja - 2).
+//
+// p puede ser una caja, un vec o un mapa. Una lista junta y un objeto chico
+// viven en el bloque de su caja: la palabra anterior al vec o al mapa es un
+// puntero a sí mismo y la cabecera está 24 bytes antes.
+funcion mem_cab_de(p) {
+    si (__cargar64(p - 8) == p) { retornar p - 24 }
+    retornar p - 8
+}
+
+funcion mem_marca(p) {
+    sea cab = __cargar64(mem_cab_de(p))
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 48), 255)
+}
+
+funcion mem_poner_marca(p, marca) {
+    sea dir = mem_cab_de(p)
+    sea cab = __cargar64(dir)
+    si (cab < 0) { retornar 0 }                                // bloque grande: no lleva marca
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }                         // no es una cabecera viva
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    cab = __y_bits(cab, 0 - 1 - cab_bits_marca()) + __desplazar_izq(marca, 48)
+    __guardar64(dir, cab)
+    retornar 1
+}
+
+// Dueño de un bloque (bits 8-47): 0 = el hilo principal.
+funcion mem_dueno(p) {
+    sea cab = __cargar64(mem_cab_de(p))
+    si (__desplazar_der(cab, 62) != 1) { retornar 0 }
+    retornar __y_bits(__desplazar_der(cab, 8), cab_dueno_maximo())
+}
+
+funcion mem_poner_dueno(p, dueno) {
+    sea dir = mem_cab_de(p)
+    sea cab = __cargar64(dir)
+    si (cab < 0) { retornar 0 }
+    si (__desplazar_der(cab, 62) != 1) {
+        si (cab >= 128) { retornar 0 }
+        cab = cab + __desplazar_izq(1, 62)
+    }
+    cab = __y_bits(cab, 0 - 1 - cab_bits_dueno()) + __desplazar_izq(dueno, 8)
+    __guardar64(dir, cab)
+    retornar 1
+}
+
+// Página de las fronteras entre hilos (la reserva dyn_fronteras la primera
+// vez; 0 si el programa nunca congeló ni lanzó un hilo):
+//   [0] quién informa "dato congelado"   [8] barrera de protegido
+//   [2064] quién informa "variable capturada con marca"
+//   [2072] global leída en una tarea   [2080] global asignada en una tarea
+// (por puntero: un programa que no congela ni lanza hilos no lleva ese código)
+//   [16] cerrojo de los sitios   [24] cuántos sitios   [32…] sitios
+funcion mem_fronteras() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    retornar __cargar64(gc + 64456)
+}
+
+// Cambia la etiqueta de dueño con la que este hilo reserva sus bloques
+// (caché + 48) y devuelve la anterior. Dentro de con_bloqueo es la del
+// dominio del protegido.
+funcion mem_etiqueta_cambiar(nueva) {
+    sea c = mem_cache_de_hilo()
+    si (c == 0) { retornar 0 }
+    sea anterior = __cargar64(c + 48)
+    __guardar64(c + 48, nueva)
+    retornar anterior
+}
+
+// Identificador de un dominio de protegido, ya como etiqueta de cabecera:
+// la mitad alta de los identificadores (bit 39), con su propio contador
+// (principal + 64). Con el cerrojo de la lista de hilos.
+funcion mem_dominio_nuevo() {
+    sea principal = __cargar64(__globales() + 368)
+    sea n = __cargar64(principal + 64) + 1
+    si (n >= __desplazar_izq(1, 39)) { rt_panico("se agotaron los identificadores de protegido: este proceso ya creó 549 755 813 887") }
+    __guardar64(principal + 64, n)
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(__desplazar_izq(1, 39) + n, 8)
+}
+
+// Llama a la función de la página de fronteras que está en la casilla dada
+// (ver mem_fronteras), con dos argumentos; devuelve b si no hay página.
+funcion mem_frontera(casilla, a, b) {
+    sea f = mem_fronteras()
+    si (f == 0) { retornar b }
+    si (__cargar64(f + casilla) == 0) { retornar b }
+    retornar __llamar_dir(__cargar64(f + casilla), a, b)
+}
+
+// Se quiso escribir en un bloque con marca (p: el vec o el mapa).
+funcion mem_error_marca(p) {
+    sea f = mem_fronteras()
+    si (f != 0) {
+        si (__cargar64(f) != 0) { retornar __llamar_dir(__cargar64(f), p) }
+    }
+    rt_panico("no se puede modificar un dato congelado")
+    retornar 0
+}
+
+// Identificador de un hilo nuevo, ya en su lugar de la cabecera (bit 62 y
+// bits 8-47). Es un contador que no se repite en la vida del proceso (el
+// principal es el 0 y no marca sus bloques); se guarda junto al caché del
+// hilo (caché + 48). Con el cerrojo de la lista de hilos. Al agotarse
+// (2^39 - 1 hilos creados), el programa termina con un error claro: seguir
+// repetiría identificadores.
+funcion mem_hilo_nuevo() {
+    sea principal = __cargar64(__globales() + 368)
+    sea n = __cargar64(principal + 56) + 1
+    // la mitad alta (bit 39) es de los dominios de protegido
+    si (n >= __desplazar_izq(1, 39)) { rt_panico("se agotaron los identificadores de hilo: este proceso ya creó 549 755 813 887 hilos") }
+    __guardar64(principal + 56, n)
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(n, 8)
+}
+
 // Anota la base de un hilo en el índice (con el cerrojo de la lista de hilos).
 funcion mem_cache_anotar(base) {
     sea t = __cargar64(__globales() + 376)
+    __guardar64(base + 288, mem_hilo_nuevo())
     __guardar64(base + 240, 0)
     __guardar64(base + 248, 0)
     __guardar64(base + 256, 0)
@@ -434,6 +624,19 @@ funcion mem_cache_anotar(base) {
 }
 
 funcion mem_cache_tomar(bytes, bandera) {
+    si (bandera < 0) {
+        // bytes = un bloque de más de 120 bytes recién reservado: le pone
+        // el hilo dueño si es de clase (cabecera >= 0) y no es del principal
+        sea propio = mem_cache_de_hilo()
+        si (propio != 0) {
+            sea dueno = __cargar64(propio + 48)
+            si (dueno != 0) {
+                sea cab = __cargar64(bytes - 8)
+                si (cab >= 0) { __guardar64(bytes - 8, cab + dueno) }
+            }
+        }
+        retornar bytes
+    }
     sea clase = 3
     si (bytes <= 8) { clase = 0 } sino si (bytes <= 24) { clase = 1 } sino si (bytes <= 56) { clase = 2 }
     sea c = mem_cache_de_hilo()
@@ -451,7 +654,9 @@ funcion mem_cache_tomar(bytes, bandera) {
     }
     __guardar64(casilla, __cargar64(p))
     __guardar64(p, 0)
-    si (bandera != 0) { __guardar64(p - 8, clase + bandera) }
+    // hilo dueño (docs/CABECERA.md): ya armado junto al caché (0: el principal)
+    sea yo = __cargar64(c + 48)
+    si (bandera != 0 o yo != 0) { __guardar64(p - 8, clase + bandera + yo) }
     retornar p
 }
 
@@ -534,7 +739,10 @@ funcion mem_reservar_con_hilos(bytes, desde, bandera) {
     mem_cerrar()
     sea p = mem_reservar_cuenta(bytes, desde)
     mem_abrir()
-    retornar p
+    // hilo dueño (docs/CABECERA.md): por el mismo puntero que el caché
+    // (bandera -1: "marca este bloque"), así un programa sin hilos no lleva
+    // ese código
+    retornar __llamar_dir(__cargar64(__globales() + 384), p, 0 - 1)
 }
 
 // Sin hilos de tarea() (casilla 34 vacía: se anota antes de crear el
@@ -776,7 +984,7 @@ funcion gc_considerar(gc, w) {
             si (gc_bit(__cargar64(r + 16), k) == 0) { retornar 0 }
             si (gc_bit(__cargar64(r + 24), k)) { retornar 0 }
             sea cabecera = __cargar64(bloque)
-            si (cabecera < 0 o cabecera >= 128) { retornar 0 }
+            si (cabecera < 0 o (cabecera >= 128 y __desplazar_der(cabecera, 62) == 0)) { retornar 0 }
             gc_fijar_bit(__cargar64(r + 24), k)
             __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
             gc_apilar(gc, w)
@@ -856,7 +1064,7 @@ funcion gc_escanear(gc, desde, hasta) {
                 }
                 si (__y_bits(__cargar8(iniciales + byte), bit) != 0 y __y_bits(__cargar8(marcas + byte), bit) == 0) {
                     sea cabecera = __cargar64(bloque)
-                    si (cabecera >= 0 y cabecera < 128) {
+                    si (cabecera >= 0 y (cabecera < 128 o __desplazar_der(cabecera, 62) != 0)) {
                         __guardar8(marcas + byte, __o_bits(__cargar8(marcas + byte), bit))
                         __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(cabecera, 31)))
                         sea tope = __cargar64(gc + 88)
@@ -1016,7 +1224,7 @@ funcion gc_marcar_pila(gc) {
                             __guardar8(b, __o_bits(m, a))
                             m = __cargar64(x - 8)                              // cabecera
                             a = 0
-                            si (m >= 0 y m < 128) {
+                            si (m >= 0 y (m < 128 o __desplazar_der(m, 62) != 0)) {
                                 __guardar64(gc + 120, __cargar64(gc + 120) + __desplazar_izq(16, __y_bits(m, 31)))
                                 // ¿hay algo que recorrer? No en un bloque sin
                                 // punteros ni en una hoja (lista de un bloque con
@@ -1366,7 +1574,7 @@ funcion gc_bloque_vivo(gc, bloque) {
         sea k = __desplazar_der(bloque - __cargar64(r), 4)
         si (gc_bit(__cargar64(r + 16), k) == 0) { retornar 0 }
         sea cab = __cargar64(bloque)
-        si (cab < 0 o cab >= 128) { retornar 0 }
+        si (cab < 0 o (cab >= 128 y __desplazar_der(cab, 62) == 0)) { retornar 0 }
         si (__y_bits(cab, 32) != 0) { retornar 0 }                  // sin punteros
         retornar __desplazar_izq(16, __y_bits(cab, 31))
     }
@@ -1686,7 +1894,7 @@ funcion gc_punto_seguro() {
 // ── Turno de ejecución (6.24.2) ───────────────────────────────────────────
 // Con hilos, uno solo ejecuta código del programa a la vez: el que tiene el
 // turno. Lo suelta mientras espera al sistema (gc_seguro_entrar: futex,
-// dormir, red, entrada) y cuando otro lo pide (dyn_turno_ceder, que el
+// dormir, red, entrada). (Histórico: el turno de la 6.24.2; hoy solo queda
 // código compilado llama en las vueltas de sus bucles). Así las listas, los
 // mapas y los objetos nunca se modifican desde dos hilos a la vez.
 //   gc + 64440  candado: 0 libre · 1 tomado · 2 tomado y alguien espera
@@ -1697,8 +1905,6 @@ funcion gc_punto_seguro() {
 // y se llaman por puntero (gc + 64464, lo fija dyn_anotar_hilo): un programa
 // sin hilos no lleva ese código.
 funcion turno_paso(gc, tomar) {
-    sea f = __cargar64(gc + 64464)
-    si (f != 0) { __llamar_dir(f, gc, tomar) }
     retornar 0
 }
 

@@ -7,8 +7,8 @@
 ## Español
 
 Mapa y marcador oficial de lo que le falta a C-Forge. Análisis original del
-**9 de diciembre de 2026** sobre la 6.23.0; **actualizado con la 6.24.0**
-(las filas que cambiaron dicen "6.24"). Go, Zig, Swift,
+**9 de diciembre de 2026** sobre la 6.23.0; **actualizado con la 6.24.0 y con la 6.25.0**
+(las filas que cambiaron dicen "6.24" o "6.25"). Go, Zig, Swift,
 Java y C# aparecen solo cuando tienen algo que les falta tanto a C++ como a Rust.
 
 **Leyenda.** ✅ mejor que C++ y Rust · 🟰 igual · 🟡 parcial · ❌ falta.
@@ -18,6 +18,39 @@ Java y C# aparecen solo cuando tienen algo que les falta tanto a C++ como a Rust
 **Sobre la evidencia.** "Prueba" significa un programa de 1 a 3 líneas que
 corrí con `cforge` 6.23.0 en Linux x86-64; anoto la salida real. Lo que no
 medí dice **sin medir**.
+
+### Marcador de la 6.25.0
+
+Categoría por categoría, con lo medido en esta versión (la salida real está en `docs/avance/6.25.0.md`). ✅ mejor que C++ y Rust · 🟰 igual · 🟡 parcial · ❌ falta.
+
+| Categoría | ✅ | 🟰 | 🟡 | ❌ | Lo que cambió en la 6.25 y lo que falta |
+|---|---:|---:|---:|---:|---|
+| 1. Lenguaje | 6 | 5 | 7 | 2 | Textos por caracteres y matemática a ≤ 0,84 ulp (🟰). Faltan sobrecarga de operadores y macros. |
+| 2. Memoria y seguridad | 0 | 3 | 2 | 2 | Sin carreras de datos, 87 % al compilar. Pausas del recolector medidas (hasta 53 ms con 1 M de objetos vivos); sin modo sin GC ni atómicos. |
+| 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
+| 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
+| 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
+| 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
+| 7. Biblioteca estándar | 1 | 1 | 1 | 2 | Sin cambios, salvo Unicode en las funciones básicas. |
+| 8. Mensajes de error | 2 | 0 | 0 | 0 | Sin cambios. |
+| 9. Ecosistema | 0 | 0 | 2 | 2 | Política de compatibilidad escrita y aprobada; guías y plantillas para contribuir. 0 paquetes de terceros. |
+| 10. Seguridad del proyecto | 2 | 0 | 2 | 1 | Atestaciones de Sigstore y SBOM, por estrenar con esta publicación. |
+| **Total** | **17** | **16** | **31** | **11** | |
+
+**Queda para la 6.26.0** (con los números de hoy; nada de esto se anuncia como hecho):
+
+| Tema | Hoy (medido en la 6.25.0) | Qué falta |
+|---|---|---|
+| Objetos y métodos | 266 ms contra 97,5 ms de C++: 2,7× más lento (en la 6.24.2: 11,8×) | Que el modo turbo acepte llamadas a métodos |
+| Cierres | 108 ms contra 68 ms de Rust: 1,6× más lento | Que el modo turbo acepte llamadas a cierres |
+| WebAssembly | Listas y decimales en la máquina emulada; `mayusculas` de 300 KB: 2,4 ms contra 0,1 ms de JavaScript (ASCII), 3,2 contra 0,6 con tildes | Rehacer el backend; el cruce del texto (1,1 ms ida y vuelta) pone un piso |
+| Matemática | 0,50–0,84 ulp con la adaptación de musl | CORE-MATH (0,5 ulp garantizado) |
+| Normalización NFC | `unicode_nfc`, no automática | Decidir si comparar textos normaliza |
+| Callbacks de C | Solo x86-64; en ARM64 (también Apple Silicon) y RISC-V, error claro al compilar | Guardar la pila del lenguaje por hilo en cada llamada a C |
+| Punteros de C entre hilos | Al compilar, cuando el puntero está en una variable | Un tipo puntero propio al ejecutar |
+| Profiler | Solo Linux x86-64 | macOS, Windows y ARM64 |
+| Paquetes en el registro | 2 de ejemplo listos, sin publicar | Firmarlos con una clave de publicador |
+| Carreras al compilar | 87 % (21 de 24) | Los 3 casos que llegan por parámetros |
 
 ### 1. Lenguaje
 
@@ -36,24 +69,24 @@ medí dice **sin medir**.
 | Pattern matching | 🟡 | `coincidir` con variantes, valores y `_`, y exhaustivo en `enum` (SPEC §3.5). **No tiene** guardas, patrones de lista, rangos ni desestructurar en `sea`. Tampoco hay tuplas. | mediano | medio |
 | async | 🟡 | `async`/`await` funciona (prueba: `1`), pero cada tarea es un hilo del sistema (SPEC §9.2): no hay máquina de estados (Rust) ni corrutinas (C++20). Para miles de conexiones pesa más; sin medir. *Go:* goroutines baratas integradas, algo que les falta a C++ y Rust. | grande | medio |
 | Manejo de errores | ✅ | `Ok`/`Error`, `?` y `coincidir` (como Rust) **y** `intentar`/`capturar`/`finalmente` (como C++/Java), los dos en el mismo lenguaje. **6.24:** `finalmente` corre también con `retornar`, `romper` y `continuar` (antes se saltaba: era un fallo silencioso). | — | — |
-| Módulos | 🟡 | Un solo espacio de nombres global; `importar "json" como js` no existe (plan: 6.25). **6.24:** `privado` se exige (`«llave» es privado de la clase Caja`, `tests/tipos/error_39`). | mediano | alto |
+| Módulos | 🟡 (6.25) | `importar "json" como js` y `js.json_parsear(…)` funcionan (`tests/cfv/75_importar_como.cfv`), pero es un alias para llamar: los nombres del módulo siguen en el espacio global. `privado` se exige (`tests/tipos/error_39`). Falta frente a Rust: módulos con nombres privados entre sí. | mediano | medio |
 | Destructores (RAII) | ✅ (6.24) | `destruir` corre al salir del bloque, en orden inverso, con `retornar`, `romper`, `continuar` y errores, una vez por objeto; `mover(x)` y `retornar x` entregan (`tests/cfv/67`, en x86-64, ARM64, RISC-V y WASM). Diferencia con C++/Rust: solo las variables `sea x = Clase(…)` / `x: Clase` son dueñas (no los campos ni los elementos de una lista), y un objeto compartido sin `mover` se destruye igual (no hay borrow checker que lo impida). | — | — |
-| Textos Unicode | 🟡 | `longitud("ñandú")` → `7` y `"año"[1]` es medio carácter: longitud, índice y `para` cuentan bytes (límite `textos-bytes`). **6.24:** nombres con ñ y tildes, `\\u{…}`. Pendiente decidir: ¿caracteres por defecto (como Swift) con bytes explícitos? Cambia programas existentes. | mediano | alto |
+| Textos Unicode | 🟰 (6.25) | `longitud("ñandú")` → `5` y `"año"[1]` → `ñ`: longitud, índice, `para`, `subtexto` y `texto_indice` cuentan caracteres (`tests/cfv/73_textos_caracteres.cfv`). Costo medido con 205 000 caracteres: 10 ms con ASCII y 12–15 ms con tildes, contra 6–7 ms por bytes. Igual que Rust (`chars()`), no mejor: un carácter es un punto de código, no un grafema; NFC no es automático; `mayusculas` solo cambia ASCII (límite `textos-caracteres`). | mediano | medio |
 | Palabras clave en español e inglés | ✅ | SPEC §2. Ningún otro lenguaje de sistemas lo tiene. | — | medio |
-| Argumentos que faltan | 🟡 (hallazgo 6.24) | `f(1)` con `funcion f(a, b)` compila y `b` vale `nulo` (así se escriben los opcionales; 3 144 llamadas de la biblioteca y las pruebas lo usan, medido con `CFORGE_TIPOS_INFORME=1`). C++, Rust, Go y Swift lo rechazan salvo que el parámetro declare un valor por defecto. Migración: exigir `= valor` para poder omitir. | mediano | alto |
-| Campos sin declarar | 🟡 (hallazgo 6.24) | `esto.nmobre = x` crea un campo nuevo en silencio (los objetos son mapas). Leer un campo que no existe sí es un error (`el objeto A no tiene el campo «x»`). | mediano | medio |
-| Precisión de la matemática | 🟡 (hallazgo 6.24) | Al mostrar los decimales completos se ve que `exp(1)` da `2.7182818284590446` (lo correcto es `…045`): las funciones propias (exp, tan, log…) tienen hasta 1 ulp de error. Las de C y Rust (libm) redondean bien en estos casos. | mediano | medio |
+| Argumentos que faltan | 🟰 (6.25) | `f(1)` con `funcion f(a, b)` es un error al compilar (`faltan argumentos: f espera 2 y recibe 1`), salvo que el parámetro declare `= valor`, también en métodos y constructores (`tests/cfv/71_metodos_defecto.cfv`). `make argumentos-check`: 11 900 funciones y 13 000 llamadas de ejemplos, documentos, recetas y pruebas, 0 con argumentos de menos. | — | — |
+| Campos sin declarar | 🟰 (6.25) | Leer o escribir un campo que la clase no declara es un error; `claves(objeto)` no muestra los privados. | — | — |
+| Precisión de la matemática | 🟰 (6.25) | 5 000 entradas por función contra el resultado correctamente redondeado: `exp` 99,9 % exactas y 0,50 ulp de error máximo (antes 1,0 % y 711 ulp), `ln` 100 % · 0,50, `sin` 97,0 % · 0,71, `cos` 96,8 % · 0,70, `tan` 96,2 % · 0,69, `atan` 98,8 % · 0,69, `potencia` 99,9 % · 0,50; C (glibc) y Rust: 99,7–100 % · 0,50–0,53 (`tests/cfv/72_matematica.cfv`, adaptado de musl). Queda 0,2 ulp por detrás en las trigonométricas; CORE-MATH (0,5 ulp garantizado) no está. | mediano | medio |
 
 ### 2. Memoria y seguridad
 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Seguridad de memoria | ✅ vs C++ · 🟰 vs Rust | Índices comprobados (`l[5]` → `índice de lista inválido`), `*T` nunca nulo y `?T` comprobado (SPEC §3.3), sin UB. | — | — |
-| GC frente a ownership | 🟡 | Recolector mark-sweep generacional (`runtime/mem.cfv`). Con hilos detiene a todos y hace recolecciones completas (límite `recolector-hilos`). Las pausas, sin medir. | grande | medio |
+| GC frente a ownership | 🟡 | Recolector mark-sweep generacional (`runtime/mem.cfv`). Con hilos detiene a todos (límite `recolector-hilos`). **Pausas medidas (6.25, `benchmarks/10_pausas_recolector.cfv`):** 3 000 000 de objetos de vida corta, 6,8 ms detenido en total (máxima 3,5 ms); 1 000 000 de objetos vivos, pausa máxima 46–53 ms; con 4 hilos, 74–84 ms. Rust y C++ no tienen pausas: para tiempo real esto sigue siendo una brecha. | grande | alto |
 | Modo sin GC | ❌ | Solo el dialecto nativo interno (`__reservar`) va sin recolector; un programa de usuario no puede. Esto cierra la puerta a kernels, tiempo real y microcontroladores. | grande | alto |
 | `unsafe` | 🟰 | `inseguro { }` con punteros verificados (SPEC §3.3 y §13). | — | — |
-| Carreras de datos | 🟡 | Se detectan al compilar los casos directos (`tests/tipos/error_29` a `36`); no los alias, los cierres guardados en variables ni los métodos que modifican `esto`. **6.24.2:** con hilos, un solo hilo ejecuta código a la vez, así que compartir un mapa, una lista o un objeto sin protección ya no rompe la memoria (`tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab lo ataca con el motor `hilos`), pero una suma se puede perder y se paga con el paralelismo (fila siguiente). Rust lo garantiza al compilar con `Send`/`Sync`. Plan 6.25: un hilo dueño por dato, comprobado al ejecutar. | mediano | alto |
-| Paralelismo real | ❌ (6.24.2) | Desde la 6.24.2 el cálculo puro repartido en hilos no usa más de un núcleo: 4 tareas de cálculo en 2 núcleos, 92 ms (45 ms en la 6.24.1; Rust 45, C++ 71). La entrada/salida y las esperas sí corren a la vez. C++, Rust y Go usan todos los núcleos. Provisional hasta la 6.25. | mediano | alto |
+| Carreras de datos | ✅ vs C++ · 🟡 vs Rust (6.25) | Sin carreras de datos, **comprobado al ejecutar** (y al compilar cuando se puede). A otro hilo solo cruza un dato congelado en profundidad (`congelar`), copiado (canales, capturas de la tarea) o dentro de `protegido`; lo demás es un error con la línea de la tarea y la línea donde se creó el dato. Los alias, los cierres guardados en variables y los métodos que modifican `esto` se rechazan al compilar (`tests/tipos/error_59` a `61`; `tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab con el motor `hilos`). **6.25:** de los 24 casos prohibidos que genera Fuzz Lab, 21 se rechazan al compilar (87 %; antes 37 %) y 3 al ejecutar (`make carreras-check`). Un puntero de C no pasa a una tarea ni a un canal sin `c_compartido(p)` (al compilar; `tests/tipos/error_70` a `72`). Diferencia con Rust: Rust lo garantiza todo al compilar con `Send`/`Sync`; aquí una parte se descubre al ejecutar, así que el error puede aparecer recién cuando esa línea corre. Fuera de la garantía: un puntero de C guardado dentro de una lista o un mapa, y lo que haga una función `extern`. | — | — |
+| Paralelismo real | 🟰 (6.25) | Los hilos usan todos los núcleos otra vez. 2 núcleos, mediana de 7: 4 tareas de cálculo puro, 44,9 ms (Rust 44,0: empate; C++ 68,3); 10 000 tareas cortas, 160 ms (C++ 250, Rust 431 con hilos del sistema; la 6.24.1 hacía 140: perdemos un 14 % por comprobar y copiar las capturas). Límite: una biblioteca `--lib` llamada desde varios hilos atiende de a uno. Sin medir: más de 2 núcleos. | — | — |
 | Atómicos | ❌ | No hay atómicos para el usuario (no aparece `atomic`/`atomico` en `stdlib/` fuera de los shaders); solo `protegido`, canales y mutex. | chico | medio |
 
 ### 3. Rendimiento
@@ -61,13 +94,13 @@ medí dice **sin medir**.
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Código entero y numérico (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primos 107 (105), adler 52 (64), bucle_suma 329 (392), ordenar 13 (16). `docs/fuzz/6.23.0.md`: ordenar_200k 3 ms (Rust 2). | — | — |
-| Código dinámico (mapas, JSON, closures, objetos) | **sin medir vs Rust** | En `docs/fuzz/6.23.0.md` estas pruebas solo se comparan con C-Forge mismo (columnas "—"). Es la mayor incógnita de rendimiento. | chico (medir) | alto |
+| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **JSON** 408 ms (Rust con serde 375–451: empate; antes 708). **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
 | Optimizador general | 🟡 | Registros solo en funciones turbo; inlining solo de funciones de un `retornar` (SPEC §3.2). No hay asignación de registros global, auto-vectorización ni pasadas tipo LLVM. | grande | alto |
 | SIMD | 🟡 | Tipo `simd` explícito, solo de decimales, con SSE2/NEON (SPEC §3.6). No hay SIMD de enteros ni AVX, y en WASM es un bucle. | mediano | medio |
 | LTO | 🟰 | Programa completo por diseño, y `--release` elimina el código que no se usa. | — | — |
-| Tiempo de compilación | ✅ probable | El compilador (20 archivos, 34 292 líneas) se compila a sí mismo en **0,45 s** (`time`, Linux x86-64). La comparación con un proyecto C++/Rust del mismo tamaño está sin medir. | — | alto |
+| Tiempo de compilación | ✅ (6.25, medido) | El mismo proyecto generado en los tres lenguajes (2 000 funciones, 22 000 líneas, `benchmarks/tiempo_compilacion`), mejor de 3: `cforge build` 0,98 s y `--release` 1,5 s; `g++ -O0` 3,7 s y `-O2` 22,7 s; `rustc` sin optimizar 3,3 s y `opt-level=3` 25,1 s. 3,4–3,8× más rápido que los modos sin optimizar; contra los optimizados la comparación no es pareja (optimizan más y su código corre más rápido). Proyecto sintético de un archivo. | — | medio |
 | Tamaño del binario | ✅ | Hola mundo estático: C-Forge `--release` **44 448 B** en la 6.24 (33 880 en la 6.23: la tabla de la pila de llamadas suma ~10 KB), C `gcc -O2 -static` 785 328 B, Rust `rustc -O` sin símbolos 342 512 B (dinámico con glibc). | — | medio |
-| WASM | 🟡 | Enteros < 2× Rust wasm (6.22). Las listas, decimales y objetos van en la máquina emulada: mayúsculas de 300 KB es 13× JS (límite `webassembly`). | grande | medio |
+| WASM | 🟡 | Enteros < 2× Rust wasm (6.22). Las listas, decimales y objetos siguen en la máquina emulada (no entró en la 6.25). Medido en la 6.25 con 300 KB de texto: `mayusculas` 3,2 ms contra 0,6 de JavaScript con tildes (5×) y 2,4 contra 0,1 con ASCII (24–34× aquí, 13× en CI); solo cruzar el texto de ida y vuelta cuesta 1,1 ms, así que 2× con ASCII no es alcanzable mientras el texto se copie. | grande | medio |
 
 ### 4. Plataformas
 
@@ -76,7 +109,7 @@ medí dice **sin medir**.
 | Linux, macOS y Windows (x64 y ARM64) | 🟰 | Las 20 comprobaciones de CI del PR #202: Linux x64 y ARM64, macOS Intel y Apple Silicon, Windows x64 y ARM64. | — | — |
 | Compilación cruzada | ✅ | `--target` con 11 destinos sin ensamblador ni enlazador externos (`cforge --help`); Stage 2 = Stage 3 byte por byte entre plataformas. C++ y Rust necesitan toolchain y linker de cada destino (*Zig* también lo logra). | — | alto |
 | RISC-V 64 | 🟡 | Solo con qemu en CI y sin modo turbo (SPEC §12.2). | mediano | bajo |
-| WASM | 🟡 | Sin hilos ni extern de C; `bindgen wasm:` es experimental (límite `webassembly`). | mediano | medio |
+| WASM | 🟡 | Sin hilos ni extern de C; `bindgen wasm:` es experimental (límite `webassembly`). Sin cambios en la 6.25. | mediano | medio |
 | Android | 🟡 | Ejecutables de consola sin APK (SPEC §12.2) y **sin prueba en CI** (no aparece en `.github/workflows/`). | mediano | medio |
 | iOS | 🟡 | Bibliotecas `.a` probadas en el simulador; no se generan apps completas. | mediano | medio |
 | 32 bits (x86, ARMv7), FreeBSD | ❌ | No están en `--target`. | grande | bajo |
@@ -86,22 +119,22 @@ medí dice **sin medir**.
 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
-| C | 🟰 | Structs por valor, variádicas y `float` en 4 ABIs (`tests/ffi`, CI en 6 plataformas). `bindgen` desde `.h`. | — | — |
-| Callbacks (C llama a C-Forge) | ❌ | SPEC §8: "📐 Siguiente: … callbacks". `qsort`, eventos de GUI y bibliotecas de audio los necesitan. | mediano | alto |
-| Structs anidados, arreglos y uniones por valor | ❌ | Límite `ffi-structs-forma`. | mediano | medio |
+| C | 🟰 | Structs por valor (también anidados y con arreglos, 6.25), variádicas y `float` en 4 ABIs (`tests/ffi`, CI en 6 plataformas). `bindgen` desde `.h`. **6.25:** en Linux las tareas de un programa con `extern` son hilos de `pthread_create` (antes `malloc` desde 4 tareas rompía el programa en 5 de 5 corridas); las bibliotecas `--lib` sin estado modificable atienden varios hilos a la vez (2 hilos: 896 → 452 ms). | — | — |
+| Callbacks (C llama a C-Forge) | 🟡 (6.25) | `c_callback(f)`: `qsort` de libc con una función de C-Forge, desde el hilo principal y desde 4 tareas, 60 corridas sin fallas (`tests/ffi/callback.cfv`). **Solo x86-64** (Linux, macOS Intel, Windows x64): en ARM64 (Apple Silicon incluido) y RISC-V es un error al compilar. Hasta 4 enteros o punteros; sin decimales ni cierres. | mediano | alto |
+| Structs anidados, arreglos y uniones por valor | 🟡 (6.25) | Anidados y arreglos `tipo[n]` por valor: 10 structs nuevos en System V, AAPCS64 y RISC-V (`tests/ffi`), Windows x64 y macOS en CI. Faltan las uniones y sigue el tope de 64 bytes (límite `ffi-structs-forma`). | chico | medio |
 | C++ y Rust | ✅ | `cforge bindgen` genera el puente solo: clases, plantillas y genéricos instanciados, map, optional, unique_ptr, HashMap y Option (`tests/interop`). Rust↔C++ necesita `cxx`/`bindgen` a mano. | — | alto |
 | Java, C#, Go, Zig, Lua, npm, Objective-C | ✅ | `tests/interop/prueba.sh` y la demo `herramientas/videos/interop/` (CI en Apple Silicon). Ni C++ ni Rust traen esto. | — | medio |
-| Puente C++/Rust en Windows | ❌ | Límite `cpp-rust-plataformas`. | mediano | medio |
+| Puente C++/Rust en Windows | 🟰 (6.25) | `cforge bindgen` con clang++ y cargo en Windows x64, con las mismas pruebas que en Linux y macOS (`tests/interop`, paso "Interoperabilidad con C#, C++ y Rust (Windows x64)" del CI). Necesita el `sh` de Git para Windows en el PATH. Windows ARM64: sin probar. | — | — |
 
 ### 6. Herramientas
 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
-| Gestor de paquetes | 🟡 | `cforge add/install` desde GitHub y registro firmado Ed25519 (`cforge pkg`), pero `registry/index.json` tiene `"packages": {}` (0 paquetes). Mejor que C++ (no trae uno estándar), muy lejos de Cargo. | mediano | alto |
+| Gestor de paquetes | 🟡 | `cforge add/install` desde GitHub y registro firmado Ed25519 (`cforge pkg`), pero `registry/index.json` tiene `"packages": {}` (0 paquetes; desde la 6.25 hay 2 paquetes de ejemplo listos en `registry/ejemplos/` y la guía `docs/guias/publicar-paquete.md`, sin firmar ni publicar). Mejor que C++ (no trae uno estándar), muy lejos de Cargo. | mediano | alto |
 | Formateador | 🟰 | `cforge fmt [--check]`, probado por Fuzz Lab (3288 pruebas de formato en la auditoría). | — | — |
-| Linter | ❌ | No hay `cforge lint` (`cforge --help`). Rust tiene clippy y C++ clang-tidy. | mediano | medio |
+| Linter | 🟡 (6.25) | `cforge lint` (`cforge revisar`): 10 rules in Spanish and English, 4 with automatic fixes. On the 516 files of `stdlib/` and `ejemplos/`: 103 warnings in 3 s. Far from clippy (700+ rules, type-aware): token-based, no types or cross-file analysis, no configuration or LSP. | medium | medium |
 | Depurador | 🟡 | `cforge build -g` (DWARF) y `cforge depurar` con gdb/lldb y scripts para mostrar valores (SPEC §12.1). Con `-g` no se usa turbo. | — | — |
-| Profiler | ❌ | No hay comando ni guía. `perf` sobre binarios nativos: sin medir. *Go:* `pprof` integrado. | mediano | medio |
+| Profiler | 🟡 (6.25) | `cforge profile` (`cforge perfilar`): self and total CPU time per function and approximate memory, by sampling, no measurable cost. Linux x86-64 only; one sample every 1 to 4 ms; no flame graph. *Go:* built-in `pprof` on every platform. | medium | medium |
 | LSP | 🟡 | Diagnósticos, autocompletado, hover, definición, referencias, renombrado y formato (`docs/LSP.md`). Acciones de código e inlay hints: sin medir. | mediano | medio |
 | Extensión de VS Code | 🟰 | `.vsix` en CI (`herramientas.yml`) con depuración. | — | — |
 | Documentación generada | 🟡 | `cforge doc` a `.md`/`.html` desde `///`. No hay un sitio público por paquete como docs.rs. | chico | bajo |
@@ -116,7 +149,7 @@ medí dice **sin medir**.
 | Calidad pareja | 🟡 | Límite `stdlib-pruebas`: algunas pruebas cubren solo lo principal. Muchos módulos envuelven bibliotecas de C que hay que instalar aparte (opencv, llamacpp…). | grande | medio |
 | Zonas horarias | ❌ | `stdlib/fecha.cfv` (10 funciones) no tiene zonas horarias. C++20 sí (`chrono::zoned_time`). | chico | medio |
 | Atómicos | ❌ | Ver punto 2. | chico | medio |
-| Unicode en las funciones básicas | 🟡 | Ver punto 1. | chico | medio |
+| Unicode en las funciones básicas | 🟰 (6.25) | Ver punto 1: textos por caracteres. | chico | medio |
 
 ### 8. Mensajes de error
 
@@ -132,7 +165,7 @@ medí dice **sin medir**.
 | Paquetes de terceros | ❌ | 0 en el registro. crates.io y vcpkg/conan tienen miles. | grande | alto |
 | Comunidad y adopción | ❌ | GitHub (API, hoy): 0 estrellas, 0 forks, 1 contribuidor y 996 commits desde el 20 de julio de 2026. | grande | alto |
 | Documentación y tutoriales | 🟡 | SPEC, sitio y guía; la documentación completa está solo en español (límite `docs-ingles`). No hay libro ni curso como "The Rust Book". | mediano | alto |
-| Estabilidad del lenguaje | ❌ | No hay ediciones ni garantía de compatibilidad escrita (plan: 6.25). La 6.23 cambió `float` en `extern` y la 6.24 vuelve errores cosas que antes pasaban (con tabla de migración en el changelog). `SECURITY.md` sigue hablando de la rama `3.2.x`. | chico | alto |
+| Estabilidad del lenguaje | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` escribe qué puede romper cada tipo de versión y cómo se avisa (aprobada con la 6.25). Sin ediciones como Rust. La 6.25 misma rompe programas (textos por caracteres, reglas estrictas): trae tabla de migración. | chico | alto |
 
 ### 10. Seguridad del proyecto
 
@@ -140,7 +173,7 @@ medí dice **sin medir**.
 |---|---|---|---|---|
 | Fuzzing | ✅ | Fuzz Lab de 30 min obligatorio antes de publicar (`release.yml`), uno nocturno de 3 h (`fuzz-nocturno.yml`) y fuzz smoke en cada cambio (`security.yml`). Auditoría de 6.23.0: 262 rondas, 0 fallas. | — | alto |
 | Builds reproducibles | ✅ | Stage 2 = Stage 3 byte por byte, y el resultado es idéntico al compilado en otras plataformas (`macos-nativo.yml`, capability `self-hosted-core`). | — | alto |
-| Firmas de los binarios publicados | 🟡 | Solo `SHA256SUMS` (`release.yml`). macOS lleva firma ad-hoc, sin Developer ID ni notarización; Windows no tiene Authenticode. No hay Sigstore/minisign, SBOM ni atestación de procedencia. Los paquetes sí se firman con Ed25519. | chico | alto |
+| Firmas de los binarios publicados | 🟡 (6.25) | `release.yml` firma cada binario con una atestación de procedencia de Sigstore (`gh attestation verify`) y publica un SBOM en SPDX 2.3 (`herramientas/sbom/sbom.cfv`), además de `SHA256SUMS`. Se estrena con la publicación de la 6.25. Sigue faltando Developer ID y notarización en macOS y Authenticode en Windows. | chico | alto |
 | Cadena de suministro | 🟡 | Sin dependencias externas (100 % C-Forge desde una semilla binaria). Falta demostrar que la semilla es honesta (diverse double-compiling). | mediano | medio |
 | Auditoría externa | ❌ | Límite `auditoria`. | grande | alto |
 
@@ -149,13 +182,13 @@ medí dice **sin medir**.
 | # | Prioridad | Esfuerzo | Impacto |
 |---|---|---|---|
 | 1 | ~~Errores en ejecución con archivo, línea y traza.~~ ✅ 6.24 | — | — |
-| 2 | Política de compatibilidad escrita (ediciones, qué puede romper una versión menor) y `SECURITY.md` al día. | chico | alto |
-| 3 | Firmar los binarios publicados (atestación de GitHub/Sigstore + SBOM); después, Authenticode y notarización. | chico | alto |
-| 4 | Medir el código dinámico (mapas, JSON, closures, objetos) contra Rust y C++ en el benchmark del CI. | chico | alto |
+| 2 | ~~Política de compatibilidad escrita y `SECURITY.md` al día.~~ ✅ 6.25 | chico | alto |
+| 3 | ~~Firmar los binarios publicados (atestación de Sigstore + SBOM)~~ 🟡 6.25; después, Authenticode y notarización. | chico | alto |
+| 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: JSON empata; objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
 | 5 | ~~Errores de compilación con columna, marcador `^` y "¿quisiste decir…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Exigir `interfaz` y `privado`.~~ ✅ 6.24 | — | — |
-| 7 | Espacios de nombres: `importar "x" como y`. | mediano | alto |
-| 8 | Callbacks de C. | mediano | alto |
+| 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; faltan nombres privados por módulo) | mediano | alto |
+| 8 | ~~Callbacks de C.~~ 🟡 6.25 (x86-64); falta ARM64. | mediano | alto |
 | 9 | ~~RAII (`destruir`) en `cforge`.~~ ✅ 6.24 | — | — |
 | 10 | ~~Exigir los enteros de tamaño fijo (`u8`…`i64`).~~ ✅ 6.24 | — | — |
 
@@ -213,24 +246,24 @@ says **not measured**.
 | Pattern matching | 🟡 | `coincidir` with variants, values and `_`, exhaustive on `enum`s (SPEC §3.5). It has **no** guards, list patterns, ranges or destructuring `sea` (`sea [a, b] = …` → error). There are no tuples either. | medium | medium |
 | async | 🟡 | `async`/`await` works, but each task is an OS thread (SPEC §9.2): no state machines (Rust) or coroutines (C++20). That is heavier for thousands of connections; not measured. *Go:* cheap built-in goroutines, which both C++ and Rust lack. | large | medium |
 | Error handling | ✅ | `Ok`/`Error`, `?` and `coincidir` (like Rust) **and** `intentar`/`capturar`/`finalmente` (like C++/Java), both in the same language. **6.24:** `finalmente` also runs on `retornar`, `romper` and `continuar` (it used to be skipped: a silent bug). | — | — |
-| Modules | 🟡 | A single global namespace; `importar "json" como js` does not exist (planned: 6.25). **6.24:** `privado` is enforced (`tests/tipos/error_39`). | medium | high |
+| Modules | 🟡 (6.25) | `importar "json" como js` and `js.json_parsear(…)` work (`tests/cfv/75_importar_como.cfv`), but it is a call alias: the module's names stay in the global namespace. `privado` is enforced. Missing vs Rust: modules with names private from each other. | medium | medium |
 | Destructors (RAII) | ✅ (6.24) | `destruir` runs on scope exit, in reverse order, on `retornar`, `romper`, `continuar` and errors, once per object; `mover(x)` and `retornar x` hand the object over (`tests/cfv/67`, on x86-64, ARM64, RISC-V and WASM). Difference from C++/Rust: only `sea x = Clase(…)` / `x: Clase` variables are owners (not fields or list elements), and an object shared without `mover` is still destroyed (no borrow checker prevents it). | — | — |
-| Unicode text | 🟡 | `longitud("ñandú")` → `7` and `"año"[1]` is half a character: length, indexing and `para` count bytes (limit `textos-bytes`). **6.24:** names with ñ and accents, `\\u{…}`. To decide: characters by default (like Swift) with explicit bytes? It changes existing programs. | medium | high |
+| Unicode text | 🟰 (6.25) | `longitud("ñandú")` → `5` and `"año"[1]` → `ñ`: length, index, `para`, `subtexto` and `texto_indice` count characters (`tests/cfv/73_textos_caracteres.cfv`). Measured cost on 205,000 characters: 10 ms with ASCII and 12–15 ms with accents, vs 6–7 ms by bytes. Same as Rust (`chars()`), not better: a character is a code point, not a grapheme; NFC is not automatic; `mayusculas` only changes ASCII. | medium | medium |
 | Spanish and English keywords | ✅ | SPEC §2. No other systems language has this. | — | medium |
-| Missing arguments | 🟡 (found in 6.24) | `f(1)` with `funcion f(a, b)` compiles and `b` is `nulo` (that is how optional parameters are written; 3,144 calls in the library and tests rely on it, measured with `CFORGE_TIPOS_INFORME=1`). C++, Rust, Go and Swift reject it unless the parameter declares a default. Migration: require `= value` to allow omitting. | medium | high |
-| Undeclared fields | 🟡 (found in 6.24) | `esto.nmobre = x` silently creates a new field (objects are maps). Reading a missing field is an error. | medium | medium |
-| Math precision | 🟡 (found in 6.24) | Printing full decimals shows that `exp(1)` gives `2.7182818284590446` (correct: `…045`): the in-house functions (exp, tan, log…) are off by up to 1 ulp. C and Rust (libm) round these correctly. | medium | medium |
+| Missing arguments | 🟰 (6.25) | `f(1)` with `funcion f(a, b)` is a compile error unless the parameter declares `= value`, also in methods and constructors. `make argumentos-check`: 11,900 functions and 13,000 calls in examples, docs, recipes and tests, 0 with missing arguments. | — | — |
+| Undeclared fields | 🟰 (6.25) | Reading or writing a field the class does not declare is an error; `claves(objeto)` does not list private fields. | — | — |
+| Math precision | 🟰 (6.25) | 5,000 inputs per function against the correctly rounded result: `exp` 99.9 % exact and 0.50 ulp max error (was 1.0 % and 711 ulp), `ln` 100 % · 0.50, `sin` 97.0 % · 0.71, `cos` 96.8 % · 0.70, `tan` 96.2 % · 0.69, `atan` 98.8 % · 0.69, `potencia` 99.9 % · 0.50; C (glibc) and Rust: 99.7–100 % · 0.50–0.53 (adapted from musl). Still 0.2 ulp behind on trigonometric functions; CORE-MATH (guaranteed 0.5 ulp) is not in. | medium | medium |
 
 ### 2. Memory and safety
 
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | Memory safety | ✅ vs C++ · 🟰 vs Rust | Bounds-checked indexing (`l[5]` → error), `*T` never null and `?T` checked (SPEC §3.3), no UB. | — | — |
-| GC vs ownership | 🟡 | Generational mark-sweep collector (`runtime/mem.cfv`). With threads it stops every thread and runs only full collections (limit `recolector-hilos`). Pauses not measured. | large | medium |
+| GC vs ownership | 🟡 | Generational mark-sweep collector. With threads it stops all of them. **Measured pauses (6.25):** 3,000,000 short-lived objects, 6.8 ms stopped in total (max 3.5 ms); 1,000,000 live objects, max pause 46–53 ms; with 4 threads, 74–84 ms. Rust and C++ have no pauses: for real time this is still a gap. | large | high |
 | GC-free mode | ❌ | Only the internal native dialect (`__reservar`) runs without a GC; user programs cannot. This rules out kernels, real-time and microcontrollers. | large | high |
 | `unsafe` | 🟰 | `inseguro { }` with checked pointers. | — | — |
-| Data races | 🟡 | Direct cases are detected at compile time (`tests/tipos/error_29` to `36`); aliases, closures stored in variables and methods that modify `esto` are not. **6.24.2:** with threads, only one thread runs code at a time, so sharing a map, a list or an object without protection no longer breaks memory (`tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab attacks it with the `hilos` engine), but an update can be lost and it costs parallelism (next row). Rust guarantees this at compile time with `Send`/`Sync`. Plan for 6.25: one owner thread per value, checked at run time. | medium | high |
-| Real parallelism | ❌ (6.24.2) | Since 6.24.2 pure computation split across threads uses one core: 4 compute tasks on 2 cores, 92 ms (45 ms in 6.24.1; Rust 45, C++ 71). I/O and waits still overlap. C++, Rust and Go use every core. Provisional until 6.25. | medium | high |
+| Data races | ✅ vs C++ · 🟡 vs Rust (6.25) | No data races, **checked at run time** (and at compile time when possible). Only a deeply frozen value (`congelar`), a copy (channels, a task's captures) or a value inside `protegido` crosses to another thread; anything else is an error with the line of the task and the line where the value was created. Aliases, closures stored in variables and methods that modify `esto` are rejected at compile time (`tests/tipos/error_59` to `61`; `tests/cfv/69_hilos_compartidos.cfv`; Fuzz Lab with the `hilos` engine). Difference with Rust: Rust guarantees all of it at compile time with `Send`/`Sync`; here part of it is found at run time, so the error may only show up when that line runs. Outside the guarantee: C pointers (they cross as numbers) and whatever an `extern` function does. **6.25:** of the 24 forbidden cases Fuzz Lab generates, 21 are rejected at compile time (87 %; was 37 %) and 3 at run time (`make carreras-check`). A C pointer does not go to a task or a channel without `c_compartido(p)` (compile time). | — | — |
+| Real parallelism | 🟰 (6.25) | Threads use every core again. 2 cores, median of 7: 4 compute tasks, 44.9 ms (Rust 44.0: a tie; C++ 68.3); 10,000 short tasks, 160 ms (C++ 250, Rust 431 with OS threads; 6.24.1 took 140: we lose 14 % to checking and copying captures). Limit: a `--lib` library called from several threads serves one at a time. Not measured: more than 2 cores. | — | — |
 | Atomics | ❌ | No user-facing atomics; only `protegido`, channels and mutexes. | small | medium |
 
 ### 3. Performance
@@ -238,13 +271,13 @@ says **not measured**.
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | Integer and numeric code (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primes 107 (105), adler 52 (64), loop_sum 329 (392), sort 13 (16). `docs/fuzz/6.23.0.md`: sort_200k 3 ms (Rust 2). | — | — |
-| Dynamic code (maps, JSON, closures, objects) | **not measured vs Rust** | In `docs/fuzz/6.23.0.md` these tests are only compared with C-Forge itself ("—" columns). This is the biggest performance unknown. | small (measure) | high |
+| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **JSON** 408 ms (Rust with serde 375–451: tie; was 708). **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
 | General optimizer | 🟡 | Registers only in turbo functions; inlining only of single-`return` functions. No global register allocation, auto-vectorization or LLVM-style passes. | large | high |
 | SIMD | 🟡 | Explicit `simd` type, floats only, with SSE2/NEON. No integer SIMD or AVX, and in WASM it is a plain loop. | medium | medium |
 | LTO | 🟰 | Whole-program by design, and `--release` removes unused code. | — | — |
-| Compile time | ✅ likely | The compiler (20 files, 34,292 lines) compiles itself in **0.45 s** (`time`, Linux x86-64). A same-size C++/Rust comparison is not measured. | — | high |
+| Compile time | ✅ (6.25, measured) | The same project generated in the three languages (2,000 functions, 22,000 lines), best of 3: `cforge build` 0.98 s and `--release` 1.5 s; `g++ -O0` 3.7 s and `-O2` 22.7 s; unoptimized `rustc` 3.3 s and `opt-level=3` 25.1 s. 3.4–3.8× faster than the unoptimized modes; against the optimized ones the comparison is not even (they optimize more and their code runs faster). Synthetic single-file project. | — | medium |
 | Binary size | ✅ | Static hello world: C-Forge `--release` **44,448 B** in 6.24 (33,880 in 6.23: the call-stack table adds ~10 KB), C `gcc -O2 -static` 785,328 B, stripped Rust `rustc -O` 342,512 B (dynamic, glibc). | — | medium |
-| WASM | 🟡 | Integers < 2× Rust wasm (6.22). Lists, floats and objects run in the emulated machine: uppercasing 300 KB is 13× JS. | large | medium |
+| WASM | 🟡 | Integers < 2× Rust wasm (6.22). Lists, floats and objects still run in the emulated machine (not in 6.25). Measured in 6.25 on 300 KB of text: `mayusculas` 3.2 ms vs 0.6 for JavaScript with accents (5×) and 2.4 vs 0.1 with ASCII; just crossing the text both ways costs 1.1 ms, so 2× with ASCII is not reachable while the text is copied. | large | medium |
 
 ### 4. Platforms
 
@@ -253,7 +286,7 @@ says **not measured**.
 | Linux, macOS and Windows (x64 and ARM64) | 🟰 | The 20 CI checks on PR #202 cover Linux x64 and ARM64, macOS Intel and Apple Silicon, and Windows x64 and ARM64. | — | — |
 | Cross-compilation | ✅ | 11 `--target`s with no external assembler or linker; Stage 2 = Stage 3 byte for byte across platforms. C++ and Rust need a toolchain and linker per target (*Zig* manages this too). | — | high |
 | RISC-V 64 | 🟡 | qemu only in CI and no turbo mode. | medium | low |
-| WASM | 🟡 | No threads or C extern; `bindgen wasm:` is experimental. | medium | medium |
+| WASM | 🟡 | No threads or C extern; `bindgen wasm:` is experimental. No change in 6.25. | medium | medium |
 | Android | 🟡 | Console executables without an APK, and **not tested in CI**. | medium | medium |
 | iOS | 🟡 | `.a` libraries tested in the simulator; no full apps are generated. | medium | medium |
 | 32-bit (x86, ARMv7), FreeBSD | ❌ | Not among the `--target`s. | large | low |
@@ -263,12 +296,12 @@ says **not measured**.
 
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
-| C | 🟰 | Structs by value, variadics and `float` on 4 ABIs (`tests/ffi`, CI on 6 platforms). `bindgen` from `.h`. | — | — |
-| Callbacks (C calling C-Forge) | ❌ | SPEC §8: "📐 Next: … callbacks". `qsort`, GUI events and audio libraries need them. | medium | high |
-| Nested structs, arrays and unions by value | ❌ | Limit `ffi-structs-forma`. | medium | medium |
+| C | 🟰 | Structs by value (also nested and with arrays, 6.25), variadics and `float` on 4 ABIs (`tests/ffi`, CI on 6 platforms). `bindgen` from `.h`. **6.25:** on Linux the tasks of a program that uses `extern` are `pthread_create` threads (before, `malloc` from 4 tasks crashed the program in 5 of 5 runs); `--lib` libraries without mutable state serve several threads at once (2 threads: 896 → 452 ms). | — | — |
+| Callbacks (C calling C-Forge) | 🟡 (6.25) | `c_callback(f)`: libc `qsort` with a C-Forge function, from the main thread and from 4 tasks, 60 runs without failures. **x86-64 only** (Linux, macOS Intel, Windows x64): on ARM64 (Apple Silicon included) and RISC-V it is a compile error. Up to 4 integers or pointers; no floats or closures. | medium | high |
+| Nested structs, arrays and unions by value | 🟡 (6.25) | Nested structs and `type[n]` arrays by value: 10 new structs on System V, AAPCS64 and RISC-V, Windows x64 and macOS in CI. Unions are missing and the 64-byte cap remains. | small | medium |
 | C++ and Rust | ✅ | `cforge bindgen` generates the bridge on its own: classes, instantiated templates and generics, map, optional, unique_ptr, HashMap and Option (`tests/interop`). Rust↔C++ needs `cxx`/`bindgen` by hand. | — | high |
 | Java, C#, Go, Zig, Lua, npm, Objective-C | ✅ | `tests/interop/prueba.sh` and the `herramientas/videos/interop/` demo (CI on Apple Silicon). Neither C++ nor Rust ships this. | — | medium |
-| C++/Rust bridge on Windows | ❌ | Limit `cpp-rust-plataformas`. | medium | medium |
+| C++/Rust bridge on Windows | 🟰 (6.25) | `cforge bindgen` with clang++ and cargo on Windows x64, with the same tests as on Linux and macOS (CI step "Interoperabilidad con C#, C++ y Rust (Windows x64)"). It needs the `sh` from Git for Windows on the PATH. Windows ARM64: untested. | — | — |
 
 ### 6. Tooling
 
@@ -293,7 +326,7 @@ says **not measured**.
 | Even quality | 🟡 | Limit `stdlib-pruebas`: some tests cover only the main cases. Many modules wrap C libraries that must be installed separately (opencv, llamacpp…). | large | medium |
 | Time zones | ❌ | `stdlib/fecha.cfv` (10 functions) has no time zones. C++20 does (`chrono::zoned_time`). | small | medium |
 | Atomics | ❌ | See section 2. | small | medium |
-| Unicode in the basic functions | 🟡 | See section 1. | small | medium |
+| Unicode in the basic functions | 🟰 (6.25) | See section 1: strings by characters. | small | medium |
 
 ### 8. Error messages
 
@@ -309,7 +342,7 @@ says **not measured**.
 | Third-party packages | ❌ | 0 in the registry. crates.io and vcpkg/conan have thousands. | large | high |
 | Community and adoption | ❌ | GitHub (API, today): 0 stars, 0 forks, 1 contributor and 996 commits since July 20, 2026. | large | high |
 | Docs and tutorials | 🟡 | SPEC, site and guide; the full documentation is only in Spanish (limit `docs-ingles`). There is no book or course like "The Rust Book". | medium | high |
-| Language stability | ❌ | No editions or written compatibility guarantee (planned: 6.25). 6.23 changed `float` in `extern` and 6.24 turns things that used to pass into errors (with a migration table in the changelog). `SECURITY.md` still mentions the `3.2.x` branch. | small | high |
+| Language stability | 🟡 (6.25) | `docs/COMPATIBILIDAD.md` states what each kind of version may break and how it is announced (approved with 6.25). No editions like Rust. 6.25 itself breaks programs (strings by characters, strict rules): it ships a migration table. | small | high |
 
 ### 10. Project security
 
@@ -317,7 +350,7 @@ says **not measured**.
 |---|---|---|---|---|
 | Fuzzing | ✅ | A mandatory 30-minute Fuzz Lab before each release (`release.yml`), a 3-hour nightly run (`fuzz-nocturno.yml`) and a fuzz smoke test on every change (`security.yml`). 6.23.0 audit: 262 rounds, 0 failures. | — | high |
 | Reproducible builds | ✅ | Stage 2 = Stage 3 byte for byte, and the result is identical to the one built on other platforms. | — | high |
-| Release binary signatures | 🟡 | Only `SHA256SUMS`. macOS gets an ad-hoc signature, with no Developer ID or notarization; Windows has no Authenticode. No Sigstore/minisign, SBOM or provenance attestation. Packages are signed with Ed25519. | small | high |
+| Release binary signatures | 🟡 (6.25) | `release.yml` signs every binary with a Sigstore provenance attestation (`gh attestation verify`) and publishes an SPDX 2.3 SBOM, besides `SHA256SUMS`. First used with the 6.25 release. Still missing: Developer ID and notarization on macOS, Authenticode on Windows. | small | high |
 | Supply chain | 🟡 | No external dependencies (100% C-Forge from a binary seed). It still has to be shown that the seed is honest (diverse double-compiling). | medium | medium |
 | External audit | ❌ | Limit `auditoria`. | large | high |
 
@@ -326,13 +359,13 @@ says **not measured**.
 | # | Priority | Effort | Impact |
 |---|---|---|---|
 | 1 | ~~Runtime errors with file, line and trace.~~ ✅ 6.24 | — | — |
-| 2 | A written compatibility policy (editions, what a minor version may break) and an up-to-date `SECURITY.md`. | small | high |
-| 3 | Sign the release binaries (GitHub/Sigstore attestation + SBOM); later, Authenticode and notarization. | small | high |
-| 4 | Measure dynamic code (maps, JSON, closures, objects) against Rust and C++ in the CI benchmark. | small | high |
+| 2 | ~~A written compatibility policy and an up-to-date `SECURITY.md`.~~ ✅ 6.25 | small | high |
+| 3 | ~~Sign the release binaries (Sigstore attestation + SBOM)~~ 🟡 6.25; later, Authenticode and notarization. | small | high |
+| 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: JSON ties; objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
 | 5 | ~~Compile errors with a column, a `^` marker and "did you mean…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Enforce `interfaz` and `privado`.~~ ✅ 6.24 | — | — |
-| 7 | Namespaces: `importar "x" como y`. | medium | high |
-| 8 | C callbacks. | medium | high |
+| 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; per-module private names missing) | medium | high |
+| 8 | ~~C callbacks.~~ 🟡 6.25 (x86-64); ARM64 missing. | medium | high |
 | 9 | ~~RAII (`destruir`) in `cforge`.~~ ✅ 6.24 | — | — |
 | 10 | ~~Enforce fixed-size integers (`u8`…`i64`).~~ ✅ 6.24 | — | — |
 

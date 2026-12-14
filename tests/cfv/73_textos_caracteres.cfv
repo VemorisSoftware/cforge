@@ -1,0 +1,82 @@
+// Textos por caracteres (6.25): longitud, t[i], `para`, subtexto y
+// texto_indice cuentan caracteres (puntos de código), no bytes.
+importar "unicode"
+sea fallas = 0
+funcion ver(que, obtenido, esperado) {
+    si (a_texto(obtenido) != a_texto(esperado)) { fallas = fallas + 1  mostrar("✗ " + que + ": " + obtenido + " y se esperaba " + esperado) }
+}
+sea t = "ñandú 🔥 año"
+ver("longitud", longitud(t), 11)
+ver("longitud_bytes", longitud_bytes(t), 17)
+ver("índices", [t[0], t[4], t[6], t[9], t[10]], ["ñ", "ú", "🔥", "ñ", "o"])
+sea vistos = []
+para c en t { agregar(vistos, c) }
+ver("para", vistos, ["ñ", "a", "n", "d", "ú", " ", "🔥", " ", "a", "ñ", "o"])
+ver("subtexto", [subtexto(t, 6, 7), subtexto(t, 8, 11), subtexto(t, 0, 5), subtexto(t, 9, 99), subtexto(t, 5, 2)], ["🔥", "año", "ñandú", "ño", ""])
+ver("texto_subcadena", [texto_subcadena(t, 6), texto_subcadena(t, 0, 1)], ["🔥 año", "ñ"])
+ver("texto_indice", [texto_indice(t, "año"), texto_indice(t, "ñ"), texto_indice(t, "zzz"), texto_buscar(t, "🔥")], [8, 0, -1, 6])
+ver("texto_indice_desde", [texto_indice_desde(t, "ñ", 1), texto_indice_desde(t, "ñ", 10), texto_indice_desde(t, "a", 2)], [9, -1, 8])
+ver("texto_invertir", texto_invertir(t), "oña 🔥 údnañ")
+ver("método", [t.longitud(), "añ".longitud()], [11, 2])
+// hacia atrás y a saltos (la caché de posición)
+sea al_reves = ""
+sea i = longitud(t) - 1
+mientras (i >= 0) { al_reves = al_reves + t[i]  i = i - 1 }
+ver("hacia atrás", al_reves, "oña 🔥 údnañ")
+sea largo = texto_repetir("año 🔥 ", 3000)
+ver("texto largo", [longitud(largo), longitud_bytes(largo)], [18000, 30000])
+sea salto = ""
+para k en [17999, 0, 9000, 4, 9001, 12004, 3, 17994] { salto = salto + largo[k] }
+ver("a saltos", salto, " aa🔥ñ🔥 a")
+sea cuenta = 0
+i = 0
+mientras (i < longitud(largo)) { si (largo[i] == "🔥") { cuenta = cuenta + 1 }  i = i + 1 }
+ver("recorrer por índice", cuenta, 3000)
+// ASCII: igual que siempre
+sea a = "hola mundo"
+ver("ascii", [longitud(a), a[4], subtexto(a, 5, 10), texto_indice(a, "mundo"), texto_invertir(a)], [10, " ", "mundo", 5, "odnum aloh"])
+ver("vacío", [longitud(""), subtexto("", 0, 3), texto_indice("", "a")], [0, "", -1])
+// por bytes, cuando se pide
+ver("bytes", [longitud(bytes(t)), byte_en(t, 0), byte_en(t, 1), subtexto_bytes(t, 0, 2), texto_indice_bytes(t, "año")], [17, 195, 177, "ñ", 13])
+// un búfer va por bytes
+sea b = bytes_ceros(4)
+bytes_fijar(b, 0, 195)
+bytes_fijar(b, 1, 177)
+ver("búfer", longitud(b), 4)
+// un texto que no es UTF-8 válido (datos binarios) va por bytes
+sea crudo = bytes_de_hex("c3b1ff41")
+ver("binario", [longitud(crudo), longitud(crudo[0]), byte_en(crudo, 2)], [4, 1, 255])
+sea hash = sha256_bytes("hola")
+ver("sha256 en bytes", longitud_bytes(hash), 32)
+// errores
+sea e1 = "sin error"
+intentar { mostrar(t[11]) } capturar (e) { e1 = e }
+ver("fuera de rango", e1, "índice 11 fuera de rango: el texto tiene 11 caracteres (índices 0 a 10)")
+// é escrita de dos formas: NFC las deja iguales
+sea compuesta = "caf\u{e9}"
+sea suelta = "cafe\u{301}"
+ver("sin normalizar", [longitud(compuesta), longitud(suelta), compuesta == suelta], [4, 5, falso])
+ver("NFC", [longitud(unicode_nfc(suelta)), unicode_nfc(suelta) == compuesta], [4, verdadero])
+// desde varios hilos, el mismo texto (cada hilo con su caché)
+sea ts = []
+para h en rango(0, 4) {
+    agregar(ts, tarea(funcion() {
+        sea n = 0
+        sea j = h
+        mientras (j < longitud(largo)) { si (largo[j] == "ñ") { n = n + 1 }  j = j + 4 }
+        para c en largo { si (c == "o") { n = n + 1 } }
+        retornar n
+    }))
+}
+sea de_hilos = 0
+para tt en ts { de_hilos = de_hilos + esperar(tt) }
+ver("desde 4 hilos", de_hilos, 3000 + 4 * 3000)
+// textos nuevos todo el tiempo (direcciones que se reutilizan)
+sea mal = 0
+para k en rango(0, 3000) {
+    sea x = "ab" + k
+    sea y = "ñ" + k
+    si (longitud(x) != longitud_bytes(x) o longitud(y) != longitud_bytes(y) - 1 o y[0] != "ñ" o x[1] != "b") { mal = mal + 1 }
+}
+ver("textos que se crean y se sueltan", mal, 0)
+si (fallas == 0) { mostrar("[OK] 6.25: textos por caracteres (longitud, índices, para, subtexto, búsqueda), bytes cuando se piden") } sino { mostrar("✗ " + fallas + " fallas") }

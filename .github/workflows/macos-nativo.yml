@@ -4,9 +4,19 @@ on:
   push:
     branches: [main, "nativo/**", "trabajo/**"]
   pull_request:
+  # Un solo trabajo, para arreglar algo de una plataforma sin correr todo:
+  #   gh api -X POST repos/VemorisSoftware/cforge/actions/workflows/macos-nativo.yml/dispatches -f ref=RAMA -f 'inputs[plataforma]=macos-intel'
+  workflow_dispatch:
+    inputs:
+      plataforma:
+        description: "Qué trabajos correr"
+        type: choice
+        default: todas
+        options: [todas, macos-intel, macos-rosetta, macos-arm64]
 
 jobs:
   cruzado:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'macos-intel' || inputs.plataforma == 'macos-rosetta' || inputs.plataforma == 'macos-arm64'
     name: Compilación cruzada Linux → macOS
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -31,6 +41,7 @@ jobs:
           path: dist-macos-arm64/
 
   macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'macos-intel' || inputs.plataforma == 'macos-rosetta'
     name: macOS ${{ matrix.nombre }} (Stage 2 = Stage 3)
     needs: cruzado
     strategy:
@@ -39,8 +50,10 @@ jobs:
         include:
           - runner: macos-15-intel
             nombre: x86-64 (Intel)
+            plataforma: macos-intel
           - runner: macos-latest
             nombre: x86-64 en Apple Silicon (Rosetta 2)
+            plataforma: macos-rosetta
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -58,6 +71,14 @@ jobs:
 
       - name: extern con structs de C por valor, float y variádicas (System V)
         run: CC="cc -arch x86_64" sh tests/ffi/prueba.sh ./dist-macos/cforge
+
+      - name: Interoperabilidad con C++ y Rust (macOS Intel)
+        if: matrix.runner == 'macos-15-intel'
+        timeout-minutes: 30
+        run: |
+          clang++ --version | head -1; cargo --version
+          # (C# en macOS se prueba en Apple Silicon: el .NET de este runner no es x86-64)
+          INTEROP_SOLO="cpp rust" sh tests/interop/prueba.sh ./dist-macos/cforge
 
       - name: Errores con archivo, línea y pila de llamadas; columna y ^ al compilar
         run: |
@@ -193,6 +214,7 @@ jobs:
           python3 tests/red/prueba.py dist-macos/cforge
 
   arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'macos-arm64'
     name: macOS ARM64 nativo en Apple Silicon (Stage 2 = Stage 3)
     needs: cruzado
     runs-on: macos-latest
@@ -214,6 +236,12 @@ jobs:
       - name: extern con structs de C por valor, float y variádicas (AAPCS64 de Apple)
         run: sh tests/ffi/prueba.sh ./dist-macos-arm64/cforge
 
+      - name: Interoperabilidad con C#, C++ y Rust (macOS Apple Silicon)
+        timeout-minutes: 30
+        run: |
+          clang++ --version | head -1; cargo --version; dotnet --version
+          INTEROP_SOLO="dotnet cpp rust" sh tests/interop/prueba.sh ./dist-macos-arm64/cforge
+
       - name: Errores con archivo, línea y pila de llamadas; columna y ^ al compilar
         run: |
           export CFORGE_STDLIB="$PWD/stdlib"
@@ -225,7 +253,7 @@ jobs:
           export CFORGE_STDLIB="$PWD/stdlib"
           java -version 2>&1 | head -1; dotnet --version; cargo --version; node --version
           sh herramientas/videos/interop/grabar.sh --sin-grabar ./dist-macos-arm64/cforge | tee demo.txt
-          for p in "^C      punto medio (3, 4) y distancia 10.0" "^C++    Caja<double> = 4.5" "^Rust   Pila<i64>: saqué 30, quedan \[10, 20\]" "^Java   Hola Javier" "^C#     .NET" "^npm    c-forge-usa-lodash"; do
+          for p in "^C      punto medio (3, 4) y distancia 10.0" "^C      struct anidado y arreglo por valor: (1.5, 2)" "^C++    Caja<double> = 4.5" "^Rust   Pila<i64>: saqué 30, quedan \[10, 20\]" "^Java   Hola Javier" "^C#     .NET" "^npm    c-forge-usa-lodash"; do
             grep -q "$p" demo.txt || { echo "✗ falta: $p"; exit 1; }
           done
           echo "✓ demo completa en Apple Silicon"
@@ -439,7 +467,7 @@ jobs:
           (cd "$raiz" && shasum -a 256 "$n.tar.gz" > SHA256SUMS)
           python3 -m http.server 8765 --bind 127.0.0.1 --directory srv > /dev/null 2>&1 &
           sleep 2
-          CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION=$v CFORGE_PREFIX="$HOME/cf" sh install.sh
+          CFORGE_SIN_FIRMA=1 CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION=$v CFORGE_PREFIX="$HOME/cf" sh install.sh
           test -f "$HOME/Applications/C-Forge.app/Contents/Resources/cfv.icns"
           plutil -lint "$HOME/Applications/C-Forge.app/Contents/Info.plist"
           cat > uti.swift <<'SWIFT'

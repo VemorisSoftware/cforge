@@ -153,7 +153,10 @@ funcion dyn_nombre_tipo(v) {
     si (t == 11) { retornar "puntero" }
     si (t == 9) { retornar "canal" }
     si (t == 13) { retornar "simd" }
-    si (t == 10) { retornar "mutex" }
+    si (t == 10) {
+        si (__cargar64(dyn_dato(v) + 8) == 7777) { retornar "protegido" }
+        retornar "mutex"
+    }
     retornar "numero"
 }
 
@@ -201,16 +204,11 @@ funcion dyn_anotar_hilo(base) {
         sea gc = __cargar64(__globales() + 144)
         si (gc != 0) {
             __guardar64(gc + 64416, __dir("gc_hilos_paso"))
-            // el turno es de quien crea el primer hilo (en WebAssembly,
-            // plataforma 7, no hay hilos: las tareas corren en el mismo)
-            si (__plataforma() != 7) {
-                __guardar64(gc + 64440, 1)
-                __guardar64(gc + 64464, __dir("turno_hacer"))
-            }
         }
         bases = vec_nuevo()
         __guardar64(__globales() + 272, bases)
     }
+    mem_fijar_global(38, 1)                                    // fronteras activas: hay hilos
     vec_agregar(bases, base)
     mem_cache_anotar(base)
     __intercambiar(cerrojo, 0)                                 // liberación (ver mem_abrir)
@@ -259,7 +257,7 @@ funcion dyn_hay_captura(h) {
 // Un error que nadie va a capturar se informa donde ocurre (con su pila de
 // llamadas) y después corren las limpiezas pendientes (destruir,
 // finalmente); al terminar, dyn_relanzar cierra el programa. "Ya informado"
-// va en gc + 64472 (la casilla 38 es de los hilos: alguien pide el turno).
+// va en gc + 64472.
 funcion dyn_informar_si_nadie_captura(h, mensaje) {
     rt_error_informar(mensaje, __cargar64(__marco()))
     sea gc = __cargar64(__globales() + 144)
@@ -327,8 +325,10 @@ funcion dyn_celda_nueva(v) {
     retornar celda
 }
 
+// capturas: cuántas (16 bits bajos) y, encima, la dirección de la tabla de
+// sus nombres y líneas (0 si no hay: ver tabla_capturas en el compilador).
 funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
-    sea r = mem_reservar(24 + capturas * 8)
+    sea r = mem_reservar(24 + __y_bits(capturas, 65535) * 8)
     __guardar64(r, codigo)
     __guardar64(r + 8, aridad)
     __guardar64(r + 16, capturas)
@@ -337,6 +337,8 @@ funcion dyn_cierre_nuevo(codigo, aridad, capturas) {
 
 // celda = valor (variable capturada), anotado para el recolector.
 funcion dyn_celda_guardar(valor, celda) {
+    si (__cargar8(celda - 2) != 0) { mem_frontera(2064, celda, 0) }  // marca: de una tarea, o congelada
+    si (__cargar64(__globales() + 304) != 0) { valor = mem_frontera(8, celda, valor) }
     __guardar64(celda, valor)
     gc_anotar(celda, valor)
     retornar valor
@@ -416,7 +418,12 @@ funcion dyn_parametro_mal(v, nombre, esperado) {
 // 4 lista · 5 mapa · 7 funcion · 9 numero): el valor si es de ese tipo (o
 // nulo); si no, error de tipos.
 funcion dyn_exigir_tipo(v, tipo, que) {
-    si (v == 0) { retornar v }
+    // tipo + 100: opcional (T?), acepta nulo. Sin "?", nulo es un error.
+    si (tipo >= 100) {
+        si (v == 0) { retornar v }
+        tipo = tipo - 100
+    }
+    si (v == 0) { dyn_error_nulo_en_tipo(tipo, 0, que) }
     sea t = dyn_tipo(v)
     si (tipo == 2 y t == 1) { retornar v }
     si (tipo == 3 y t == 5) { retornar v }
@@ -438,9 +445,34 @@ funcion dyn_exigir_tipo(v, tipo, que) {
     retornar v
 }
 
+// "error de tipos: el parámetro t espera texto y recibe nulo (para aceptar
+// nulo, declara el tipo opcional: texto?)"
+funcion dyn_error_nulo_en_tipo(tipo, clase, que) {
+    sea nombre = "numero"
+    si (tipo == 2) { nombre = "texto" }
+    si (tipo == 3) { nombre = "booleano" }
+    si (tipo == 4) { nombre = "lista" }
+    si (tipo == 5) { nombre = "mapa" }
+    si (tipo == 7) { nombre = "funcion" }
+    si (clase != 0) { nombre = clase }
+    sea m = str_concatenar("error de tipos: ", que)
+    str_agregar(m, " espera ")
+    str_agregar(m, nombre)
+    str_agregar(m, " y recibe nulo (para aceptar nulo, declara el tipo opcional: ")
+    str_agregar(m, nombre)
+    str_agregar(m, "?)")
+    dyn_error(m)
+    retornar 0
+}
+
+funcion dyn_exigir_clase_opc(v, clase, que) {
+    si (v == 0) { retornar v }
+    retornar dyn_exigir_clase(v, clase, que)
+}
+
 // Lo mismo para "x: Clase": un objeto de esa clase o de una subclase.
 funcion dyn_exigir_clase(v, clase, que) {
-    si (v == 0) { retornar v }
+    si (v == 0) { dyn_error_nulo_en_tipo(0, clase, que) }
     sea recibido = dyn_nombre_tipo(v)
     si (dyn_tipo(v) == 3) {
         sea e = map_obtener_o(dyn_dato(v), "__clase", 0)
@@ -821,7 +853,7 @@ funcion dyn_fijar_ingles() {
 
 // "original=>traducción" por línea (ver str_traducir).
 funcion dyn_traducir(mensaje) {
-    retornar str_traducir(mensaje, "no se puede leer el campo «=>cannot read field «\n elementos (índices 0 a => elements (indexes 0 to \n bytes (índices 0 a => bytes (indexes 0 to \n (de => (from \n a => to \nerror no capturado: =>uncaught error: \ndivisión por cero=>division by zero\ndesbordamiento de pila: recursión demasiado profunda=>stack overflow: recursion too deep\ndesbordamiento: =>overflow: \n no cabe en => does not fit in \n); usa envolver(=>); use wrap(\n, …) o saturar(=>, …) or saturate(\n, …) si es lo que quieres=>, …) if that is what you want\n fuera de rango: => out of range: \níndice =>index \nla lista no tiene elementos=>the list has no elements\nel texto no tiene elementos=>the string has no elements\nla lista tiene =>the list has \nel texto tiene =>the string has \n elemento (índice 0)=> element (index 0)\nclave inexistente «=>missing key «\nel objeto =>object \n no tiene el campo «=> has no field «\n; ¿quisiste decir «=>; did you mean «\n (tiene: => (it has: \nno se puede llamar al método «=>cannot call method «\n»: el valor es nulo=>»: the value is null\n: el valor es nulo=>: the value is null\nla clase =>class \n no tiene el método «=> has no method «\nmétodo desconocido '=>unknown method '\n' para un valor de tipo =>' for a value of type \n: valor de tipo =>: value of type \n» es privado de la clase =>» is private to class \nerror de tipos: =>type error: \nel parámetro =>parameter \nel valor de retorno=>the return value\n espera un entero y recibe => expects an integer but got \n espera un número=> expects a number\n espera => expects \n y recibe => but got \nno se puede indexar=>cannot index\nno se puede llamar=>cannot call\nno se puede asignar por índice=>cannot assign by index\nno se puede recorrer=>cannot iterate\nse esperaba un número=>expected a number\nse esperaba verdadero o falso=>expected true or false\nla clave debe ser texto=>the key must be a string\nel índice de lista debe ser un número entero=>the list index must be an integer\nel índice de texto debe ser un número entero=>the string index must be an integer\ncantidad de argumentos incorrecta en el método =>wrong number of arguments in method \nla función espera =>the function expects \n argumentos y recibió => arguments but got \nno es un número: =>not a number: \nbooleano=>boolean\nentero=>integer\ntexto=>string\nnumero=>number\nlista=>list\nmapa=>map\nnulo=>null\nfuncion=>function")
+    retornar str_traducir(mensaje, "no se puede leer el campo «=>cannot read field «\n elementos (índices 0 a => elements (indexes 0 to \n caracteres (índices 0 a => characters (indexes 0 to \n bytes (índices 0 a => bytes (indexes 0 to \n (de => (from \n a => to \nerror no capturado: =>uncaught error: \ndivisión por cero=>division by zero\ndesbordamiento de pila: recursión demasiado profunda=>stack overflow: recursion too deep\ndesbordamiento: =>overflow: \n no cabe en => does not fit in \n); usa envolver(=>); use wrap(\n, …) o saturar(=>, …) or saturate(\n, …) si es lo que quieres=>, …) if that is what you want\n fuera de rango: => out of range: \níndice =>index \nla lista no tiene elementos=>the list has no elements\nel texto no tiene elementos=>the string has no elements\nla lista tiene =>the list has \nel texto tiene =>the string has \n elemento (índice 0)=> element (index 0)\nclave inexistente «=>missing key «\nel objeto =>object \n no tiene el campo «=> has no field «\n; ¿quisiste decir «=>; did you mean «\n (tiene: => (it has: \nno se puede llamar al método «=>cannot call method «\n»: el valor es nulo=>»: the value is null\n: el valor es nulo=>: the value is null\nla clase =>class \n no tiene el método «=> has no method «\nmétodo desconocido '=>unknown method '\n' para un valor de tipo =>' for a value of type \n: valor de tipo =>: value of type \n» es privado de la clase =>» is private to class \nerror de tipos: =>type error: \nel parámetro =>parameter \nel valor de retorno=>the return value\n espera un entero y recibe => expects an integer but got \n espera un número=> expects a number\n espera => expects \n y recibe => but got \nno se puede indexar=>cannot index\nno se puede llamar=>cannot call\nno se puede asignar por índice=>cannot assign by index\nno se puede recorrer=>cannot iterate\nse esperaba un número=>expected a number\nse esperaba verdadero o falso=>expected true or false\nla clave debe ser texto=>the key must be a string\nel índice de lista debe ser un número entero=>the list index must be an integer\nel índice de texto debe ser un número entero=>the string index must be an integer\ncantidad de argumentos incorrecta en el método =>wrong number of arguments in method \nla función espera =>the function expects \n argumentos y recibió => arguments but got \nno es un número: =>not a number: \nbooleano=>boolean\nentero=>integer\ntexto=>string\nnumero=>number\nlista=>list\nmapa=>map\nnulo=>null\nfuncion=>function")
 }
 funcion dyn_ingles() { retornar mem_global(20) == 1 }
 
@@ -853,16 +885,19 @@ funcion dyn_buscar_metodo(objeto, nombre, n) {
     mientras (r != 0) {
         sea cantidad = __cargar64(r + 16)
         sea i = 0
+        // la primera clase de la cadena que tiene el método decide; un
+        // método con valores por defecto tiene una entrada por cada
+        // cantidad de argumentos que acepta
+        sea esta = 0
         mientras (i < cantidad) {
             sea entrada = r + 24 + i * 24
             si (str_igual(__cargar64(entrada), nombre)) {
-                si (__cargar64(entrada + 16) != n) {
-                    dyn_error(str_concatenar("cantidad de argumentos incorrecta en el método ", nombre))
-                }
-                retornar __cargar64(entrada + 8)
+                si (__cargar64(entrada + 16) == n) { retornar __cargar64(entrada + 8) }
+                esta = 1
             }
             i = i + 1
         }
+        si (esta) { dyn_error(str_concatenar("cantidad de argumentos incorrecta en el método ", nombre)) }
         si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
     }
     retornar 0
@@ -1071,7 +1106,10 @@ funcion dyn_agregar_valor(r, v, comillas) {
         str_agregar_byte(r, 93)
         retornar 0
     }
-    si (t == 10) { str_agregar(r, "<mutex>") retornar 0 }
+    si (t == 10) {
+        si (__cargar64(dyn_dato(v) + 8) == 7777) { str_agregar(r, "<protegido>") } sino { str_agregar(r, "<mutex>") }
+        retornar 0
+    }
     si (t == 8) { str_agregar(r, "<puntero>") retornar 0 }
     si (t == 11) { str_agregar(r, "<puntero>") retornar 0 }
     dyn_error("valor desconocido")
@@ -1334,6 +1372,9 @@ funcion dyn_indice_lista(l, i) {
 funcion dyn_error_indice(i, largo, que) {
     sea m = str_concatenar("índice ", dyn_a_str(i))
     str_agregar(m, " fuera de rango: ")
+    // un texto se cuenta por caracteres, o por bytes donde se pide así
+    sea en_bytes = str_igual(que, "el texto (en bytes)")
+    si (en_bytes) { que = "el texto" }
     str_agregar(m, que)
     si (largo == 0) {
         str_agregar(m, " no tiene elementos")
@@ -1341,12 +1382,104 @@ funcion dyn_error_indice(i, largo, que) {
         str_agregar(m, " tiene ")
         str_agregar_entero(m, largo)
         si (largo == 1) { str_agregar(m, " elemento (índice 0)") } sino {
-            si (str_igual(que, "el texto")) { str_agregar(m, " bytes (índices 0 a ") } sino { str_agregar(m, " elementos (índices 0 a ") }
+            si (en_bytes) { str_agregar(m, " bytes (índices 0 a ") } sino si (str_igual(que, "el texto")) { str_agregar(m, " caracteres (índices 0 a ") } sino { str_agregar(m, " elementos (índices 0 a ") }
             str_agregar_entero(m, largo - 1)
             str_agregar(m, ")")
         }
     }
     dyn_error(m)
+    retornar 0
+}
+
+// objeto["nombre"] (la clave como dato): un miembro privado solo se usa
+// dentro de la clase que lo declara (actual = su nombre, o nulo fuera).
+funcion dyn_privado_clave(objeto, clave, actual) {
+    si (dyn_tipo(objeto) != 3 o dyn_tipo(clave) != 1) { retornar 0 }
+    sea m = dyn_dato(objeto)
+    si (dyn_mapa_es_instancia(m) == 0) { retornar 0 }
+    sea clase = dyn_valor_clase(m)
+    si (dyn_tipo(clase) != 1) { retornar 0 }
+    sea buscado = dyn_dato(clave)
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), buscado)) {
+                si (dyn_tipo(actual) == 1) { si (str_igual(dyn_dato(actual), __cargar64(r))) { retornar 0 } }
+                sea e = str_concatenar("«", buscado)
+                str_agregar(e, "» es privado de la clase ")
+                str_agregar(e, __cargar64(r))
+                dyn_error(e)
+            }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar 0
+}
+
+// Una instancia es un mapa cuya primera clave es "__clase".
+funcion dyn_mapa_es_instancia(m) {
+    si (map_entradas(m) == 0) { retornar 0 }
+    sea k = map_clave_en(m, 0)
+    si (k == 0) { retornar 0 }                                 // lápida de una clave quitada
+    si (str_largo(k) != 7) { retornar 0 }
+    retornar str_igual(k, "__clase")
+}
+
+funcion dyn_valor_clase(m) { retornar map_valor_en(m, 0) }
+
+// 1 si la clase (o un ancestro) declara el campo, o si no hay registro de
+// la clase (clases internas). Registro: …[n privados][nombre]*[n tipados]
+// ([nombre][tipo])*[n campos][nombre]*.
+funcion dyn_campo_declarado(clase, clave) {
+    si (dyn_tipo(clase) != 1) { retornar 1 }
+    si (str_largo(clave) > 1) { si (str_byte(clave, 0) == 95 y str_byte(clave, 1) == 95) { retornar 1 } }
+    sea r = dyn_registro_clase(dyn_dato(clase))
+    si (r == 0) { retornar 1 }
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        p = p + 8 + __cargar64(p) * 8
+        p = p + 8 + __cargar64(p) * 16
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), clave)) { retornar 1 }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino {
+            r = dyn_registro_clase(__cargar64(r + 8))
+            si (r == 0) { retornar 1 }
+        }
+    }
+    retornar 0
+}
+
+// "la clase Persona no declara el campo «nmobre»; ¿quisiste decir «nombre»?"
+funcion dyn_error_campo_nuevo(m, clave) {
+    sea r = str_concatenar("la clase ", dyn_dato(map_valor_en(m, 0)))
+    str_agregar(r, " no declara el campo «")
+    str_agregar(r, clave)
+    str_agregar(r, "»")
+    sea claves = dyn_claves_ordenadas(m)
+    sea mejor = 0
+    sea i = 0
+    mientras (i < vec_largo(claves)) {
+        sea k = vec_obtener(claves, i)
+        si (mejor == 0 y dyn_clave_parecida(k, clave)) { mejor = k }
+        i = i + 1
+    }
+    si (mejor != 0) {
+        str_agregar(r, "; ¿quisiste decir «")
+        str_agregar(r, mejor)
+        str_agregar(r, "»?")
+    } sino {
+        str_agregar(r, "; decláralo en la clase: sea ")
+        str_agregar(r, clave)
+    }
+    dyn_error(r)
     retornar 0
 }
 
@@ -1408,8 +1541,13 @@ funcion dyn_clave_parecida(a, b) {
         ja = ja - 1
         jb = jb - 1
     }
-    // lo que queda en medio: a lo más una letra de cada lado
-    retornar ja - i < 1 y jb - i < 1
+    // lo que queda en medio: a lo más una letra de cada lado…
+    si (ja - i < 1 y jb - i < 1) { retornar 1 }
+    // …o dos letras cambiadas de lugar («edda» por «edad»)
+    si (ja - i == 1 y jb - i == 1) {
+        si (dyn_byte_minuscula(str_byte(a, i)) == dyn_byte_minuscula(str_byte(b, i + 1)) y dyn_byte_minuscula(str_byte(a, i + 1)) == dyn_byte_minuscula(str_byte(b, i))) { retornar 1 }
+    }
+    retornar 0
 }
 
 funcion dyn_byte_minuscula(b) {
@@ -1441,11 +1579,23 @@ funcion dyn_indice(c, k) {
         k = dyn_entero_exacto(k)
         si (__y_bits(k, 1) != 1) { dyn_error("el índice de texto debe ser un número entero") }
         sea n = dyn_valor_entero(k)
-        si (n < 0 o n >= str_largo(s)) { dyn_error_indice(k, str_largo(s), "el texto") }
-        retornar dyn_texto(str_rebanar(s, n, n + 1))
+        sea largo = txt_largo(s)
+        si (n < 0 o n >= largo) { dyn_error_indice(k, largo, "el texto") }
+        retornar dyn_texto(txt_caracter(s, n))
     }
     dyn_error_tipo("no se puede indexar", c)
     retornar 0
+}
+
+// t[i] por bytes (código con `usar textos_por_bytes`).
+funcion dyn_indice_bytes(c, k) {
+    si (dyn_tipo(c) != 1) { retornar dyn_indice(c, k) }
+    sea s = dyn_dato(c)
+    k = dyn_entero_exacto(k)
+    si (__y_bits(k, 1) != 1) { dyn_error("el índice de texto debe ser un número entero") }
+    sea n = dyn_valor_entero(k)
+    si (n < 0 o n >= str_largo(s)) { dyn_error_indice(k, str_largo(s), "el texto (en bytes)") }
+    retornar dyn_texto(str_rebanar(s, n, n + 1))
 }
 
 // c[k] seguido de ??: nulo si el contenedor es nulo, la clave no existe o el
@@ -1618,6 +1768,82 @@ funcion dyn_instancia_fin(o, celda) {
 // objeto.campo = v con la celda del sitio (código x64 en línea): en un
 // objeto compacto anota [forma antes][desplazamiento][forma después o 0] la
 // primera vez (formas sin el bit de chico; la de antes se escribe última).
+// Candado de las celdas de caché de los sitios (campos y métodos): con
+// hilos, una celda se llena de a uno y una sola vez, así quien lee ve la
+// celda vacía o completa, nunca mitad de un hilo y mitad de otro. Tramo
+// corto, sin reservar: no hay punto seguro adentro.
+funcion dyn_celdas_tomar() {
+    sea g = __globales()
+    si (__cargar64(g + 272) == 0) { retornar 0 }
+    sea candado = __cargar64(g + 144) + 64504
+    mientras (__intercambiar(candado, 1) != 0) { sys_ceder() }
+    retornar candado
+}
+
+funcion dyn_celdas_soltar(candado) {
+    si (candado != 0) { __intercambiar(candado, 0) }
+    retornar 0
+}
+
+// objeto.metodo(args) con la celda de caché del sitio:
+// [forma | 1]([caja de la clase][código])×4. El código en línea (x86-64)
+// compara la forma del objeto y la caja de su clase (su primer valor) con
+// la celda y llama directo; aquí se llega cuando no coincide. Se anota solo
+// si el objeto es una instancia compacta con "__clase" como primera clave y
+// la caja de la clase es un literal del programa (no del montón: una caja
+// del montón puede morir y su dirección volver a usarse).
+funcion dyn_buscar_metodo_cache(objeto, nombre, n, celda) {
+    si (__y_bits(objeto, 1) == 0 y objeto >= 8) {
+        si (__cargar64(objeto) == 3) {
+            sea m = __cargar64(objeto + 8)
+            sea f8 = __cargar64(m + 8)
+            si (__y_bits(f8, 1) == 1 y __cargar64(m) >= 1) {
+                sea forma = __y_bits(f8, 0 - 3)
+                sea clase = __cargar64(m + 16)
+                si (__cargar64(celda) == forma) {
+                    sea k = 0
+                    mientras (k < 4) {
+                        si (__cargar64(celda + 8 + k * 16) == clase) { retornar __cargar64(celda + 16 + k * 16) }
+                        k = k + 1
+                    }
+                }
+                sea r = dyn_buscar_metodo(objeto, nombre, n)
+                si (r != 0) { dyn_metodo_anotar(celda, f8, forma, clase, r) }
+                retornar r
+            }
+        }
+    }
+    retornar dyn_buscar_metodo(objeto, nombre, n)
+}
+
+funcion dyn_metodo_anotar(celda, f8, forma, clase, codigo) {
+    si (__y_bits(clase, 1) != 0 o clase < 8) { retornar 0 }
+    si (__cargar64(clase) != 1) { retornar 0 }
+    sea claves = __cargar64(__cargar64(__y_bits(f8, 0 - 4) + 8) + 16)
+    si (str_igual(__cargar64(claves), "__clase") == 0) { retornar 0 }
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0) { retornar 0 }
+    si (gc_arena_de(gc, clase) != 0) { retornar 0 }
+    sea candado = dyn_celdas_tomar()
+    si (__cargar64(celda) == 0) { __guardar64(celda, forma) }
+    si (__cargar64(celda) == forma) {
+        sea k = 0
+        mientras (k < 4) {
+            sea e = celda + 8 + k * 16
+            si (__cargar64(e) == clase) { k = 4 } sino si (__cargar64(e) == 0) {
+                // primero el código, después la clase: quien ve la clase ve su código
+                __guardar64(e + 8, codigo)
+                __barrera()
+                __guardar64(e, clase)
+                k = 4
+            }
+            k = k + 1
+        }
+    }
+    dyn_celdas_soltar(candado)
+    retornar 0
+}
+
 funcion dyn_fijar_campo_cache(o, k, v, celda) {
     si (__cargar64(celda) != 0 o dyn_tipo(o) != 3 o dyn_tipo(k) != 1) {
         dyn_fijar_indice(o, k, v)
@@ -1633,15 +1859,18 @@ funcion dyn_fijar_campo_cache(o, k, v, celda) {
     si (__y_bits(f1, 1) == 0) { retornar 0 }
     sea i = map_buscar_compacto(m1, dyn_dato(k))
     si (i < 0 o __cargar64(map_claves_compacto(m1) + i * 8) != dyn_dato(k)) { retornar 0 }
-    si (__cargar64(m1) == n0 + 1 y i == n0) {
+    sea nueva = 0 - 1
+    si (__cargar64(m1) == n0 + 1 y i == n0) { nueva = __y_bits(f1, 0 - 3) } sino si (__cargar64(m1) == n0 y m1 == m y f1 == f0) { nueva = 0 }
+    si (nueva == 0 - 1) { retornar 0 }
+    // de a un hilo y una sola vez (ver dyn_celdas_tomar)
+    sea candado = dyn_celdas_tomar()
+    si (__cargar64(celda) == 0) {
         __guardar64(celda + 8, 16 + i * 8)
-        __guardar64(celda + 16, __y_bits(f1, 0 - 3))
-    } sino si (__cargar64(m1) == n0 y m1 == m y f1 == f0) {
-        __guardar64(celda + 8, 16 + i * 8)
-        __guardar64(celda + 16, 0)
-    } sino { retornar 0 }
-    __barrera()
-    __guardar64(celda, __y_bits(f0, 0 - 3))
+        __guardar64(celda + 16, nueva)
+        __barrera()
+        __guardar64(celda, __y_bits(f0, 0 - 3))
+    }
+    dyn_celdas_soltar(candado)
     retornar 0
 }
 
@@ -1662,8 +1891,14 @@ funcion dyn_campo_cache(c, k, celda) {
                 mientras (ic < nc) {
                     si (__cargar64(cc + ic * 8) == kc) {
                         si (__cargar64(celda) == 0) {
-                            __guardar64(celda + 8, 16 + ic * 8)
-                            __guardar64(celda, __y_bits(f8, 0 - 3))
+                            // de a un hilo y una sola vez (ver dyn_celdas_tomar)
+                            sea candado = dyn_celdas_tomar()
+                            si (__cargar64(celda) == 0) {
+                                __guardar64(celda + 8, 16 + ic * 8)
+                                __barrera()
+                                __guardar64(celda, __y_bits(f8, 0 - 3))
+                            }
+                            dyn_celdas_soltar(candado)
                         }
                         retornar __cargar64(m + 16 + ic * 8)
                     }
@@ -1805,14 +2040,26 @@ funcion dyn_fijar_indice(c, k, v) {
     sea t = dyn_tipo(c)
     si (t == 2) {
         sea l = dyn_dato(c)
+        si (mem_global(38) != 0) { v = mem_frontera(8, l, v) }
         vec_fijar(l, dyn_indice_lista(l, k), v)
         retornar 0
     }
     si (t == 3) {
-        map_fijar(dyn_dato(c), dyn_clave(k), v)
+        sea m = dyn_dato(c)
+        sea clave = dyn_clave(k)
+        // Un objeto de una clase solo tiene los campos que la clase declara
+        // (6.25): asignar otro es un error, no un campo nuevo en silencio.
+        si (dyn_mapa_es_instancia(m)) {
+            si (map_buscar(m, clave) < 0) {
+                si (dyn_campo_declarado(dyn_valor_clase(m), clave) == 0) { dyn_error_campo_nuevo(m, clave) }
+            }
+        }
+        si (mem_global(38) != 0) { v = mem_frontera(8, map_real(m), v) }
+        map_fijar(m, clave, v)
         retornar 0
     }
     si (t == 13) {
+        si (__cargar8(c - 2) != 0) { mem_error_marca(dyn_dato(c)) }
         __guardar64(simd_direccion(c, k), dyn_a_f64(v))
         retornar 0
     }
@@ -1821,10 +2068,227 @@ funcion dyn_fijar_indice(c, k, v) {
 }
 
 // Para "para x en c": cantidad de elementos (entero crudo) y elemento i.
+
+// ── Textos por caracteres (6.25) ───────────────────────────────────────
+// longitud(t), t[i], `para c en t`, subtexto y texto_indice cuentan
+// caracteres (puntos de código Unicode), no bytes. Tres casos siguen por
+// bytes: un búfer de bytes, un texto que no es UTF-8 válido (datos
+// binarios) y el código que lo pide (`usar textos_por_bytes`, y la
+// biblioteca estándar por dentro): para eso están las funciones *_bytes.
+//
+// Un texto ASCII no cuesta más: carácter i = byte i. Para los demás, cada
+// hilo guarda de sus últimos 16 textos cuántos caracteres tienen y dónde
+// quedó el último carácter pedido (recorrer en orden es un paso por vez).
+// La caché es de un solo hilo (nadie más la lee ni la escribe) y se vacía
+// en cada recolección y cuando se libera a mano un texto que tiene entrada
+// (bit 57 de su cabecera), así una dirección reutilizada nunca acierta.
+// Entrada (40 bytes): [texto][largo][datos][caracteres, -1 = por bytes][índice << 32 | byte].
+
+funcion txt_cache() {
+    sea g = __globales()
+    sea gc = __cargar64(g + 144)
+    si (gc == 0) { retornar 0 }
+    sea donde = gc + 64528
+    si (__cargar64(g + 384) != 0) {
+        sea c = mem_cache_de_hilo()
+        si (c != 0) { donde = c + 80 }
+    }
+    // época: recolecciones más textos en caché liberados a mano
+    sea epoca = __cargar64(gc + 64) + __cargar64(gc + 64536)
+    sea b = __cargar64(donde)
+    si (b == 0) {
+        b = sys_mapear(4096)
+        __guardar64(b, epoca)
+        __guardar64(donde, b)
+    }
+    si (__cargar64(b) != epoca) {
+        sea i = 0
+        mientras (i < 16) {
+            __guardar64(b + 8 + i * 40, 0)
+            i = i + 1
+        }
+        __guardar64(b, epoca)
+    }
+    retornar b
+}
+
+// Bytes del carácter que empieza en d + i (el texto es UTF-8 válido).
+funcion txt_paso(d, i) {
+    sea b = __cargar8(d + i)
+    si (b < 192) { retornar 1 }
+    si (b < 224) { retornar 2 }
+    si (b < 240) { retornar 3 }
+    retornar 4
+}
+
+// Cuenta los caracteres de n bytes en d; -1 si no es UTF-8 válido.
+funcion txt_contar(d, n) {
+    sea i = 0
+    sea c = 0
+    // 0x8080808080808080: algún byte de la palabra no es ASCII
+    sea altos = __o_bits(__desplazar_izq(2155905152, 32), 2155905152)
+    mientras (i < n) {
+        // de a 8 bytes mientras todo sea ASCII
+        mientras (i + 8 <= n y __y_bits(__cargar64(d + i), altos) == 0) {
+            i = i + 8
+            c = c + 8
+        }
+        si (i >= n) { retornar c }
+        sea b = __cargar8(d + i)
+        si (b < 128) { i = i + 1 } sino {
+            sea k = 0
+            sea minimo = 0
+            sea cp = 0
+            si (b >= 194 y b < 224) { k = 2  cp = b - 192  minimo = 128 }
+            sino si (b >= 224 y b < 240) { k = 3  cp = b - 224  minimo = 2048 }
+            sino si (b >= 240 y b < 245) { k = 4  cp = b - 240  minimo = 65536 }
+            sino { retornar 0 - 1 }
+            si (i + k > n) { retornar 0 - 1 }
+            sea j = 1
+            mientras (j < k) {
+                sea cb = __cargar8(d + i + j)
+                si (cb < 128 o cb >= 192) { retornar 0 - 1 }
+                cp = cp * 64 + cb - 128
+                j = j + 1
+            }
+            // formas largas, sustitutos sueltos y fuera de Unicode: no es texto
+            si (cp < minimo o cp > 1114111 o (cp >= 55296 y cp <= 57343)) { retornar 0 - 1 }
+            i = i + k
+        }
+        c = c + 1
+    }
+    retornar c
+}
+
+// Entrada de la caché para s (la crea contando); 0 si s va por bytes sin
+// más (búfer, vacío) o no hay caché.
+funcion txt_entrada(s) {
+    sea b = txt_cache()
+    si (b == 0) { retornar 0 }
+    sea e = b + 8 + __y_bits(__desplazar_der(s, 4), 15) * 40
+    sea n = __cargar64(s)
+    sea d = __cargar64(s + 16)
+    si (__cargar64(e) == s) { si (__cargar64(e + 8) == n) { si (__cargar64(e + 16) == d) { retornar e } } }
+    __guardar64(e, 0)
+    __guardar64(e + 8, n)
+    __guardar64(e + 16, d)
+    si (mem_es_bufer(s)) { __guardar64(e + 24, 0 - 1) } sino { __guardar64(e + 24, txt_contar(d, n)) }
+    __guardar64(e + 32, 0)
+    __guardar64(e, s)
+    mem_poner_cache_texto(s)
+    retornar e
+}
+
+// Caracteres de s.
+funcion txt_largo(s) {
+    sea n = __cargar64(s)
+    si (n == 0) { retornar 0 }
+    sea e = txt_entrada(s)
+    sea c = 0
+    si (e == 0) {
+        si (mem_es_bufer(s)) { retornar n }
+        c = txt_contar(__cargar64(s + 16), n)
+    } sino { c = __cargar64(e + 24) }
+    si (c < 0) { retornar n }
+    retornar c
+}
+
+// Byte donde empieza el carácter i (0 < i < caracteres) de un texto UTF-8
+// válido que no es ASCII; e: su entrada en la caché (o 0).
+funcion txt_buscar_byte(s, e, i) {
+    sea d = __cargar64(s + 16)
+    sea ci = 0
+    sea bi = 0
+    si (e != 0) {
+        sea pos = __cargar64(e + 32)
+        ci = __desplazar_der(pos, 32)
+        bi = __y_bits(pos, 4294967295)
+    }
+    si (i < ci) {
+        si (i < ci - i) {
+            ci = 0
+            bi = 0
+        } sino {
+            // hacia atrás: al byte anterior que no sea de continuación
+            mientras (ci > i) {
+                bi = bi - 1
+                mientras (__y_bits(__cargar8(d + bi), 192) == 128) { bi = bi - 1 }
+                ci = ci - 1
+            }
+        }
+    }
+    mientras (ci < i) {
+        bi = bi + txt_paso(d, bi)
+        ci = ci + 1
+    }
+    si (e != 0 y __cargar64(s) < 4294967296) { __guardar64(e + 32, __o_bits(__desplazar_izq(ci, 32), bi)) }
+    retornar bi
+}
+
+// Caracteres de s según su entrada e (o contando): -1 si va por bytes.
+funcion txt_cuenta(s, e) {
+    si (e != 0) { retornar __cargar64(e + 24) }
+    si (mem_es_bufer(s)) { retornar 0 - 1 }
+    retornar txt_contar(__cargar64(s + 16), __cargar64(s))
+}
+
+// Byte donde empieza el carácter i de s (0 <= i <= caracteres).
+funcion txt_byte_de(s, i) {
+    sea n = __cargar64(s)
+    si (i <= 0) { retornar 0 }
+    sea e = txt_entrada(s)
+    sea c = txt_cuenta(s, e)
+    si (c < 0 o c == n) { retornar i }                               // por bytes, o ASCII
+    si (i >= c) { retornar n }
+    retornar txt_buscar_byte(s, e, i)
+}
+
+// Índice del carácter que empieza en el byte b de s (b es un comienzo de
+// carácter, como los que devuelve una búsqueda).
+funcion txt_car_de(s, b) {
+    sea n = __cargar64(s)
+    si (b <= 0) { retornar b }
+    sea e = txt_entrada(s)
+    sea d = __cargar64(s + 16)
+    sea c = 0
+    si (e == 0) {
+        si (mem_es_bufer(s)) { retornar b }
+        c = txt_contar(d, n)
+    } sino { c = __cargar64(e + 24) }
+    si (c < 0 o c == n) { retornar b }
+    si (b >= n) { retornar c }
+    sea ci = 0
+    sea bi = 0
+    si (e != 0) {
+        sea pos = __cargar64(e + 32)
+        si (__y_bits(pos, 4294967295) <= b) {
+            ci = __desplazar_der(pos, 32)
+            bi = __y_bits(pos, 4294967295)
+        }
+    }
+    mientras (bi < b) {
+        bi = bi + txt_paso(d, bi)
+        ci = ci + 1
+    }
+    si (e != 0 y n < 4294967296) { __guardar64(e + 32, __o_bits(__desplazar_izq(ci, 32), bi)) }
+    retornar ci
+}
+
+// El carácter i de s, como texto nuevo (i ya comprobado).
+funcion txt_caracter(s, i) {
+    sea n = __cargar64(s)
+    sea e = txt_entrada(s)
+    sea c = txt_cuenta(s, e)
+    si (c < 0 o c == n) { retornar str_rebanar(s, i, i + 1) }
+    sea b = 0
+    si (i > 0) { b = txt_buscar_byte(s, e, i) }
+    retornar str_rebanar(s, b, b + txt_paso(__cargar64(s + 16), b))
+}
+
 funcion dyn_iter_largo(c) {
     sea t = dyn_tipo(c)
     si (t == 2) { retornar vec_largo(dyn_dato(c)) }
-    si (t == 1) { retornar str_largo(dyn_dato(c)) }
+    si (t == 1) { retornar txt_largo(dyn_dato(c)) }
     si (t == 13) { retornar __cargar64(dyn_dato(c)) }
     dyn_error_tipo("no se puede recorrer", c)
     retornar 0
@@ -1833,7 +2297,18 @@ funcion dyn_iter_largo(c) {
 funcion dyn_iter_obtener(c, i) {
     si (dyn_tipo(c) == 2) { retornar vec_obtener(dyn_dato(c), i) }
     si (dyn_tipo(c) == 13) { retornar dyn_desde_f64(__cargar64(__cargar64(dyn_dato(c) + 8) + i * 8)) }
-    retornar dyn_texto(str_rebanar(dyn_dato(c), i, i + 1))
+    retornar dyn_texto(txt_caracter(dyn_dato(c), i))
+}
+
+// Las mismas, por bytes (código con `usar textos_por_bytes`).
+funcion dyn_iter_largo_bytes(c) {
+    si (dyn_tipo(c) == 1) { retornar str_largo(dyn_dato(c)) }
+    retornar dyn_iter_largo(c)
+}
+
+funcion dyn_iter_obtener_bytes(c, i) {
+    si (dyn_tipo(c) == 1) { retornar dyn_texto(str_rebanar(dyn_dato(c), i, i + 1)) }
+    retornar dyn_iter_obtener(c, i)
 }
 
 // ── Funciones del lenguaje ────────────────────────────────────────────────
@@ -1866,10 +2341,16 @@ funcion a_texto(v) {
     retornar dyn_texto(dyn_a_str(v))
 }
 
+funcion longitud_bytes(v) {
+    si (dyn_tipo(v) == 1) { retornar dyn_entero(str_largo(dyn_dato(v))) }
+    retornar longitud(v)
+}
+funcion longitud_caracteres(v) { retornar longitud(v) }
+
 funcion longitud(v) {
     sea t = dyn_tipo(v)
     si (t == 2) { retornar dyn_entero(vec_largo(dyn_dato(v))) }
-    si (t == 1) { retornar dyn_entero(str_largo(dyn_dato(v))) }
+    si (t == 1) { retornar dyn_entero(txt_largo(dyn_dato(v))) }
     si (t == 3) { retornar dyn_entero(map_tamano(dyn_dato(v))) }
     si (t == 13) { retornar dyn_entero(__cargar64(dyn_dato(v))) }
     dyn_error_tipo("longitud", v)
@@ -1878,17 +2359,49 @@ funcion longitud(v) {
 
 funcion agregar(l, v) {
     si (dyn_tipo(l) != 2) { dyn_error_tipo("agregar", l) }
+    si (mem_global(38) != 0) { v = mem_frontera(8, dyn_dato(l), v) }
     vec_agregar(dyn_dato(l), v)
     retornar 0
 }
 
-funcion claves(m) {
+// claves(m). De una instancia no lista los campos privados: solo los ve el
+// código de la clase que los declara (ahí el compilador llama a
+// dyn_claves_de con el nombre de esa clase en `actual`).
+funcion claves(m) { retornar dyn_claves_de(m, 0) }
+
+funcion dyn_clave_oculta(clase, clave, actual) {
+    sea r = dyn_registro_clase(clase)
+    mientras (r != 0) {
+        sea p = r + 24 + __cargar64(r + 16) * 24
+        sea n = __cargar64(p)
+        sea i = 0
+        mientras (i < n) {
+            si (str_igual(__cargar64(p + 8 + i * 8), clave)) {
+                si (dyn_tipo(actual) == 1) { si (str_igual(dyn_dato(actual), __cargar64(r))) { retornar 0 } }
+                retornar 1
+            }
+            i = i + 1
+        }
+        si (__cargar64(r + 8) == 0) { r = 0 } sino { r = dyn_registro_clase(__cargar64(r + 8)) }
+    }
+    retornar 0
+}
+
+funcion dyn_claves_de(m, actual) {
     si (dyn_tipo(m) != 3) { dyn_error_tipo("claves", m) }
-    sea crudas = dyn_claves_ordenadas(dyn_dato(m))
+    sea mapa = dyn_dato(m)
+    sea crudas = dyn_claves_ordenadas(mapa)
+    sea clase = 0
+    si (dyn_mapa_es_instancia(mapa)) {
+        clase = dyn_valor_clase(mapa)
+        si (dyn_tipo(clase) != 1) { clase = 0 }
+    }
     sea r = vec_nuevo()
     sea i = 0
     mientras (i < vec_largo(crudas)) {
-        vec_agregar(r, dyn_texto(vec_obtener(crudas, i)))
+        sea oculta = 0
+        si (clase != 0) { oculta = dyn_clave_oculta(dyn_dato(clase), vec_obtener(crudas, i), actual) }
+        si (oculta == 0) { vec_agregar(r, dyn_texto(vec_obtener(crudas, i))) }
         i = i + 1
     }
     vec_liberar(crudas)
@@ -3894,4 +4407,868 @@ funcion simd_suma_lenta(a, n) {
         i = i + 1
     }
     retornar s
+}
+
+// ── Fronteras entre hilos: congelar, cruzar y copiar ─────────────────────
+//
+// A otro hilo solo cruza lo que no puede dar una carrera de datos: un valor
+// simple (número, texto, booleano, nulo), un dato congelado (en profundidad:
+// nada de lo que alcanza se puede modificar), un objeto que se sincroniza
+// solo (canal, mutex, tarea, protegido) o una copia. La marca vive en la
+// cabecera del bloque (docs/CABECERA.md, mem_marca): 1 = compartido, 2 o
+// más = congelado en el sitio marca - 2.
+
+// La página de las fronteras (ver mem_fronteras), creada la primera vez.
+funcion dyn_fronteras() {
+    sea gc = mem_global(18)
+    si (gc == 0) { dyn_error("congelar y los hilos necesitan el recolector de memoria") }
+    sea f = __cargar64(gc + 64456)
+    si (f != 0) { retornar f }
+    sea cerrojo = __globales() + 280
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()
+        sys_ceder()
+    }
+    f = __cargar64(gc + 64456)
+    si (f == 0) {
+        f = sys_mapear(4096)
+        __guardar64(f, __dir("dyn_error_marca"))
+        __guardar64(f + 8, __dir("dyn_barrera"))
+        __guardar64(f + 2064, __dir("dyn_error_celda"))
+        __guardar64(f + 2072, __dir("dyn_global_en_hilo_lento"))
+        __guardar64(f + 2080, __dir("dyn_global_asignada_lento"))
+        __barrera()
+        __guardar64(gc + 64456, f)
+    }
+    __intercambiar(cerrojo, 0)
+    retornar f
+}
+
+// Línea (global) del programa desde donde se llamó a la función del runtime
+// en curso: el primer marco hacia arriba que es código del programa. 0 si el
+// programa no lleva la tabla de líneas.
+funcion dyn_linea_llamada() {
+    sea t = mem_global(59)
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 3549217217945290307) { retornar 0 }
+    sea m = __marco()
+    sea tope = traza_tope(m)
+    sea vueltas = 0
+    mientras (m != 0 y vueltas < 64) {
+        sea linea = traza_linea(t, __cargar64(m + 8))
+        si (linea != 0) { retornar linea }
+        sea sig = __cargar64(m)
+        si (sig <= m o sig >= tope) { m = 0 } sino { m = sig }
+        vueltas = vueltas + 1
+    }
+    retornar 0
+}
+
+// "archivo.cfv:12" para una línea global ("" si no se sabe).
+funcion dyn_texto_linea(linea) {
+    sea m = str_nuevo(32)
+    sea t = mem_global(59)
+    si (t == 0 o linea == 0) { retornar m }
+    si (__cargar64(t) != 3549217217945290307) { retornar m }
+    sea nl = __cargar64(t + 32)
+    sea nf = __cargar64(t + 40)
+    sea na = __cargar64(t + 48)
+    sea archs = t + 64 + nl * 8 + nf * 8
+    sea nombres = archs + na * 16
+    sea k = na - 1
+    mientras (k >= 0) {
+        si (__cargar64(archs + k * 16) <= linea) {
+            str_agregar(m, str_desde_c(nombres + __cargar64(archs + k * 16 + 8)))
+            str_agregar_byte(m, 58)
+            str_agregar_entero(m, linea - __cargar64(archs + k * 16) + 1)
+            retornar m
+        }
+        k = k - 1
+    }
+    retornar m
+}
+
+// Marca de "congelado" para un sitio (una línea global del programa): 2 + su
+// número en la tabla de sitios. Con la tabla llena (253 sitios), la marca
+// 255: congelado, sitio desconocido.
+funcion dyn_sitio_congelar(linea) {
+    sea f = dyn_fronteras()
+    sea n = __cargar64(f + 24)
+    sea i = 0
+    mientras (i < n) {
+        si (__cargar64(f + 32 + i * 8) == linea) { retornar i + 2 }
+        i = i + 1
+    }
+    mientras (__intercambiar(f + 16, 1) != 0) { sys_ceder() }
+    n = __cargar64(f + 24)
+    sea marca = 255
+    i = 0
+    mientras (i < n y marca == 255) {
+        si (__cargar64(f + 32 + i * 8) == linea) { marca = i + 2 }
+        i = i + 1
+    }
+    si (marca == 255 y n < 253) {
+        __guardar64(f + 32 + n * 8, linea)
+        __barrera()
+        __guardar64(f + 24, n + 1)
+        marca = n + 2
+    }
+    __intercambiar(f + 16, 0)
+    retornar marca
+}
+
+// " (congelado en archivo.cfv:12)" para una marca de congelado.
+funcion dyn_texto_sitio(marca) {
+    sea f = mem_fronteras()
+    sea m = str_nuevo(32)
+    si (f == 0 o marca < 2 o marca == 255) { retornar m }
+    si (marca - 2 >= __cargar64(f + 24)) { retornar m }
+    retornar dyn_texto_linea(__cargar64(f + 32 + (marca - 2) * 8))
+}
+
+// ¿Una caja de lista, mapa, función, simd o búfer de bytes (lo que se puede modificar)?
+funcion dyn_es_contenedor(v) {
+    si (__y_bits(v, 1) != 0 o v < 8) { retornar 0 }
+    sea t = __cargar64(v)
+    si (t == 1) { retornar dyn_str_es_bufer(__cargar64(v + 8)) }
+    retornar t == 2 o t == 3 o t == 7 o t == 13
+}
+
+// ¿El texto s es un búfer de bytes? (un literal del programa nunca lo es)
+funcion dyn_str_es_bufer(s) {
+    sea propio = str_propio(s)
+    si (propio != 1 y propio != 3) { retornar 0 }                // 1: datos propios · 3: datos en el mismo bloque
+    retornar mem_es_bufer(s)
+}
+
+// El texto s (de quien) como búfer que se puede escribir ahora: tiene que
+// ser un búfer de bytes (o pasar a serlo, si el programa no tiene hilos) y
+// no estar congelado.
+funcion dyn_exigir_bufer(s, quien) {
+    si (dyn_str_es_bufer(s) == 0) {
+        // Sin hilos ni protegidos (casilla 38) nadie más puede estar leyendo
+        // el texto: pasa a ser un búfer con su primera modificación. Con
+        // ellos, un texto cualquiera puede estar compartido: no se modifica.
+        si (mem_global(38) != 0 o (str_propio(s) != 1 y str_propio(s) != 3)) {
+            dyn_error(str_concatenar(quien, ": con hilos en marcha solo se modifica un búfer de bytes; créalo con bytes_ceros(n), bytes_bufer(n) o bytes_copia(texto)"))
+        }
+        mem_poner_bufer(s)
+    }
+    si (__cargar8(s - 2) != 0) { mem_error_marca(s) }
+    retornar s
+}
+
+// bytes_copia(t): un búfer de bytes nuevo con el contenido del texto t.
+funcion bytes_copia(t) {
+    sea o = dyn_texto_de(t, "bytes_copia")
+    sea n = str_largo(o)
+    sea r = str_nuevo(n)
+    mem_copiar(str_datos(r), str_datos(o), n)
+    __guardar8(str_datos(r) + n, 0)
+    __guardar64(r, n)
+    mem_poner_bufer(r)
+    retornar dyn_texto(r)
+}
+
+// Marca de un valor (0 si no es un contenedor o no tiene).
+funcion dyn_marca(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 0 }
+    retornar mem_marca(v)
+}
+
+// Pone la marca en un contenedor: en el bloque de su caja y, si su vec, su
+// mapa o su cierre viven en otro bloque, también ahí (es lo que ven
+// vec_fijar, map_fijar…).
+funcion dyn_marcar(v, marca) {
+    mem_poner_marca(v, marca)
+    sea d = dyn_dato(v)
+    si (__cargar64(v) == 3) { d = map_real(d) }
+    si (d != v + 16) { mem_poner_marca(d, marca) }
+    retornar 0
+}
+
+// Congela v y todo lo que alcanza (listas, mapas, objetos, funciones con sus
+// variables capturadas). Lo ya congelado o compartido no se recorre: así
+// termina con ciclos y no repite trabajo.
+funcion dyn_congelar_profundo(v, marca) {
+    si (dyn_es_contenedor(v) == 0) { retornar 0 }
+    si (mem_marca(v) != 0) { retornar 0 }
+    sea pila = vec_nuevo()
+    vec_agregar(pila, v)
+    mientras (vec_largo(pila) > 0) {
+        sea x = vec_quitar_ultimo(pila)
+        si (dyn_es_contenedor(x)) {
+            si (mem_marca(x) == 0) {
+                sea t = __cargar64(x)
+                si (t == 2) {
+                    sea l = dyn_dato(x)
+                    sea n = vec_largo(l)
+                    sea datos = __cargar64(l + 16)
+                    sea i = 0
+                    mientras (i < n) {
+                        sea e = __cargar64(datos + i * 8)
+                        si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        i = i + 1
+                    }
+                }
+                si (t == 3) {
+                    sea m = dyn_dato(x)
+                    sea n = map_entradas(m)
+                    sea i = 0
+                    mientras (i < n) {
+                        si (map_clave_en(m, i) != 0) {
+                            sea e = map_valor_en(m, i)
+                            si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        }
+                        i = i + 1
+                    }
+                }
+                si (t == 7) {
+                    sea r = dyn_dato(x)
+                    sea n = __y_bits(__cargar64(r + 16), 65535)
+                    sea i = 0
+                    mientras (i < n) {
+                        sea celda = __cargar64(r + 24 + i * 8)
+                        si (mem_marca(celda) == 0) {
+                            mem_poner_marca(celda, marca)
+                            sea e = __cargar64(celda)
+                            si (__y_bits(e, 1) == 0 y e >= 8) { vec_agregar(pila, e) }
+                        }
+                        i = i + 1
+                    }
+                }
+                dyn_marcar(x, marca)
+            }
+        }
+    }
+    vec_liberar(pila)
+    retornar 0
+}
+
+// congelar(v): v queda de solo lectura para siempre, con todo lo que
+// alcanza, y así se puede compartir entre hilos. Devuelve v.
+funcion congelar(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    si (mem_marca(v) != 0) { retornar v }
+    dyn_congelar_profundo(v, dyn_sitio_congelar(dyn_linea_llamada()))
+    retornar v
+}
+
+// congelado(v): ¿v se puede compartir tal cual? (un valor simple o algo congelado)
+funcion congelado(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 4 }
+    retornar dyn_bool(mem_marca(v) >= 2)
+}
+
+// Se quiso modificar algo con marca (lo llaman vec_fijar, map_fijar… por
+// mem_error_marca). p: el vec o el mapa.
+funcion dyn_error_marca(p) {
+    sea marca = mem_marca(p)
+    sea m = str_nuevo(96)
+    si (marca == 1) {
+        str_agregar(m, "este valor es de una tarea o de protegido(…) y no se modifica directamente: usa esperar(…) o con_bloqueo(…)")
+        dyn_error(m)
+    }
+    str_agregar(m, "no se puede modificar un dato congelado")
+    sea donde = dyn_texto_linea(dyn_linea_llamada())
+    sea sitio = dyn_texto_sitio(marca)
+    si (str_largo(donde) > 0 o str_largo(sitio) > 0) {
+        str_agregar(m, " (")
+        si (str_largo(donde) > 0) {
+            str_agregar(m, "escritura en ")
+            str_agregar(m, donde)
+        }
+        si (str_largo(sitio) > 0) {
+            si (str_largo(donde) > 0) { str_agregar(m, "; ") }
+            str_agregar(m, "congelado en ")
+            str_agregar(m, sitio)
+        }
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ". Para cambiarlo, trabaja sobre una copia: copiar(…)")
+    dyn_error(m)
+    retornar 0
+}
+
+// ¿v puede cruzar a otro hilo tal cual? Valores simples, textos, punteros,
+// canales, mutex, y los contenedores con marca (congelados o compartidos).
+// Una función sin variables capturadas también.
+funcion dyn_cruzable(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar 1 }
+    si (mem_marca(v) != 0) { retornar 1 }
+    si (__cargar64(v) == 7) {
+        si (__y_bits(__cargar64(dyn_dato(v) + 16), 65535) == 0) { retornar 1 }
+    }
+    retornar 0
+}
+
+// Tabla de punteros vistos → copia (direccionamiento abierto): [cap][n][claves][valores].
+funcion dyn_vistos_nuevo() {
+    sea t = mem_reservar(32)
+    __guardar64(t, 64)
+    __guardar64(t + 8, 0)
+    sea c = mem_reservar_datos(64 * 8)
+    mem_llenar(c, 0, 64 * 8)
+    __guardar64(t + 16, c)
+    sea v = mem_reservar(64 * 8)
+    mem_llenar(v, 0, 64 * 8)
+    __guardar64(t + 24, v)
+    retornar t
+}
+
+funcion dyn_vistos_buscar(t, clave) {
+    sea cap = __cargar64(t)
+    sea claves = __cargar64(t + 16)
+    sea i = __y_bits(__desplazar_der(clave, 4) * 2654435761, cap - 1)
+    mientras (__cargar64(claves + i * 8) != 0) {
+        si (__cargar64(claves + i * 8) == clave) { retornar __cargar64(__cargar64(t + 24) + i * 8) }
+        i = __y_bits(i + 1, cap - 1)
+    }
+    retornar 0
+}
+
+funcion dyn_vistos_poner(t, clave, valor) {
+    sea cap = __cargar64(t)
+    si (__cargar64(t + 8) * 2 >= cap) {
+        sea viejas = __cargar64(t + 16)
+        sea viejos = __cargar64(t + 24)
+        sea nueva = cap * 2
+        sea c = mem_reservar_datos(nueva * 8)
+        mem_llenar(c, 0, nueva * 8)
+        sea v = mem_reservar(nueva * 8)
+        mem_llenar(v, 0, nueva * 8)
+        __guardar64(t, nueva)
+        __guardar64(t + 8, 0)
+        __guardar64(t + 16, c)
+        gc_anotar(t + 16, c)
+        __guardar64(t + 24, v)
+        gc_anotar(t + 24, v)
+        sea j = 0
+        mientras (j < cap) {
+            si (__cargar64(viejas + j * 8) != 0) { dyn_vistos_poner(t, __cargar64(viejas + j * 8), __cargar64(viejos + j * 8)) }
+            j = j + 1
+        }
+        cap = nueva
+    }
+    sea claves = __cargar64(t + 16)
+    sea i = __y_bits(__desplazar_der(clave, 4) * 2654435761, cap - 1)
+    mientras (__cargar64(claves + i * 8) != 0) { i = __y_bits(i + 1, cap - 1) }
+    __guardar64(claves + i * 8, clave)
+    __guardar64(__cargar64(t + 24) + i * 8, valor)
+    gc_anotar(__cargar64(t + 24) + i * 8, valor)
+    __guardar64(t + 8, __cargar64(t + 8) + 1)
+    retornar 0
+}
+
+// Copia en profundidad: listas, mapas y objetos nuevos; lo congelado, lo
+// compartido y los valores simples no se copian (se pueden compartir). Las
+// referencias repetidas y los ciclos se conservan. Una función con variables
+// capturadas se copia con sus propias variables.
+// todo = 1 (copiar(v)): también copia lo congelado, para poder modificarlo.
+funcion dyn_copiar_profundo(v, todo) {
+    si (dyn_copia_igual(v, todo)) { retornar v }
+    sea vistos = dyn_vistos_nuevo()
+    sea pendientes = vec_nuevo()
+    vec_agregar(pendientes, todo)
+    sea raiz = dyn_copia_vacia(v, vistos, pendientes)
+    mientras (vec_largo(pendientes) > 1) {
+        sea copia = vec_quitar_ultimo(pendientes)
+        sea x = vec_quitar_ultimo(pendientes)
+        sea t = __cargar64(x)
+        si (t == 2) {
+            sea l = dyn_dato(x)
+            sea n = vec_largo(l)
+            sea i = 0
+            mientras (i < n) {
+                vec_agregar(dyn_dato(copia), dyn_copia_vacia(vec_obtener(l, i), vistos, pendientes))
+                i = i + 1
+            }
+        }
+        si (t == 3) {
+            sea m = dyn_dato(x)
+            sea n = map_entradas(m)
+            sea i = 0
+            mientras (i < n) {
+                sea k = map_clave_en(m, i)
+                si (k != 0) { map_fijar(dyn_dato(copia), k, dyn_copia_vacia(map_valor_en(m, i), vistos, pendientes)) }
+                i = i + 1
+            }
+        }
+        si (t == 7) {
+            sea r = dyn_dato(x)
+            sea n = __y_bits(__cargar64(r + 16), 65535)
+            sea i = 0
+            mientras (i < n) {
+                sea celda = dyn_celda_nueva(dyn_copia_vacia(__cargar64(__cargar64(r + 24 + i * 8)), vistos, pendientes))
+                dyn_cierre_fijar(copia, i, celda)
+                i = i + 1
+            }
+        }
+    }
+    vec_liberar(pendientes)
+    retornar raiz
+}
+
+// ¿x se entrega tal cual, sin copiarlo? (pendientes[0] lleva "todo")
+funcion dyn_copia_igual(x, todo) {
+    si (dyn_es_contenedor(x) == 0) { retornar 1 }
+    si (todo == 0) { retornar dyn_cruzable(x) }
+    si (mem_marca(x) == 1) { retornar 1 }
+    si (__cargar64(x) == 7) {
+        si (__y_bits(__cargar64(dyn_dato(x) + 16), 65535) == 0) { retornar 1 }
+    }
+    retornar 0
+}
+
+// La copia (todavía vacía) de un valor: la crea la primera vez y la deja
+// pendiente de llenar; después devuelve la misma.
+funcion dyn_copia_vacia(x, vistos, pendientes) {
+    si (dyn_copia_igual(x, vec_obtener(pendientes, 0))) { retornar x }
+    sea copia = dyn_vistos_buscar(vistos, x)
+    si (copia != 0) { retornar copia }
+    sea t = __cargar64(x)
+    si (t == 2) { copia = dyn_caja(2, dyn_lista_cap(0, vec_largo(dyn_dato(x)) + 1)) }
+    si (t == 3) { copia = dyn_mapa_nuevo() }
+    si (t == 7) {
+        sea r = dyn_dato(x)
+        copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
+    }
+    si (t == 1) {
+        copia = bytes_copia(x)
+        dyn_vistos_poner(vistos, x, copia)
+        retornar copia
+    }
+    si (t == 13) {
+        copia = simd_reservar(simd_largo(x))
+        mem_copiar(simd_datos(copia), simd_datos(x), simd_largo(x) * 8)
+        dyn_vistos_poner(vistos, x, copia)
+        retornar copia
+    }
+    dyn_vistos_poner(vistos, x, copia)
+    vec_agregar(pendientes, x)
+    vec_agregar(pendientes, copia)
+    retornar copia
+}
+
+// copiar(v): copia en profundidad, modificable, de un dato (también de uno congelado).
+funcion copiar(v) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    retornar dyn_copiar_profundo(v, 1)
+}
+
+// ── Cruzar a otro hilo ───────────────────────────────────────────────────
+
+// "una lista", "un mapa", "un objeto Clase", "una función", "un simd".
+funcion dyn_que_es(v) {
+    sea m = str_nuevo(24)
+    sea t = __cargar64(v)
+    si (t == 2) { str_agregar(m, "una lista") }
+    si (t == 3) {
+        si (dyn_mapa_es_instancia(dyn_dato(v))) {
+            str_agregar(m, "un objeto ")
+            sea clase = dyn_valor_clase(dyn_dato(v))
+            si (dyn_tipo(clase) == 1) { str_agregar(m, dyn_dato(clase)) }
+        } sino { str_agregar(m, "un mapa") }
+    }
+    si (t == 7) { str_agregar(m, "una función") }
+    si (t == 13) { str_agregar(m, "un simd") }
+    si (t == 1) { str_agregar(m, "un búfer de bytes") }
+    retornar m
+}
+
+// Nombre de la captura i en la tabla de un cierre (n capturas).
+funcion dyn_nombre_captura(info, i, n) {
+    sea p = info + 8 + n * 8
+    sea k = 0
+    mientras (k < i) {
+        mientras (__cargar8(p) != 0) { p = p + 1 }
+        p = p + 1
+        k = k + 1
+    }
+    retornar str_desde_c(p)
+}
+
+// La variable capturada i de un cierre no puede cruzar a otro hilo.
+funcion dyn_error_cruce(info, i, n, v, linea) {
+    sea m = str_nuevo(160)
+    str_agregar(m, "la tarea")
+    sea donde = dyn_texto_linea(linea)
+    si (str_largo(donde) > 0) {
+        str_agregar(m, " de ")
+        str_agregar(m, donde)
+    }
+    str_agregar(m, " usa ")
+    sea nombre = str_nuevo(0)
+    si (info != 0) {
+        nombre = dyn_nombre_captura(info, i, n)
+        str_agregar(m, "«")
+        str_agregar(m, nombre)
+        str_agregar(m, "»")
+        sea creada = dyn_texto_linea(__cargar64(info + 8 + i * 8))
+        si (str_largo(creada) > 0) {
+            str_agregar(m, " (creada en ")
+            str_agregar(m, creada)
+            str_agregar(m, ")")
+        }
+        str_agregar(m, ", que es ")
+    }
+    str_agregar(m, dyn_que_es(v))
+    str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(")
+    si (str_largo(nombre) > 0) { str_agregar(m, nombre) } sino { str_agregar(m, "…") }
+    str_agregar(m, ") para leerla desde varios hilos, protegido(")
+    si (str_largo(nombre) > 0) { str_agregar(m, nombre) } sino { str_agregar(m, "…") }
+    str_agregar(m, ") para modificarla, o pásala por un canal")
+    dyn_error(m)
+    retornar 0
+}
+
+// Se quiso asignar una variable capturada que tiene marca: la copia que
+// lleva una tarea, o la de una función congelada.
+funcion dyn_error_celda(celda, sin_uso) {
+    sea m = str_nuevo(160)
+    str_agregar(m, "una tarea no puede modificar una variable de fuera: trabaja con su propia copia")
+    sea donde = dyn_texto_linea(dyn_linea_llamada())
+    sea sitio = dyn_texto_sitio(mem_marca(celda))
+    si (str_largo(donde) > 0 o str_largo(sitio) > 0) {
+        str_agregar(m, " (")
+        si (str_largo(donde) > 0) {
+            str_agregar(m, "escritura en ")
+            str_agregar(m, donde)
+        }
+        si (str_largo(sitio) > 0) {
+            si (str_largo(donde) > 0) { str_agregar(m, "; ") }
+            str_agregar(m, "tarea lanzada o función congelada en ")
+            str_agregar(m, sitio)
+        }
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ". Devuelve el resultado con retornar y recíbelo con esperar(…), o usa protegido(…) o un canal")
+    dyn_error(m)
+    retornar 0
+}
+
+// La función que va a correr en otro hilo: una copia del cierre con sus
+// propias variables capturadas, cada una comprobada (solo cruza lo
+// congelado, lo compartido y los valores simples) y marcada: la tarea no
+// puede asignarlas. Una función capturada lleva a su vez su copia.
+funcion dyn_cierre_para_hilo(f, marca, linea, vistos) {
+    sea r = dyn_dato(f)
+    sea n = __y_bits(__cargar64(r + 16), 65535)
+    si (n == 0) { retornar f }
+    si (mem_marca(f) != 0) { retornar f }
+    sea ya = dyn_vistos_buscar(vistos, f)
+    si (ya != 0) { retornar ya }
+    sea info = __desplazar_der(__cargar64(r + 16), 16)
+    sea copia = dyn_cierre_nuevo(__cargar64(r), __cargar64(r + 8), __cargar64(r + 16))
+    dyn_vistos_poner(vistos, f, copia)
+    // la línea de la tarea: donde se escribió la función (si se sabe)
+    si (info != 0) {
+        si (__cargar64(info) != 0) {
+            linea = __cargar64(info)
+            marca = dyn_sitio_congelar(linea)
+        }
+    }
+    sea i = 0
+    mientras (i < n) {
+        sea v = __cargar64(__cargar64(r + 24 + i * 8))
+        si (dyn_cruzable(v) == 0) {
+            si (__cargar64(v) == 7) {
+                v = dyn_cierre_para_hilo(v, marca, linea, vistos)
+            } sino {
+                dyn_error_cruce(info, i, n, v, linea)
+            }
+        }
+        sea celda = dyn_celda_nueva(v)
+        mem_poner_marca(celda, marca)
+        dyn_cierre_fijar(copia, i, celda)
+        i = i + 1
+    }
+    dyn_marcar(copia, marca)
+    retornar copia
+}
+
+funcion dyn_funcion_para_hilo(f) {
+    si (dyn_tipo(f) != 7) { dyn_error_tipo("tarea: se esperaba una función", f) }
+    sea linea = dyn_linea_llamada()
+    retornar dyn_cierre_para_hilo(f, dyn_sitio_congelar(linea), linea, dyn_vistos_nuevo())
+}
+
+// Marca un mapa del runtime (una tarea) como compartido: el programa no lo
+// modifica; el runtime escribe sus casillas con dyn_compartido_fijar.
+funcion dyn_compartir(v) {
+    dyn_fronteras()
+    dyn_marcar(v, 1)
+    retornar v
+}
+
+// mapa[clave] = valor en un mapa compartido, sin cambiar su estructura (la
+// clave ya existe): una sola palabra, visible entera para los otros hilos.
+funcion dyn_compartido_fijar(mapa, clave, valor) {
+    sea m = map_real(dyn_dato(mapa))
+    sea i = map_buscar(m, dyn_clave(clave))
+    si (i < 0) { dyn_error("dyn_compartido_fijar: la clave no existe") }
+    sea dir = 0
+    si (map_compacto(m)) { dir = m + 16 + i * 8 } sino { dir = __cargar64(__cargar64(m + 32) + 16) + i * 8 }
+    __guardar64(dir, valor)
+    gc_anotar(dir, valor)
+    retornar valor
+}
+
+// ── Variables globales y tareas ──────────────────────────────────────────
+
+// La tarea que corre en este hilo (su mapa), o 0 en el hilo principal y en
+// los contextos de biblioteca.
+funcion dyn_tarea_actual() {
+    sea registro = dyn_registro_hilo()
+    si (registro == 0) { retornar 0 }
+    retornar __cargar64(registro + 72)
+}
+
+// "la tarea de archivo.cfv:12" (o "la tarea") para la tarea de este hilo.
+funcion dyn_texto_tarea(t) {
+    sea m = str_nuevo(48)
+    str_agregar(m, "la tarea")
+    si (dyn_tipo(t) == 3) {
+        sea linea = map_obtener_o(dyn_dato(t), "linea", 1)
+        si (__y_bits(linea, 1) == 1) {
+            sea donde = dyn_texto_linea(dyn_valor_entero(linea))
+            si (str_largo(donde) > 0) {
+                str_agregar(m, " de ")
+                str_agregar(m, donde)
+            }
+        }
+    }
+    retornar m
+}
+
+// Una función leyó una global (info: [línea][¿se reasigna?][nombre]) y el
+// programa tiene hilos. En una tarea solo vale una global que no se
+// reasigna y guarda un valor simple, congelado o compartido.
+funcion dyn_global_en_hilo(valor, info) {
+    si (__cargar64(info + 8) == 0) {
+        si (dyn_cruzable(valor)) { retornar valor }
+    }
+    retornar mem_frontera(2072, info, valor)
+}
+
+funcion dyn_global_en_hilo_lento(info, valor) {
+    sea t = dyn_tarea_actual()
+    si (t == 0) { retornar valor }
+    sea m = dyn_texto_tarea(t)
+    str_agregar(m, " usa la variable global «")
+    sea nombre = str_desde_c(info + 16)
+    str_agregar(m, nombre)
+    str_agregar(m, "»")
+    sea creada = dyn_texto_linea(__cargar64(info))
+    si (str_largo(creada) > 0) {
+        str_agregar(m, " (creada en ")
+        str_agregar(m, creada)
+        str_agregar(m, ")")
+    }
+    si (__cargar64(info + 8) != 0) {
+        // global que el programa reasigna: decir qué hacer, con el ejemplo
+        str_agregar(m, ", que el programa reasigna: una tarea no puede leerla, porque su valor puede cambiar mientras corre.\n  Qué hacer: cópiala a una variable local antes de lanzar la tarea y usa la copia adentro:\n      sea ")
+        str_agregar(m, nombre)
+        str_agregar(m, "_fijo = ")
+        str_agregar(m, nombre)
+        str_agregar(m, "\n      tarea(funcion() { … ")
+        str_agregar(m, nombre)
+        str_agregar(m, "_fijo … })\n  Si la tarea necesita ver los cambios: sea ")
+        str_agregar(m, nombre)
+        str_agregar(m, " = protegido(…) y con_bloqueo(")
+        str_agregar(m, nombre)
+        str_agregar(m, ", funcion(v) { … })")
+    } sino {
+        str_agregar(m, ", que es ")
+        str_agregar(m, dyn_que_es(valor))
+        str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(…) al crearla para leerla desde varios hilos, o protegido(…) para modificarla")
+    }
+    dyn_error(m)
+    retornar 0
+}
+
+// Una función asigna una global con las fronteras activas: solo el hilo
+// principal puede, y lo que sale de un protegido se guarda como copia.
+// Devuelve el valor a guardar.
+funcion dyn_global_asignada(valor, info) { retornar mem_frontera(2080, info, valor) }
+
+funcion dyn_global_asignada_lento(info, valor) {
+    sea t = dyn_tarea_actual()
+    si (t == 0) {
+        si (dyn_es_contenedor(valor)) {
+            si (mem_marca(valor) == 0 y mem_dueno(valor) >= __desplazar_izq(1, 39)) { retornar dyn_copiar_fuera(valor, 0) }
+        }
+        retornar valor
+    }
+    sea m = dyn_texto_tarea(t)
+    str_agregar(m, " asigna la variable global «")
+    sea nombre = str_desde_c(info + 16)
+    str_agregar(m, nombre)
+    str_agregar(m, "»")
+    sea creada = dyn_texto_linea(__cargar64(info))
+    si (str_largo(creada) > 0) {
+        str_agregar(m, " (creada en ")
+        str_agregar(m, creada)
+        str_agregar(m, ")")
+    }
+    str_agregar(m, ": una tarea no modifica variables globales.\n  Qué hacer: devuelve el valor y asígnalo fuera, al esperar la tarea:\n      sea t = tarea(funcion() { retornar … })\n      ")
+    str_agregar(m, nombre)
+    str_agregar(m, " = esperar(t)\n  O guárdala como protegido: sea ")
+    str_agregar(m, nombre)
+    str_agregar(m, " = protegido(…) y con_bloqueo(")
+    str_agregar(m, nombre)
+    str_agregar(m, ", funcion(v) { retornar … })")
+    dyn_error(m)
+    retornar 0
+}
+
+// Línea global de la llamada en curso, como entero del lenguaje (para tarea()).
+funcion dyn_linea_de_llamada() { retornar dyn_entero(dyn_linea_llamada()) }
+
+// ── protegido(v) y con_bloqueo(p, f) ─────────────────────────────────────
+//
+// Un protegido guarda un valor junto a su candado y es un dominio aparte:
+// todo lo modificable que hay dentro lleva en su cabecera el identificador
+// del dominio (los identificadores con el bit 39). Nada de adentro se
+// comparte por referencia con el resto del programa:
+//   - lo que entra (protegido(v), lo que se guarda dentro de con_bloqueo en
+//     un dato del dominio) entra como copia, salvo lo simple y lo congelado;
+//   - lo que sale (lo que devuelve con_bloqueo, lo que se guarda en una
+//     variable o en un dato de fuera) sale como copia;
+//   - dentro de con_bloqueo, lo que el hilo crea pertenece al dominio.
+// Así el valor solo se toca con el candado tomado.
+
+// Copia v con otra etiqueta de dueño (0: la del hilo principal) para todo lo que crea.
+funcion dyn_copiar_con_etiqueta(v, etiqueta) {
+    sea anterior = mem_etiqueta_cambiar(etiqueta)
+    sea copia = dyn_copiar_profundo(v, 0)
+    mem_etiqueta_cambiar(anterior)
+    retornar copia
+}
+
+// Etiqueta de cabecera para un dueño (0 se queda en 0: el hilo principal).
+funcion dyn_etiqueta_de(dueno) {
+    si (dueno == 0) { retornar 0 }
+    retornar __desplazar_izq(1, 62) + __desplazar_izq(dueno, 8)
+}
+
+// Copia de algo que sale de un protegido, para el dueño dado.
+funcion dyn_copiar_fuera(v, dueno) {
+    retornar dyn_copiar_con_etiqueta(v, dyn_etiqueta_de(dueno))
+}
+
+// La llaman, con las fronteras activas (casilla 38), las funciones que
+// guardan un valor del programa en un dato que ya existe: dyn_fijar_indice,
+// agregar, insertar, dyn_celda_guardar y la asignación de una global.
+// Se guarda valor en el bloque p (un vec, un mapa o una celda). Si uno de
+// los dos es de un dominio de protegido y el otro no (o es de otro
+// dominio), se guarda una copia que pertenece al dueño de p.
+funcion dyn_barrera(p, valor) {
+    si (dyn_es_contenedor(valor) == 0) { retornar valor }
+    si (mem_marca(valor) != 0) { retornar valor }
+    sea dp = mem_dueno(p)
+    sea dv = mem_dueno(valor)
+    si (dp == dv) { retornar valor }
+    sea limite = __desplazar_izq(1, 39)
+    si (dp < limite y dv < limite) { retornar valor }
+    retornar dyn_copiar_con_etiqueta(valor, dyn_etiqueta_de(dp))
+}
+
+funcion dyn_es_protegido(v) {
+    si (dyn_tipo(v) != 10) { retornar 0 }
+    retornar __cargar64(dyn_dato(v) + 8) == 7777
+}
+
+funcion dyn_protegido_de(v, que) {
+    si (dyn_es_protegido(v) == 0) { dyn_error(str_concatenar(que, ": espera un valor de protegido(…)")) }
+    retornar dyn_dato(v)
+}
+
+// Un valor que va a quedar dentro del dominio: lo simple, lo congelado y lo
+// que ya es del dominio, tal cual; lo demás, una copia del dominio.
+funcion dyn_al_dominio(v, etiqueta) {
+    si (dyn_es_contenedor(v) == 0) { retornar v }
+    si (mem_marca(v) != 0) { retornar v }
+    si (dyn_etiqueta_de(mem_dueno(v)) == etiqueta) { retornar v }
+    retornar dyn_copiar_con_etiqueta(v, etiqueta)
+}
+
+funcion dyn_protegido_nuevo(v) {
+    dyn_fronteras()
+    sea cerrojo = __globales() + 280
+    mientras (__intercambiar(cerrojo, 1) != 0) {
+        gc_punto_seguro()
+        sys_ceder()
+    }
+    mem_cache_preparar()
+    si (__cargar64(__globales() + 272) == 0) {
+        // desde ahora los bloques se reservan por el camino que lleva dueño
+        sea gc = __cargar64(__globales() + 144)
+        si (gc != 0) { __guardar64(gc + 64416, __dir("gc_hilos_paso")) }
+        __guardar64(__globales() + 272, vec_nuevo())
+    }
+    sea etiqueta = mem_dominio_nuevo()
+    mem_fijar_global(38, 1)                                    // fronteras activas
+    __intercambiar(cerrojo, 0)
+    sea r = mem_reservar(32)
+    __guardar64(r, 0)
+    __guardar64(r + 8, 7777)
+    __guardar64(r + 16, 0)
+    __guardar64(r + 24, etiqueta)
+    sea p = dyn_caja(10, r)
+    sea adentro = dyn_al_dominio(v, etiqueta)
+    __guardar64(r + 16, adentro)
+    gc_anotar(r + 16, adentro)
+    retornar p
+}
+
+// Toma el candado y pone al hilo a reservar para el dominio. Devuelve la
+// etiqueta anterior (para dyn_protegido_salir), como entero del lenguaje.
+funcion dyn_protegido_entrar(p) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    cerrojo_tomar(r)
+    retornar dyn_entero(__desplazar_der(mem_etiqueta_cambiar(__cargar64(r + 24)), 8))
+}
+
+funcion dyn_protegido_valor(p) { retornar __cargar64(dyn_protegido_de(p, "con_bloqueo") + 16) }
+
+funcion dyn_protegido_fijar(p, v) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    sea adentro = dyn_al_dominio(v, __cargar64(r + 24))
+    __guardar64(r + 16, adentro)
+    gc_anotar(r + 16, adentro)
+    retornar 0
+}
+
+// Suelta el candado, devuelve al hilo su etiqueta y entrega v (lo que
+// devuelve con_bloqueo, o el error que sale) como copia de fuera.
+funcion dyn_protegido_salir(p, anterior, v) {
+    sea r = dyn_protegido_de(p, "con_bloqueo")
+    sea etiqueta = __desplazar_izq(dyn_valor_entero(anterior), 8)
+    mem_etiqueta_cambiar(etiqueta)
+    sea fuera = v
+    si (dyn_es_contenedor(v)) {
+        si (mem_marca(v) == 0) { fuera = dyn_copiar_profundo(v, 0) }
+    }
+    cerrojo_soltar(r)
+    retornar fuera
+}
+
+// v si puede cruzar a otro hilo tal cual; si no, un error que dice qué es.
+funcion dyn_exigir_cruzable(v, que) {
+    si (dyn_cruzable(v)) { retornar v }
+    sea m = str_nuevo(96)
+    str_agregar(m, dyn_texto_de(que, "dyn_exigir_cruzable"))
+    str_agregar(m, " es ")
+    str_agregar(m, dyn_que_es(v))
+    str_agregar(m, " sin congelar: dos hilos no pueden compartirla así. Usa congelar(…) para leerla desde varios hilos, o protegido(…) para modificarla")
+    dyn_error(m)
+    retornar 0
+}
+
+// ¿El valor de un protegido es simple o está congelado? (no se modifica en su lugar)
+funcion dyn_protegido_simple(p) {
+    sea v = __cargar64(dyn_protegido_de(p, "con_bloqueo") + 16)
+    si (dyn_es_contenedor(v) == 0) { retornar 4 }
+    retornar dyn_bool(mem_marca(v) != 0)
 }

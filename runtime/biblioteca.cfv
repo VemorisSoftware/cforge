@@ -66,7 +66,7 @@ funcion f_reducir_angulo(x) {
     retornar __f64_resta(x, __f64_mul(f_(k), dos_pi))
 }
 
-funcion f_seno(x) {
+funcion f_seno_serie(x) {
     x = f_reducir_angulo(x)
     sea medio_pi = __f64_div(f_pi(), f_(2))
     si (f_mayor(x, medio_pi)) { x = __f64_resta(f_pi(), x) }
@@ -74,7 +74,7 @@ funcion f_seno(x) {
     retornar f_seno_reducido(x)
 }
 
-funcion f_coseno(x) {
+funcion f_coseno_serie(x) {
     x = f_abs(f_reducir_angulo(x))
     si (f_mayor(x, __f64_div(f_pi(), f_(2)))) {
         retornar f_neg(f_coseno_reducido(__f64_resta(f_pi(), x)))
@@ -82,7 +82,7 @@ funcion f_coseno(x) {
     retornar f_coseno_reducido(x)
 }
 
-funcion f_arcotangente(x) {
+funcion f_arcotangente_serie(x) {
     sea negativo = __f64_menor(x, f_(0))
     x = f_abs(x)
     sea invertido = 0
@@ -120,10 +120,10 @@ funcion f_arcoseno(x) {
         si (__f64_menor(x, f_(0))) { retornar f_neg(medio) }
         retornar medio
     }
-    retornar f_arcotangente(__f64_div(x, __f64_raiz(__f64_resta(f_(1), __f64_mul(x, x)))))
+    retornar mt_asin(x)
 }
 
-funcion f_exponencial(x) {
+funcion f_exponencial_serie(x) {
     sea k = f_redondear(__f64_div(x, f_ln2()))
     // Fuera de rango el resultado es infinito o cero (sin iterar 2^60 veces).
     si (k > 1100) { retornar 9218868437227405312 }
@@ -148,8 +148,7 @@ funcion f_exponencial(x) {
     retornar suma
 }
 
-funcion f_logaritmo(x) {
-    si (__f64_menor(f_(0), x) == 0) { dyn_error("logaritmo de un número no positivo") }
+funcion f_logaritmo_serie(x) {
     sea e = __y_bits(__desplazar_der(x, 52), 2047) - 1023
     sea m = __o_bits(__y_bits(x, 4503599627370495), 4607182418800017408)   // mantisa en [1, 2)
     si (f_mayor(m, __f64_raiz(f_(2)))) {
@@ -167,6 +166,725 @@ funcion f_logaritmo(x) {
         k = k + 1
     }
     retornar __f64_suma(__f64_mul(f_(2), suma), __f64_mul(f_(e), f_ln2()))
+}
+
+// Las funciones de siempre, ahora sobre la matemática de abajo (las
+// versiones por serie quedan solo para un programa sin recolector, que no
+// tiene dónde guardar las tablas).
+funcion f_seno(x) { retornar mt_trig(x, 0) }
+funcion f_coseno(x) { retornar mt_trig(x, 1) }
+funcion f_tangente(x) { retornar mt_trig(x, 2) }
+funcion f_arcotangente(x) {
+    si (mem_global(18) == 0) { retornar f_arcotangente_serie(x) }
+    retornar mt_atan(x)
+}
+funcion f_exponencial(x) { retornar mt_exp(x) }
+funcion f_logaritmo(x) {
+    si (__f64_menor(f_(0), x) == 0) { dyn_error("logaritmo de un número no positivo") }
+    retornar mt_log(x)
+}
+
+// ── Matemática: exp, log, pow, sin, cos, tan y atan ─────────────────────
+// Adaptado de musl libc (https://musl.libc.org): exp, log y pow vienen de
+// las "Optimized Routines" de Arm (Copyright (c) 2018, Arm Limited, MIT);
+// sin, cos, tan, atan y la reducción del ángulo, de FreeBSD msun / fdlibm
+// (Copyright (C) 1993 by Sun Microsystems, Inc.; permiso de uso, copia y
+// modificación siempre que se conserve el aviso). Avisos completos en
+// THIRD_PARTY_NOTICES.md. Error máximo de los originales: exp 0,511 ulp,
+// pow 0,54 ulp, sin/cos/tan/atan menos de 1 ulp.
+//
+// Los f64 viajan como sus 64 bits. Las tablas (2^(i/128), 1/c y log(c),
+// 2/pi en trozos de 24 bits) se arman una vez, desde su texto en
+// hexadecimal, en memoria propia (gc + 64520).
+
+funcion mt_neg(x) { retornar __xo_bits(x, __desplazar_izq(1, 63)) }
+funcion mt_abs(x) { retornar __desplazar_der(__desplazar_izq(x, 1), 1) }
+funcion mt_signo(x) { retornar __desplazar_der(x, 63) }
+funcion mt_alta(x) { retornar __y_bits(__desplazar_der(x, 32), 2147483647) }
+funcion mt_inf() { retornar 9218868437227405312 }
+funcion mt_nan() { retornar 9221120237041090560 }
+// 2^n como f64 (n de -1022 a 1023)
+funcion mt_dos_a(n) { retornar __desplazar_izq(1023 + n, 52) }
+
+funcion mt_tablas_texto() { retornar "00000000000000003ff00000000000003c9b3b4f1a88bf6e3feff63da9fb3335bc7160139cd8dc5d3fefec9a3e778061bc905e7a108766d13fefe315e86e7f853c8cd2523567f6133fefd9b0d3158574bc8bce8023f98efa3fefd06b29ddf6de3c60f74e61e6c8613fefc74518759bc83c90a3e45b33d3993fefbe3ecac6f3833c979aa65d837b6d3fefb5586cf9890f3c8eb51a92fdeffc3fefac922b7247f73c3ebe3d702f9cd13fefa3ec32d3d1a2bc6a033489906e0b3fef9b66affed31bbc9556522a2fbd0e3fef9301d0125b51bc5080ef8c4eea553fef8abdc06c31ccbc91c923b9d5f4163fef829aaea92de03c80d3e3e95c55af3fef7a98c8a58e51bc801b15eaa593483fef72b83c7d517bbc8f1ff055de323d3fef6af9388c8dea3c8b898c3f1353bf3fef635beb6fcb75bc96d99c7611eb263fef5be084045cd43c9aecf73e3a2f603fef54873168b9aabc8fe782cb86389d3fef4d5022fcd91d3c8a6f4144a6c38d3fef463b88628cd63c807a05b0e4047d3fef3f49917ddc963c968efde3a8a8943fef387a6e7562383c875e18f274487d3fef31ce4fb2a63f3c80472b981fe7f23fef2b4565e27cddbc96b87b3f71085e3fef24dfe1f563813c82f7e16d09ab313fef1e9df51fdee1bc3d219b1a6fbffa3fef187fd0dad9903c8b3782720c0ab43fef1285a6e4030b3c6e149289cecb8f3fef0cafa93e2f563c834d754db0abb63fef06fe0a31b7153c864201e2ac744c3fef0170fc4cd8313c8fdd395dd3f84a3feefc08b26416ffbc86a3803b8e5b043feef6c55f929ff1bc924aedcc4b50683feef1a7373aa9cbbc9907f81b512d8e3feeecae6d05d866bc71d1e83e9436d23feee7db34e59ff7bc991919b3ce1b153feee32dc313a8e53c859f48a72a4c6d3feedea64c123422bc9312607a28698a3feeda4504ac801cbc58a78f4817895b3feed60a21f72e2abc7c2c9b67499a1b3feed1f5d950a8973c4363ed60c2ac113feece086061892d3c9666093b0664ef3feeca41ed1d00573c6ecce1daa103793feec6a2b5c13cd03c93ff8e3f0f12303feec32af0d7d3de3c7690cebb7aafb03feebfdad5362a273c931dbdeb54e0773feebcb299fddd0dbc8f94340071a38e3feeb9b2769d2ca7bc87deccdc93a3493feeb6daa2cf6642bc78dec6bd0f385f3feeb42b569d4f82bc861246ec7b5cf63feeb1a4ca5d920f3c93350518fdd78e3feeaf4736b527da3c7b98b72f8a9b053feead12d497c7fd3c9063e1e21c54093feeab07dd4854293c34c7855019c6ea3feea9268a5946b73c9432e62b64c0353feea76f15ad2148bc8ce44a6199769f3feea5e1b976dc09bc8c33c53bef4da83feea47eb03a5585bc845378892be9ae3feea34634ccc320bc93cedd785658583feea238825522253c5710aa807e19643feea155d44ca973bc93b3efbf5e22283feea09e667f3bcdbc6a12ad8734b9823feea012750bdabfbc6367efb86da9ee3fee9fb23c651a2fbc80dc3d54e088513fee9f7df9519484bc781f647e5a3ecf3fee9f75e8ec5f74bc86ee4ac08b7db03fee9f9a48a58174bc8619321e55e68a3fee9feb564267c93c909ccb5e09d4d33feea0694fde5d3fbc7b32dcb94da51d3feea11473eb01873c94ecfd5467c06b3feea1ed0130c1323c65ebe1abd66c553feea2f336cf4e62bc88a1c52fb3cf423feea427543e1a12bc9369b6f13b37343feea589994cce13bc805e843a19ff1e3feea71a4623c7adbc94d450d872576e3feea8d99b4492ed3c90ad675b0e8a003feeaac7d98a66993c8db72fc1f0eab43feeace5422aa0dbbc65b6609cc5e7ff3feeaf3216b5448c3c7bf68359f35f443feeb1ae99157736bc93091fa71e3d833feeb45b0b91ffc6bc5da9b88b6c1e293feeb737b0cdc5e5bc6c23f97c90b9593feeba44cbc8520fbc92434322f4f9aa3feebd829fde4e50bc85ca6cd7668e4b3feec0f170ca07ba3c71affc2b91ce273feec49182a3f0903c6dd235e10a73bb3feec86319e32323bc87c504226222633feecc667b5de5653c8b1c86e3e231d53feed09bec4a2d33bc91bbd1d3bcbb153feed503b23e255d3c90cc319cee31d23feed99e1330b3583c8469846e735ab33feede6b5579fdbfbc82dfcd978e9db43feee36bbfd3f37a3c8c1a7792cb33873feee89f995ad3adbc907b8f4ad1d9fa3feeee07298db666bc55c3d956dcaeba3feef3a2b84f15fbbc90a40e3da6f6403feef9728de5593abc68d6f438ad93343feeff76f2fb5e47bc91eee26b588a353fef05b030a1064a3c74ffd70a5fddcd3fef0c1e904bc1d2bc91bdfbfa9298ac3fef12c25bd71e093c736eae30af0cb33fef199bdd85529c3c8ee3325c9ffd943fef20ab5fffd07a3c84e08fd10959ac3fef27f12e57d14b3c63cdaf384e1a673fef2f6d9406e7b53c676b2c6c9219683fef3720dcef9069bc808a1883ccb5d23fef3f0b555dc3fabc8fad5d3ffffa6f3fef472d4a07897cbc900dae3875a9493fef4f87080d89f23c74a385a63d07a73fef5818dcfba487bc82919e2040220f3fef60e316c983983c8e5a50d5c192ac3fef69e603db32853c843a59ac016b4b3fef7321f301b460bc82d52107b43e1f3fef7c97337b9b5fbc892ab93b470dc93fef864614f5a1293c74b604603a88d33fef902ee78b3ff63c83c5ec519d72713fef9a51fbc74c83bc8ff7128fd391f03fefa4afa2a490dabc8dae98e223747d3fefaf482d8e67f13c8ec3bc41aa20083fefba1bee615a273c842b94c3a9eb323fefc52b376bba973c8a64a931d185ee3fefd0765b6e4540bc8e37bae43be3ed3fefdbfdad9cbe143c77893b4d91cd9d3fefe7c1819e90d83c5305c14160cc893feff3c22b8f71f13ff6a00000000000bfd62c82f2b9c8003cfab424283756803ff6800000000000bfd5d1bdbf580800bd1ca508d8e0f7203ff6600000000000bfd5767717455800bd2362a4d5b6506d3ff6400000000000bfd51aad872df800bce684e49eb067d53ff6200000000000bfd4be5f95777800bd041b6993293ee03ff6000000000000bfd4618bc21c60003d13d82f484c84cc3ff5e00000000000bfd404308686a8003cdc42f3ed820b3a3ff5c00000000000bfd3a64c556948003d20b1c6865194603ff5a00000000000bfd347dd9a9880003d25594dd4c580923ff5800000000000bfd2e8e2bae120003d267b1e99b72bd83ff5600000000000bfd2895a13de88003d15ca14b6cfb03f3ff5600000000000bfd2895a13de88003d15ca14b6cfb03f3ff5400000000000bfd22941fbcf7800bd165a242853da763ff5200000000000bfd1c898c1699800bd1fafbc68e754043ff5000000000000bfd1675cababa8003d1f1fc63382a8f03ff4e00000000000bfd1058bf9ae4800bd26a8c4fd055a663ff4c00000000000bfd0a324e2739000bd0c6bee7ef4030e3ff4a00000000000bfd0402594b4d000bcf036b89ef42d7f3ff4a00000000000bfd0402594b4d000bcf036b89ef42d7f3ff4800000000000bfcfb9186d5e40003d0d572aab993c873ff4600000000000bfcef0adcbdc60003d2b26b79c86af243ff4400000000000bfce27076e2af000bd172f4f543fff103ff4200000000000bfcd5c216b4fc0003d21ba91bbca681b3ff4000000000000bfcc8ff7c79aa0003d27794f689f84343ff4000000000000bfcc8ff7c79aa0003d27794f689f84343ff3e00000000000bfcbc286742d90003d194eb0318bb78f3ff3c00000000000bfcaf3c94e80c0003cba4e633fcd90663ff3a00000000000bfca23bc1fe2b000bd258c64dc46c1ea3ff3a00000000000bfca23bc1fe2b000bd258c64dc46c1ea3ff3800000000000bfc9525a9cf45000bd2ad1d904c1d4e33ff3600000000000bfc87fa06520d0003d2bbdbf7fdbfa093ff3400000000000bfc7ab890210e0003d2bdb9072534a583ff3400000000000bfc7ab890210e0003d2bdb9072534a583ff3200000000000bfc6d60fe719d000bd10e46aa3b2e2663ff3000000000000bfc5ff3070a79000bd1e9e439f1050393ff3000000000000bfc5ff3070a79000bd1e9e439f1050393ff2e00000000000bfc526e5e3a1b000bd20de8b90075b8f3ff2c00000000000bfc44d2b6ccb80003d170cc16135783c3ff2c00000000000bfc44d2b6ccb80003d170cc16135783c3ff2a00000000000bfc371fc201e90003cf178864d27543a3ff2800000000000bfc29552f81ff000bd248d301771c4083ff2600000000000bfc1b72ad52f6000bd2e80a41811a3963ff2600000000000bfc1b72ad52f6000bd2e80a41811a3963ff2400000000000bfc0d77e7cd090003d0a699688e85bf43ff2400000000000bfc0d77e7cd090003d0a699688e85bf43ff2200000000000bfbfec9131dbe000bd2575545ca333f23ff2000000000000bfbe27076e2b00003d2a342c2af0003c3ff2000000000000bfbe27076e2b00003d2a342c2af0003c3ff1e00000000000bfbc5e548f5bc000bd1d0c57585fbe063ff1c00000000000bfba926d3a4ae0003d253935e85baac83ff1c00000000000bfba926d3a4ae0003d253935e85baac83ff1a00000000000bfb8c345d631a0003d137c294d2f56683ff1a00000000000bfb8c345d631a0003d137c294d2f56683ff1800000000000bfb6f0d28ae56000bd269737c93373da3ff1600000000000bfb51b073f0620003d1f025b61c65e573ff1600000000000bfb51b073f0620003d1f025b61c65e573ff1400000000000bfb341d7961be0003d2c5edaccf913df3ff1400000000000bfb341d7961be0003d2c5edaccf913df3ff1200000000000bfb16536eea380003d147c5e768fa3093ff1000000000000bfaf0a30c01180003d2d599e83368e913ff1000000000000bfaf0a30c01180003d2d599e83368e913ff0e00000000000bfab42dd711980003d1c827ae5d6704c3ff0e00000000000bfab42dd711980003d1c827ae5d6704c3ff0c00000000000bfa77458f632c000bd2cfc4634f2a1ee3ff0c00000000000bfa77458f632c000bd2cfc4634f2a1ee3ff0a00000000000bfa39e87b9fec0003cf502b7f526feaa3ff0a00000000000bfa39e87b9fec0003cf502b7f526feaa3ff0800000000000bf9f829b0e780000bd2980267c7e09e43ff0800000000000bf9f829b0e780000bd2980267c7e09e43ff0600000000000bf97b91b07d58000bd288d5493faa6393ff0400000000000bf8fc0a8b0fc0000bcdf1e7cf6d3a69c3ff0400000000000bf8fc0a8b0fc0000bcdf1e7cf6d3a69c3ff0200000000000bf7fe02a6b100000bd19e23f0dda40e43ff0200000000000bf7fe02a6b100000bd19e23f0dda40e43ff0000000000000000000000000000000000000000000003ff0000000000000000000000000000000000000000000003fefc000000000003f80101575890000bd10c76b999d2be83fef8000000000003f90205658938000bd23dc5b06e2f7d23fef4000000000003f98492528c90000bd2aa0ba325a0c343fef0000000000003fa0415d89e740003d0111c05cf1d7533feec000000000003fa466aed42e0000bd2c167375bdfd283fee8000000000003fa894aa149fc000bd197995d05a267d3fee4000000000003faccb73cdddc000bd1a68f247d828073fee2000000000003faeea31c006c000bd0e113e4fc93b7b3fede000000000003fb1973bd1466000bd25325d560d9e9b3feda000000000003fb3bdf5a7d1e0003d2cc85ea5db4ed73fed6000000000003fb5e95a4d97a000bd2c69063c5d1d1e3fed4000000000003fb700d30aeac0003cec1e8da99ded323fed0000000000003fb9335e5d5940003d23115c3abd47da3fecc000000000003fbb6ac88dad6000bd1390802bf768e53feca000000000003fbc885801bc40003d2646d1c65aacd33fec6000000000003fbec739830a2000bd2dc068afe645e03fec4000000000003fbfe89139dbe000bd2534d64fa10afd3fec0000000000003fc1178e8227e0003d21ef78ce2d07f23febe000000000003fc1aa2b7e23f0003d2ca78e443899343feba000000000003fc2d1610c8680003d039d6ccb81b4a13feb8000000000003fc365fcb01590003cc62fa8234b72893feb4000000000003fc4913d8333b0003d25837954fdb6783feb2000000000003fc527e5e4a1b0003d2633e8e5697dc73feae000000000003fc6574ebe8c10003d19cf8b2c3c2e783feac000000000003fc6f0128b757000bd25118de59c21e13feaa000000000003fc7898d85445000bd1c6610709143053fea6000000000003fc8beafeb390000bd073d54aae92cd13fea4000000000003fc95a5adcf700003d07f22858a0ff6f3fea0000000000003fca93ed3c8ae000bd287243505621693fe9e000000000003fcb31d8575bd000bd0c358d4eace1aa3fe9c000000000003fcbd087383be000bd2d4bc4595412b63fe9a000000000003fcc6ffbc6f01000bcf1ec72c5962bd23fe96000000000003fcdb13db0d49000bd2aff2af715b0353fe94000000000003fce530effe710003cc212276041f4303fe92000000000003fcef5ade4dd0000bcca211565bb8e113fe90000000000003fcf991c6cb3b0003d1bcbecca0cdf303fe8c000000000003fd07138604d58003cf89cdb16ed4e913fe8a000000000003fd0c42d676160003d27188b163ceae93fe88000000000003fd1178e8227e800bd2c210e63a5f01c3fe86000000000003fd16b5ccbacf8003d2b9acdf7a516813fe84000000000003fd1bf99635a68003d2ca6ed5147bdb73fe82000000000003fd214456d0eb8003d0a87deba46baea3fe7e000000000003fd2bef07cdc90003d2a9cfa4a5004f43fe7c000000000003fd314f1e1d36000bd28e27ad3213cb83fe7a000000000003fd36b6776be10003d116ecdb0f177c83fe78000000000003fd3c252773330003d183b54b606bd5c3fe76000000000003fd419b423d5e8003d08e436ec90e09d3fe74000000000003fd4718dc271c800bd2f27ce0967d6753fe72000000000003fd4c9e09e173000bd2e20891b0ad8a43fe70000000000003fd522ae0738a0003d2ebe708164c7593fe6e000000000003fd57bf753c8d0003d1fadedee5d40ef3fe6c000000000003fd5d5bddf596000bd0a0b2a08a465dc0000000000a2f98300000000006e4e4400000000001529fc00000000002757d10000000000f534dd0000000000c0db62000000000095993c00000000004390410000000000fe51630000000000abdebb0000000000c561b70000000000246e3a0000000000424dd20000000000e0064900000000002eea090000000000d1921c0000000000fe1deb00000000001cb1290000000000a73ee800000000008235f500000000002ebb44000000000084e99c00000000007026b400000000005f7e4100000000003991d60000000000398353000000000039f49c0000000000845f8b0000000000bdf92800000000003b1ff8000000000097ffde000000000005980f0000000000ef2f1100000000008b5a0a00000000006d1f6d0000000000367ecf000000000027cb090000000000b74f4600000000003f669e00000000005fea2d00000000007527ba0000000000c7ebe50000000000f17b3d00000000000739f700000000008a52920000000000ea6bfb00000000005fb11f00000000008d5d080000000000560330000000000046fc7b00000000006babf00000000000cfbc2000000000009af43600000000001da9e3000000000091615e0000000000e61b08000000000065998500000000005f14a0000000000068408d0000000000ffd88000000000004d7327000000000031060600000000001556ca000000000073a8c9000000000060e27b0000000000c08c6b3ff921fb400000003e74442d000000003cf84698800000003b78cc516000000039f01b8380000000387a25204000000036e38222800000003569f31d00000000" }
+
+funcion mt_tablas() {
+    sea gc = mem_global(18)
+    si (gc == 0) { retornar 0 }
+    sea t = __cargar64(gc + 64520)
+    si (t != 0) { retornar t }
+    t = sys_mapear(8192)
+    sea texto = mt_tablas_texto()
+    sea d = str_datos(texto)
+    sea i = 0
+    mientras (i < 714) {
+        sea v = 0
+        sea j = 0
+        mientras (j < 16) {
+            sea b = __cargar8(d + i * 16 + j)
+            si (b >= 97) { b = b - 87 } sino { b = b - 48 }
+            v = __o_bits(__desplazar_izq(v, 4), b)
+            j = j + 1
+        }
+        __guardar64(t + i * 8, v)
+        i = i + 1
+    }
+    __barrera()
+    __guardar64(gc + 64520, t)
+    retornar t
+}
+
+// exp(x + xtail) con signo (núcleo de exp y pow). especial: |x| >= 512.
+funcion mt_exp_nucleo(x, xtail, signo, especial, t) {
+    sea z = __f64_mul(4640701337412797182, x)
+    sea kd = __f64_suma(z, 4843621399236968448)
+    sea ki = kd
+    kd = __f64_resta(kd, 4843621399236968448)
+    sea r = __f64_suma(__f64_suma(x, __f64_mul(kd, (0 - 4650478699932942336))), __f64_mul(kd, (0 - 4824208856859133126)))
+    r = __f64_suma(r, xtail)
+    sea idx = 2 * __y_bits(ki, 127)
+    sea top = __desplazar_izq(ki + signo, 45)
+    sea tail = __cargar64(t + idx * 8)
+    sea sbits = __cargar64(t + idx * 8 + 8) + top
+    sea r2 = __f64_mul(r, r)
+    sea tmp = __f64_suma(__f64_suma(__f64_suma(tail, r), __f64_mul(r2, __f64_suma(4602678819172646333, __f64_mul(r, 4595172819793695804)))), __f64_mul(__f64_mul(r2, r2), __f64_suma(4586165622581701521, __f64_mul(r, 4575957462836105239))))
+    si (especial) {
+        si (__y_bits(ki, 2147483648) == 0) {
+            // k > 0: el exponente de la escala puede haberse pasado
+            sbits = sbits - __desplazar_izq(1009, 52)
+            sea escala = sbits
+            retornar __f64_mul(9151314442816847872, __f64_suma(escala, __f64_mul(escala, tmp)))
+        }
+        // k < 0: cuidado en el rango subnormal
+        sbits = sbits + __desplazar_izq(1022, 52)
+        sea escala = sbits
+        sea yv = __f64_suma(escala, __f64_mul(escala, tmp))
+        si (__f64_menor(mt_abs(yv), 4607182418800017408)) {
+            sea uno = 4607182418800017408
+            si (__f64_menor(yv, 0)) { uno = (0 - 4616189618054758400) }
+            sea lo = __f64_suma(__f64_resta(escala, yv), __f64_mul(escala, tmp))
+            sea hi = __f64_suma(uno, yv)
+            lo = __f64_suma(__f64_suma(__f64_resta(uno, hi), yv), lo)
+            yv = __f64_resta(__f64_suma(hi, lo), uno)
+            si (mt_abs(yv) == 0) { yv = __y_bits(sbits, __desplazar_izq(1, 63)) }
+        }
+        retornar __f64_mul(4503599627370496, yv)
+    }
+    sea escala = sbits
+    retornar __f64_suma(escala, __f64_mul(escala, tmp))
+}
+
+funcion mt_exp(x) {
+    sea t = mt_tablas()
+    si (t == 0) { retornar f_exponencial_serie(x) }
+    sea abstop = __y_bits(__desplazar_der(x, 52), 2047)
+    sea especial = 0
+    si (abstop < 969 o abstop >= 1032) {
+        si (abstop < 969) { retornar __f64_suma(4607182418800017408, x) }                  // |x| < 2^-54
+        si (abstop >= 1033) {
+            si (x == mt_neg(mt_inf())) { retornar 0 }
+            si (abstop == 2047) { retornar __f64_suma(4607182418800017408, x) }            // inf o nan
+            si (mt_signo(x)) { retornar 0 }
+            retornar mt_inf()
+        }
+        especial = 1
+    }
+    retornar mt_exp_nucleo(x, 0, 0, especial, t)
+}
+
+// log(x) = alto + cola, con x > 0 finito ya normalizado en ix (un subnormal
+// llega con el exponente corrido). Devuelve alto; deja cola en [donde].
+funcion mt_log_nucleo(ix, donde, t) {
+    sea tmp = ix - 4604544269498187776                              // OFF = 0x3fe6955500000000
+    sea i = __y_bits(__desplazar_der(tmp, 45), 127)
+    sea k = __desplazar_der(tmp, 52)
+    si (k >= 2048) { k = k - 4096 }
+    sea iz = ix - __y_bits(tmp, __desplazar_izq(4095, 52))
+    sea z = iz
+    sea kd = __f64_desde_entero(k)
+    sea e = t + 2048 + i * 24
+    sea invc = __cargar64(e)
+    sea logc = __cargar64(e + 8)
+    sea logctail = __cargar64(e + 16)
+    // z partido para que rhi, rlo y rhi·rhi sean exactos
+    sea zhi = __y_bits(iz + 2147483648, __desplazar_izq(4294967295, 32))
+    sea zlo = __f64_resta(z, zhi)
+    sea rhi = __f64_resta(__f64_mul(zhi, invc), 4607182418800017408)
+    sea rlo = __f64_mul(zlo, invc)
+    sea r = __f64_suma(rhi, rlo)
+    sea t1 = __f64_suma(__f64_mul(kd, 4604418534313441280), logc)
+    sea t2 = __f64_suma(t1, r)
+    sea lo1 = __f64_suma(__f64_mul(kd, 4408728642709317424), logctail)
+    sea lo2 = __f64_suma(__f64_resta(t1, t2), r)
+    sea ar = __f64_mul((0 - 4620693217682128896), r)
+    sea ar2 = __f64_mul(r, ar)
+    sea ar3 = __f64_mul(r, ar2)
+    sea arhi = __f64_mul((0 - 4620693217682128896), rhi)
+    sea arhi2 = __f64_mul(rhi, arhi)
+    sea hi = __f64_suma(t2, arhi2)
+    sea lo3 = __f64_mul(rlo, __f64_suma(ar, arhi))
+    sea lo4 = __f64_suma(__f64_resta(t2, hi), arhi2)
+    sea a1 = (0 - 4619192017806338720)
+    sea a2 = 4602678819172646918
+    sea a3 = 4605380978944857422
+    sea a4 = (0 - 4619192017809202054)
+    sea a5 = (0 - 4615546010305280535)
+    sea a6 = 4607182605818150851
+    sea p = __f64_mul(ar3, __f64_suma(__f64_suma(a1, __f64_mul(r, a2)), __f64_mul(ar2, __f64_suma(__f64_suma(a3, __f64_mul(r, a4)), __f64_mul(ar2, __f64_suma(a5, __f64_mul(r, a6)))))))
+    sea lo = __f64_suma(__f64_suma(__f64_suma(__f64_suma(lo1, lo2), lo3), lo4), p)
+    sea yv = __f64_suma(hi, lo)
+    __guardar64(donde, __f64_suma(__f64_resta(hi, yv), lo))
+    retornar yv
+}
+
+// log(x) con x > 0 (el que llama ya descartó cero y negativos).
+funcion mt_log(x) {
+    sea t = mt_tablas()
+    si (t == 0) { retornar f_logaritmo_serie(x) }
+    sea top = __desplazar_der(x, 52)
+    si (top >= 2047) { retornar x }                                 // inf o nan
+    sea ix = x
+    si (top == 0) {
+        // subnormal: se normaliza y el exponente queda negativo
+        ix = __f64_mul(x, 4841369599423283200)
+        ix = ix - __desplazar_izq(52, 52)
+    }
+    sea cola = mem_reservar_datos(8)
+    sea yv = mt_log_nucleo(ix, cola, t)
+    mem_liberar(cola)
+    retornar yv
+}
+
+// 0: y no es entero; 1: entero impar; 2: entero par (iy finito y no cero).
+funcion mt_entero_de(iy) {
+    sea e = __y_bits(__desplazar_der(iy, 52), 2047)
+    si (e < 1023) { retornar 0 }
+    si (e > 1075) { retornar 2 }
+    si (__y_bits(iy, __desplazar_izq(1, 1075 - e) - 1) != 0) { retornar 0 }
+    si (__y_bits(iy, __desplazar_izq(1, 1075 - e)) != 0) { retornar 1 }
+    retornar 2
+}
+
+funcion mt_cero_inf_nan(i) {
+    sea m = mt_abs(i)
+    retornar m == 0 o m >= mt_inf()
+}
+
+// pow(x, y) de IEEE 754 (los casos que el lenguaje trata como error los
+// revisa potencia() antes de llegar aquí).
+funcion mt_pow(x, yv) {
+    sea t = mt_tablas()
+    si (t == 0) { retornar f_exponencial_serie(__f64_mul(yv, f_logaritmo_serie(x))) }
+    sea signo = 0
+    sea ix = x
+    sea iy = yv
+    sea topx = __desplazar_der(x, 52)
+    sea topy = __desplazar_der(yv, 52)
+    sea ey = __y_bits(topy, 2047)
+    si (topx < 1 o topx >= 2047 o ey < 958 o ey >= 1086) {
+        si (mt_cero_inf_nan(iy)) {
+            si (mt_abs(iy) == 0) { retornar 4607182418800017408 }
+            si (ix == 4607182418800017408) { retornar 4607182418800017408 }
+            si (mt_abs(ix) > mt_inf() o mt_abs(iy) > mt_inf()) { retornar __f64_suma(x, yv) }
+            si (mt_abs(ix) == 4607182418800017408) { retornar 4607182418800017408 }
+            si ((mt_abs(ix) < 4607182418800017408) == (mt_signo(iy) == 0)) { retornar 0 }
+            retornar __f64_mul(yv, yv)
+        }
+        si (mt_cero_inf_nan(ix)) {
+            sea x2 = __f64_mul(x, x)
+            si (mt_signo(ix) y mt_entero_de(iy) == 1) { x2 = mt_neg(x2) }
+            si (mt_signo(iy)) { retornar __f64_div(4607182418800017408, x2) }
+            retornar x2
+        }
+        si (mt_signo(ix)) {
+            sea yint = mt_entero_de(iy)
+            si (yint == 0) { retornar mt_nan() }
+            si (yint == 1) { signo = 262144 }                       // SIGN_BIAS = 0x800 << 7
+            ix = mt_abs(ix)
+            topx = __y_bits(topx, 2047)
+        }
+        si (ey < 958 o ey >= 1086) {
+            si (ix == 4607182418800017408) { retornar 4607182418800017408 }
+            si (ey < 958) {
+                si (ix > 4607182418800017408) { retornar __f64_suma(4607182418800017408, yv) }
+                retornar __f64_resta(4607182418800017408, yv)
+            }
+            si ((ix > 4607182418800017408) == (topy < 2048)) { retornar mt_inf() }
+            retornar 0
+        }
+        si (topx == 0) {
+            ix = __f64_mul(x, 4841369599423283200)
+            ix = mt_abs(ix)
+            ix = ix - __desplazar_izq(52, 52)
+        }
+    }
+    sea cola = mem_reservar_datos(8)
+    sea hi = mt_log_nucleo(ix, cola, t)
+    sea lo = __cargar64(cola)
+    mem_liberar(cola)
+    sea yhi = __y_bits(iy, __desplazar_izq(137438953471, 27))
+    sea ylo = __f64_resta(yv, yhi)
+    sea lhi = __y_bits(hi, __desplazar_izq(137438953471, 27))
+    sea llo = __f64_suma(__f64_resta(hi, lhi), lo)
+    sea ehi = __f64_mul(yhi, lhi)
+    sea elo = __f64_suma(__f64_mul(ylo, lhi), __f64_mul(yv, llo))
+    // exp(ehi + elo) con el signo
+    sea abstop = __y_bits(__desplazar_der(ehi, 52), 2047)
+    sea especial = 0
+    si (abstop < 969 o abstop >= 1032) {
+        si (abstop < 969) {
+            sea uno = __f64_suma(4607182418800017408, ehi)
+            si (signo) { retornar mt_neg(uno) }
+            retornar uno
+        }
+        si (abstop >= 1033) {
+            sea r = mt_inf()
+            si (mt_signo(ehi)) { r = 0 }
+            si (signo) { r = mt_neg(r) }
+            retornar r
+        }
+        especial = 1
+    }
+    retornar mt_exp_nucleo(ehi, elo, signo, especial, t)
+}
+
+// Núcleos en [-pi/4, pi/4]: x + y es el ángulo (y, la cola de x).
+funcion mt_sin_nucleo(x, yv, con_cola) {
+    sea z = __f64_mul(x, x)
+    sea w = __f64_mul(z, z)
+    sea r = __f64_suma(__f64_suma(4575957461383575718, __f64_mul(z, __f64_suma((0 - 4671919876304969259), __f64_mul(z, 4523617212983017085)))), __f64_mul(__f64_mul(z, w), __f64_suma((0 - 4730215680275931925), __f64_mul(z, 4460209850635244924))))
+    sea v = __f64_mul(z, x)
+    si (con_cola == 0) { retornar __f64_suma(x, __f64_mul(v, __f64_suma((0 - 4628199217061079735), __f64_mul(z, r)))) }
+    retornar __f64_resta(x, __f64_resta(__f64_resta(__f64_mul(z, __f64_resta(__f64_mul(4602678819172646912, yv), __f64_mul(v, r))), yv), __f64_mul(v, (0 - 4628199217061079735))))
+}
+
+funcion mt_cos_nucleo(x, yv) {
+    sea z = __f64_mul(x, x)
+    sea w = __f64_mul(z, z)
+    sea r = __f64_suma(__f64_mul(z, __f64_suma(4586165620538955084, __f64_mul(z, __f64_suma((0 - 4659324094485802633), __f64_mul(z, 4537941361668330896))))), __f64_mul(__f64_mul(w, w), __f64_suma((0 - 4714566979978243411), __f64_mul(z, __f64_suma(4477121870137962948, __f64_mul(z, (0 - 4780295122622859052)))))))
+    sea hz = __f64_mul(4602678819172646912, z)
+    w = __f64_resta(4607182418800017408, hz)
+    retornar __f64_suma(w, __f64_suma(__f64_resta(__f64_resta(4607182418800017408, w), hz), __f64_resta(__f64_mul(z, r), __f64_mul(x, yv))))
+}
+
+funcion mt_tan_nucleo(x, yv, impar) {
+    sea hx = __desplazar_der(x, 32)
+    sea grande = __y_bits(hx, 2147483647) >= 1072010280             // |x| >= 0.6744
+    sea signo = 0
+    si (grande) {
+        signo = __desplazar_der(hx, 31)
+        si (signo) {
+            x = mt_neg(x)
+            yv = mt_neg(yv)
+        }
+        x = __f64_suma(__f64_resta(4605249457297304856, x), __f64_resta(4359948597267291143, yv))
+        yv = 0
+    }
+    sea z = __f64_mul(x, x)
+    sea w = __f64_mul(z, z)
+    sea c0 = 4599676419421066595
+    sea c1 = 4593971859893059194
+    sea c2 = 4587938466107703806
+    sea c3 = 4581960672245896759
+    sea c4 = 4576262931677611155
+    sea c5 = 4570429193025094440
+    sea c6 = 4564358403679355669
+    sea c7 = 4558562946408670465
+    sea c8 = 4553182066015801448
+    sea c9 = 4545397049192321702
+    sea c10 = 4544897349388904425
+    sea c11 = (0 - 4687273268743220365)
+    sea c12 = 4538267711989316308
+    sea r = __f64_suma(c1, __f64_mul(w, __f64_suma(c3, __f64_mul(w, __f64_suma(c5, __f64_mul(w, __f64_suma(c7, __f64_mul(w, __f64_suma(c9, __f64_mul(w, c11))))))))))
+    sea v = __f64_mul(z, __f64_suma(c2, __f64_mul(w, __f64_suma(c4, __f64_mul(w, __f64_suma(c6, __f64_mul(w, __f64_suma(c8, __f64_mul(w, __f64_suma(c10, __f64_mul(w, c12)))))))))))
+    sea s = __f64_mul(z, x)
+    r = __f64_suma(__f64_suma(yv, __f64_mul(z, __f64_suma(__f64_mul(s, __f64_suma(r, v)), yv))), __f64_mul(s, c0))
+    w = __f64_suma(x, r)
+    si (grande) {
+        s = __f64_desde_entero(1 - 2 * impar)
+        v = __f64_resta(s, __f64_mul(4611686018427387904, __f64_suma(x, __f64_resta(r, __f64_div(__f64_mul(w, w), __f64_suma(w, s))))))
+        si (signo) { retornar mt_neg(v) }
+        retornar v
+    }
+    si (impar == 0) { retornar w }
+    // -1/(x + r) con cuidado (si no, hasta 2 ulp de error)
+    sea w0 = __y_bits(w, __desplazar_izq(4294967295, 32))
+    v = __f64_resta(r, __f64_resta(w0, x))
+    sea a = __f64_div((0 - 4616189618054758400), w)
+    sea a0 = __y_bits(a, __desplazar_izq(4294967295, 32))
+    retornar __f64_suma(a0, __f64_mul(a, __f64_suma(__f64_suma(4607182418800017408, __f64_mul(a0, w0)), __f64_mul(a0, v))))
+}
+
+// Reducción para ángulos enormes (|x| >= 2^20·pi/2): 2/pi con todos los
+// bits que hagan falta. b: 704 bytes de trabajo; deja y0 en [b], y1 en
+// [b + 8] y devuelve n. (__rem_pio2_large de fdlibm, con prec = 1.)
+funcion mt_reducir_grande(x, b, t) {
+    sea ipio2 = t + 5120
+    sea pio2 = t + 5648
+    sea tx = b + 16
+    sea f = b + 40
+    sea q = b + 200
+    sea fq = b + 360
+    sea iq = b + 520
+    sea ix = mt_alta(x)
+    // z = |x| con exponente 23; tx[0..2] = sus trozos de 24 bits
+    sea z = __o_bits(__y_bits(x, 4503599627370495), __desplazar_izq(1046, 52))
+    sea i = 0
+    mientras (i < 2) {
+        sea ti = __f64_desde_entero(__f64_a_entero(z))
+        __guardar64(tx + i * 8, ti)
+        z = __f64_mul(__f64_resta(z, ti), 4715268809856909312)
+        i = i + 1
+    }
+    __guardar64(tx + 16, z)
+    mientras (mt_abs(__cargar64(tx + i * 8)) == 0) { i = i - 1 }
+    sea nx = i + 1
+    sea e0 = __desplazar_der(ix, 20) - 1046
+    sea jk = 4
+    sea jp = jk
+    sea jx = nx - 1
+    sea jv = (e0 - 3) / 24
+    si (jv < 0) { jv = 0 }
+    sea q0 = e0 - 24 * (jv + 1)
+    sea j = jv - jx
+    sea m = jx + jk
+    i = 0
+    mientras (i <= m) {
+        si (j < 0) { __guardar64(f + i * 8, 0) } sino { __guardar64(f + i * 8, __f64_desde_entero(__cargar64(ipio2 + j * 8))) }
+        i = i + 1
+        j = j + 1
+    }
+    i = 0
+    mientras (i <= jk) {
+        sea fw = 0
+        j = 0
+        mientras (j <= jx) {
+            fw = __f64_suma(fw, __f64_mul(__cargar64(tx + j * 8), __cargar64(f + (jx + i - j) * 8)))
+            j = j + 1
+        }
+        __guardar64(q + i * 8, fw)
+        i = i + 1
+    }
+    sea jz = jk
+    sea n = 0
+    sea ih = 0
+    sea otra = 1
+    mientras (otra) {
+        otra = 0
+        // q[] en trozos enteros de 24 bits, al revés
+        i = 0
+        j = jz
+        z = __cargar64(q + jz * 8)
+        mientras (j > 0) {
+            sea fw = __f64_desde_entero(__f64_a_entero(__f64_mul(4499096027743125504, z)))
+            __guardar64(iq + i * 8, __f64_a_entero(__f64_resta(z, __f64_mul(4715268809856909312, fw))))
+            z = __f64_suma(__cargar64(q + (j - 1) * 8), fw)
+            i = i + 1
+            j = j - 1
+        }
+        z = __f64_mul(z, mt_dos_a(q0))
+        z = __f64_resta(z, __f64_mul(4620693217682128896, __f64_desde_entero(__f64_a_entero(__f64_mul(z, 4593671619917905920)))))
+        n = __f64_a_entero(z)
+        z = __f64_resta(z, __f64_desde_entero(n))
+        ih = 0
+        si (q0 > 0) {
+            i = __desplazar_der(__cargar64(iq + (jz - 1) * 8), 24 - q0)
+            n = n + i
+            __guardar64(iq + (jz - 1) * 8, __cargar64(iq + (jz - 1) * 8) - __desplazar_izq(i, 24 - q0))
+            ih = __desplazar_der(__cargar64(iq + (jz - 1) * 8), 23 - q0)
+        } sino si (q0 == 0) {
+            ih = __desplazar_der(__cargar64(iq + (jz - 1) * 8), 23)
+        } sino si (__f64_menor(z, 4602678819172646912) == 0) { ih = 2 }
+        si (ih > 0) {
+            n = n + 1
+            sea acarreo = 0
+            i = 0
+            mientras (i < jz) {
+                j = __cargar64(iq + i * 8)
+                si (acarreo == 0) {
+                    si (j != 0) {
+                        acarreo = 1
+                        __guardar64(iq + i * 8, 16777216 - j)
+                    }
+                } sino { __guardar64(iq + i * 8, 16777215 - j) }
+                i = i + 1
+            }
+            si (q0 == 1) { __guardar64(iq + (jz - 1) * 8, __y_bits(__cargar64(iq + (jz - 1) * 8), 8388607)) }
+            si (q0 == 2) { __guardar64(iq + (jz - 1) * 8, __y_bits(__cargar64(iq + (jz - 1) * 8), 4194303)) }
+            si (ih == 2) {
+                z = __f64_resta(4607182418800017408, z)
+                si (acarreo != 0) { z = __f64_resta(z, mt_dos_a(q0)) }
+            }
+        }
+        // ¿hacen falta más términos de 2/pi?
+        si (mt_abs(z) == 0) {
+            j = 0
+            i = jz - 1
+            mientras (i >= jk) {
+                j = __o_bits(j, __cargar64(iq + i * 8))
+                i = i - 1
+            }
+            si (j == 0) {
+                sea k = 1
+                mientras (__cargar64(iq + (jk - k) * 8) == 0) { k = k + 1 }
+                i = jz + 1
+                mientras (i <= jz + k) {
+                    __guardar64(f + (jx + i) * 8, __f64_desde_entero(__cargar64(ipio2 + (jv + i) * 8)))
+                    sea fw = 0
+                    j = 0
+                    mientras (j <= jx) {
+                        fw = __f64_suma(fw, __f64_mul(__cargar64(tx + j * 8), __cargar64(f + (jx + i - j) * 8)))
+                        j = j + 1
+                    }
+                    __guardar64(q + i * 8, fw)
+                    i = i + 1
+                }
+                jz = jz + k
+                otra = 1
+            }
+        }
+    }
+    si (mt_abs(z) == 0) {
+        jz = jz - 1
+        q0 = q0 - 24
+        mientras (__cargar64(iq + jz * 8) == 0) {
+            jz = jz - 1
+            q0 = q0 - 24
+        }
+    } sino {
+        z = __f64_mul(z, mt_dos_a(0 - q0))
+        si (__f64_menor(z, 4715268809856909312) == 0) {
+            sea fw = __f64_desde_entero(__f64_a_entero(__f64_mul(4499096027743125504, z)))
+            __guardar64(iq + jz * 8, __f64_a_entero(__f64_resta(z, __f64_mul(4715268809856909312, fw))))
+            jz = jz + 1
+            q0 = q0 + 24
+            __guardar64(iq + jz * 8, __f64_a_entero(fw))
+        } sino { __guardar64(iq + jz * 8, __f64_a_entero(z)) }
+    }
+    sea fw = mt_dos_a(q0)
+    i = jz
+    mientras (i >= 0) {
+        __guardar64(q + i * 8, __f64_mul(fw, __f64_desde_entero(__cargar64(iq + i * 8))))
+        fw = __f64_mul(fw, 4499096027743125504)
+        i = i - 1
+    }
+    i = jz
+    mientras (i >= 0) {
+        fw = 0
+        sea k = 0
+        mientras (k <= jp y k <= jz - i) {
+            fw = __f64_suma(fw, __f64_mul(__cargar64(pio2 + k * 8), __cargar64(q + (i + k) * 8)))
+            k = k + 1
+        }
+        __guardar64(fq + (jz - i) * 8, fw)
+        i = i - 1
+    }
+    fw = 0
+    i = jz
+    mientras (i >= 0) {
+        fw = __f64_suma(fw, __cargar64(fq + i * 8))
+        i = i - 1
+    }
+    sea y0 = fw
+    fw = __f64_resta(__cargar64(fq), fw)
+    i = 1
+    mientras (i <= jz) {
+        fw = __f64_suma(fw, __cargar64(fq + i * 8))
+        i = i + 1
+    }
+    si (ih != 0) {
+        y0 = mt_neg(y0)
+        fw = mt_neg(fw)
+    }
+    n = __y_bits(n, 7)
+    si (mt_signo(x)) {
+        y0 = mt_neg(y0)
+        fw = mt_neg(fw)
+        n = 0 - n
+    }
+    __guardar64(b, y0)
+    __guardar64(b + 8, fw)
+    retornar n
+}
+
+// sin (cual 0), cos (1) o tan (2) de x: reduce a [-pi/4, pi/4] con el
+// cuadrante n y aplica el núcleo que corresponde.
+funcion mt_trig(x, cual) {
+    sea ix = mt_alta(x)
+    si (ix <= 1072243195) {                                         // |x| <= pi/4
+        si (cual == 0) {
+            si (ix < 1045430272) { retornar x }                     // |x| < 2^-26
+            retornar mt_sin_nucleo(x, 0, 0)
+        }
+        si (cual == 1) {
+            si (ix < 1044816030) { retornar 4607182418800017408 }              // |x| < 2^-27·sqrt(2)
+            retornar mt_cos_nucleo(x, 0)
+        }
+        si (ix < 1044381696) { retornar x }                         // |x| < 2^-27
+        retornar mt_tan_nucleo(x, 0, 0)
+    }
+    si (ix >= 2146435072) { retornar __f64_resta(x, x) }                   // inf o nan
+    sea y0 = 0
+    sea y1 = 0
+    sea n = 0
+    si (ix < 1094263291) {                                          // |x| < 2^20·pi/2
+        // n = redondeo de x·2/pi; x - n·pi/2 en hasta tres pasos
+        sea fn = __f64_resta(__f64_suma(__f64_mul(x, 4603909380684499075), 4843621399236968448), 4843621399236968448)
+        n = __f64_a_entero(fn)
+        sea r = __f64_resta(x, __f64_mul(fn, 4609753056924401664))
+        sea w = __f64_mul(fn, 4454258360616903473)
+        y0 = __f64_resta(r, w)
+        sea ey = __y_bits(__desplazar_der(y0, 52), 2047)
+        sea ex = __desplazar_der(ix, 20)
+        si (ex - ey > 16) {
+            sea tt = r
+            w = __f64_mul(fn, 4454258360616747008)
+            r = __f64_resta(tt, w)
+            w = __f64_resta(__f64_mul(fn, 4297306550709743731), __f64_resta(__f64_resta(tt, r), w))
+            y0 = __f64_resta(r, w)
+            ey = __y_bits(__desplazar_der(y0, 52), 2047)
+            si (ex - ey > 49) {
+                tt = r
+                w = __f64_mul(fn, 4297306550709518336)
+                r = __f64_resta(tt, w)
+                w = __f64_resta(__f64_mul(fn, 4142048980368378305), __f64_resta(__f64_resta(tt, r), w))
+                y0 = __f64_resta(r, w)
+            }
+        }
+        y1 = __f64_resta(__f64_resta(r, y0), w)
+    } sino {
+        sea t = mt_tablas()
+        si (t == 0) {
+            si (cual == 0) { retornar f_seno_serie(x) }
+            si (cual == 1) { retornar f_coseno_serie(x) }
+            retornar __f64_div(f_seno_serie(x), f_coseno_serie(x))
+        }
+        sea b = mem_reservar_datos(704)
+        n = mt_reducir_grande(x, b, t)
+        y0 = __cargar64(b)
+        y1 = __cargar64(b + 8)
+        mem_liberar(b)
+    }
+    si (cual == 2) { retornar mt_tan_nucleo(y0, y1, __y_bits(n, 1)) }
+    sea c = __y_bits(n + cual, 3)                                   // cos(x) = sin(x + pi/2)
+    si (c == 0) { retornar mt_sin_nucleo(y0, y1, 1) }
+    si (c == 1) { retornar mt_cos_nucleo(y0, y1) }
+    si (c == 2) { retornar mt_neg(mt_sin_nucleo(y0, y1, 1)) }
+    retornar mt_neg(mt_cos_nucleo(y0, y1))
+}
+
+funcion mt_atan(x) {
+    sea ix = mt_alta(x)
+    sea signo = mt_signo(x)
+    si (ix >= 1141899264) {                                         // |x| >= 2^66
+        si (mt_abs(x) > mt_inf()) { retornar x }
+        si (signo) { retornar (0 - 4613618979930100456) }
+        retornar 4609753056924675352
+    }
+    sea id = 0 - 1
+    si (ix < 1071382528) {                                          // |x| < 0.4375
+        si (ix < 1044381696) { retornar x }                         // |x| < 2^-27
+    } sino {
+        x = mt_abs(x)
+        si (ix < 1072889856) {                                      // |x| < 1.1875
+            si (ix < 1072037888) {                                  // 7/16 <= |x| < 11/16
+                id = 0
+                x = __f64_div(__f64_resta(__f64_mul(4611686018427387904, x), 4607182418800017408), __f64_suma(4611686018427387904, x))
+            } sino {
+                id = 1
+                x = __f64_div(__f64_resta(x, 4607182418800017408), __f64_suma(x, 4607182418800017408))
+            }
+        } sino {
+            si (ix < 1073971200) {                                  // |x| < 2.4375
+                id = 2
+                x = __f64_div(__f64_resta(x, 4609434218613702656), __f64_suma(4607182418800017408, __f64_mul(4609434218613702656, x)))
+            } sino {
+                id = 3
+                x = __f64_div((0 - 4616189618054758400), x)
+            }
+        }
+    }
+    sea z = __f64_mul(x, x)
+    sea w = __f64_mul(z, z)
+    sea s1 = __f64_mul(z, __f64_suma(4599676419421066509, __f64_mul(w, __f64_suma(4594314991288484863, __f64_mul(w, __f64_suma(4591215095208222830, __f64_mul(w, __f64_suma(4589464229703073105, __f64_mul(w, __f64_suma(4587333258118041067, __f64_mul(w, 4580351289466214929)))))))))))
+    sea s2 = __f64_mul(w, __f64_suma((0 - 4626998257160492092), __f64_mul(w, __f64_suma((0 - 4630701217362536847), __f64_mul(w, __f64_suma((0 - 4633165035261879699), __f64_mul(w, __f64_suma((0 - 4634804155249132134), __f64_mul(w, (0 - 4637946461342241745))))))))))
+    si (id < 0) { retornar __f64_resta(x, __f64_mul(x, __f64_suma(s1, s2))) }
+    sea alto = 4602023952714414927
+    sea bajo = 4357843414468748770
+    si (id == 1) {
+        alto = 4605249457297304856
+        bajo = 4359948597267291143
+    }
+    si (id == 2) {
+        alto = 4607027438436873883
+        bajo = 4354989122426817469
+    }
+    si (id == 3) {
+        alto = 4609753056924675352
+        bajo = 4364452196894661639
+    }
+    z = __f64_resta(alto, __f64_resta(__f64_resta(__f64_mul(x, __f64_suma(s1, s2)), bajo), x))
+    si (signo) { retornar mt_neg(z) }
+    retornar z
+}
+
+// R(z) de asin y acos (fdlibm): cociente de dos polinomios.
+funcion mt_asin_r(z) {
+    sea p = __f64_mul(z, __f64_suma(4595172819793696085, __f64_mul(z, __f64_suma((0 - 4623835544539140227), __f64_mul(z, __f64_suma(4596417465768494165, __f64_mul(z, __f64_suma((0 - 4637438604930937029), __f64_mul(z, __f64_suma(4560439845004096136, __f64_mul(z, 4540259411154564873)))))))))))
+    sea q = __f64_suma(4607182418800017408, __f64_mul(z, __f64_suma((0 - 4610777653840302773), __f64_mul(z, __f64_suma(4611733184086379208, __f64_mul(z, __f64_suma((0 - 4618997306433404583), __f64_mul(z, 4590215604441354882))))))))
+    retornar __f64_div(p, q)
+}
+
+// asin(x) con |x| <= 1 (el que llama ya descartó lo demás).
+funcion mt_asin(x) {
+    sea ix = mt_alta(x)
+    sea signo = mt_signo(x)
+    si (ix >= 1072693248) { retornar __f64_mul(x, 4609753056924675352) }       // |x| = 1
+    si (ix < 1071644672) {                                          // |x| < 0.5
+        si (ix < 1045430272) { retornar x }                         // |x| < 2^-26
+        sea r1 = mt_asin_r(__f64_mul(x, x))
+        retornar __f64_suma(x, __f64_mul(x, r1))
+    }
+    sea z = __f64_mul(__f64_resta(4607182418800017408, mt_abs(x)), 4602678819172646912)
+    sea s = __f64_raiz(z)
+    sea r = mt_asin_r(z)
+    sea v = 0
+    si (ix >= 1072640819) {                                         // |x| > 0.975
+        v = __f64_resta(4609753056924675352, __f64_resta(__f64_mul(4611686018427387904, __f64_suma(s, __f64_mul(s, r))), 4364452196894661639))
+    } sino {
+        sea f = __y_bits(s, __desplazar_izq(4294967295, 32))
+        sea c = __f64_div(__f64_resta(z, __f64_mul(f, f)), __f64_suma(s, f))
+        v = __f64_resta(__f64_mul(4602678819172646912, 4609753056924675352), __f64_resta(__f64_resta(__f64_mul(__f64_mul(4611686018427387904, s), r), __f64_resta(4364452196894661639, __f64_mul(4611686018427387904, c))), __f64_resta(__f64_mul(4602678819172646912, 4609753056924675352), __f64_mul(4611686018427387904, f))))
+    }
+    si (signo) { retornar mt_neg(v) }
+    retornar v
+}
+
+// acos(x) con |x| <= 1.
+funcion mt_acos(x) {
+    sea ix = mt_alta(x)
+    sea signo = mt_signo(x)
+    si (ix >= 1072693248) {                                         // |x| = 1
+        si (signo) { retornar __f64_mul(4611686018427387904, 4609753056924675352) }
+        retornar 0
+    }
+    si (ix < 1071644672) {                                          // |x| < 0.5
+        si (ix <= 1012924416) { retornar 4609753056924675352 }
+        sea r0 = mt_asin_r(__f64_mul(x, x))
+        retornar __f64_resta(4609753056924675352, __f64_resta(x, __f64_resta(4364452196894661639, __f64_mul(x, r0))))
+    }
+    si (signo) {
+        sea z = __f64_mul(__f64_suma(4607182418800017408, x), 4602678819172646912)
+        sea s = __f64_raiz(z)
+        sea w = __f64_resta(__f64_mul(mt_asin_r(z), s), 4364452196894661639)
+        retornar __f64_mul(4611686018427387904, __f64_resta(4609753056924675352, __f64_suma(s, w)))
+    }
+    sea z = __f64_mul(__f64_resta(4607182418800017408, x), 4602678819172646912)
+    sea s = __f64_raiz(z)
+    sea df = __y_bits(s, __desplazar_izq(4294967295, 32))
+    sea c = __f64_div(__f64_resta(z, __f64_mul(df, df)), __f64_suma(s, df))
+    sea w = __f64_suma(__f64_mul(mt_asin_r(z), s), c)
+    retornar __f64_mul(4611686018427387904, __f64_suma(df, w))
 }
 
 // ── Formato de números (el texto más corto que no pierde datos) ──────────
@@ -441,11 +1159,9 @@ funcion potencia(base, exponente) {
     si (__f64_menor(x, f_(0))) {
         sea entero = __f64_a_entero(y)
         si (f_(entero) != y) { dyn_error("potencia: base negativa con exponente fraccionario") }
-        sea magnitud = f_exponencial(__f64_mul(y, f_logaritmo(f_abs(x))))
-        si (__y_bits(entero, 1) == 1) { magnitud = f_neg(magnitud) }
-        retornar dyn_desde_f64(magnitud)
+        retornar dyn_desde_f64(mt_pow(x, y))
     }
-    retornar dyn_desde_f64(f_exponencial(__f64_mul(y, f_logaritmo(x))))
+    retornar dyn_desde_f64(mt_pow(x, y))
 }
 
 funcion absoluto_crudo(n) {
@@ -453,7 +1169,7 @@ funcion absoluto_crudo(n) {
     retornar n
 }
 
-funcion redondear(v, decimales) {
+funcion redondear(v, decimales = 0) {
     si (dyn_gr_es_entero(v)) { retornar v }
     sea x = dyn_a_f64(v)
     si (decimales == 0) { retornar dyn_entero(f_redondear(x)) }
@@ -466,12 +1182,13 @@ funcion redondear(v, decimales) {
 funcion seno(v) { retornar dyn_desde_f64(f_seno(dyn_a_f64(v))) }
 funcion coseno(v) { retornar dyn_desde_f64(f_coseno(dyn_a_f64(v))) }
 funcion tangente(v) {
-    sea x = dyn_a_f64(v)
-    retornar dyn_desde_f64(__f64_div(f_seno(x), f_coseno(x)))
+    retornar dyn_desde_f64(f_tangente(dyn_a_f64(v)))
 }
 funcion arcoseno(v) { retornar dyn_desde_f64(f_arcoseno(dyn_a_f64(v))) }
 funcion arccoseno(v) {
-    retornar dyn_desde_f64(__f64_resta(__f64_div(f_pi(), f_(2)), f_arcoseno(dyn_a_f64(v))))
+    sea x = dyn_a_f64(v)
+    si (f_mayor(f_abs(x), f_(1))) { dyn_error("arccoseno fuera de [-1, 1]") }
+    retornar dyn_desde_f64(mt_acos(x))
 }
 funcion arcotangente(v) { retornar dyn_desde_f64(f_arcotangente(dyn_a_f64(v))) }
 funcion exponencial(v) { retornar dyn_desde_f64(f_exponencial(dyn_a_f64(v))) }
@@ -482,13 +1199,25 @@ funcion tan(v) { retornar tangente(v) }
 funcion pi() { retornar dyn_desde_f64(f_pi()) }
 
 // Generador xorshift64* (global 22), sembrado con el reloj.
+// Con hilos, cada hilo lleva su propio estado (caché del hilo + 72): dos
+// hilos no pisan el mismo estado ni sacan la misma secuencia.
 funcion aleatorio_crudo() {
-    sea x = mem_global(22)
-    si (x == 0) { x = __o_bits(sys_reloj_ns(), 1) }
+    sea donde = 0
+    si (__cargar64(__globales() + 384) != 0) {
+        sea c = mem_cache_de_hilo()
+        si (c != 0) { donde = c + 72 }
+    }
+    sea x = 0
+    si (donde != 0) { x = __cargar64(donde) } sino { x = mem_global(22) }
+    si (x == 0) {
+        // semilla: el reloj mezclado con el lugar del estado (distinto en
+        // cada hilo) y con el estado del hilo principal
+        x = __o_bits(__xo_bits(sys_reloj_ns(), __xo_bits(donde * 2654435761, mem_global(22))), 1)
+    }
     x = __xo_bits(x, __desplazar_der(x, 12))
     x = __xo_bits(x, __desplazar_izq(x, 25))
     x = __xo_bits(x, __desplazar_der(x, 27))
-    mem_fijar_global(22, x)
+    si (donde != 0) { __guardar64(donde, x) } sino { mem_fijar_global(22, x) }
     retornar __desplazar_der(x * 2685821657736338717, 11)        // 53 bits
 }
 
@@ -567,8 +1296,25 @@ funcion texto_contiene(t, sub) { retornar contiene(t, sub) }
 
 funcion subtexto(t, inicio, fin) {
     sea s = dyn_texto_de(t, "subtexto")
+    sea a = dyn_entero_arg(inicio)
+    sea b = dyn_entero_arg(fin)
+    sea largo = txt_largo(s)
+    si (a < 0) { a = 0 }
+    si (b > largo) { b = largo }
+    si (b < a) { b = a }
+    retornar dyn_texto(str_rebanar(s, txt_byte_de(s, a), txt_byte_de(s, b)))
+}
+funcion subtexto_caracteres(t, inicio, fin) { retornar subtexto(t, inicio, fin) }
+
+// Por bytes: posiciones en bytes (código con `usar textos_por_bytes`).
+funcion subtexto_bytes(t, inicio, fin) {
+    sea s = dyn_texto_de(t, "subtexto_bytes")
     retornar dyn_texto(str_rebanar(s, dyn_entero_arg(inicio), dyn_entero_arg(fin)))
 }
+
+// Los bytes de un texto, como búfer nuevo: su longitud y sus índices van
+// por bytes.
+funcion bytes(t) { retornar bytes_copia(t) }
 
 // Agrega a r un texto nuevo (un solo bloque) con los n bytes de p.
 funcion texto_trozo(r, p, n) {
@@ -1260,6 +2006,7 @@ funcion insertar(lista, posicion, v) {
         vec_fijar(l, i, vec_obtener(l, i - 1))
         i = i - 1
     }
+    si (mem_global(38) != 0) { v = mem_frontera(8, l, v) }
     vec_fijar(l, p, v)
     retornar 0
 }
@@ -1372,6 +2119,15 @@ funcion dyn_lib_alta(clave) {
 
 funcion dyn_lib_contexto() { retornar __y_bits(__pila(), 0 - 8388608) }
 
+// La biblioteca no tiene estado compartido entre llamadas (lo comprobó el
+// compilador: lib_sin_estado_compartido): desde ahora varios hilos del
+// sistema corren dentro de ella a la vez.
+funcion dyn_lib_paralela() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc != 0) { __guardar64(gc + 64544, 1) }
+    retornar 0
+}
+
 // Entrada a la biblioteca (ya en la pila del contexto). Verificador interno
 // (siempre activo, unas pocas instrucciones): el contexto es de la clave de
 // este hilo del sistema, nadie más entra a él mientras tanto y la salida es
@@ -1387,7 +2143,13 @@ funcion dyn_lib_entrar(clave) {
         // gc_seguro_salir con la base ya conocida (sin buscarla)
         sea gc = __cargar64(__globales() + 144)
         si (gc != 0) {
-            turno_tomar(gc)                                    // un hilo a la vez dentro de la biblioteca
+            // un hilo a la vez dentro de la biblioteca, salvo que no tenga
+            // estado compartido (dyn_lib_paralela, al terminar su código de
+            // nivel superior)
+            si (__cargar64(gc + 64544) == 0) {
+                turno_tomar(gc)
+                __guardar64(base + 208, 1)
+            }
             mientras (1) {
                 __intercambiar(base + 56, 0)
                 si (__cargar64(gc + 64208) == 0) { retornar 0 }
@@ -1410,7 +2172,10 @@ funcion dyn_lib_salir() {
             __guardar_registros(base + 88)
             __guardar64(base + 64, __pila() - 1024)
             __intercambiar(base + 56, 1)
-            turno_soltar(__cargar64(__globales() + 144))
+            si (__cargar64(base + 208) != 0) {
+                __guardar64(base + 208, 0)
+                turno_soltar(__cargar64(__globales() + 144))
+            }
         }
         si (__intercambiar(base + 224, 0) != 1) { rt_panico("biblioteca: el contexto salió sin ser de este hilo") }
     }
@@ -1474,6 +2239,13 @@ funcion dyn_empieza(s, prefijo) {
 }
 
 funcion dyn_abrir_biblioteca(nombre) {
+    rt_tablas_tomar()
+    sea h = dyn_abrir_biblioteca_una(nombre)
+    rt_tablas_soltar()
+    retornar h
+}
+
+funcion dyn_abrir_biblioteca_una(nombre) {
     si (sys_dl_disponible() == 0) { retornar 0 }
     sea cache = mem_global(31)
     si (cache == 0) {
@@ -1550,7 +2322,7 @@ funcion argumentos_programa() {
 funcion argumentos() { retornar argumentos_programa() }
 
 // Lee una línea de la entrada estándar (sin el salto final); nulo al final.
-funcion leer(mensaje) {
+funcion leer(mensaje = 0) {
     si (mensaje != 0) { rt_escribir_texto(1, dyn_a_str(mensaje)) }
     sea r = str_nuevo(64)
     sea b = mem_reservar(8)
@@ -1647,6 +2419,7 @@ funcion salir(codigo) {
 
 funcion numero_a_texto(v) { retornar a_texto(v) }
 funcion subcadena(t, inicio, fin) { retornar subtexto(t, inicio, fin) }
+funcion subcadena_bytes(t, inicio, fin) { retornar subtexto_bytes(t, inicio, fin) }
 
 // ── Texto (más) ───────────────────────────────────────────────────────────
 
@@ -1660,12 +2433,27 @@ funcion texto_termina_con(t, sufijo) {
 }
 
 funcion texto_indice(t, buscado) {
-    retornar dyn_entero(str_buscar(dyn_texto_de(t, "texto_indice"), dyn_texto_de(buscado, "texto_indice"), 0))
+    sea s = dyn_texto_de(t, "texto_indice")
+    retornar dyn_entero(txt_car_de(s, str_buscar(s, dyn_texto_de(buscado, "texto_indice"), 0)))
+}
+funcion texto_indice_caracteres(t, buscado) { retornar texto_indice(t, buscado) }
+
+funcion texto_indice_bytes(t, buscado) {
+    retornar dyn_entero(str_buscar(dyn_texto_de(t, "texto_indice_bytes"), dyn_texto_de(buscado, "texto_indice_bytes"), 0))
 }
 
 // Como texto_indice, pero busca desde la posición "desde" sin copiar el texto
 // (para analizadores lineales).
 funcion texto_indice_desde(t, buscado, desde) {
+    sea s = dyn_texto_de(t, "texto_indice_desde")
+    sea dc = 0
+    si (__y_bits(desde, 1) == 1) { dc = dyn_entero_arg(desde) } sino { dyn_error("texto_indice_desde: la posición debe ser un entero") }
+    si (dc < 0) { dc = 0 }
+    si (dc > txt_largo(s)) { retornar dyn_entero(0 - 1) }
+    retornar dyn_entero(txt_car_de(s, str_buscar(s, dyn_texto_de(buscado, "texto_indice_desde"), txt_byte_de(s, dc))))
+}
+
+funcion texto_indice_desde_bytes(t, buscado, desde) {
     sea s = dyn_texto_de(t, "texto_indice_desde")
     sea d = 0
     si (__y_bits(desde, 1) == 1) { d = dyn_entero_arg(desde) } sino { dyn_error("texto_indice_desde: la posición debe ser un entero") }
@@ -1674,7 +2462,26 @@ funcion texto_indice_desde(t, buscado, desde) {
     retornar dyn_entero(str_buscar(s, dyn_texto_de(buscado, "texto_indice_desde"), d))
 }
 
+// Invierte el orden de los caracteres (no parte un carácter de varios bytes).
 funcion texto_invertir(t) {
+    sea s = dyn_texto_de(t, "texto_invertir")
+    sea n = str_largo(s)
+    sea c = txt_largo(s)
+    si (c == n) { retornar texto_invertir_bytes(t) }
+    sea r = str_nuevo(n)
+    sea d = str_datos(s)
+    sea fin = n
+    sea i = c - 1
+    mientras (i >= 0) {
+        sea b = txt_byte_de(s, i)
+        str_agregar_memoria(r, d + b, fin - b)
+        fin = b
+        i = i - 1
+    }
+    retornar dyn_texto(r)
+}
+
+funcion texto_invertir_bytes(t) {
     sea s = dyn_texto_de(t, "texto_invertir")
     sea r = str_nuevo(str_largo(s))
     sea i = str_largo(s) - 1
@@ -2291,7 +3098,7 @@ funcion net_enviar(sock, datos) {
 
 // Lee hasta max bytes (por defecto 65536). "" si la conexión terminó o se
 // agotó la espera.
-funcion net_recibir(sock, max) {
+funcion net_recibir(sock, max = 0) {
     sea limite = 65536
     si (max != 0) { limite = dyn_entero_arg(max) }
     sea r = str_nuevo(limite)
@@ -2679,17 +3486,17 @@ funcion dormir(ms) { retornar hilo_dormir(ms) }
 
 // ── Hilos, canales y mutex (clone + futex) ────────────────────────────────
 
-// Turno de ejecución (ver runtime/mem.cfv, antes de gc_seguro_entrar).
+// Candado de las bibliotecas (--lib): un solo hilo del sistema a la vez
+// dentro de la biblioteca (dyn_lib_entrar). Los hilos del programa ya no lo
+// usan: corren en paralelo y lo que comparten está congelado, copiado o en
+// protegido (ver "Fronteras entre hilos" en runtime/dyn.cfv).
 funcion turno_tomar(gc) {
     sea l = gc + 64440
     si (__intercambiar(l, 1) == 0) { retornar 0 }
     sea vueltas = 0
     mientras (__intercambiar(l, 2) != 0) {
         vueltas = vueltas + 1
-        si (vueltas < 40) { sys_ceder() } sino {
-            sys_futex_esperar(l, 2, 2, 128)
-            mem_fijar_global(38, 1)                             // lleva rato: que lo cedan
-        }
+        si (vueltas < 40) { sys_ceder() } sino { sys_futex_esperar(l, 2, 2, 128) }
     }
     retornar 0
 }
@@ -2699,27 +3506,6 @@ funcion turno_soltar(gc) {
     retornar 0
 }
 
-funcion turno_hacer(gc, tomar) {
-    si (tomar) { retornar turno_tomar(gc) }
-    retornar turno_soltar(gc)
-}
-
-// Lo llama el código compilado (una vuelta de bucle) cuando alguien pide el
-// turno: se suelta, se deja pasar a otro y se vuelve a tomar.
-funcion dyn_turno_ceder() {
-    sea gc = __cargar64(__globales() + 144)
-    si (gc == 0) { retornar 0 }
-    mem_fijar_global(38, 0)
-    si (__cargar64(gc + 64440) == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
-    gc_seguro_entrar()
-    sea n = 0
-    mientras (__cargar64(gc + 64440) == 0 y n < 200) {
-        sys_ceder()
-        n = n + 1
-    }
-    gc_seguro_salir()
-    retornar 0
-}
 
 
 funcion futex_esperar(direccion, valor, ms) { retornar futex_esperar_op(direccion, valor, ms, 128) }
@@ -2786,6 +3572,22 @@ funcion cerrojo_soltar(direccion) {
 // generación, así esperar a uno viejo no espera al nuevo.
 // La función de entrada es tarea_ejecutar(t) (runtime/lenguaje.cfv).
 funcion dyn_hilo_lanzar(t) {
+    // CFORGE_HILOS_DESDE=N: el contador de identificadores de hilo parte de
+    // N (solo para probar su límite: ver mem_hilo_nuevo). Se lee antes del
+    // primer hilo.
+    si (__cargar64(__globales() + 368) == 0) {
+        sea gc0 = __cargar64(__globales() + 144)
+        sea hd = sys_variable_entorno("CFORGE_HILOS_DESDE")
+        si (hd != 0 y gc0 != 0) {
+            sea n0 = 0
+            sea i0 = 0
+            mientras (i0 < str_largo(hd)) {
+                n0 = n0 * 10 + str_byte(hd, i0) - 48
+                i0 = i0 + 1
+            }
+            __guardar64(gc0 + 64448, n0)
+        }
+    }
     sea tam = 8388608
     sea base = dyn_hilo_reusar()
     si (base == 0) {
@@ -2829,6 +3631,8 @@ funcion dyn_hilo_reusar() {
             __guardar64(b + 56, 1)
             __guardar64(b + 64, b + 8388608)
             __guardar64(b + 16, 1)                             // ocupada
+            // otro hilo en la misma pila: identificador nuevo (no se repiten)
+            __guardar64(b + 288, mem_hilo_nuevo())
         }
         i = i + 1
     }
@@ -2873,7 +3677,7 @@ funcion dyn_hilo_esperar(base_v, limite) {
 }
 
 // Canal: [cerrojo][secuencia][cola][inicio][capacidad][cerrado]
-funcion canal_nuevo(capacidad) {
+funcion canal_nuevo(capacidad = 0) {
     sea r = mem_reservar(48)
     __guardar64(r, 0)
     __guardar64(r + 8, 0)
@@ -2900,8 +3704,11 @@ funcion canal_avisar(r) {
     retornar 0
 }
 
+// Lo que no puede cruzar tal cual (una lista, un mapa o un objeto sin
+// congelar) viaja como copia en profundidad: quien envía sigue con el suyo.
 funcion canal_enviar(canal, v) {
     sea r = canal_de(canal)
+    si (dyn_cruzable(v) == 0) { v = dyn_copiar_profundo(v, 0) }
     mientras (verdadero) {
         cerrojo_tomar(r)
         si (__cargar64(r + 40)) {
@@ -2966,9 +3773,14 @@ funcion canal_cerrar(canal) {
 }
 
 // Mutex: [estado] con futex.
+// Un mutex es [candado][0][0][0]; protegido(v) usa el mismo tipo con
+// [candado][7777][valor][dominio] (ver dyn_protegido_nuevo).
 funcion mutex_crear() {
-    sea r = mem_reservar(8)
+    sea r = mem_reservar(32)
     __guardar64(r, 0)
+    __guardar64(r + 8, 0)
+    __guardar64(r + 16, 0)
+    __guardar64(r + 24, 0)
     retornar dyn_caja(10, r)
 }
 
@@ -2984,6 +3796,33 @@ funcion mutex_liberar(m) { retornar mutex_desbloquear(m) }
 // ── Servidor HTTP (socket, bind, listen, accept) ──────────────────────────
 // Servidores en la global 32: [descriptor del socket][cliente activo].
 
+// Candado de las tablas internas del runtime que varios hilos pueden tocar
+// a la vez (servidores HTTP, bibliotecas abiertas): gc + 64480.
+// Tramos cortos y sin reservar esperas: gira con sys_ceder.
+funcion rt_tablas_tomar() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
+    mientras (__intercambiar(gc + 64480, 1) != 0) { gc_punto_seguro()  sys_ceder() }
+    retornar 0
+}
+
+funcion rt_tablas_soltar() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc == 0 o __cargar64(__globales() + 272) == 0) { retornar 0 }
+    __intercambiar(gc + 64480, 0)
+    retornar 0
+}
+
+// Agrega un servidor a la tabla y devuelve su número.
+funcion http_servidor_anotar(r) {
+    rt_tablas_tomar()
+    sea v = http_servidores()
+    vec_agregar(v, r)
+    sea n = vec_largo(v) - 1
+    rt_tablas_soltar()
+    retornar n
+}
+
 funcion http_servidores() {
     sea v = mem_global(32)
     si (v == 0) {
@@ -2997,7 +3836,10 @@ funcion http_servidor(id) {
     sea v = http_servidores()
     sea i = dyn_entero_arg(id)
     si (__y_bits(id, 1) != 1 o i < 0 o i >= vec_largo(v)) { dyn_error("servidor http: id inválido") }
-    retornar vec_obtener(v, i)
+    rt_tablas_tomar()
+    sea servidor = vec_obtener(v, i)
+    rt_tablas_soltar()
+    retornar servidor
 }
 
 // IPv4 "a.b.c.d" (o "localhost") como entero; -1 si no es válida.
@@ -3055,9 +3897,7 @@ funcion servidor_http_escuchar_en(host, puerto) {
     __guardar64(r + 24, 16777216)
     __guardar64(r + 32, 10000)
     __guardar64(r + 40, 5000)
-    sea v = http_servidores()
-    vec_agregar(v, r)
-    retornar dyn_entero(vec_largo(v) - 1)
+    retornar dyn_entero(http_servidor_anotar(r))
 }
 
 // Otro servidor sobre el mismo socket (para atender con varios hilos: cada
@@ -3068,9 +3908,7 @@ funcion servidor_http_compartir(id) {
     sea r = mem_reservar(48)
     mem_copiar(r, srv, 48)
     __guardar64(r + 8, 0 - 1)
-    sea v = http_servidores()
-    vec_agregar(v, r)
-    retornar dyn_entero(vec_largo(v) - 1)
+    retornar dyn_entero(http_servidor_anotar(r))
 }
 
 funcion http_linea_hasta(s, desde, aguja) {
@@ -3422,6 +4260,25 @@ funcion c_leer32(p, desplazamiento) {
     si (x >= 2147483648) { x = x - 4294967296 }
     retornar dyn_entero(x)
 }
+// Marca explícita: este puntero de C se puede usar desde otro hilo (el
+// compilador exige la marca al pasarlo a una tarea o a un canal).
+funcion c_compartido(p) { retornar p }
+
+// Entrada de un callback de C (c_callback): solo desde un hilo de C-Forge
+// (el principal o una tarea), que es quien tiene memoria y recolector
+// propios. Un hilo creado por la biblioteca de C no puede entrar.
+funcion dyn_callback_entrar() {
+    sea g = __globales()
+    sea p = __pila()
+    sea tope = __cargar64(g + 504)
+    si (p <= tope y p > tope - 1073741824) { retornar 0 }
+    si (__cargar64(g + 376) != 0) {
+        si (mem_cache_de_hilo() != 0) { retornar 0 }
+    }
+    rt_panico("c_callback: la función fue llamada desde un hilo que no creó C-Forge\n  Qué hacer: llama a la biblioteca de C desde el hilo principal o desde una tarea, o compila tu código con --lib, que sí atiende hilos de fuera")
+    retornar 0
+}
+
 // Texto del lenguaje a partir de una cadena C (terminada en 0) en p.
 funcion c_texto(p) { retornar dyn_texto(str_desde_c(dyn_entero_c(p))) }
 // Llama a la función C en f (puntero, p. ej. de SDL_GL_GetProcAddress o
@@ -3431,7 +4288,7 @@ funcion c_arg(v) {
     si (v != 0 y dyn_tipo(v) == 1) { retornar dyn_texto_c(v) }
     retornar dyn_entero_c(v)
 }
-funcion c_llamar(f, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10) {
+funcion c_llamar(f, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0, a8 = 0, a9 = 0, a10 = 0) {
     sea r = 0
     si (a9 == 0 y a10 == 0) { r = __ccall(dyn_entero_c(f), c_arg(a1), c_arg(a2), c_arg(a3), c_arg(a4), c_arg(a5), c_arg(a6), c_arg(a7), c_arg(a8)) } sino {
         r = __ccall(dyn_entero_c(f), c_arg(a1), c_arg(a2), c_arg(a3), c_arg(a4), c_arg(a5), c_arg(a6), c_arg(a7), c_arg(a8), c_arg(a9), c_arg(a10))
@@ -3592,6 +4449,7 @@ funcion bytes_ceros(n) {
     sea r = str_nuevo(k)
     mem_llenar(str_datos(r), 0, k + 1)
     __guardar64(r, k)
+    mem_poner_bufer(r)
     retornar dyn_texto(r)
 }
 
@@ -3603,6 +4461,7 @@ funcion dyn_bytes_mutable(t, quien, pos, ancho) {
     // Un literal del programa es compartido por todo el código que lo usa:
     // cambiarlo en el sitio lo cambiaría en todas partes.
     si (str_propio(s) == 0) { dyn_error(str_concatenar(quien, ": un texto literal no se puede modificar; usa bytes_ceros(n) o una copia")) }
+    dyn_exigir_bufer(s, quien)
     str_asegurar(s, str_largo(s))
     retornar s
 }
@@ -3664,6 +4523,7 @@ funcion bytes_crecer(t, n) {
     si (__y_bits(n, 1) != 1 o k < 0) { dyn_error("bytes_crecer: largo inválido") }
     sea s = dyn_texto_de(t, "bytes_crecer")
     si (str_propio(s) == 0) { dyn_error("bytes_crecer: un texto literal no se puede modificar; usa bytes_ceros(n) o una copia") }
+    dyn_exigir_bufer(s, "bytes_crecer")
     sea viejo = str_largo(s)
     str_asegurar(s, viejo + k + 1)
     mem_llenar(str_datos(s) + viejo, 0, k + 1)
@@ -3828,7 +4688,9 @@ funcion bytes_bufer(capacidad) {
     sea c = dyn_entero_arg(capacidad)
     si (c < 16) { c = 16 }
     si (c > 16777216) { dyn_error("bytes_bufer: capacidad mayor que 16 MiB") }
-    retornar dyn_texto(str_nuevo(c))
+    sea r = str_nuevo(c)
+    mem_poner_bufer(r)
+    retornar dyn_texto(r)
 }
 
 // Lee exactamente n bytes del socket dentro de buf (lo reemplaza) sin
@@ -3839,6 +4701,7 @@ funcion net_recibir_en(sock, buf, n) {
     si (total < 0) { dyn_error("net_recibir_en: largo negativo") }
     sea r = dyn_a_str(buf)
     si (str_propio(r) == 0) { dyn_error("net_recibir_en: el búfer no puede ser un texto literal; usa bytes_bufer(n)") }
+    dyn_exigir_bufer(r, "net_recibir_en")
     __guardar64(r, 0)
     str_asegurar(r, total + 1)
     mientras (str_largo(r) < total) {
@@ -3860,6 +4723,10 @@ funcion bytes_desenmascarar(datos, clave) {
     sea k = dyn_a_str(clave)
     si (str_largo(k) < 4) { dyn_error("bytes_desenmascarar: la máscara tiene 4 bytes") }
     si (str_propio(d) != 1) { retornar bytes_xor(datos, dyn_texto(str_rebanar(k, 0, 4))) }   // texto prestado: copia
+    // en su lugar solo si nadie más puede estar leyéndolo: sin hilos, o un búfer sin congelar
+    si (mem_global(38) != 0) {
+        si (dyn_str_es_bufer(d) == 0 o __cargar8(d - 2) != 0) { retornar bytes_xor(datos, dyn_texto(str_rebanar(k, 0, 4))) }
+    }
     sea p = str_datos(d)
     sea n = str_largo(d)
     sea m4 = __y_bits(__cargar64(str_datos(k)), 4294967295)
@@ -4027,7 +4894,7 @@ funcion java_libjvm() {
     retornar h
 }
 
-funcion java_iniciar(ruta_clases) {
+funcion java_iniciar(ruta_clases = 0) {
     si (mem_global(50) != 0) { retornar 4 }
     si (sys_dl_disponible() == 0) { dyn_error("java: este programa no puede cargar bibliotecas dinámicas") }
     sea h = java_libjvm()
@@ -4630,7 +5497,39 @@ funcion dyn_json_texto(d, i, n, pos) {
     retornar 0
 }
 
-funcion dyn_json_valor(d, i, n, pos, prof) {
+// Clave de un objeto (el texto crudo, sin caja). Las claves se repiten de
+// un objeto a otro: `vistas` (64 casillas) guarda las últimas para no
+// reservar la misma clave una y otra vez, y así los objetos comparten forma.
+funcion dyn_json_clave(d, i, n, pos, vistas) {
+    sea ini = i + 1
+    sea j = ini
+    sea h = 0
+    mientras (j < n y __cargar8(d + j) != 34 y __cargar8(d + j) != 92) {
+        h = h * 31 + __cargar8(d + j)
+        j = j + 1
+    }
+    si (j >= n o __cargar8(d + j) == 92) { retornar dyn_dato(dyn_json_texto(d, i, n, pos)) }
+    sea largo = j - ini
+    sea casilla = __y_bits(h + largo, 63)
+    sea vista = vec_obtener(vistas, casilla)
+    si (vista != 0) {
+        si (str_largo(vista) == largo) {
+            sea dv = str_datos(vista)
+            sea q = 0
+            mientras (q < largo y __cargar8(dv + q) == __cargar8(d + ini + q)) { q = q + 1 }
+            si (q == largo) {
+                __guardar64(pos, j + 1)
+                retornar vista
+            }
+        }
+    }
+    sea r = str_rebanar_bytes(d, ini, j)
+    vec_fijar(vistas, casilla, r)
+    __guardar64(pos, j + 1)
+    retornar r
+}
+
+funcion dyn_json_valor(d, i, n, pos, prof, vistas) {
     i = dyn_json_ws(d, i, n)
     si (i >= n) { dyn_json_error(i) }
     si (prof > 5000) { dyn_error("json_parsear: anidamiento demasiado profundo") }
@@ -4645,11 +5544,11 @@ funcion dyn_json_valor(d, i, n, pos, prof) {
         mientras (verdadero) {
             i = dyn_json_ws(d, i, n)
             si (i >= n o __cargar8(d + i) != 34) { dyn_json_error(i) }
-            sea k = dyn_json_texto(d, i, n, pos)
+            sea k = dyn_json_clave(d, i, n, pos, vistas)
             i = dyn_json_ws(d, __cargar64(pos), n)
             si (i >= n o __cargar8(d + i) != 58) { dyn_json_error(i) }
-            sea v = dyn_json_valor(d, i + 1, n, pos, prof + 1)
-            map_fijar(m, dyn_dato(k), v)
+            sea v = dyn_json_valor(d, i + 1, n, pos, prof + 1, vistas)
+            map_fijar(m, k, v)
             i = dyn_json_ws(d, __cargar64(pos), n)
             si (i < n y __cargar8(d + i) == 44) { i = i + 1 }
             sino si (i < n y __cargar8(d + i) == 125) {
@@ -4666,7 +5565,7 @@ funcion dyn_json_valor(d, i, n, pos, prof) {
             retornar dyn_caja(2, l)
         }
         mientras (verdadero) {
-            vec_agregar(l, dyn_json_valor(d, i, n, pos, prof + 1))
+            vec_agregar(l, dyn_json_valor(d, i, n, pos, prof + 1, vistas))
             i = dyn_json_ws(d, __cargar64(pos), n)
             si (i < n y __cargar8(d + i) == 44) { i = i + 1 }
             sino si (i < n y __cargar8(d + i) == 93) {
@@ -4752,7 +5651,10 @@ funcion dyn_json_parsear(texto) {
     sea n = str_largo(s)
     sea pos = mem_reservar(8)
     __guardar64(pos, 0)
-    sea v = dyn_json_valor(d, 0, n, pos, 0)
+    sea vistas = vec_nuevo()
+    sea c = 0
+    mientras (c < 64) { vec_agregar(vistas, 0)  c = c + 1 }
+    sea v = dyn_json_valor(d, 0, n, pos, 0, vistas)
     sea i = dyn_json_ws(d, __cargar64(pos), n)
     mem_liberar(pos)
     si (i != n) { dyn_json_error(i) }
@@ -4764,6 +5666,17 @@ funcion dyn_json_escapar_en(r, s) {
     sea n = str_largo(s)
     str_agregar_byte(r, 34)
     sea i = 0
+    // casi siempre no hay nada que escapar: se copia entero
+    mientras (i < n) {
+        sea b0 = __cargar8(d + i)
+        si (b0 < 32 o b0 == 34 o b0 == 92) { i = n + 1 } sino { i = i + 1 }
+    }
+    si (i == n) {
+        str_agregar_memoria(r, d, n)
+        str_agregar_byte(r, 34)
+        retornar 0
+    }
+    i = 0
     sea hex = "0123456789abcdef"
     mientras (i < n) {
         sea b = __cargar8(d + i)
@@ -4790,8 +5703,12 @@ funcion dyn_json_escapar(t) {
 }
 
 // Agrega v en JSON; sangria < 0: compacto; si no, bonito con esa sangría.
-funcion dyn_json_agregar(r, v, sangria, prof) {
+// aux: lista de trabajo (índices de las claves en orden), compartida por
+// toda la serialización para no reservar una lista por objeto.
+funcion dyn_json_agregar(r, v, sangria, prof, aux) {
     si (prof > 5000) { dyn_error("json_serializar: anidamiento demasiado profundo (¿hay un ciclo?)") }
+    // entero chico: sus cifras directo, sin texto intermedio
+    si (__y_bits(v, 1) == 1) { str_agregar_entero(r, dyn_valor_entero(v)) retornar 0 }
     sea t = dyn_tipo(v)
     si (t == 0) { str_agregar(r, "null") retornar 0 }
     si (t == 5) {
@@ -4810,7 +5727,7 @@ funcion dyn_json_agregar(r, v, sangria, prof) {
         mientras (i < vec_largo(l)) {
             si (i > 0) { str_agregar_byte(r, 44) }
             si (sangria >= 0) { dyn_json_sangria(r, hija) }
-            dyn_json_agregar(r, vec_obtener(l, i), hija, prof + 1)
+            dyn_json_agregar(r, vec_obtener(l, i), hija, prof + 1, aux)
             i = i + 1
         }
         si (sangria >= 0) { dyn_json_sangria(r, sangria) }
@@ -4825,10 +5742,45 @@ funcion dyn_json_agregar(r, v, sangria, prof) {
             retornar 0
         }
         str_agregar_byte(r, 123)
-        sea orden = dyn_claves_ordenadas(m)
-        sea j = 0
         sea hija = sangria
         si (sangria >= 0) { hija = sangria + 1 }
+        sea entradas = map_entradas(m)
+        si (entradas <= 24) {
+            // pocas claves: sus índices, ordenados por inserción en aux
+            sea base = vec_largo(aux)
+            sea e = 0
+            mientras (e < entradas) {
+                sea ke = map_clave_en(m, e)
+                si (ke != 0) {
+                    sea q = vec_largo(aux)
+                    vec_agregar(aux, e)
+                    mientras (q > base y dyn_str_comparar(map_clave_en(m, vec_obtener(aux, q - 1)), ke) > 0) {
+                        __guardar64(__cargar64(aux + 16) + q * 8, vec_obtener(aux, q - 1))
+                        q = q - 1
+                    }
+                    __guardar64(__cargar64(aux + 16) + q * 8, e)
+                }
+                e = e + 1
+            }
+            sea fin_aux = vec_largo(aux)
+            sea ja = base
+            mientras (ja < fin_aux) {
+                sea ia = vec_obtener(aux, ja)
+                si (ja > base) { str_agregar_byte(r, 44) }
+                si (sangria >= 0) { dyn_json_sangria(r, hija) }
+                dyn_json_escapar_en(r, map_clave_en(m, ia))
+                str_agregar_byte(r, 58)
+                si (sangria >= 0) { str_agregar_byte(r, 32) }
+                dyn_json_agregar(r, map_valor_en(m, ia), hija, prof + 1, aux)
+                ja = ja + 1
+            }
+            __guardar64(aux, base)
+            si (sangria >= 0) { dyn_json_sangria(r, sangria) }
+            str_agregar_byte(r, 125)
+            retornar 0
+        }
+        sea orden = dyn_claves_ordenadas(m)
+        sea j = 0
         mientras (j < vec_largo(orden)) {
             sea k = vec_obtener(orden, j)
             si (j > 0) { str_agregar_byte(r, 44) }
@@ -4836,7 +5788,7 @@ funcion dyn_json_agregar(r, v, sangria, prof) {
             dyn_json_escapar_en(r, k)
             str_agregar_byte(r, 58)
             si (sangria >= 0) { str_agregar_byte(r, 32) }
-            dyn_json_agregar(r, map_obtener(m, k), hija, prof + 1)
+            dyn_json_agregar(r, map_obtener(m, k), hija, prof + 1, aux)
             j = j + 1
         }
         vec_liberar(orden)
@@ -4860,13 +5812,17 @@ funcion dyn_json_sangria(r, n) {
 
 funcion dyn_json_serializar(v) {
     sea r = str_nuevo(64)
-    dyn_json_agregar(r, v, 0 - 1, 0)
+    sea aux = vec_nuevo()
+    dyn_json_agregar(r, v, 0 - 1, 0, aux)
+    vec_liberar(aux)
     retornar dyn_texto(r)
 }
 
 funcion dyn_json_bonito(v) {
     sea r = str_nuevo(64)
-    dyn_json_agregar(r, v, 0, 0)
+    sea aux = vec_nuevo()
+    dyn_json_agregar(r, v, 0, 0, aux)
+    vec_liberar(aux)
     retornar dyn_texto(r)
 }
 
@@ -4933,6 +5889,95 @@ funcion c_leer_n(d, n) {
     retornar x
 }
 
+// Campos de structs anidados y de arreglos: el nombre es una ruta «a.b» o
+// «a.0» (el compilador aplana el struct). Posición del primer punto, o -1.
+funcion dyn_struct_punto(nombre, desde) {
+    sea s = dyn_dato(nombre)
+    sea n = str_largo(s)
+    sea d = str_datos(s)
+    sea i = desde
+    mientras (i < n) {
+        si (__cargar8(d + i) == 46) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+// Clave del tramo [a, b) de la ruta: un entero si son dígitos; si no, un texto.
+funcion dyn_struct_tramo(nombre, a, b) {
+    sea s = dyn_dato(nombre)
+    sea d = str_datos(s)
+    sea c0 = __cargar8(d + a)
+    si (c0 >= 48 y c0 <= 57) {
+        sea k = 0
+        sea i = a
+        mientras (i < b) {
+            k = k * 10 + __cargar8(d + i) - 48
+            i = i + 1
+        }
+        retornar dyn_entero(k)
+    }
+    retornar dyn_texto(str_rebanar(s, a, b))
+}
+
+funcion dyn_struct_leer(v, nombre) {
+    sea p = dyn_struct_punto(nombre, 0)
+    si (p < 0) { retornar dyn_campo(v, nombre) }
+    sea n = str_largo(dyn_dato(nombre))
+    sea actual = v
+    sea a = 0
+    mientras (a < n) {
+        sea b = dyn_struct_punto(nombre, a)
+        si (b < 0) { b = n }
+        sea k = dyn_struct_tramo(nombre, a, b)
+        sea t = dyn_tipo(actual)
+        si (dyn_tipo(k) == 6) {
+            si (t != 2) { dyn_error_tipo(str_concatenar("extern: se esperaba una lista en el campo del struct ", dyn_dato(nombre)), actual) }
+            actual = dyn_indice(actual, k)
+        } sino {
+            si (t != 3) { dyn_error_tipo(str_concatenar("extern: se esperaba un objeto o mapa en el campo del struct ", dyn_dato(nombre)), actual) }
+            actual = dyn_campo(actual, k)
+        }
+        a = b + 1
+    }
+    retornar actual
+}
+
+// Guarda x en la ruta, creando los mapas y las listas intermedias (los
+// campos llegan en orden: una lista crece de a un elemento).
+funcion dyn_struct_poner(m, nombre, x) {
+    sea p = dyn_struct_punto(nombre, 0)
+    si (p < 0) { retornar dyn_fijar_indice(m, nombre, x) }
+    sea n = str_largo(dyn_dato(nombre))
+    sea actual = m
+    sea a = 0
+    mientras (a < n) {
+        sea b = dyn_struct_punto(nombre, a)
+        sea ultimo = b < 0
+        si (ultimo) { b = n }
+        sea k = dyn_struct_tramo(nombre, a, b)
+        sea valor = x
+        si (ultimo == 0) {
+            sea hay = 0
+            si (dyn_tipo(k) == 6) { hay = dyn_valor_entero(k) < dyn_valor_entero(longitud(actual)) } sino { hay = tiene_clave(actual, k) == 4 }
+            si (hay) {
+                valor = dyn_indice(actual, k)
+            } sino {
+                sea c1 = __cargar8(str_datos(dyn_dato(nombre)) + b + 1)
+                si (c1 >= 48 y c1 <= 57) { valor = dyn_lista_nueva() } sino { valor = dyn_mapa_nuevo() }
+            }
+            si (hay == 0) {
+                si (dyn_tipo(k) == 6) { agregar(actual, valor) } sino { dyn_fijar_indice(actual, k, valor) }
+            }
+        } sino {
+            si (dyn_tipo(k) == 6) { agregar(actual, valor) } sino { dyn_fijar_indice(actual, k, valor) }
+        }
+        actual = valor
+        a = b + 1
+    }
+    retornar 0
+}
+
 // Valor del lenguaje (mapa u objeto con los campos) → bytes del struct.
 funcion dyn_struct_a_c(v, desc, buf) {
     si (dyn_tipo(v) != 3) { dyn_error_tipo("extern: se esperaba un objeto o mapa con los campos del struct", v) }
@@ -4940,7 +5985,7 @@ funcion dyn_struct_a_c(v, desc, buf) {
     sea i = 0
     mientras (i < n) {
         sea f = desc + 16 + i * 24
-        sea x = dyn_campo(v, __cargar64(f))
+        sea x = dyn_struct_leer(v, __cargar64(f))
         sea d = buf + __cargar64(f + 8)
         sea t = __cargar64(f + 16)
         si (t == 5) { c_guardar_n(d, f32_bits(dyn_a_f64(x)), 4) }
@@ -4987,7 +6032,7 @@ funcion dyn_struct_desde_c(buf, desc) {
         si (t == 11) { x = dyn_entero(c_leer_n(d, 4)) }
         si (t == 4) { x = dyn_entero_desde_c(__cargar64(d)) }
         si (t == 7) { x = dyn_caja(11, __cargar64(d)) }
-        dyn_fijar_indice(m, __cargar64(f), x)
+        dyn_struct_poner(m, __cargar64(f), x)
         i = i + 1
     }
     retornar m

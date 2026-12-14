@@ -170,7 +170,7 @@ funcion _co_cod(s) {
 /// "unix:///ruta" o "tcp://host:puerto". opciones: "version" de la API
 /// (por ejemplo "1.43"; por defecto la del servidor), "transporte":
 /// función() → {"enviar", "todo", "cerrar"} (para pruebas).
-funcion contenedor_cliente(direccion, opciones) {
+funcion contenedor_cliente(direccion, opciones = nulo) {
     sea op = opciones ?? {}
     sea d = direccion
     si (d == nulo) { d = variable_entorno("DOCKER_HOST") }
@@ -317,7 +317,7 @@ funcion contenedor_bajar(c, imagen) {
 /// Construye una imagen desde un mapa {ruta: contenido} (debe incluir
 /// "Dockerfile"). opciones: "etiqueta", "args" (build args), "sin_cache".
 /// Devuelve {"id", "salida"}.
-funcion contenedor_construir(c, archivos, opciones) {
+funcion contenedor_construir(c, archivos, opciones = nulo) {
     sea op = opciones ?? {}
     sea entradas = []
     para k en claves(archivos) { entradas.agregar({"nombre": k, "datos": archivos[k]}) }
@@ -337,12 +337,12 @@ funcion contenedor_construir(c, archivos, opciones) {
 }
 
 /// Importa una imagen desde un tar de sistema de archivos.
-funcion contenedor_importar(c, tar, repo, etiqueta) {
+funcion contenedor_importar(c, tar, repo, etiqueta = nulo) {
     retornar _co_pedir(c, "POST", "/images/create", {"fromSrc": "-", "repo": repo, "tag": etiqueta ?? "latest"}, tar, "application/x-tar")
 }
 
-funcion contenedor_etiquetar(c, imagen, repo, etiqueta) { _co_pedir(c, "POST", "/images/" + imagen + "/tag", {"repo": repo, "tag": etiqueta ?? "latest"}, nulo, nulo) }
-funcion contenedor_borrar_imagen(c, imagen, forzar) { retornar _co_pedir(c, "DELETE", "/images/" + imagen, {"force": forzar ?? falso}, nulo, nulo) }
+funcion contenedor_etiquetar(c, imagen, repo, etiqueta = nulo) { _co_pedir(c, "POST", "/images/" + imagen + "/tag", {"repo": repo, "tag": etiqueta ?? "latest"}, nulo, nulo) }
+funcion contenedor_borrar_imagen(c, imagen, forzar = nulo) { retornar _co_pedir(c, "DELETE", "/images/" + imagen, {"force": forzar ?? falso}, nulo, nulo) }
 
 // ---------- contenedores ----------
 
@@ -414,22 +414,22 @@ funcion contenedor_config(oc) {
 
 /// Crea un contenedor (opciones como en contenedor_config, más "nombre").
 /// Devuelve el id.
-funcion contenedor_crear(c, opciones) {
+funcion contenedor_crear(c, opciones = nulo) {
     sea q = nulo
     si ((opciones["nombre"] ?? nulo) != nulo) { q = {"name": opciones["nombre"]} }
     retornar _co_pedir(c, "POST", "/containers/create", q, contenedor_config(opciones), nulo)["Id"]
 }
 
 funcion contenedor_iniciar(c, id) { _co_pedir(c, "POST", "/containers/" + id + "/start", nulo, nulo, nulo) }
-funcion contenedor_parar(c, id, segundos) { _co_pedir(c, "POST", "/containers/" + id + "/stop", {"t": segundos ?? 10}, nulo, nulo) }
-funcion contenedor_reiniciar(c, id, segundos) { _co_pedir(c, "POST", "/containers/" + id + "/restart", {"t": segundos ?? 10}, nulo, nulo) }
-funcion contenedor_matar(c, id, senal) { _co_pedir(c, "POST", "/containers/" + id + "/kill", {"signal": senal ?? "SIGKILL"}, nulo, nulo) }
+funcion contenedor_parar(c, id, segundos = nulo) { _co_pedir(c, "POST", "/containers/" + id + "/stop", {"t": segundos ?? 10}, nulo, nulo) }
+funcion contenedor_reiniciar(c, id, segundos = nulo) { _co_pedir(c, "POST", "/containers/" + id + "/restart", {"t": segundos ?? 10}, nulo, nulo) }
+funcion contenedor_matar(c, id, senal = nulo) { _co_pedir(c, "POST", "/containers/" + id + "/kill", {"signal": senal ?? "SIGKILL"}, nulo, nulo) }
 funcion contenedor_pausar(c, id) { _co_pedir(c, "POST", "/containers/" + id + "/pause", nulo, nulo, nulo) }
 funcion contenedor_reanudar(c, id) { _co_pedir(c, "POST", "/containers/" + id + "/unpause", nulo, nulo, nulo) }
 funcion contenedor_renombrar(c, id, nombre) { _co_pedir(c, "POST", "/containers/" + id + "/rename", {"name": nombre}, nulo, nulo) }
 
 /// Borra un contenedor (forzar: aunque esté corriendo; volumenes: los anónimos).
-funcion contenedor_borrar(c, id, forzar, volumenes) { _co_pedir(c, "DELETE", "/containers/" + id, {"force": forzar ?? falso, "v": volumenes ?? falso}, nulo, nulo) }
+funcion contenedor_borrar(c, id, forzar = nulo, volumenes = nulo) { _co_pedir(c, "DELETE", "/containers/" + id, {"force": forzar ?? falso, "v": volumenes ?? falso}, nulo, nulo) }
 
 funcion contenedor_inspeccionar(c, id) { retornar _co_pedir(c, "GET", "/containers/" + id + "/json", nulo, nulo, nulo) }
 
@@ -441,7 +441,7 @@ funcion contenedor_esperar(c, id) { retornar _co_pedir(c, "POST", "/containers/"
 
 /// Logs: {"stdout", "stderr"}. opciones: "cola" (últimas n líneas),
 /// "desde" (segundos Unix), "marcas" (marcas de tiempo).
-funcion contenedor_logs(c, id, opciones) {
+funcion contenedor_logs(c, id, opciones = nulo) {
     sea op = opciones ?? {}
     sea r = contenedor_api(c, "GET", "/containers/" + id + "/logs", {"stdout": verdadero, "stderr": verdadero, "tail": op["cola"] ?? "all", "since": op["desde"] ?? nulo, "timestamps": op["marcas"] ?? falso}, nulo, nulo)
     si (r["estado"] != 200) { lanzar {"estado": r["estado"], "mensaje": r["cuerpo"]} }
@@ -451,7 +451,7 @@ funcion contenedor_logs(c, id, opciones) {
 
 /// Ejecuta un comando dentro de un contenedor corriendo:
 /// {"codigo", "stdout", "stderr"}. opciones: "env", "usuario", "dir_trabajo".
-funcion contenedor_ejecutar(c, id, cmd, opciones) {
+funcion contenedor_ejecutar(c, id, cmd, opciones = nulo) {
     sea op = opciones ?? {}
     sea l = cmd
     si (tipo(cmd) == "texto") { l = ["/bin/sh", "-c", cmd] }
@@ -514,11 +514,11 @@ funcion contenedor_copiar_fuera(c, id, ruta) {
 
 // ---------- redes y volúmenes ----------
 
-funcion contenedor_crear_red(c, nombre, etiquetas) { retornar _co_pedir(c, "POST", "/networks/create", nulo, {"Name": nombre, "Labels": etiquetas ?? {}}, nulo)["Id"] }
+funcion contenedor_crear_red(c, nombre, etiquetas = nulo) { retornar _co_pedir(c, "POST", "/networks/create", nulo, {"Name": nombre, "Labels": etiquetas ?? {}}, nulo)["Id"] }
 funcion contenedor_borrar_red(c, id) { _co_pedir(c, "DELETE", "/networks/" + id, nulo, nulo, nulo) }
 funcion contenedor_redes(c, filtros) { retornar _co_pedir(c, "GET", "/networks", {"filters": filtros}, nulo, nulo) }
-funcion contenedor_conectar_red(c, red, id, alias) { _co_pedir(c, "POST", "/networks/" + red + "/connect", nulo, {"Container": id, "EndpointConfig": {"Aliases": alias ?? []}}, nulo) }
-funcion contenedor_crear_volumen(c, nombre, etiquetas) { retornar _co_pedir(c, "POST", "/volumes/create", nulo, {"Name": nombre, "Labels": etiquetas ?? {}}, nulo)["Name"] }
+funcion contenedor_conectar_red(c, red, id, alias = nulo) { _co_pedir(c, "POST", "/networks/" + red + "/connect", nulo, {"Container": id, "EndpointConfig": {"Aliases": alias ?? []}}, nulo) }
+funcion contenedor_crear_volumen(c, nombre, etiquetas = nulo) { retornar _co_pedir(c, "POST", "/volumes/create", nulo, {"Name": nombre, "Labels": etiquetas ?? {}}, nulo)["Name"] }
 funcion contenedor_borrar_volumen(c, nombre) { _co_pedir(c, "DELETE", "/volumes/" + nombre, nulo, nulo, nulo) }
 funcion contenedor_volumenes(c, filtros) { retornar _co_pedir(c, "GET", "/volumes", {"filters": filtros}, nulo, nulo)["Volumes"] ?? [] }
 

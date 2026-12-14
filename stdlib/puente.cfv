@@ -31,17 +31,64 @@ importar "base64"
 
 // ---------- utilidades ----------
 
+// Windows (6.25): las órdenes corren con el sh de Git para Windows o MSYS2
+// (tiene que estar en el PATH), las rutas van con «/» y letra de unidad
+// (C:/Users/…), la biblioteca es una .dll y sus símbolos se exportan con un
+// archivo .def.
+funcion _ptn_windows() { retornar (variable_entorno("OS") ?? "") == "Windows_NT" }
+
+// clang++ con la biblioteca estándar de MSVC: una versión de Visual Studio
+// más nueva que el clang instalado se niega a compilar («expected Clang N
+// or newer») salvo que se le pida seguir; y M_PI y compañía necesitan
+// _USE_MATH_DEFINES.
+funcion _ptn_cxx_windows() {
+    si (_ptn_windows()) { retornar " -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -D_USE_MATH_DEFINES" }
+    retornar ""
+}
+
+funcion _ptn_barras(ruta) { retornar texto_reemplazar(ruta, "\\", "/") }
+
+funcion _ptn_temporal() {
+    si (_ptn_windows()) { retornar _ptn_barras(variable_entorno("TEMP") ?? variable_entorno("TMP") ?? "C:/Windows/Temp") }
+    retornar "/tmp"
+}
+
+// Salida estándar de una orden de sh (nulo si no se pudo ejecutar).
+funcion _ptn_sh(cmd) {
+    si (_ptn_windows() == falso) { retornar sistema_comando(cmd) }
+    sea base = _ptn_temporal() + "/cforge-orden-" + reloj_ms() + "-" + aleatorio_entero(0, 999999)
+    escribir_archivo(base + ".sh", cmd + " > '" + base + ".txt' 2>/dev/null\n")
+    sea crt = c_biblioteca("msvcrt.dll")
+    si (crt == nulo) { retornar nulo }
+    c_llamar(c_simbolo(crt, "system"), "sh \"" + base + ".sh\"")
+    sea r = nulo
+    si (existe_archivo(base + ".txt")) {
+        r = leer_archivo(base + ".txt")
+        eliminar_archivo(base + ".txt")
+    }
+    eliminar_archivo(base + ".sh")
+    retornar r
+}
+
 funcion puente_directorio() {
     sea d = variable_entorno("CFORGE_INTEROP")
-    si (d == nulo o d == "") { d = (variable_entorno("HOME") ?? "/tmp") + "/.cforge/interop" }
-    sistema_comando("mkdir -p '" + d + "'")
+    si (d == nulo o d == "") {
+        si (_ptn_windows()) { d = _ptn_barras(variable_entorno("USERPROFILE") ?? _ptn_temporal()) + "/.cforge/interop" }
+        sino { d = (variable_entorno("HOME") ?? "/tmp") + "/.cforge/interop" }
+    }
+    si (_ptn_windows()) {
+        // una ruta de MSYS (/c/Users/…) se pasa a la de Windows (C:/Users/…)
+        d = _ptn_barras(d)
+        si (texto_empieza_con(d, "/")) { d = texto_recortar(_ptn_sh("cygpath -m '" + d + "'") ?? d) }
+    }
+    _ptn_sh("mkdir -p '" + d + "'")
     retornar d
 }
 
 // Ejecuta un comando: {"codigo", "salida"} (stdout y stderr juntos).
 funcion _ptn_ejecutar(cmd) {
-    sea log = "/tmp/cforge-puente-" + reloj_ms() + ".log"
-    sea r = sistema_comando("(" + cmd + ") > '" + log + "' 2>&1; echo $?")
+    sea log = _ptn_temporal() + "/cforge-puente-" + reloj_ms() + ".log"
+    sea r = _ptn_sh("(" + cmd + ") > '" + log + "' 2>&1; echo $?")
     sea salida = ""
     si (existe_archivo(log)) {
         salida = leer_archivo(log)
@@ -59,8 +106,14 @@ funcion _ptn_ultimo(t, c) {
 funcion _ptn_comillas(t) { retornar "'" + texto_reemplazar(t, "'", "'\\''") + "'" }
 
 funcion _ptn_absoluta(ruta) {
+    si (_ptn_windows()) {
+        ruta = _ptn_barras(ruta)
+        si (longitud(ruta) > 1 y subtexto(ruta, 1, 2) == ":") { retornar ruta }
+        si (texto_empieza_con(ruta, "/")) { retornar texto_recortar(_ptn_sh("cygpath -m '" + ruta + "'") ?? ruta) }
+        retornar texto_recortar(_ptn_sh("pwd -W") ?? ".") + "/" + ruta
+    }
     si (texto_empieza_con(ruta, "/")) { retornar ruta }
-    retornar texto_recortar(sistema_comando("pwd") ?? ".") + "/" + ruta
+    retornar texto_recortar(_ptn_sh("pwd") ?? ".") + "/" + ruta
 }
 
 sea _PTN_CLAVES = ["si", "sino", "mientras", "para", "en", "sea", "funcion", "retornar", "clase", "verdadero", "falso", "nulo", "importar", "lanzar", "intentar", "capturar",
@@ -467,7 +520,7 @@ funcion _ptn_cpp_qual(n) { retornar n["type"]["qualType"] ?? "" }
 /// .cpp a compilar con la capa), "enlazar" (texto para el enlazador, p. ej.
 /// "-lfmt"), "incluir" (directorios), "std" ("c++17"), "salida" (.cfv).
 /// Devuelve {"modulo", "ruta", "so", "funciones", "omitidas"}.
-funcion puente_cpp(cabecera, lib, opciones) {
+funcion puente_cpp(cabecera, lib, opciones = nulo) {
     sea op = opciones ?? {}
     sea hdr = _ptn_absoluta(cabecera)
     si (existe_archivo(hdr) == falso) { lanzar "puente: no existe " + cabecera }
@@ -481,7 +534,7 @@ funcion puente_cpp(cabecera, lib, opciones) {
     sea nodos = []
     sea nombres = op["nombres"] ?? _ptn_cpp_nombres(leer_archivo(hdr))
     para nm en nombres {
-        sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(nm) + " " + _ptn_comillas(hdr))
+        sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + _ptn_cxx_windows() + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(nm) + " " + _ptn_comillas(hdr))
         si (r["codigo"] != 0) { lanzar "puente: clang++ no pudo leer " + cabecera + ":\n" + r["salida"] }
         para o en _ptn_json_varios(r["salida"]) {
             si ((o["name"] ?? "") == nm y ((o["loc"] ?? {})["file"] ?? hdr) != "" y o["kind"] != "UsingDirectiveDecl") {
@@ -498,7 +551,7 @@ funcion puente_cpp(cabecera, lib, opciones) {
     // Plantillas: las instancias pedidas (--instancias "Caja<double>;maximo<int>"
     // o [cpp] instancias en cforge.toml)
     sea dest_inst = puente_directorio() + "/cpp_" + lib
-    sistema_comando("mkdir -p " + _ptn_comillas(dest_inst))
+    _ptn_sh("mkdir -p " + _ptn_comillas(dest_inst))
     sea ki = 0
     para inst en op["instancias"] ?? _ptn_toml_instancias() {
         _ptn_cpp_instancia(inst, hdr, incluir, std, clases, decls, dest_inst, ki)
@@ -524,13 +577,39 @@ funcion puente_cpp(cabecera, lib, opciones) {
     }
     // 3. Capa C y biblioteca compartida.
     sea dest = puente_directorio() + "/cpp_" + lib
-    sistema_comando("mkdir -p " + _ptn_comillas(dest))
+    _ptn_sh("mkdir -p " + _ptn_comillas(dest))
     sea cpp = _PTN_CPP_PROLOGO + "#include \"" + hdr + "\"\n\n" + texto_reemplazar(_PTN_CPP_AYUDA, "LIB", lib) + "\n" + unir(capa, "\n") + "\n"
     escribir_archivo(dest + "/capa.cpp", cpp)
     sea so = dest + "/lib" + lib + "_cforge" + _ptn_ext_dinamica()
     sea fuentes = ""
     para f en op["fuentes"] ?? [] { fuentes = fuentes + " " + _ptn_comillas(_ptn_absoluta(f)) }
-    sea r = _ptn_ejecutar(compilador + " -std=" + std + " -O2 -shared -fPIC" + incluir + " " + _ptn_comillas(dest + "/capa.cpp") + fuentes + " -o " + _ptn_comillas(so) + " " + (op["enlazar"] ?? ""))
+    sea modo = " -O2 -shared -fPIC"
+    si (_ptn_windows()) {
+        // Windows: sin -fPIC; los símbolos de la capa se exportan con un
+        // .def (clang++ de MSVC: /DEF; el de MinGW lo recibe como archivo).
+        // (todas las extern "C" de la capa: las funciones y las de ayuda)
+        sea def = "EXPORTS\n"
+        sea vistos_def = {}
+        para linea en texto_dividir(cpp, "\n") {
+            sea ec = texto_indice(linea, "extern \"C\"")
+            sea par = texto_indice(linea, "(")
+            si (ec >= 0 y par > ec) {
+                sea antes = texto_recortar(subtexto(linea, ec, par))
+                sea corte = longitud(antes) - 1
+                mientras (corte >= 0 y subtexto(antes, corte, corte + 1) != " " y subtexto(antes, corte, corte + 1) != "*" y subtexto(antes, corte, corte + 1) != "&") { corte = corte - 1 }
+                sea simbolo_def = subtexto(antes, corte + 1, longitud(antes))
+                si (simbolo_def != "" y tiene_clave(vistos_def, simbolo_def) == falso) {
+                    vistos_def[simbolo_def] = verdadero
+                    def = def + "    " + simbolo_def + "\n"
+                }
+            }
+        }
+        escribir_archivo(dest + "/capa.def", def)
+        sea maquina = _ptn_sh(compilador + " -dumpmachine") ?? ""
+        si (texto_contiene(maquina, "msvc")) { modo = " -O2 -shared -Wl,/DEF:" + _ptn_comillas(dest + "/capa.def") }
+        sino { modo = " -O2 -shared " + _ptn_comillas(dest + "/capa.def") }
+    }
+    sea r = _ptn_ejecutar(compilador + " -std=" + std + modo + _ptn_cxx_windows() + incluir + " " + _ptn_comillas(dest + "/capa.cpp") + fuentes + " -o " + _ptn_comillas(so) + " " + (op["enlazar"] ?? ""))
     si (r["codigo"] != 0) { lanzar "puente: no se pudo compilar la capa C++:\n" + r["salida"] }
     sea api = {"lib": lib, "so": so, "origen": cabecera, "lenguaje": "C++", "funciones": funciones, "omitidas": omitidas}
     sea modulo = _ptn_modulo(api)
@@ -606,7 +685,7 @@ funcion _ptn_cpp_instancia(inst, hdr, incluir, std, clases, decls, dest, k) {
     sea fuente = "#include \"" + hdr + "\"\n"
     si (info["clase"]) { fuente = fuente + "template class " + calificado + ";\n" } sino { fuente = fuente + "namespace cfx_instancias { inline auto cfx_f" + k + " = &" + calificado + "; }\n" }
     escribir_archivo(archivo, fuente)
-    sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(corto) + " " + _ptn_comillas(archivo))
+    sea r = _ptn_ejecutar("clang++ -x c++ -std=" + std + " -fsyntax-only -Wno-everything" + _ptn_cxx_windows() + incluir + " -Xclang -ast-dump=json -Xclang -ast-dump-filter -Xclang " + _ptn_comillas(corto) + " " + _ptn_comillas(archivo))
     si (r["codigo"] != 0) { lanzar "puente: clang++ no pudo instanciar " + inst + ":\n" + r["salida"] }
     sea nombre = _ptn_cpp_nombre_instancia(texto_recortar(inst))
     para o en _ptn_json_varios(r["salida"]) {
@@ -928,7 +1007,7 @@ funcion _ptn_rs_generico(g) {
 /// ruta de un crate local. opciones: "lib" (prefijo de las funciones),
 /// "salida" (.cfv). Necesita cargo. Devuelve {"modulo", "ruta", "so",
 /// "funciones", "omitidas"}.
-funcion puente_rust(spec, opciones) {
+funcion puente_rust(spec, opciones = nulo) {
     sea op = opciones ?? {}
     sea dep = ""
     sea crate = spec
@@ -950,7 +1029,7 @@ funcion puente_rust(spec, opciones) {
     sea ident = _ptn_rs_nombre_crate(crate)
     sea lib = op["lib"] ?? ident
     sea dest = puente_directorio() + "/rust_" + lib
-    sistema_comando("mkdir -p " + _ptn_comillas(dest + "/src"))
+    _ptn_sh("mkdir -p " + _ptn_comillas(dest + "/src"))
     escribir_archivo(dest + "/Cargo.toml", "[package]\nname = \"" + lib + "_cforge\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\n" + dep + "\n\n[profile.release]\npanic = \"unwind\"\n\n[workspace]\n")
     escribir_archivo(dest + "/src/lib.rs", "")
     // 1. API pública con rustdoc (JSON).
@@ -1007,7 +1086,10 @@ funcion puente_rust(spec, opciones) {
     // cargo deja .so (Linux) o .dylib (macOS)
     sea ext = _ptn_ext_dinamica()
     so = dest + "/lib" + lib + "_cforge" + ext
-    sistema_comando("cp " + _ptn_comillas(dest + "/target/release/lib" + lib + "_cforge" + ext) + " " + _ptn_comillas(so))
+    // (en Windows cargo la llama nombre.dll, sin «lib»)
+    sea hecha = dest + "/target/release/lib" + lib + "_cforge" + ext
+    si (_ptn_windows()) { hecha = dest + "/target/release/" + lib + "_cforge" + ext }
+    _ptn_sh("cp " + _ptn_comillas(hecha) + " " + _ptn_comillas(so))
     sea api = {"lib": lib, "so": so, "origen": "rust:" + spec, "lenguaje": "Rust", "funciones": funciones, "omitidas": omitidas}
     sea modulo = _ptn_modulo(api)
     sea ruta = puente_directorio() + "/rust_" + lib + ".cfv"
@@ -1321,11 +1403,11 @@ funcion _ptn_go_modulo(gomod) {
 /// paquete de la biblioteca estándar ("strings") o la ruta de un módulo
 /// local con go.mod. Compila una capa cgo con -buildmode=c-shared.
 /// opciones: "lib" (prefijo de las funciones), "salida".
-funcion puente_go(spec, opciones) {
+funcion puente_go(spec, opciones = nulo) {
     sea op = opciones ?? {}
     sea lib = op["lib"] ?? _ptn_go_nombre(spec)
     sea dest = puente_directorio() + "/go_" + lib
-    sistema_comando("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest + "/gen"))
+    _ptn_sh("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest + "/gen"))
     sea gomod = "module cforge_capa_" + lib + "\n\ngo 1.21\n"
     sea importacion = spec
     sea local = texto_empieza_con(spec, ".") o texto_empieza_con(spec, "/") o existe_archivo(spec + "/go.mod")
@@ -1347,10 +1429,10 @@ funcion puente_go(spec, opciones) {
     si (dl["codigo"] != 0) { lanzar "puente: go no encuentra " + importacion + ":\n" + dl["salida"] }
     sea dir = texto_recortar(dl["salida"])
     // 1. Generador (go/parser): escribe cforge_capa.go y api.json.
-    sistema_comando("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_go.txt")) + " " + _ptn_comillas(dest + "/gen/gen.go"))
+    _ptn_sh("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_go.txt")) + " " + _ptn_comillas(dest + "/gen/gen.go"))
     sea r = _ptn_ejecutar(env + "go run ./gen " + _ptn_comillas(dir) + " " + _ptn_comillas(importacion) + " " + _ptn_comillas(lib))
     si (r["codigo"] != 0) { lanzar "puente: no se pudo leer el paquete " + importacion + ":\n" + r["salida"] }
-    sistema_comando("rm -rf " + _ptn_comillas(dest + "/gen"))
+    _ptn_sh("rm -rf " + _ptn_comillas(dest + "/gen"))
     sea a = json_parsear(leer_archivo(dest + "/api.json"))
     // 2. Biblioteca compartida.
     sea so = dest + "/lib" + lib + "_cforge" + _ptn_ext_dinamica()
@@ -1365,7 +1447,8 @@ funcion puente_go(spec, opciones) {
 }
 
 funcion _ptn_ext_dinamica() {
-    sea so = sistema_comando("uname -s") ?? ""
+    si (_ptn_windows()) { retornar ".dll" }
+    sea so = _ptn_sh("uname -s") ?? ""
     si (texto_contiene(so, "Darwin")) { retornar ".dylib" }
     si (texto_contiene(so, "MINGW") o texto_contiene(so, "MSYS") o texto_contiene(so, "CYGWIN")) { retornar ".dll" }
     retornar ".so"
@@ -1479,7 +1562,7 @@ sea _PTN_ZIG_PROLOGO = "// Capa C generada por cforge bindgen. No editar.\nconst
 /// Genera el módulo para un archivo de Zig (zig:ruta/archivo.zig): sus
 /// funciones públicas y las de sus structs públicos. Necesita zig 0.14+.
 /// opciones: "lib" (prefijo de las funciones), "salida".
-funcion puente_zig(spec, opciones) {
+funcion puente_zig(spec, opciones = nulo) {
     sea op = opciones ?? {}
     sea ruta = _ptn_absoluta(spec)
     si (existe_archivo(ruta) == falso) { lanzar "puente: no existe " + spec }
@@ -1488,11 +1571,11 @@ funcion puente_zig(spec, opciones) {
     si (texto_termina_con(base, ".zig")) { base = subtexto(base, 0, longitud(base) - 4) }
     sea lib = op["lib"] ?? texto_reemplazar(texto_reemplazar(base, "-", "_"), ".", "_")
     sea dest = puente_directorio() + "/zig_" + lib
-    sistema_comando("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest))
+    _ptn_sh("rm -rf " + _ptn_comillas(dest) + " && mkdir -p " + _ptn_comillas(dest))
     sea fuente = dest + "/" + base + ".zig"
-    sistema_comando("cp " + _ptn_comillas(ruta) + " " + _ptn_comillas(fuente))
+    _ptn_sh("cp " + _ptn_comillas(ruta) + " " + _ptn_comillas(fuente))
     // 1. API pública con @typeInfo.
-    sistema_comando("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_zig.txt")) + " " + _ptn_comillas(dest + "/api.zig"))
+    _ptn_sh("cp " + _ptn_comillas(_ptn_archivo_stdlib("puente_zig.txt")) + " " + _ptn_comillas(dest + "/api.zig"))
     sea cd = "cd " + _ptn_comillas(dest) + " && "
     sea r = _ptn_ejecutar(cd + "zig run --dep lib -Mroot=api.zig -Mlib=" + _ptn_comillas(fuente))
     si (r["codigo"] != 0) { lanzar "puente: zig no pudo leer " + spec + ":\n" + r["salida"] }
@@ -1558,7 +1641,7 @@ funcion _ptn_identificador(n) {
 /// cada función exportada, sobre el intérprete huesped con WASI. El .wasm
 /// queda dentro del módulo (el programa no lo necesita al ejecutarse).
 /// opciones: "lib", "salida".
-funcion puente_wasm(spec, opciones) {
+funcion puente_wasm(spec, opciones = nulo) {
     sea op = opciones ?? {}
     sea ruta = _ptn_absoluta(spec)
     si (existe_archivo(ruta) == falso) { lanzar "puente: no existe " + spec }

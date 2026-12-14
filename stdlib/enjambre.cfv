@@ -4,6 +4,12 @@
 // mezcla), rangos de enteros y unir dos cálculos a la vez. Parte el trabajo
 // en trozos (uno o más por núcleo), conserva el orden de los resultados y
 // relanza el primer error de cualquier hilo. Idea de Rayon (MIT/Apache).
+//
+// Los hilos no comparten nada que se modifique (C-Forge 6.25): la lista se
+// lee congelada. Si llega sin congelar, se trabaja sobre una copia congelada
+// (la tuya queda igual); para no pagar esa copia, pásala ya congelada:
+// enjambre_mapear(congelar(datos), f, nulo). Las funciones que le pasas
+// (f, pred, cmp) tampoco pueden capturar listas, mapas u objetos sin congelar.
 // En inglés: importar "parallel".
 //
 //   importar "enjambre"
@@ -11,11 +17,19 @@
 //   sea total = enjambre_suma(cuadrados)
 //   sea r = enjambre_unir(funcion() { retornar calcular_a() }, funcion() { retornar calcular_b() })
 
-sea _EJ_HILOS = [0]
+sea _EJ_HILOS = protegido(0)
+
+// La lista que van a leer los hilos: la misma si ya está congelada; si no,
+// una copia congelada.
+funcion _ej_fija(lista) {
+    si (congelado(lista)) { retornar lista }
+    retornar congelar(copiar(lista))
+}
 
 /// Núcleos disponibles (cacheado). Se puede fijar con enjambre_fijar_hilos.
 funcion enjambre_hilos() {
-    si (_EJ_HILOS[0] > 0) { retornar _EJ_HILOS[0] }
+    sea fijado = valor_protegido(_EJ_HILOS)
+    si (fijado > 0) { retornar fijado }
     sea n = 0
     si (existe_archivo("/proc/cpuinfo")) {
         para l en texto_dividir(leer_archivo("/proc/cpuinfo"), "\n") { si (texto_empieza_con(l, "processor")) { n = n + 1 } }
@@ -25,15 +39,15 @@ funcion enjambre_hilos() {
         si (e != nulo y e != "") { n = a_numero(e) }
     }
     si (n <= 0) { n = 4 }
-    _EJ_HILOS[0] = n
+    fijar_protegido(_EJ_HILOS, n)
     retornar n
 }
 
 /// Fija cuántos hilos usar (0 = automático).
-funcion enjambre_fijar_hilos(n) { _EJ_HILOS[0] = n }
+funcion enjambre_fijar_hilos(n) { fijar_protegido(_EJ_HILOS, n) }
 
 // Trozos [inicio, fin) para n elementos. opciones: "hilos", "trozo".
-funcion _ej_trozos(n, opciones) {
+funcion _ej_trozos(n, opciones = nulo) {
     sea op = opciones ?? {}
     sea h = op["hilos"] ?? enjambre_hilos()
     sea t = op["trozo"] ?? nulo
@@ -69,8 +83,9 @@ funcion _ej_correr(n, opciones, f) {
         sea lote = []
         sea k = 0
         mientras (k < h y i + k < longitud(trozos)) {
-            sea t = trozos[i + k]
-            lote.agregar(tarea(funcion() { retornar f(t[0], t[1]) }))
+            sea desde = trozos[i + k][0]
+            sea hasta = trozos[i + k][1]
+            lote.agregar(tarea(funcion() { retornar f(desde, hasta) }))
             k = k + 1
         }
         // Se espera a todas antes de relanzar, para no dejar hilos sueltos.
@@ -93,7 +108,8 @@ funcion _ej_concat(partes) {
 }
 
 /// f(x) para cada elemento, en paralelo; resultados en el mismo orden.
-funcion enjambre_mapear(lista, f, opciones) {
+funcion enjambre_mapear(lista, f, opciones = nulo) {
+    lista = _ej_fija(lista)
     retornar _ej_concat(_ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea r = []
         sea i = a
@@ -106,7 +122,8 @@ funcion enjambre_mapear(lista, f, opciones) {
 }
 
 /// Como mapear pero f recibe (x, índice).
-funcion enjambre_mapear_indice(lista, f, opciones) {
+funcion enjambre_mapear_indice(lista, f, opciones = nulo) {
+    lista = _ej_fija(lista)
     retornar _ej_concat(_ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea r = []
         sea i = a
@@ -119,20 +136,26 @@ funcion enjambre_mapear_indice(lista, f, opciones) {
 }
 
 /// Elementos que cumplen pred, en el orden original.
-funcion enjambre_filtrar(lista, pred, opciones) {
-    retornar _ej_concat(_ej_correr(longitud(lista), opciones, funcion(a, b) {
+funcion enjambre_filtrar(lista, pred, opciones = nulo) {
+    // los hilos devuelven posiciones: el resultado lleva tus elementos, no copias
+    sea fija = _ej_fija(lista)
+    sea posiciones = _ej_concat(_ej_correr(longitud(fija), opciones, funcion(a, b) {
         sea r = []
         sea i = a
         mientras (i < b) {
-            si (pred(lista[i])) { r.agregar(lista[i]) }
+            si (pred(fija[i])) { r.agregar(i) }
             i = i + 1
         }
         retornar r
     }))
+    sea r = []
+    para i en posiciones { r.agregar(lista[i]) }
+    retornar r
 }
 
 /// f(x) por sus efectos (el orden entre hilos no está garantizado).
-funcion enjambre_cada(lista, f, opciones) {
+funcion enjambre_cada(lista, f, opciones = nulo) {
+    lista = _ej_fija(lista)
     _ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea i = a
         mientras (i < b) {
@@ -143,10 +166,12 @@ funcion enjambre_cada(lista, f, opciones) {
     })
 }
 
+/// (Con una lista de objetos sin congelar, f recibe copias congeladas.)
 /// Reduce en paralelo: cada trozo parte de identidad y acumula con
 /// f(acum, x); los parciales se combinan con combinar(a, b) (por defecto
 /// f). f debe ser asociativa para que el resultado no dependa del reparto.
-funcion enjambre_reducir(lista, identidad, f, combinar, opciones) {
+funcion enjambre_reducir(lista, identidad, f, combinar = nulo, opciones = nulo) {
+    lista = _ej_fija(lista)
     sea parciales = _ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea acc = identidad
         sea i = a
@@ -167,27 +192,31 @@ funcion enjambre_suma(lista) { retornar enjambre_reducir(lista, 0, funcion(a, x)
 /// Mínimo y máximo: [min, max] (nulo si la lista está vacía).
 funcion enjambre_extremos(lista) {
     si (longitud(lista) == 0) { retornar nulo }
-    sea partes = _ej_correr(longitud(lista), nulo, funcion(a, b) {
-        sea mn = lista[a]
-        sea mx = lista[a]
+    sea fija = _ej_fija(lista)
+    // cada hilo devuelve las posiciones de su mínimo y su máximo
+    sea partes = _ej_correr(longitud(fija), nulo, funcion(a, b) {
+        sea mn = a
+        sea mx = a
         sea i = a + 1
         mientras (i < b) {
-            si (lista[i] < mn) { mn = lista[i] }
-            si (lista[i] > mx) { mx = lista[i] }
+            si (fija[i] < fija[mn]) { mn = i }
+            si (fija[i] > fija[mx]) { mx = i }
             i = i + 1
         }
         retornar [mn, mx]
     })
-    sea r = partes[0]
+    sea mn = partes[0][0]
+    sea mx = partes[0][1]
     para p en partes {
-        si (p[0] < r[0]) { r = [p[0], r[1]] }
-        si (p[1] > r[1]) { r = [r[0], p[1]] }
+        si (lista[p[0]] < lista[mn]) { mn = p[0] }
+        si (lista[p[1]] > lista[mx]) { mx = p[1] }
     }
-    retornar r
+    retornar [lista[mn], lista[mx]]
 }
 
 /// Cuántos cumplen pred.
-funcion enjambre_contar(lista, pred, opciones) {
+funcion enjambre_contar(lista, pred, opciones = nulo) {
+    lista = _ej_fija(lista)
     sea partes = _ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea n = 0
         sea i = a
@@ -203,7 +232,8 @@ funcion enjambre_contar(lista, pred, opciones) {
 }
 
 /// Índice del primer elemento que cumple pred (o -1).
-funcion enjambre_buscar_indice(lista, pred, opciones) {
+funcion enjambre_buscar_indice(lista, pred, opciones = nulo) {
+    lista = _ej_fija(lista)
     sea partes = _ej_correr(longitud(lista), opciones, funcion(a, b) {
         sea i = a
         mientras (i < b) {
@@ -217,17 +247,17 @@ funcion enjambre_buscar_indice(lista, pred, opciones) {
 }
 
 /// Primer elemento que cumple pred (o nulo).
-funcion enjambre_buscar(lista, pred, opciones) {
+funcion enjambre_buscar(lista, pred, opciones = nulo) {
     sea i = enjambre_buscar_indice(lista, pred, opciones)
     si (i < 0) { retornar nulo }
     retornar lista[i]
 }
 
-funcion enjambre_alguno(lista, pred, opciones) { retornar enjambre_buscar_indice(lista, pred, opciones) >= 0 }
-funcion enjambre_todos(lista, pred, opciones) { retornar enjambre_buscar_indice(lista, funcion(x) { retornar pred(x) == falso }, opciones) < 0 }
+funcion enjambre_alguno(lista, pred, opciones = nulo) { retornar enjambre_buscar_indice(lista, pred, opciones) >= 0 }
+funcion enjambre_todos(lista, pred, opciones = nulo) { retornar enjambre_buscar_indice(lista, funcion(x) { retornar pred(x) == falso }, opciones) < 0 }
 
 /// f(i) para i en [desde, hasta), en paralelo; resultados en orden.
-funcion enjambre_rango(desde, hasta, f, opciones) {
+funcion enjambre_rango(desde, hasta, f, opciones = nulo) {
     sea n = hasta - desde
     si (n <= 0) { retornar [] }
     retornar _ej_concat(_ej_correr(n, opciones, funcion(a, b) {
@@ -243,7 +273,7 @@ funcion enjambre_rango(desde, hasta, f, opciones) {
 
 /// Ordena en paralelo (trozos ordenados a la vez y mezcla estable).
 /// cmp(a, b) negativo/0/positivo; nulo = orden natural.
-funcion enjambre_ordenar(lista, cmp, opciones) {
+funcion enjambre_ordenar(lista, cmp, opciones = nulo) {
     sea c = cmp
     si (c == nulo) {
         c = funcion(a, b) {
@@ -254,27 +284,33 @@ funcion enjambre_ordenar(lista, cmp, opciones) {
     }
     sea op = opciones ?? {}
     sea h = op["hilos"] ?? enjambre_hilos()
-    sea partes = _ej_correr(longitud(lista), {"hilos": h, "trozo": techo(longitud(lista) / maximo(h, 1))}, funcion(a, b) {
+    // Cada hilo ordena las posiciones de su trozo (compara sobre la lista
+    // congelada); la mezcla y el resultado usan tus elementos, no copias.
+    sea fija = _ej_fija(lista)
+    sea partes = _ej_correr(longitud(fija), {"hilos": h, "trozo": techo(longitud(fija) / maximo(h, 1))}, funcion(a, b) {
         sea t = []
         sea i = a
         mientras (i < b) {
-            t.agregar(lista[i])
+            t.agregar(i)
             i = i + 1
         }
-        retornar ordenar(t, c)
+        retornar ordenar(t, funcion(x, y) { retornar c(fija[x], fija[y]) })
     })
+    sea por_posicion = funcion(x, y) { retornar c(lista[x], lista[y]) }
     // Mezcla por pares (estable: ante empate gana el trozo de la izquierda).
     mientras (longitud(partes) > 1) {
         sea sig = []
         sea i = 0
         mientras (i < longitud(partes)) {
-            si (i + 1 < longitud(partes)) { sig.agregar(_ej_mezclar(partes[i], partes[i + 1], c)) } sino { sig.agregar(partes[i]) }
+            si (i + 1 < longitud(partes)) { sig.agregar(_ej_mezclar(partes[i], partes[i + 1], por_posicion)) } sino { sig.agregar(partes[i]) }
             i = i + 2
         }
         partes = sig
     }
     si (longitud(partes) == 0) { retornar [] }
-    retornar partes[0]
+    sea r = []
+    para i en partes[0] { r.agregar(lista[i]) }
+    retornar r
 }
 
 funcion _ej_mezclar(a, b, c) {

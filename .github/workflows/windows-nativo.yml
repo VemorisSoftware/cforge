@@ -4,9 +4,19 @@ on:
   push:
     branches: [main, "nativo/**", "trabajo/**"]
   pull_request:
+  # Un solo trabajo, para arreglar algo de una plataforma sin correr todo:
+  #   gh api -X POST repos/VemorisSoftware/cforge/actions/workflows/windows-nativo.yml/dispatches -f ref=RAMA -f 'inputs[plataforma]=windows-x64'
+  workflow_dispatch:
+    inputs:
+      plataforma:
+        description: "Qué trabajos correr"
+        type: choice
+        default: todas
+        options: [todas, windows-x64, windows-arm64]
 
 jobs:
   cruzado:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'windows-x64'
     name: Compilación cruzada Linux → Windows
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -25,6 +35,7 @@ jobs:
           path: dist-windows/
 
   cruzado-arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'windows-arm64'
     name: Compilación cruzada Linux → Windows ARM64
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -38,6 +49,7 @@ jobs:
           path: dist-windows-arm64/
 
   windows-arm64:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'windows-arm64'
     name: Windows ARM64 (Stage 2 = Stage 3)
     needs: cruzado-arm64
     runs-on: windows-11-arm
@@ -145,6 +157,7 @@ jobs:
           echo "✓ .dll ARM64 con un contexto por hilo: 16 hilos de Python a la vez, recolector en estrés"
 
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'windows-x64'
     name: Windows x64 (Stage 2 = Stage 3)
     needs: cruzado
     runs-on: windows-latest
@@ -177,10 +190,12 @@ jobs:
           Start-Sleep -Seconds 3
           $env:CFORGE_VERSION = $v
           $env:CFORGE_GITHUB_URL = 'http://127.0.0.1:8765'
+          $env:CFORGE_SIN_FIRMA = '1'   # paquete recién compilado, sin firma publicada
           pwsh -NoProfile -File ./install.ps1
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 (texto simple) falló" }
           & "$env:LOCALAPPDATA\Programs\cforge\cforge.exe" --version
           $env:CFORGE_FORZAR_ANIMACION = '1'
+          $env:CFORGE_SIN_FIRMA = '1'   # paquete recién compilado, sin firma publicada
           pwsh -NoProfile -File ./install.ps1
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 (animado) falló" }
           powershell -NoProfile -ExecutionPolicy Bypass -File ./install.ps1
@@ -223,6 +238,12 @@ jobs:
 
       - name: extern con structs de C por valor, float y variádicas (Windows x64)
         run: CC=gcc sh tests/ffi/prueba.sh ./dist-windows/cforge.exe
+
+      - name: Interoperabilidad con C#, C++ y Rust (Windows x64)
+        timeout-minutes: 30
+        run: |
+          clang++ --version | head -1; cargo --version; dotnet --version
+          INTEROP_SOLO="dotnet cpp rust" sh tests/interop/prueba.sh ./dist-windows/cforge.exe
 
       - name: "Fallo dentro de una función de C, mensaje y pila de C-Forge (x64)"
         run: |

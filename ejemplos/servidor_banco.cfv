@@ -5,15 +5,16 @@ importar "mapa"
 importar "concurrencia"
 
 interfaz ContratoTransferencia {
-    validar()
-    ejecutar()
+    validar(saldos)
+    ejecutar(saldos)
 }
 
-sea saldos_banco = {
+// Los saldos los modifican varias tareas a la vez: van en protegido y se
+// usan con con_bloqueo (un hilo a la vez).
+sea saldos_banco = protegido({
     "CTA-ORIGEN": 1500,
     "CTA-DESTINO": 300
-}
-sea mutex_saldos = mutex_crear()
+})
 
 clase Transferencia implementa ContratoTransferencia {
     sea solicitud = {}
@@ -22,7 +23,7 @@ clase Transferencia implementa ContratoTransferencia {
         esto.solicitud = solicitud_inicial
     }
 
-    funcion validar() {
+    funcion validar(saldos) {
         si (no mapa_tiene(esto.solicitud, "origen")) {
             retornar {"ok": falso, "codigo": "CFBANK-400-ORIGEN"}
         }
@@ -35,17 +36,17 @@ clase Transferencia implementa ContratoTransferencia {
         si (esto.solicitud["monto"] <= 0) {
             retornar {"ok": falso, "codigo": "CFBANK-422-MONTO"}
         }
-        si (no mapa_tiene(saldos_banco, esto.solicitud["origen"])) {
+        si (no mapa_tiene(saldos, esto.solicitud["origen"])) {
             retornar {"ok": falso, "codigo": "CFBANK-404-ORIGEN"}
         }
-        si (no mapa_tiene(saldos_banco, esto.solicitud["destino"])) {
+        si (no mapa_tiene(saldos, esto.solicitud["destino"])) {
             retornar {"ok": falso, "codigo": "CFBANK-404-DESTINO"}
         }
         retornar {"ok": verdadero, "codigo": "CFBANK-VALIDA"}
     }
 
-    funcion ejecutar() {
-        sea validacion = esto.validar()
+    funcion ejecutar(saldos) {
+        sea validacion = esto.validar(saldos)
         si (no validacion["ok"]) {
             retornar validacion
         }
@@ -53,19 +54,19 @@ clase Transferencia implementa ContratoTransferencia {
         sea origen = esto.solicitud["origen"]
         sea destino = esto.solicitud["destino"]
         sea monto = esto.solicitud["monto"]
-        si (saldos_banco[origen] < monto) {
+        si (saldos[origen] < monto) {
             retornar {"ok": falso, "codigo": "CFBANK-409-SALDO"}
         }
 
-        saldos_banco[origen] = saldos_banco[origen] - monto
-        saldos_banco[destino] = saldos_banco[destino] + monto
+        saldos[origen] = saldos[origen] - monto
+        saldos[destino] = saldos[destino] + monto
         retornar {
             "ok": verdadero,
             "codigo": "CFBANK-200",
             "origen": origen,
             "destino": destino,
             "monto": monto,
-            "saldo_origen": saldos_banco[origen]
+            "saldo_origen": saldos[origen]
         }
     }
 }
@@ -75,8 +76,8 @@ funcion procesar_transferencia(texto_json) {
         retornar {"ok": falso, "codigo": "CFBANK-400-JSON"}
     }
     sea transferencia = Transferencia(json_parsear(texto_json))
-    retornar con_mutex(mutex_saldos, funcion() {
-        retornar transferencia.ejecutar()
+    retornar con_bloqueo(saldos_banco, funcion(saldos) {
+        retornar transferencia.ejecutar(saldos)
     })
 }
 

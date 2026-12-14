@@ -10,6 +10,7 @@
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
 #   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
 #   CFORGE_SIMPLE=1        sin colores ni indicadores (también NO_COLOR=1)
+#   CFORGE_SIN_FIRMA=1     instala sin comprobar la firma (no recomendado; muestra una advertencia)
 # ============================================================================
 set -eu
 
@@ -18,6 +19,26 @@ set -eu
 main() {
 
 REPO="VemorisSoftware/cforge"
+
+# Llave pública de C-Forge (RSA-4096) con la que se firma SHA256SUMS de cada
+# versión. La pone herramientas/firma/poner-llave.sh; la privada vive solo en
+# los secretos de GitHub del repositorio.
+# >>> llave pública
+LLAVE_PUBLICA='-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAi/2CDhUeqhPkriU1FSKY
+KqJDqTVTOd1OkXQIp/ONHZHbSVnH0fJ8vhM+/b+GPp9QzaihIYuPF+6/2+xJfKnj
+IyvrxqZWJXrX3IN5JcfWb7F9SZzGSQZ/6RG/T9hBvuVNuQjYULXm1GrnJBWdyNNM
+ZlKHuEtWb5F49l3yRa8nKG6o1wyrugNe75So7yvlyuQ4lf865g+GPtSRfh7QVfNm
+6S8HP9yOlLEqmsBvQmsSTxrWfR4CU4c/lx0WNtWped6LTXMh1D7OVh7a1PhsQGfk
+MzBc2JZDHLnJIRF7ywUOYcR5RzxiwXR9qjLE7OIu8ET3NgY108iSTPQkjlSQyYDn
+2I8xSIAPWETJsj6Diy/yQzClWMLk0XMmNRDpribTOuDV4tPmklzaS9yBvrROEWKI
+njlNnViIEs33CJ0dvp92osSSG6OJAGXcSzYAgf381WZEXan0NK++U2gDtsn6aj3N
+HwJGCN+ruA6fjuRu+HHPsO4Z134x7T04UG+0QatoXwa2hNxvC0yYKThdmacrYN3X
+rOCVIaqo6SeA8aYYrYm+wUh06jp2QbUaZOlodE5Y4QEKj0BmH6XkhVJF3cE692wZ
+8RnG57se9OIEpbzAEx3qsNJeEhKsnVi4ra8E5S2fq5wFR4m90v6b4BRMYn05VunG
+44IkRJg5eYnt/GlZTWvVf4ECAwEAAQ==
+-----END PUBLIC KEY-----'
+# <<< llave pública
 # CFORGE_GITHUB_URL solo sirve para probar el instalador con un servidor local.
 GITHUB="${CFORGE_GITHUB_URL:-https://github.com/${REPO}}"
 
@@ -227,6 +248,43 @@ if [ -n "$PAQUETE" ]; then
   paso "Verificando la suma SHA-256" "SHA-256 verificado" verificar_sha \
     || fail "$(cat "$TMP/paso.log" 2>/dev/null | tail -1)"
   [ "$ANIMAR" = "1" ] || ok "SHA-256 verificado"
+  # ── Firma ────────────────────────────────────────────────────
+  # Desde la 6.25.0, SHA256SUMS va firmado (RSA-4096, SHA-256) con la llave
+  # de C-Forge; la llave pública viene en este instalador y se comprueba con
+  # openssl, que traen macOS y Linux. Sin firma válida no se instala nada.
+  # CFORGE_SIN_FIRMA=1 instala sin comprobarla, con una advertencia.
+  V_MAYOR=${VERSION%%.*}; V_RESTO=${VERSION#*.}; V_MENOR=${V_RESTO%%.*}
+  CON_FIRMA=1
+  if [ "$V_MAYOR" -lt 6 ] || { [ "$V_MAYOR" -eq 6 ] && [ "$V_MENOR" -lt 25 ]; }; then
+    # Las versiones anteriores a la 6.25.0 se publicaron sin firma: solo se
+    # aceptan si se pidieron por su número (nunca como "la última").
+    [ -n "${CFORGE_VERSION:-}" ] || fail "la última versión que informa el servidor (${VERSION}) es anterior a las firmas: no se instala. Si de verdad quieres esa versión: CFORGE_VERSION=${VERSION}"
+    CON_FIRMA=0
+    info "La ${VERSION} es anterior a las firmas (6.25.0): solo se comprobó la suma SHA-256"
+  fi
+  if [ "$CON_FIRMA" = "1" ] && [ "${CFORGE_SIN_FIRMA:-0}" = "1" ]; then
+    printf '%s\n' "[C-Forge] ⚠ ADVERTENCIA: CFORGE_SIN_FIRMA=1. La firma NO se comprobó: nada garantiza que estos archivos sean los que publicó C-Forge." >&2
+  elif [ "$CON_FIRMA" = "1" ]; then
+    COMO_SEGUIR="Para instalar sin comprobar la firma (no recomendado): CFORGE_SIN_FIRMA=1"
+    case "$LLAVE_PUBLICA" in *PENDIENTE*) fail "este instalador todavía no trae la llave pública de C-Forge: no puede comprobar la firma. ${COMO_SEGUIR}" ;; esac
+    tiene openssl || fail "no se puede comprobar la firma: falta openssl. Instálalo (Debian/Ubuntu: apt install openssl · Fedora: dnf install openssl · Alpine: apk add openssl) y vuelve a correr el instalador. ${COMO_SEGUIR}"
+    descargar "${BASE}/SHA256SUMS.sig" "$TMP/SHA256SUMS.sig" \
+      || fail "esta descarga no trae la firma (SHA256SUMS.sig): no se instala. Revisa tu conexión y vuelve a intentar. ${COMO_SEGUIR}"
+    printf '%s\n' "$LLAVE_PUBLICA" > "$TMP/llave.pem"
+    if openssl dgst -sha256 -verify "$TMP/llave.pem" -signature "$TMP/SHA256SUMS.sig" "$TMP/SHA256SUMS" > "$TMP/firma.log" 2>&1; then
+      ok "Firma verificada (llave de C-Forge, RSA-4096)"
+    else
+      fail "la firma no corresponde: estos archivos no son los que publicó C-Forge. No se instala. Vuelve a descargar desde https://c-forge.org; si se repite, avisa en https://github.com/${REPO}/security"
+    fi
+    # Comprobación extra: procedencia de Sigstore, si hay GitHub CLI con sesión.
+    if [ "${CFORGE_PRUEBA_SIN_GH:-0}" != "1" ] && tiene gh; then
+      if gh attestation verify "$TMP/${PAQUETE}.tar.gz" --repo "$REPO" > "$TMP/sigstore.log" 2>&1; then
+        ok "Procedencia verificada también con Sigstore (${REPO})"
+      elif ! grep -qi "gh auth login\|authentication\|GH_TOKEN\|HTTP 401\|HTTP 403" "$TMP/sigstore.log"; then
+        fail "la procedencia de Sigstore no corresponde a este archivo: no se instala ($(tail -1 "$TMP/sigstore.log"))"
+      fi
+    fi
+  fi
   tar -xzf "$TMP/${PAQUETE}.tar.gz" -C "$TMP"
   ORIGEN="$TMP/${PAQUETE}"
   [ -x "$ORIGEN/cforge" ] || fail "el paquete no contiene el binario cforge"

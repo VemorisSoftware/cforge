@@ -1,6 +1,6 @@
 # C-Forge — Especificación del lenguaje
 
-Versión del documento: 6.24.2 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
+Versión del documento: 6.25.0 · Extensión de archivos: **`.cfv`** · CLI: **`cforge`**
 
 Este documento fija la sintaxis oficial de C-Forge y el estado real de cada
 pieza. Cada sección lleva una etiqueta:
@@ -109,6 +109,39 @@ resultado es un entero grande exacto (`potencia(2, 100)`, `30!`,
 cabe. División, `%` y `cociente` truncan igual que con enteros chicos. Los
 enteros chicos siguen en la ruta rápida; solo se paga por los grandes.
 `bits_y`/`bits_o`/`bits_xo` aceptan hasta 62 bits.
+
+**Textos por caracteres ✅ (6.25).** Un texto es UTF-8 y se cuenta por
+caracteres (puntos de código Unicode): `longitud("ñandú")` es 5, `"año"[1]`
+es `"ñ"` y `para c en t` recorre caracteres. `subtexto`, `subcadena`,
+`texto_subcadena`, `texto_indice`, `texto_buscar` y `texto_indice_desde`
+usan posiciones en caracteres, y `texto_invertir` no parte un carácter.
+
+```cfv
+sea t = "ñandú 🔥"
+mostrar(longitud(t))            // 7
+mostrar(t[6])                   // 🔥
+mostrar(longitud_bytes(t))      // 11
+mostrar(byte_en(t, 0))          // 195
+```
+
+- **Bytes, cuando se piden:** `longitud_bytes(t)`, `byte_en(t, i)`,
+  `subtexto_bytes(t, a, b)`, `texto_indice_bytes(t, x)` y `bytes(t)` (una
+  copia como búfer). Un búfer (`bytes_ceros`, `bytes(t)`) y un texto que no
+  es UTF-8 válido (datos binarios: un hash, un archivo comprimido) siempre
+  van por bytes.
+- **`// usar textos_por_bytes`** como línea de un archivo hace que ese
+  archivo trate los textos por bytes, como antes de la 6.25: sirve para
+  migrar de a poco. Así sigue por dentro la biblioteca estándar: una
+  posición que devuelve un módulo de la biblioteca es una posición en bytes.
+- Un texto ASCII no cuesta más. En los demás, recorrer en orden (hacia
+  adelante o hacia atrás) es un paso por carácter; saltar a una posición
+  lejana cuesta lo que haya que caminar desde la última.
+- Leer un texto con `byte_en(t, i)` y medirlo o cortarlo con `longitud(t)`
+  o `subtexto(t, …)` en la misma función es un error al compilar: son dos
+  cuentas distintas (el mensaje dice cuál usar).
+- Un carácter es un punto de código: "é" escrita como `e` + tilde suelta son
+  dos. `unicode_nfc(t)` (`importar "unicode"`) deja las dos formas iguales, y
+  `unicode_grafemas(t)` separa lo que se ve como una letra.
 
 `==` y `!=` comparan listas y mapas por contenido (`[1, [2]] == [1, [2]]`,
 `{"a": 1} == {"a": 1}` y `[] == []` son `verdadero`; el orden de las claves
@@ -399,6 +432,9 @@ funcion crear_sumador(base) {
 Las funciones del programa tienen prioridad sobre las integradas con el mismo
 nombre.
 
+Un parámetro con valor por defecto se puede omitir (`funcion f(x, y = 0)`);
+omitir uno sin valor por defecto es un error al compilar (6.25).
+
 ---
 
 ## 6. Clases ✅ y RAII
@@ -412,6 +448,12 @@ clase Cuenta {
     funcion depositar(monto) { esto.saldo = esto.saldo + monto }
 }
 ```
+
+Los métodos y el constructor aceptan valores por defecto, igual que las
+funciones (6.25): con `funcion saludar(prefijo = "Hola")`, `c.saludar()` y
+`c.saludar("Chao")` valen; con `funcion constructor(saldo = 0)`,
+`Cuenta()` también. Llamar con argumentos de más, o de menos sin valor por
+defecto, es un error.
 
 ### 6.2 `interfaz`, `abstracto` y `privado` ✅ (6.24)
 
@@ -437,6 +479,9 @@ clase Circulo implementa Forma {
   objeto se conoce (`sea c = Cuenta()`, `c: Cuenta`) y, si no, un error al
   ejecutar (`«saldo» es privado de la clase Cuenta`). `objeto["x"]` (la
   clave como dato) no se comprueba.
+
+`claves(objeto)` no lista los campos privados, salvo dentro de la clase que
+los declara (6.25).
 
 Hasta la 6.23 `interfaz` y `privado` se leían pero no se exigían.
 
@@ -503,9 +548,19 @@ Orden de búsqueda: carpeta del archivo, `./stdlib`, `./cforge_modules`, la
 stdlib junto al ejecutable, `~/.cforge/stdlib` y `CFORGE_STDLIB`. Cada módulo
 se carga una sola vez.
 
-📐 Próximo paso: espacios de nombres (`importar "json" como js` →
-`js.parsear(...)`). Hoy todos los módulos comparten un solo espacio de
-nombres.
+**`importar "modulo" como alias` ✅ (6.25).** En ese archivo,
+`alias.funcion(…)` llama a la función de ese módulo, con su nombre o sin el
+prefijo del módulo:
+
+```cfv
+importar "json" como js
+sea datos = js.parsear("[1, 2, 3]")     // json_parsear
+mostrar(js.serializar(datos))           // json_serializar
+```
+
+Si el módulo no tiene esa función, es un error al compilar. Los nombres
+siguen también en el espacio global (`json_parsear(…)` sigue valiendo):
+todavía no hay módulos con nombres privados entre sí.
 
 En el nivel superior, una variable global solo se usa después de su `sea`
 (antes valía `nulo` en silencio); dentro de una función no se comprueba,
@@ -570,11 +625,59 @@ extern "libc" funcion sprintf(buf: puntero, fmt: texto, ..., x: numero, n: enter
 
 <!-- limites:c-ffi -->
 - Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
-- Structs de C por valor: de 1 a 64 bytes con campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`); todavía no arreglos, structs anidados ni uniones dentro del struct (por puntero, sí).
+- Structs de C por valor: de 1 a 64 bytes; campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`), otros structs adentro y arreglos `tipo[n]`. Todavía no uniones dentro del struct (por puntero, sí).
+- Callbacks de C (desde la 6.25.0): `c_callback(f)` da un puntero de C a una función con nombre del programa (hasta 4 parámetros enteros o punteros; devuelve un entero). Por ahora solo en x86-64 (Linux, macOS Intel y Windows x64); en ARM64 y RISC-V es un error al compilar. Solo la pueden llamar hilos de C-Forge (el principal o una tarea); un error lanzado adentro salta por encima de la función de C.
+- Punteros de C entre hilos (desde la 6.25.0): un puntero que viene de `extern … : puntero` o de `c_reservar` no pasa a una tarea ni a un canal sin la marca `c_compartido(p)`. Se comprueba al compilar cuando el puntero está en una variable; guardado dentro de una lista, un mapa o un objeto no se detecta.
+- Bibliotecas `--lib` y hilos (desde la 6.25.0): varios hilos del sistema corren dentro de la biblioteca a la vez si sus variables de nivel superior (y las de los módulos que importa) no se pueden modificar: números, textos, booleanos, `congelar(…)` o `protegido(…)`, sin reasignar. Si no, la biblioteca atiende de a un hilo (`CFORGE_LIB_INFORME=1` al compilar dice cuál de los dos casos es).
 <!-- /limites -->
 
+Structs anidados y arreglos por valor (6.25): un campo puede ser otra
+`extern estructura` (declarada antes) o un arreglo `tipo[n]`, también de
+structs. Se pasa un mapa con mapas y listas adentro, y así vuelve:
+
+```cfv
+extern estructura Punto { x: double, y: double }
+extern estructura Segmento { a: Punto, b: Punto, pesos: double[2] }
+extern "geo" funcion punto_en(s: Segmento): Punto
+
+sea p = punto_en({"a": {"x": 0, "y": 0}, "b": {"x": 6, "y": 8}, "pesos": [0.75, 0.25]})
+```
+
+El struct se aplana campo por campo con los desplazamientos de C, y cada
+ABI lo clasifica como manda (octetos de System V, HFA de AAPCS64,
+aplanado de RISC-V, tamaño en Windows).
+
+Callbacks (6.25): `c_callback(f)` da el puntero de C de una función con
+nombre del programa. C la llama con hasta 4 enteros o punteros y recibe un
+entero:
+
+```cfv
+extern "libc" funcion qsort(base: puntero, n: largo, tam: largo, cmp: puntero): vacio
+funcion comparar(a, b) { retornar c_leer32(a, 0) - c_leer32(b, 0) }
+qsort(datos, n, 4, c_callback(comparar))
+```
+
+Corre en el hilo que llamó a C (el principal o una tarea), con las reglas
+de ese hilo; si la llama un hilo que no creó C-Forge, el programa termina
+con un mensaje (para eso está `--lib`). Por ahora solo en x86-64 (Linux,
+macOS Intel y Windows x64): en ARM64 y RISC-V es un error al compilar.
+
+Punteros de C y hilos (6.25): un puntero que devolvió una función de C
+(`extern … : puntero`) o `c_reservar` no pasa a una tarea ni a un canal sin
+decirlo: `c_compartido(p)`. Sin la marca no compila:
+
+```
+puntero de C entre hilos: «db» viene de abrir() y pasa a otro hilo sin marca: muchas bibliotecas de C no aceptan el mismo puntero en dos hilos
+  Qué hacer: si esa biblioteca lo permite, márcalo al pasarlo: c_compartido(db). Si no, crea el recurso dentro de la tarea
+```
+
+En Linux, un programa que usa `extern` crea sus tareas con
+`pthread_create` (6.25): cada tarea tiene su propio bloque de libc y
+`malloc`, `errno` y compañía funcionan desde varias tareas a la vez (antes
+compartían el del hilo principal). RISC-V sigue con `clone`.
+
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
-automáticamente; callbacks.
+automáticamente; callbacks en ARM64; uniones.
 
 📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
 opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).
@@ -604,13 +707,21 @@ instalación `@rpath/libmate.dylib`, firmada ad hoc) escribe la biblioteca y
 `mate.h`, desde cualquier sistema. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
 `numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
 resultado → `void`. La primera llamada ejecuta el código de nivel superior.
-Desde la 6.12 no hay cerrojo global: cada hilo del sistema que entra
-recibe su propio contexto (pila de 8 MiB, error y último resultado),
-anotado para el recolector; varios hilos corren dentro de la biblioteca a
-la vez y fuera de ella no frenan al recolector. Un error devuelve 0 y su
-texto queda en `mate_error()` del mismo hilo. Los textos devueltos valen
-hasta la siguiente llamada de ese hilo. Las variables de nivel superior son
-compartidas entre hilos (como en un programa con `hilo()`). Se admiten
+Cada hilo del sistema que entra recibe su propio contexto (pila de 8 MiB,
+error y último resultado), anotado para el recolector, y fuera de la
+biblioteca no frena al recolector. Un error devuelve 0 y su texto queda en
+`mate_error()` del mismo hilo. Los textos devueltos valen hasta la
+siguiente llamada de ese hilo.
+
+**Varios hilos a la vez (6.25).** Las variables de nivel superior son de
+toda la biblioteca. Si ninguna se puede modificar (cada una guarda un
+número, un texto, un booleano, `nulo`, `congelar(…)`, `protegido(…)`, un
+canal o un mutex, y no se reasigna; tampoco hay `estatico` en las
+funciones), los hilos del sistema corren dentro de la biblioteca a la vez,
+sin cerrojo: no comparten nada que se pueda modificar sin candado. Si hay
+una lista, un mapa o un objeto sin congelar, o una variable reasignada, la
+biblioteca atiende de a un hilo (como en la 6.24.2). `CFORGE_LIB_INFORME=1
+cforge build … --lib` dice cuál de los dos casos es. Se admiten
 llamadas anidadas (C → biblioteca → C → biblioteca). Las tres son
 reubicables (ASLR): la `.so` desde la 6.14 (empieza en la dirección 0, su
 código es relativo a rip y los punteros de sus datos llevan
@@ -680,48 +791,123 @@ crearse (sin hilos todavía), con el mismo resultado.
 
 ---
 
-### 9.3 Hilos seguros ✅ (6.0)
+### 9.3 Hilos sin carreras de datos ✅ (6.25)
+
+Las tareas corren en paralelo, cada una en su hilo. Para que dos hilos nunca
+lean y modifiquen lo mismo a la vez, **a otro hilo solo cruza**:
+
+- un valor simple (número, texto, booleano, nulo), un canal o un protegido;
+- un dato **congelado**: `congelar(x)`;
+- una **copia**: lo que se envía por un canal;
+- lo que va dentro de **`protegido(x)`**.
+
+Cualquier otra cosa (una lista, un mapa, un objeto, un búfer de bytes o una
+función que los captura) es un error: al compilar cuando se ve en el código,
+y siempre al ejecutar.
 
 ```cfv
-sea contador = protegido(0)
+sea precios = congelar({"pan": 900, "leche": 1200})      // de solo lectura, para todos
+sea total = protegido(0)                                    // se modifica con el candado
 sea tareas = []
-para k en [1, 2, 3, 4] {
+para producto en ["pan", "leche"] {
     tareas.agregar(tarea(funcion() {
-        con_bloqueo(contador, funcion(v) { retornar v + 1 })
+        con_bloqueo(total, funcion(v) { retornar v + precios[producto] })
     }))
 }
 para t en tareas { esperar(t) }
-mostrar(valor_protegido(contador))   // 4
+mostrar(valor_protegido(total))                             // 2100
 ```
 
-**Un turno de ejecución (6.24.2).** Con hilos, uno solo ejecuta código
-C-Forge a la vez: el que tiene el turno. Lo suelta mientras espera al
-sistema (red, `dormir`, `esperar`, canales, `con_bloqueo`, entrada) y lo
-cede cada pocos milisegundos en los bucles. Así una lista, un mapa o un
-objeto nunca se modifican desde dos hilos al mismo tiempo, aunque el
-programa los comparta sin protección: puede perderse una suma (usa
-`protegido`), pero la estructura no se rompe. Costo: el cálculo puro
-repartido en hilos no se acelera con más núcleos (límite `hilos-un-turno`);
-la entrada/salida sí. Una función de C que tarda y una función turbo no
-ceden el turno hasta terminar. Es provisional: la 6.25 lo reemplaza por un
-hilo dueño para cada dato.
+**`congelar(x)`** deja `x` de solo lectura para siempre, en profundidad:
+todo lo que alcanza (listas dentro de mapas, objetos, las variables que
+captura una función) queda congelado. Devuelve `x`. Modificarlo es un error
+que dice dónde fue la escritura y dónde se congeló:
 
-Al compilar se revisan las carreras de datos de `tarea`, `hilo`, `paralelo`
-y las funciones `async`:
+```
+no se puede modificar un dato congelado (escritura en app.cfv:14; congelado en app.cfv:3)
+```
 
-- una tarea puede modificar algo de fuera solo si es suyo hasta `esperar`:
-  no se lanza en un ciclo y quien la lanza no lo usa mientras tanto;
-- quien lanza la tarea no puede modificar lo que la tarea usa hasta
-  `esperar`/`await`;
-- `paralelo` no puede modificar nada de fuera, y una función con nombre que
-  corre en otro hilo no puede modificar globales.
+`congelado(x)` dice si un valor se puede compartir tal cual; `copiar(x)`
+entrega una copia en profundidad que sí se puede modificar.
 
-Lo compartido va en `protegido(v)` y se usa con `con_bloqueo(p, f)` (f recibe
-el valor con el mutex tomado; si retorna algo, ese es el nuevo valor), por un
-canal, o entre `mutex_bloquear`/`mutex_desbloquear`. La revisión sigue las funciones del programa que llama la tarea (y las que
-esas llaman): si modifican una global o un argumento que les pasa la tarea,
-cuenta como modificado por la tarea. Las funciones que se pasan como valor
-(cierres guardados en variables) no se siguen.
+**Una tarea trabaja con lo suyo.** La función de una tarea lleva su propia
+copia de las variables que captura (cada una tiene que poder cruzar) y no
+puede asignarlas: el resultado se devuelve con `retornar` y se recibe con
+`esperar`. Lo que la tarea crea es suyo; cuando termina, su resultado pasa a
+quien la espera.
+
+```
+la tarea de app.cfv:9 usa «datos» (creada en app.cfv:4), que es una lista sin congelar:
+dos hilos no pueden compartirla así. Usa congelar(datos) para leerla desde varios hilos,
+protegido(datos) para modificarla, o pásala por un canal
+```
+
+**Canales.** `canal_enviar(c, v)` envía lo congelado y lo simple tal cual, y
+todo lo demás como copia en profundidad: quien envía sigue con el suyo.
+
+**`protegido(x)`** guarda un valor con su candado. El valor vive aparte:
+
+- `con_bloqueo(p, f)` llama `f(valor)` con el candado tomado y devuelve lo
+  que devuelve `f`;
+- lo que entra (el valor inicial, lo que se guarda dentro) y lo que sale (lo
+  que devuelve `f`, lo que `f` guarda en una variable o en una lista de
+  fuera) es una copia, salvo lo simple y lo congelado: ninguna referencia a
+  lo de adentro queda fuera del candado;
+- si el valor es simple o está congelado y `f` devuelve algo distinto de
+  `nulo`, ese es el nuevo valor (`funcion(v) { retornar v + 1 }`); una
+  lista, un mapa o un objeto se modifican dentro de `f`;
+- `valor_protegido(p)` entrega una copia del valor y `fijar_protegido(p, v)`
+  lo reemplaza.
+
+**Variables globales.** El código de nivel superior corre en el hilo
+principal. Una tarea solo puede leer una global que el programa no reasigna
+y que guarda un valor simple, congelado o un protegido; nunca puede
+asignarla. Una global que cambia y que usan las tareas va en `protegido`.
+
+**Búferes de bytes.** Un texto no se modifica; un búfer (`bytes_ceros(n)`,
+`bytes_bufer(n)`, `bytes_copia(t)`) sí, y por eso cruza como una lista:
+congelado, copiado o en protegido. Con hilos en marcha, `bytes_fijar` y
+compañía solo aceptan búferes.
+
+**`paralelo(f, lista)`** reparte la lista entre 8 hilos: cada elemento tiene
+que poder cruzar y cada hilo devuelve su parte.
+
+**Al compilar** se rechaza lo que se ve en el código de `tarea`, `hilo`,
+`paralelo` y las funciones `async`:
+
+- una tarea que modifica algo de fuera (una variable, una lista, un alias);
+- una función guardada en una variable que hace lo mismo y se lanza después;
+- una tarea que llama a un método que modifica su objeto (`esto.campo = …`)
+  sobre un objeto de fuera;
+- quien lanza la tarea y modifica lo que ella usa antes de `esperar`;
+- una función con nombre que corre en otro hilo y modifica una global,
+  directamente o a través de las funciones que llama.
+- una tarea que lee, directo o a través de las funciones que llama, una
+  global que el programa reasigna, o una global con una lista, un mapa o un
+  objeto recién creado y sin congelar;
+- una tarea que usa una variable local de quien la lanza con una lista, un
+  mapa o un objeto sin congelar, y `paralelo(f, [a, b])` con variables así;
+- `agregar`, `quitar_ultimo` y compañía, o un método que modifica su
+  objeto, sobre algo que cuelga de una variable de fuera
+  (`agregar(base["filas"], x)`, `base["p"][0].mover(1)`);
+- modificar a mano una tarea guardada (`t["resultado"] = …`).
+
+De los 12 casos prohibidos que ataca el motor de hilos de Fuzz Lab, escritos
+directo en la tarea y a través de una función con nombre (24 programas,
+`tests/carreras`), el compilador frena 21 (87 %); los otros 3 pasan el dato
+por un parámetro y los frena la ejecución. `make carreras-check` comprueba
+que ninguno pase sin error.
+
+Lo que el compilador no ve (una función que llega por una lista, un
+parámetro, un resultado) lo frena la ejecución con los mismos mensajes. El
+mapa de bits que lo sostiene está en `docs/CABECERA.md`.
+
+**Bibliotecas (`--lib`).** Un solo hilo del sistema a la vez dentro de la
+biblioteca, como en la 6.24.2.
+
+**Límites.** `borrar_texto(t)` borra un secreto en su lugar aunque otro hilo
+lo tenga: es su trabajo. Un `puntero` cruza como número: lo que hay detrás
+es de C y lo cuida quien lo usa.
 
 ## 10. Ejecución en tiempo de compilación (`comptime`) ✅
 
@@ -915,6 +1101,60 @@ WebAssembly (`tests/graficos`, `tests/juego`):
 | `cforge doc archivo\|carpeta [-o x.md\|x.html]` (desde los comentarios `///`) | ✅ (5.0) |
 | LSP completo (diagnósticos, autocompletado, ir a definición) | ✅ |
 | `cforge build -g` (DWARF, símbolos y CFI) y `cforge depurar archivo.cfv` (gdb/lldb) en Linux x86-64 y ARM64 | ✅ (6.0) |
+
+### 12.a `cforge revisar` — el linter 🟡 (6.25)
+
+```sh
+cforge revisar archivo.cfv|carpeta … [--arreglar] [--idioma es|en]    # también: cforge lint … --fix --lang en
+```
+
+Busca errores probables que el compilador deja pasar, sin ejecutar el
+programa. Sale con código 1 si queda algún aviso (sirve en CI).
+
+| Regla (en inglés) | Qué avisa | `--arreglar` |
+|---|---|---|
+| `variable-sin-usar` (`unused-variable`) | una variable de una función que nadie lee (las que empiezan con `_` no) | |
+| `parametro-pisado` (`shadowed-parameter`) | `sea x` dentro de una función que ya recibe `x` | |
+| `codigo-inalcanzable` (`unreachable-code`) | una sentencia después de `retornar`, `romper` o `continuar` | |
+| `capturar-vacio` (`empty-catch`) | `capturar (e) { }` sin nada (con un comentario adentro no avisa) | |
+| `comparacion-consigo` (`self-comparison`) | `x == x`, `x < x`… (`x != x` no: así se pregunta por NaN) | |
+| `condicion-constante` (`constant-condition`) | `si (verdadero)`, `si (falso)`, `mientras (falso)` | |
+| `asignacion-a-si-misma` (`self-assignment`) | la línea `x = x` | borra la línea |
+| `importar-repetido` (`duplicate-import`) | el mismo `importar` dos veces | borra la línea |
+| `punto-y-coma` (`semicolon`) | `;` al final de la línea | lo quita |
+| `espacios-finales` (`trailing-whitespace`) | espacios al final de la línea | los quita |
+
+Una línea con `// revisar: ignorar` (o `// lint: ignore`) no se informa.
+Límites: trabaja sobre los tokens de cada archivo, sin tipos ni análisis
+entre archivos; no hay archivo de configuración para apagar reglas ni
+integración con el LSP todavía.
+
+### 12.b `cforge perfilar` — el profiler 🟡 (6.25, Linux x86-64)
+
+```sh
+cforge perfilar programa.cfv [argumentos]      # también: cforge profile
+```
+
+Corre el programa y, al terminar (también con `salir()` o con un error),
+escribe en la salida de errores cuánto tiempo de CPU se fue en cada función
+y cuánta memoria se reservó mientras corría:
+
+```
+── cforge perfilar: 1527 ms de CPU en 1548 ms de reloj · 386 muestras ──
+   propio    total   memoria   función
+   83,6 %   83,6 %  0 KiB     es_primo
+   11,6 %   11,6 %  250 MiB   armar_textos
+    2,3 %   86,0 %  32 MiB    contar_primos
+```
+
+Es un muestreo: un temporizador de CPU del proceso interrumpe al programa
+(cada 1 a 4 ms según el kernel) y anota qué función corría (`propio`) y
+cuáles la llamaron (`total`, hasta 7 niveles). No cambia el código del
+programa y su costo no se alcanza a medir (menos de 5 %). Límites: solo
+Linux x86-64; la memoria es aproximada (lo reservado entre dos muestras se
+anota a la función que corría en la segunda); una función que dura menos
+que el intervalo puede no aparecer; sin gráfico de llamas ni archivo de
+salida.
 
 ### 12.0 Errores con ubicación ✅ (6.24)
 

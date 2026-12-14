@@ -1,0 +1,35 @@
+// tests/ffi/callback.cfv — callbacks de C (6.25): qsort de libc llama a una
+// función de C-Forge, desde el hilo principal y desde 4 tareas a la vez
+// (cada una ordena su propia memoria), y un callback con 4 argumentos.
+extern "libc" funcion qsort(base: puntero, n: largo, tam: largo, cmp: puntero): vacio
+extern "structs" funcion aplicar4(f: puntero, a: largo, b: largo, c: largo, d: largo): largo
+
+funcion comparar(a, b) { retornar c_leer32(a, 0) - c_leer32(b, 0) }
+funcion mezcla(a, b, c, d) { retornar a * 1000 + b * 100 + c * 10 + d }
+funcion sin_parametros() { retornar 77 }
+
+funcion ordenar(semilla, n) {
+    sea datos = c_reservar(n * 4)
+    sea x = semilla
+    para i en rango(0, n) {
+        x = (x * 1103515245 + 12345) % 2147483648
+        c_escribir32(datos, i * 4, x % 100000 - 50000)
+    }
+    qsort(datos, n, 4, c_callback(comparar))
+    sea bien = verdadero
+    para i en rango(1, n) { si (c_leer32(datos, (i - 1) * 4) > c_leer32(datos, i * 4)) { bien = falso } }
+    c_liberar(datos)
+    retornar bien
+}
+
+sea fallas = 0
+si (ordenar(7, 1000) == falso) { fallas = fallas + 1  mostrar("✗ qsort en el hilo principal") }
+sea tareas = []
+para h en rango(0, 4) {
+    sea s = h + 1
+    tareas.agregar(tarea(funcion() { retornar ordenar(s, 50000) }))
+}
+para t en tareas { si (esperar(t) == falso) { fallas = fallas + 1  mostrar("✗ qsort en una tarea") } }
+si (aplicar4(c_callback(mezcla), 1, 2, 3, 4) != 1234 + 1) { fallas = fallas + 1  mostrar("✗ callback con 4 argumentos") }
+si (aplicar4(c_callback(sin_parametros), 0, 0, 0, 0) != 78) { fallas = fallas + 1  mostrar("✗ callback sin parámetros") }
+si (fallas == 0) { mostrar("[OK] callbacks de C: qsort (principal y 4 tareas) y 4 argumentos") }

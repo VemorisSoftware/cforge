@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.24.2
+VERSION  := 6.25.0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -32,6 +32,7 @@ EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sy
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
+.PHONY: argumentos-check carreras-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -44,6 +45,12 @@ all: build
 ## cforge (Linux x86-64) compilado por la semilla.
 build: cforge-desde-semilla
 
+# (Dentro del gate en paralelo ya están compilados: herramientas/gate/gate.sh
+# pone GATE_YA_COMPILADO=1 para que cada comprobación no los rehaga a la vez.)
+ifdef GATE_YA_COMPILADO
+cforge-desde-semilla: ;
+cforge-nativo: ;
+else
 cforge-desde-semilla:
 	@cp $(SEMILLA) ./.semilla && chmod +x ./.semilla
 	@CFORGE_STDLIB=stdlib ./.semilla -o $(TARGET) $(FUENTES_CFORGE) >/dev/null && rm -f ./.semilla
@@ -59,6 +66,7 @@ cforge-nativo:
 	cmp "$$dir/s2" "$$dir/s3"; \
 	cp "$$dir/s3" cforge-nativo; rm -rf "$$dir"; \
 	echo "  ✓ cforge-nativo: Stage 2 = Stage 3, $$(wc -c < cforge-nativo) bytes, sin libc ni C++"
+endif
 
 ## Regenera el runtime incrustado (tras cambiar runtime/*.cfv o VERSION).
 embebido:
@@ -311,13 +319,44 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
-## Verificador de tipos: 52 errores detectados al compilar y un programa
+## Verificador de tipos: 74 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
+## Código máquina escrito a mano (bootstrap/nativo/ens/*.ens): Yunque, el
+## ensamblador de C-Forge (herramientas/yunque), genera sus bytes dentro del
+## compilador. `ensamblado` los regenera; `ensamblado-check` prueba el
+## ensamblador (cada forma de instrucción, contra bytes esperados) y falla si
+## los bytes del compilador no son los de su fuente.
+ensamblado: build
+	@CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv --poner bootstrap/nativo/gen_x64.cfv
+
+ensamblado-check: build
+	@set -e; CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv tests/yunque/instrucciones.ens | diff -q - tests/yunque/instrucciones.esperado >/dev/null || { echo "  ✗ yunque: tests/yunque/instrucciones.ens no da los bytes esperados"; exit 1; }; \
+	for f in tests/yunque/error_*.ens; do \
+		if CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv "$$f" >/dev/null 2>&1; then echo "  ✗ yunque: $$f debía fallar"; exit 1; fi; \
+	done; \
+	echo "  ✓ yunque: 86 formas de instrucción con los bytes esperados y 2 errores detectados"; \
+	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/yunque/yunque.cfv --check bootstrap/nativo/gen_x64.cfv
+
+## Cabecera de los bloques (docs/CABECERA.md): el mapa de bits del código,
+## el del documento y las cabeceras reales coinciden, y el identificador de
+## hilo termina con un error claro al agotarse.
+cabecera-check: build cforge-nativo
+	@set -e; dir=$$(mktemp -d /tmp/cforge-cab.XXXXXX); \
+	./cforge-nativo -o "$$dir/cabecera" $(RUNTIME_NATIVO) tests/nativo/13_cabecera.cfv >/dev/null; \
+	"$$dir/cabecera" > "$$dir/salida"; \
+	grep -qx '\[OK\] cabecera' "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ cabecera: el mapa de bits"; exit 1; }; \
+	grep -qxF "$$(grep '^mapa: ' "$$dir/salida")" docs/CABECERA.md || { echo "  ✗ cabecera: docs/CABECERA.md no coincide con runtime/mem.cfv"; exit 1; }; \
+	[ "$$(CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813884 ./$(TARGET) tests/nativo/limite_hilos.cfv)" = 3000 ] || { echo "  ✗ cabecera: los últimos 3 identificadores de hilo"; exit 1; }; \
+	if CFORGE_STDLIB=./stdlib CFORGE_HILOS_DESDE=549755813885 ./$(TARGET) tests/nativo/limite_hilos.cfv > "$$dir/limite" 2>&1; then echo "  ✗ cabecera: pasar el límite de hilos debía fallar"; exit 1; fi; \
+	grep -q 'se agotaron los identificadores de hilo' "$$dir/limite" || { cat "$$dir/limite"; echo "  ✗ cabecera: falta el error claro al agotar los hilos"; exit 1; }; \
+	rm -rf "$$dir"; \
+	echo "  ✓ cabecera: mapa de 64 bits sin choques, igual a docs/CABECERA.md, y error claro al agotar los identificadores de hilo"
+
 tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 52 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 74 errores detectados antes de ejecutar y un programa válido"
 
 ## extern con structs de C por valor (1 a 64 bytes, en registros y en
 ## memoria), float de 32 bits y variádicas contra una biblioteca de C
@@ -433,10 +472,84 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
-	@echo ""
+GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+
+## Gate completo. Compila una vez y reparte las comprobaciones entre todos
+## los núcleos; las que ya pasaron con las mismas entradas salen de la caché
+## (.cache-gate/, ver herramientas/gate/gate.sh). GATE_SIN_CACHE=1 las
+## corre todas; make release-check-serie es el de antes, una tras otra.
+release-check: build cforge-nativo
+	@sh herramientas/gate/gate.sh $(GATE)
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## Gate rápido para el trabajo de cada bloque (unos 5 minutos sin caché):
+## compilar, la suite del lenguaje, hilos y fronteras, la cabecera de los
+## bloques y los errores al compilar. No reemplaza al completo.
+release-check-rapido: build cforge-nativo
+	@sh herramientas/gate/gate.sh test cabecera-check carreras-check tipos-check nativo-check ffi-check errores-check
+	@echo "  ✓ gate rápido (el completo: make release-check)"
+
+release-check-serie: build $(GATE)
+	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## cforge perfilar (muestreo de la CPU, Linux x86-64): la función que más
+## gasta sale primera y el informe trae memoria y muestras.
+perfilar-check: build
+	@if [ "$$(uname -s)-$$(uname -m)" != "Linux-x86_64" ]; then echo "  - perfilar: solo Linux x86-64, se omite"; exit 0; fi; \
+	r=$$(CFORGE_STDLIB=./stdlib ./$(TARGET) perfilar tests/perfilar/primos.cfv 2>&1); \
+	echo "$$r" | grep -q "muestras ──" || { echo "$$r"; echo "  ✗ perfilar: falta el informe"; exit 1; }; \
+	echo "$$r" | grep -A1 "propio    total" | tail -1 | grep -q "es_primo" || { echo "$$r"; echo "  ✗ perfilar: es_primo no sale primera"; exit 1; }; \
+	echo "$$r" | grep "armar_textos" | grep -q "MiB" || { echo "$$r"; echo "  ✗ perfilar: falta la memoria de armar_textos"; exit 1; }; \
+	echo "  ✓ perfilar: tiempo de CPU y memoria por función ($$(echo "$$r" | grep -o '[0-9][0-9]* muestras' | head -1))"
+
+## cforge revisar (linter): las 10 reglas en español y en inglés, los
+## arreglos automáticos y un archivo limpio sin avisos.
+revisar-check: build
+	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \
+	(cd $$dir && CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar malo.cfv > es.txt || true; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) lint malo.cfv --lang en > en.txt || true; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar limpio.cfv > limpio.txt; \
+	 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar malo.cfv --arreglar > arreglado.txt || true); \
+	diff -u tests/revisar/malo.es.esperado $$dir/es.txt || { echo "  ✗ revisar (español)"; exit 1; }; \
+	diff -u tests/revisar/malo.en.esperado $$dir/en.txt || { echo "  ✗ revisar (inglés)"; exit 1; }; \
+	diff -u tests/revisar/malo.arreglado.esperado $$dir/arreglado.txt || { echo "  ✗ revisar --arreglar"; exit 1; }; \
+	diff -u tests/revisar/malo.cfv.arreglado $$dir/malo.cfv || { echo "  ✗ revisar --arreglar (archivo)"; exit 1; }; \
+	grep -q "^sin avisos en 1 archivo" $$dir/limpio.txt || { cat $$dir/limpio.txt; echo "  ✗ revisar: avisos en un archivo limpio"; exit 1; }; \
+	rm -rf $$dir; \
+	echo "  ✓ revisar: 10 reglas en español e inglés, 4 arreglos automáticos y un archivo limpio sin avisos"
+
+## Paquetes de ejemplo del registro (registry/ejemplos): sus pruebas pasan,
+## el linter no les encuentra nada y cforge pkg build da dos veces el mismo
+## archivo (reproducible).
+paquetes-ejemplo-check: build
+	@set -e; n=0; for p in registry/ejemplos/*/; do \
+		dir=$$(mktemp -d /tmp/cforge-paq.XXXXXX); cp $$p* $$dir/; \
+		(cd $$dir && CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) test prueba.cfv | grep -q '^\[OK\]' || { echo "  ✗ $$p: prueba.cfv"; exit 1; }; \
+		 CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar . > revisar.txt || { cat revisar.txt; echo "  ✗ $$p: cforge revisar"; exit 1; }; rm -f revisar.txt; \
+		 a=$$($(CURDIR)/$(TARGET) pkg build | grep sha256); rm -f *.tar.gz; b=$$($(CURDIR)/$(TARGET) pkg build | grep sha256); \
+		 [ -n "$$a" ] && [ "$$a" = "$$b" ] || { echo "  ✗ $$p: cforge pkg build no es reproducible"; exit 1; }); \
+		rm -rf $$dir; n=$$((n + 1)); \
+	done; \
+	echo "  ✓ paquetes de ejemplo: $$n con pruebas, linter limpio y empaquetado reproducible"
+
+## Auditoría de argumentos: ningún programa, ejemplo, prueba, página ni
+## documento llama a una función de la biblioteca estándar con menos
+## argumentos de los que exige (herramientas/auditoria/argumentos.cfv).
+## Con CFORGE_DEV=/ruta/a/c-forge-dev revisa también las recetas y páginas
+## de c-forge.dev.
+argumentos-check: build
+	@set -e; dir=$$(mktemp -d /tmp/cforge-arg.XXXXXX); \
+	{ find ejemplos tests site benchmarks docs README.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
+	  if [ -n "$$CFORGE_DEV" ]; then find "$$CFORGE_DEV" -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' -o -name '*.json' \) -not -path '*/.git/*' -not -path '*/assets/fragua/stdlib*'; fi; } > "$$dir/lista"; \
+	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/auditoria/argumentos.cfv stdlib "$$dir/lista" > "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ argumentos: llamadas a la biblioteca con argumentos de menos"; exit 1; }; \
+	echo "  ✓ $$(tail -1 "$$dir/salida")"; rm -rf "$$dir"
+
+## Carreras de datos: los casos prohibidos del motor de hilos de Fuzz Lab
+## (tests/carreras): ninguno pasa sin error, y los que frena el compilador
+## no retroceden.
+carreras-check: build
+	@sh tests/carreras/prueba.sh ./$(TARGET) > /tmp/cforge-carreras.txt || { cat /tmp/cforge-carreras.txt; exit 1; }; \
+	echo "  ✓ $$(tail -1 /tmp/cforge-carreras.txt)"
 
 ## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
 ## gdb instalado se comprueban puntos de parada, la pila y las variables.

@@ -31,3 +31,27 @@ si (sys_info()["sistema"] == "linux") {
 }
 
 mostrar("[OK] extern C")
+
+// Un puntero de C pasa a otro hilo solo con la marca c_compartido(…)
+// (sin ella no compila: tests/tipos/error_70 a 72).
+extern "libc" funcion malloc(n: largo): puntero
+extern "libc" funcion free(p: puntero): vacio
+funcion puntero_entre_hilos() {
+    sea mem = malloc(64)
+    sea marcado = c_compartido(mem)
+    sea t = tarea(funcion() { retornar marcado != 0 })
+    sea r = esperar(t)
+    free(mem)
+    retornar r
+}
+afirmar(puntero_entre_hilos(), "un puntero marcado con c_compartido cruza a la tarea")
+
+// Una tarea que llama a una función extern, lanzada en un ciclo del nivel
+// superior (antes daba un error de carrera falso: la declaración extern se
+// leía como una función cuyo cuerpo era el bloque siguiente).
+sea total_abs = 0
+para i en rango(0, 3) {
+    sea t_abs = tarea(funcion() { retornar abs(0 - 4) })
+    total_abs = total_abs + esperar(t_abs)
+}
+afirmar(total_abs == 12, "tarea con extern en un ciclo del nivel superior")

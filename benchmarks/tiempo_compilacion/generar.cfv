@@ -1,0 +1,77 @@
+// benchmarks/tiempo_compilacion/generar.cfv — el mismo proyecto en C-Forge,
+// C++ y Rust para medir cuánto tarda cada compilador (medir.sh).
+//
+//   cforge generar.cfv CARPETA [FUNCIONES]
+//
+// Escribe proyecto.cfv, proyecto.cpp y proyecto.rs con las mismas FUNCIONES
+// (2000 si no se dice): cada una recorre un ciclo, llena una lista, arma un
+// texto y llama a la anterior. Los tres programas imprimen el mismo número.
+
+sea args = argumentos()
+si (longitud(args) < 1) {
+    mostrar("uso: cforge generar.cfv CARPETA [FUNCIONES]")
+    salir(2)
+}
+sea carpeta = args[0]
+sea cuantas = 2000
+si (longitud(args) > 1) { cuantas = a_numero(args[1]) }
+
+sea cfv = ["// generado por benchmarks/tiempo_compilacion/generar.cfv"]
+sea cpp = ["// generado por benchmarks/tiempo_compilacion/generar.cfv", "#include <cstdio>", "#include <string>", "#include <vector>", ""]
+sea rs = ["// generado por benchmarks/tiempo_compilacion/generar.cfv", ""]
+
+para i en rango(0, cuantas) {
+    sea resto = i % 3
+    sea factor = i % 7 + 1
+    sea anterior_cfv = ""
+    sea anterior_cpp = ""
+    sea anterior_rs = ""
+    si (i > 0) {
+        anterior_cfv = " + f" + (i - 1) + "((n - n % 2) / 2)"
+        anterior_cpp = " + f" + (i - 1) + "((n - n % 2) / 2)"
+        anterior_rs = " + f" + (i - 1) + "((n - n % 2) / 2)"
+    }
+    cfv.agregar("funcion f" + i + "(n) {")
+    cfv.agregar("    sea suma = 0")
+    cfv.agregar("    sea lista = []")
+    cfv.agregar("    para k en rango(0, n) {")
+    cfv.agregar("        si (k % 3 == " + resto + ") { suma = suma + k * " + factor + " } sino { suma = suma - k }")
+    cfv.agregar("        lista.agregar(suma)")
+    cfv.agregar("    }")
+    cfv.agregar("    sea texto = \"f" + i + ":\" + longitud(lista)")
+    cfv.agregar("    retornar suma + longitud(texto)" + anterior_cfv)
+    cfv.agregar("}")
+    cfv.agregar("")
+
+    cpp.agregar("long long f" + i + "(long long n) {")
+    cpp.agregar("    long long suma = 0;")
+    cpp.agregar("    std::vector<long long> lista;")
+    cpp.agregar("    for (long long k = 0; k < n; k++) {")
+    cpp.agregar("        if (k % 3 == " + resto + ") { suma = suma + k * " + factor + "; } else { suma = suma - k; }")
+    cpp.agregar("        lista.push_back(suma);")
+    cpp.agregar("    }")
+    cpp.agregar("    std::string texto = \"f" + i + ":\" + std::to_string(lista.size());")
+    cpp.agregar("    return suma + (long long)texto.size()" + anterior_cpp + ";")
+    cpp.agregar("}")
+    cpp.agregar("")
+
+    rs.agregar("fn f" + i + "(n: i64) -> i64 {")
+    rs.agregar("    let mut suma: i64 = 0;")
+    rs.agregar("    let mut lista: Vec<i64> = Vec::new();")
+    rs.agregar("    for k in 0..n {")
+    rs.agregar("        if k % 3 == " + resto + " { suma = suma + k * " + factor + "; } else { suma = suma - k; }")
+    rs.agregar("        lista.push(suma);")
+    rs.agregar("    }")
+    rs.agregar("    let texto = format!(\"f" + i + ":{}\", lista.len());")
+    rs.agregar("    suma + texto.len() as i64" + anterior_rs)
+    rs.agregar("}")
+    rs.agregar("")
+}
+cfv.agregar("mostrar(f" + (cuantas - 1) + "(40))")
+cpp.agregar("int main() { std::printf(\"%lld\\n\", f" + (cuantas - 1) + "(40)); return 0; }")
+rs.agregar("fn main() { println!(\"{}\", f" + (cuantas - 1) + "(40)); }")
+
+escribir_archivo(carpeta + "/proyecto.cfv", texto_unir(cfv, "\n") + "\n")
+escribir_archivo(carpeta + "/proyecto.cpp", texto_unir(cpp, "\n") + "\n")
+escribir_archivo(carpeta + "/proyecto.rs", texto_unir(rs, "\n") + "\n")
+mostrar("" + cuantas + " funciones · " + longitud(cfv) + " líneas de C-Forge, " + longitud(cpp) + " de C++ y " + longitud(rs) + " de Rust en " + carpeta)

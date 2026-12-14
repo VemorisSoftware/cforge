@@ -33,7 +33,7 @@ funcion orquesta_plural(kind) {
 }
 
 /// Ruta de la API. ns nulo = todos los espacios (o recurso de clúster).
-funcion orquesta_ruta(api_version, kind, ns, nombre, sub) {
+funcion orquesta_ruta(api_version, kind, ns = nulo, nombre = nulo, sub = nulo) {
     sea base = "/apis/" + api_version
     si (texto_indice(api_version, "/") < 0) { base = "/api/" + api_version }
     sea r = base
@@ -82,7 +82,7 @@ funcion _oq_consulta(op) {
 /// Cliente. opciones: "kubeconfig" (texto YAML), "ruta" (archivo),
 /// "contexto", "servidor" y "token" (directos), "transporte"
 /// (función(metodo, url, {"cabeceras", "cuerpo"}) → respuesta).
-funcion orquesta_cliente(opciones) {
+funcion orquesta_cliente(opciones = nulo) {
     sea op = opciones ?? {}
     sea k = {"servidor": op["servidor"] ?? nulo, "token": op["token"] ?? nulo, "usuario": nulo, "clave": nulo, "ns": op["espacio"] ?? "default", "transporte": op["transporte"] ?? nulo, "contexto": nulo, "ca": nulo, "inseguro": falso}
     si (k["servidor"] == nulo) {
@@ -114,7 +114,7 @@ funcion _oq_buscar(lista, nombre) {
 }
 
 /// Aplica un kubeconfig al cliente (contexto actual o el dado).
-funcion orquesta_cargar_kubeconfig(k, txt, contexto) {
+funcion orquesta_cargar_kubeconfig(k, txt, contexto = nulo) {
     sea cfg = ajustes_yaml(txt, nulo)
     sea nombre = contexto ?? cfg["current-context"]
     sea ctx = _oq_buscar(cfg["contexts"], nombre)
@@ -185,7 +185,7 @@ funcion _oq_ns(k, ns) {
 
 /// Lista objetos (sigue la paginación). ns "*" = todos los espacios.
 /// opciones: "etiquetas", "campos", "limite".
-funcion orquesta_listar(k, api_version, kind, ns, opciones) {
+funcion orquesta_listar(k, api_version, kind, ns = nulo, opciones = nulo) {
     sea op = {}
     para x en claves(opciones ?? {}) { op[x] = opciones[x] }
     sea r = []
@@ -200,7 +200,7 @@ funcion orquesta_listar(k, api_version, kind, ns, opciones) {
 }
 
 /// Obtiene un objeto o nulo si no existe.
-funcion orquesta_obtener(k, api_version, kind, ns, nombre) {
+funcion orquesta_obtener(k, api_version, kind, ns = nulo, nombre = nulo) {
     sea r = nulo
     intentar { r = _oq_llamar(k, "GET", orquesta_ruta(api_version, kind, _oq_ns(k, ns), nombre, nulo), nulo, nulo) } capturar (e) {
         si (texto_indice("" + e, "→ 404") >= 0) { retornar nulo }
@@ -215,13 +215,13 @@ funcion _oq_meta(obj, k) {
 }
 
 /// Crea un objeto (con apiVersion, kind y metadata).
-funcion orquesta_crear(k, obj, opciones) {
+funcion orquesta_crear(k, obj = nulo, opciones = nulo) {
     sea m = _oq_meta(obj, k)
     retornar _oq_json(_oq_llamar(k, "POST", orquesta_ruta(m[0], m[1], m[2], nulo, nulo) + _oq_consulta(opciones), obj, nulo))
 }
 
 /// Reemplaza un objeto entero (PUT).
-funcion orquesta_reemplazar(k, obj) {
+funcion orquesta_reemplazar(k, obj = nulo) {
     sea m = _oq_meta(obj, k)
     retornar _oq_json(_oq_llamar(k, "PUT", orquesta_ruta(m[0], m[1], m[2], m[3], nulo), obj, nulo))
 }
@@ -229,7 +229,7 @@ funcion orquesta_reemplazar(k, obj) {
 sea _OQ_PARCHES = {"merge": "application/merge-patch+json", "json": "application/json-patch+json", "estrategico": "application/strategic-merge-patch+json", "strategic": "application/strategic-merge-patch+json", "aplicar": "application/apply-patch+yaml"}
 
 /// Parcha un objeto. tipo_p: "merge" (por defecto), "json", "estrategico", "aplicar".
-funcion orquesta_parchar(k, api_version, kind, ns, nombre, parche, tipo_p, sub) {
+funcion orquesta_parchar(k, api_version, kind, ns = nulo, nombre = nulo, parche = nulo, tipo_p = nulo, sub = nulo) {
     sea ct = _OQ_PARCHES[tipo_p ?? "merge"]
     sea extra = ""
     si (tipo_p == "aplicar") { extra = "?fieldManager=c-forge&force=true" }
@@ -237,7 +237,7 @@ funcion orquesta_parchar(k, api_version, kind, ns, nombre, parche, tipo_p, sub) 
 }
 
 /// Borra un objeto. Devuelve verdadero si existía.
-funcion orquesta_borrar(k, api_version, kind, ns, nombre, opciones) {
+funcion orquesta_borrar(k, api_version, kind, ns = nulo, nombre = nulo, opciones = nulo) {
     intentar { _oq_llamar(k, "DELETE", orquesta_ruta(api_version, kind, _oq_ns(k, ns), nombre, nulo) + _oq_consulta(opciones), nulo, nulo) } capturar (e) {
         si (texto_indice("" + e, "→ 404") >= 0) { retornar falso }
         lanzar e
@@ -249,13 +249,13 @@ funcion orquesta_borrar(k, api_version, kind, ns, nombre, opciones) {
 funcion orquesta_escalar(k, kind, ns, nombre, replicas) { retornar orquesta_parchar(k, "apps/v1", kind, ns, nombre, {"spec": {"replicas": replicas}}, "merge", "scale") }
 
 /// Reinicia un despliegue (como "kubectl rollout restart").
-funcion orquesta_reiniciar(k, kind, ns, nombre, cuando) {
+funcion orquesta_reiniciar(k, kind, ns = nulo, nombre = nulo, cuando = nulo) {
     sea marca = cuando ?? ("" + tiempo_segundos())
     retornar orquesta_parchar(k, "apps/v1", kind, ns, nombre, {"spec": {"template": {"metadata": {"annotations": {"kubectl.kubernetes.io/restartedAt": marca}}}}}, "estrategico", nulo)
 }
 
 /// Logs de un pod. opciones: "contenedor", "ultimas", "desde_segundos", "previo".
-funcion orquesta_logs(k, ns, pod, opciones) { retornar _oq_llamar(k, "GET", orquesta_ruta("v1", "Pod", _oq_ns(k, ns), pod, "log") + _oq_consulta(opciones), nulo, nulo)["cuerpo"] }
+funcion orquesta_logs(k, ns = nulo, pod = nulo, opciones = nulo) { retornar _oq_llamar(k, "GET", orquesta_ruta("v1", "Pod", _oq_ns(k, ns), pod, "log") + _oq_consulta(opciones), nulo, nulo)["cuerpo"] }
 
 /// Aplica YAML (uno o varios documentos): crea lo que no existe y parcha
 /// (merge) lo que sí. Devuelve [{"kind", "nombre", "accion"}].
@@ -295,14 +295,14 @@ funcion orquesta_eventos(texto) {
 
 /// Watch de un recurso desde una versión: lee la respuesta (que el
 /// servidor corta al pasar "tiempo" segundos) y devuelve los eventos.
-funcion orquesta_vigilar(k, api_version, kind, ns, opciones) {
+funcion orquesta_vigilar(k, api_version, kind, ns = nulo, opciones = nulo) {
     sea op = {"watch": verdadero, "tiempo": 30}
     para x en claves(opciones ?? {}) { op[x] = opciones[x] }
     retornar orquesta_eventos(_oq_llamar(k, "GET", orquesta_ruta(api_version, kind, _oq_ns(k, ns), nulo, nulo) + _oq_consulta(op), nulo, nulo)["cuerpo"])
 }
 
 /// Objeto mínimo: orquesta_objeto("apps/v1", "Deployment", "web", "prod", {...spec}).
-funcion orquesta_objeto(api_version, kind, nombre, ns, spec, etiquetas) {
+funcion orquesta_objeto(api_version, kind, nombre, ns = nulo, spec = nulo, etiquetas = nulo) {
     sea md = {"name": nombre}
     si (ns != nulo) { md["namespace"] = ns }
     si (etiquetas != nulo) { md["labels"] = etiquetas }

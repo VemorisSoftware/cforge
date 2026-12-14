@@ -2,28 +2,77 @@
 
 Sitio oficial: **[c-forge.org](https://c-forge.org)**
 
-## Versiones
+## Versiones con soporte
 
-`3.2.x` es la rama estable mantenida y recibe correcciones de seguridad. No posee
-certificación regulatoria para entornos críticos. No ejecute scripts `.cfv` desconocidos:
-los procesos, archivos y la red pueden acceder a capacidades del sistema.
+Reciben correcciones de seguridad **la versión menor actual y la anterior**
+(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.25.x` y `6.24.x`. Las anteriores no: actualiza con el
+instalador (`install.sh` o `install.ps1`), que instala encima.
 
-## Informar vulnerabilidades
+C-Forge no tiene certificación regulatoria para entornos críticos. No
+ejecutes programas `.cfv` de origen desconocido: un programa puede leer
+archivos, abrir conexiones y lanzar procesos como cualquier otro.
 
-No publiques detalles explotables en un issue público. Contacta a
-`seguridad@c-forge.org` o `hola@vemorisgroup.com` indicando versión, plataforma,
-reproducción mínima e impacto. Vemoris Group debe confirmar recepción, coordinar
-una corrección y publicar un aviso cuando exista una versión reparada.
+## Informar una vulnerabilidad
 
-## Controles automatizados
+No publiques los detalles en un issue. Escribe a `seguridad@c-forge.org` o a
+`hola@vemorisgroup.com` con la versión (`cforge --version`), la plataforma,
+un programa mínimo que lo reproduzca y qué permite hacer. Te confirmamos que
+llegó, coordinamos la corrección contigo y publicamos un aviso
+([Security Advisories](https://github.com/VemorisSoftware/cforge/security/advisories))
+cuando existe una versión corregida. Los detalles de una vulnerabilidad van
+solo en el aviso: ni en los commits, ni en los pull requests, ni en el
+changelog.
 
-- CodeQL para C++ en cada cambio y semanalmente.
-- Compilación sin avisos, pruebas nativas `.cfv`, ASan y UBSan.
-- Límites de tamaño, HTTPS y SHA-256 para paquetes.
-- Rechazo de enlaces y rutas ascendentes al extraer paquetes.
-- Suite multiplataforma en macOS, Ubuntu y Windows.
+Avisos publicados: [GHSA-wf4h-qp58-78g4](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-wf4h-qp58-78g4)
+(hilos; corregido en la 6.24.2).
 
-Estos controles no sustituyen una auditoría independiente.
+## Comprobar lo que descargas
+
+Cada versión publica `SHA256SUMS`, que el instalador comprueba siempre, y
+desde la 6.25.0 además:
+
+- **Firma de procedencia** de cada archivo (Sigstore, con la identidad del
+  workflow de release de este repositorio; no hay llaves privadas que
+  alguien pueda perder):
+
+  ```sh
+  gh attestation verify cforge-6.25.0-linux-x64.tar.gz --repo VemorisSoftware/cforge
+  ```
+
+- **SBOM** (`cforge-X.Y.Z.spdx.json`, SPDX 2.3), firmado igual: lista cada
+  archivo publicado con su SHA-256 y lo que C-Forge trae de terceros.
+  C-Forge no enlaza bibliotecas; el código adaptado de otros proyectos está
+  en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Los binarios son reproducibles: la semilla (`bootstrap/semilla`) compila el
+compilador y el resultado es idéntico byte por byte (`make semilla-check`).
+
+## Qué se comprueba antes de publicar
+
+Una versión sale solo si pasa todo esto (`docs/fuzz/README.md`):
+
+- `make release-check` completo y la CI en Linux, macOS y Windows, en x86-64
+  y ARM64.
+- Fuzz Lab durante 30 minutos con 0 fallas: programas generados, entradas
+  dañadas a la biblioteca estándar y programas con varios hilos sobre los
+  mismos datos, con límites de memoria, procesos y tiempo.
+- El recolector en modo de estrés sobre toda la suite, en las tres
+  plataformas.
+- Instalación encima de la versión anterior con el instalador oficial.
+
+Estos controles no reemplazan una auditoría independiente, que C-Forge
+todavía no tiene.
+
+## Modelo de seguridad del lenguaje
+
+- **Memoria:** índices comprobados, sin punteros sueltos fuera de
+  `inseguro { }`, recolector de memoria.
+- **Hilos (6.25):** sin carreras de datos, comprobado al compilar cuando se
+  puede y al ejecutar siempre: a otro hilo solo cruza un dato congelado,
+  copiado o dentro de `protegido`. Fuera de la garantía: lo que haga una
+  función de C (`extern`).
+- **Enteros:** los enteros sin tipo no se desbordan; los de tamaño fijo dan
+  error si el valor no cabe.
 
 ## Endurecimiento contra entradas hostiles (4.5)
 

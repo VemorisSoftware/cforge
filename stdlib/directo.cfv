@@ -118,7 +118,7 @@ sea _DR_MAGIA = 554869826
 
 /// Arma un mensaje STUN. atributos: lista de [tipo, valor]. clave: si no es
 /// nula, agrega MESSAGE-INTEGRITY; siempre agrega FINGERPRINT.
-funcion directo_stun_armar(tipo_m, txid, atributos, clave) {
+funcion directo_stun_armar(tipo_m, txid, atributos, clave = nulo) {
     sea cuerpo = ""
     para a en atributos {
         sea v = a[1]
@@ -140,7 +140,7 @@ funcion directo_es_stun(p) { retornar longitud(p) >= 20 y byte_en(p, 0) < 4 y _d
 
 /// Lee un mensaje STUN: {"tipo", "txid", "atributos": {tipo: valor}, "orden"}.
 /// clave: si no es nula, verifica MESSAGE-INTEGRITY ("integro").
-funcion directo_stun_leer(p, clave) {
+funcion directo_stun_leer(p, clave = nulo) {
     si (directo_es_stun(p) == falso) { retornar nulo }
     sea largo = _dr_l16(p, 2)
     si (20 + largo > longitud(p)) { retornar nulo }
@@ -208,7 +208,7 @@ funcion _dr_registro(d, tipo_r, datos) {
 /// (sha-256 del certificado del otro, en hex con dos puntos o sin ellos),
 /// "srtp" (verdadero para negociar use_srtp), "cookie" (servidor: pide
 /// cookie con HelloVerifyRequest).
-funcion directo_dtls(rol, opciones) {
+funcion directo_dtls(rol, opciones = nulo) {
     sea op = opciones ?? {}
     sea cert = op["certificado"] ?? nulo
     si (cert == nulo) { cert = directo_certificado() }
@@ -286,7 +286,7 @@ funcion _dr_client_hello(d) {
 }
 
 /// Empieza el saludo (el cliente manda su ClientHello).
-funcion directo_dtls_iniciar(d, ahora) {
+funcion directo_dtls_iniciar(d, ahora = nulo) {
     d["ahora"] = ahora ?? 0
     si (d["rol"] != "cliente") { retornar nulo }
     d["estado"] = "esperando_servidor"
@@ -332,7 +332,7 @@ funcion directo_dtls_exportar(d, etiqueta, largo) {
 }
 
 /// Mete un datagrama recibido.
-funcion directo_dtls_entrada(d, datagrama, ahora) {
+funcion directo_dtls_entrada(d, datagrama, ahora = nulo) {
     d["ahora"] = ahora ?? d["ahora"]
     si (d["estado"] == "fallido" o d["estado"] == "cerrado") { retornar nulo }
     sea i = 0
@@ -719,7 +719,7 @@ funcion _dr_chunk(tipo_c, banderas, valor) {
 }
 
 /// Asociación SCTP sin E/S (va dentro de DTLS). opciones: "puerto" (5000).
-funcion directo_sctp(opciones) {
+funcion directo_sctp(opciones = nulo) {
     sea op = opciones ?? {}
     retornar {"puerto": op["puerto"] ?? 5000, "puerto_remoto": op["puerto_remoto"] ?? 5000, "tag_local": 1 + piso(_dr_l32(bytes_aleatorios(4), 0) / 2),
         "tag_remoto": 0, "tsn_tx": piso(_dr_l32(bytes_aleatorios(4), 0) / 4), "tsn_rx": nulo, "estado": "cerrada", "salida": [], "enviados": [],
@@ -741,7 +741,7 @@ funcion _dr_sctp_init_valor(s) {
 }
 
 /// Empieza la asociación (manda INIT).
-funcion directo_sctp_iniciar(s, ahora) {
+funcion directo_sctp_iniciar(s, ahora = nulo) {
     s["ahora"] = ahora ?? s["ahora"]
     s["estado"] = "cookie_espera"
     s["init"] = _dr_chunk(1, 0, _dr_sctp_init_valor(s))
@@ -763,7 +763,7 @@ funcion directo_sctp_leer(s) {
 }
 
 /// Envía un mensaje por un stream (se fragmenta si hace falta).
-funcion directo_sctp_enviar(s, stream, ppid, datos, desordenado) {
+funcion directo_sctp_enviar(s, stream, ppid, datos, desordenado = nulo) {
     si (s["estado"] != "establecida") {
         s["cola"].agregar([stream, ppid, datos, desordenado])
         retornar nulo
@@ -862,7 +862,7 @@ funcion _dr_sctp_establecida(s) {
 }
 
 /// Mete un paquete SCTP recibido (los datos de aplicación de DTLS).
-funcion directo_sctp_entrada(s, p, ahora) {
+funcion directo_sctp_entrada(s, p, ahora = nulo) {
     s["ahora"] = ahora ?? s["ahora"]
     si (longitud(p) < 12) { retornar nulo }
     sea crc = bytes_leer_entero(p, 8, 4, 1)
@@ -1084,7 +1084,7 @@ funcion _dr_sdp(p, setup) {
 // ---------- conexión (peer) ----------
 
 /// Conexión WebRTC. opciones: "ip" (para el candidato local; 127.0.0.1).
-funcion directo_par(opciones) {
+funcion directo_par(opciones = nulo) {
     sea op = opciones ?? {}
     retornar {"ufrag": _dr_aleatorio_texto(8), "pwd": _dr_aleatorio_texto(24), "cert": op["certificado"] ?? directo_certificado(), "ip": op["ip"] ?? "127.0.0.1",
         "sesion": "" + (1000000 + piso(_dr_l32(bytes_aleatorios(4), 0) / 4096)), "mid": "0", "candidatos": [], "remoto": nulo, "controlando": falso,
@@ -1145,7 +1145,7 @@ funcion directo_conectado(p) { retornar p["estado"] == "conectado" }
 
 /// Abre un canal de datos. opciones: "desordenado", "protocolo".
 /// Devuelve el id del canal.
-funcion directo_canal(p, etiqueta, opciones) {
+funcion directo_canal(p, etiqueta, opciones = nulo) {
     sea op = opciones ?? {}
     si (p["proximo_id"] == nulo) { lanzar "directo_canal: primero hay que negociar (oferta y respuesta)" }
     sea id = p["proximo_id"]
@@ -1160,7 +1160,7 @@ funcion directo_canal(p, etiqueta, opciones) {
 }
 
 /// Envía por un canal: texto o, con binario verdadero, bytes.
-funcion directo_enviar(p, canal, datos, binario) {
+funcion directo_enviar(p, canal, datos, binario = nulo) {
     sea c = p["canales"]["" + canal] ?? nulo
     si (c == nulo) { lanzar "directo_enviar: canal desconocido " + canal }
     sea ppid = 51
@@ -1266,7 +1266,7 @@ funcion _dr_stun(p, datos, ip, puerto) {
 // ---------- entrada, salida y tiempo ----------
 
 /// Mete un datagrama recibido desde (ip, puerto).
-funcion directo_entrada(p, datos, ip, puerto, ahora) {
+funcion directo_entrada(p, datos, ip, puerto, ahora = nulo) {
     p["ahora"] = ahora ?? p["ahora"]
     si (longitud(datos) == 0) { retornar nulo }
     sea b = byte_en(datos, 0)
@@ -1377,7 +1377,7 @@ funcion directo_procesar(p) {
 
 /// Atiende varias conexiones hasta que pasen ms milisegundos o hasta que
 /// condicion() devuelva verdadero.
-funcion directo_atender(pares, ms, condicion) {
+funcion directo_atender(pares, ms, condicion = nulo) {
     sea fin = tiempo_ms() + ms
     mientras (tiempo_ms() < fin) {
         para p en pares { directo_procesar(p) }
