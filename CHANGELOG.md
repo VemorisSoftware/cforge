@@ -8,6 +8,13 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 new | Hilos en paralelo, sin carreras de datos | Los hilos vuelven a usar todos los núcleos y un dato modificable ya no puede quedar en dos hilos a la vez: a otro hilo solo cruza algo congelado (`congelar`), copiado (canales, capturas de una tarea) o dentro de `protegido`. Lo demás es un error al compilar o al lanzar la tarea, con la línea de la tarea y la línea donde se creó el dato. | Parallel threads, no data races | Threads use every core again and a mutable value can no longer live in two threads at once: only a frozen value (`congelar`), a copy (channels, a task's captures) or a value inside `protegido` crosses to another thread. Anything else is an error at compile time or when the task starts, with the line of the task and the line where the value was created.
 new | congelar y copiar | `congelar(x)` deja una lista, un mapa o un objeto de solo lectura, con todo lo que alcanza. `copiar(x)` entrega una copia independiente. | freeze and deep copy | `congelar(x)` (`freeze`) makes a list, a map or an object read-only, with everything it reaches. `copiar(x)` (`deep_copy`) returns an independent copy.
 change | Cuatro reglas más estrictas | Llamar con argumentos de menos, usar un campo sin declarar, guardar `nulo` en un tipo que no es opcional y leer un campo privado con `objeto[clave]` ahora son errores. La tabla de migración está en el changelog. | Four stricter rules | Calling with missing arguments, using an undeclared field, storing `nulo` in a non-optional type and reading a private field with `objeto[clave]` are now errors. The migration table is in the changelog.
+change | Los textos se cuentan por caracteres | `longitud(t)`, `t[i]`, `para c en t`, `subtexto` y `texto_indice` cuentan caracteres, no bytes: «año» mide 3. Para código que trabaja con bytes: `longitud_bytes`, `byte_en` o `// usar textos_por_bytes` en el archivo. | Strings are counted in characters | `longitud(t)`, `t[i]`, `para c en t`, `subtexto` and `texto_indice` count characters, not bytes: "año" is 3 long. For byte-oriented code: `longitud_bytes`, `byte_en` or `// usar textos_por_bytes` in the file.
+perf | Matemática a menos de 1 ulp | `exp`, `ln`, `sin`, `cos`, `tan`, `atan` y `potencia` dan el resultado correctamente redondeado en el 96–100 % de 5 000 entradas (antes 1–70 %), con error máximo de 0,5 a 0,84 ulp, y son de 1,6 a 5 veces más rápidas. | Math within 1 ulp | `exp`, `ln`, `sin`, `cos`, `tan`, `atan` and `potencia` are correctly rounded on 96–100 % of 5,000 inputs (was 1–70 %), with a maximum error of 0.5 to 0.84 ulp, and run 1.6 to 5 times faster.
+perf | Métodos y JSON más rápidos | Las llamadas a métodos usan un caché por sitio de llamada (objetos: 1 150 → 266 ms) y JSON queda a la par de Rust (708 → 408 ms). | Faster methods and JSON | Method calls use a per-call-site cache (objects: 1,150 → 266 ms) and JSON is on par with Rust (708 → 408 ms).
+new | Más carreras detectadas al compilar | El 87 % de los casos prohibidos de Fuzz Lab (21 de 24) ya se rechaza al compilar, antes el 37 %. | More races caught at compile time | 87 % of Fuzz Lab's forbidden cases (21 of 24) are now rejected at compile time, up from 37 %.
+new | C sin huecos: structs anidados, arreglos y callbacks | `extern estructura` acepta structs anidados y arreglos por valor en todas las ABI. `c_callback(f)` pasa una función de C-Forge a C (x86-64). Las bibliotecas `--lib` sin estado compartido atienden varios hilos a la vez. | C without gaps: nested structs, arrays and callbacks | `extern estructura` accepts nested structs and arrays by value on every ABI. `c_callback(f)` passes a C-Forge function to C (x86-64). `--lib` libraries without shared state serve several threads at once.
+new | cforge revisar y cforge perfilar | Un linter con 10 reglas en español e inglés y arreglo automático, y un profiler por muestreo con tiempo de CPU y memoria por función (Linux x86-64). | cforge lint and cforge profile | A linter with 10 rules in Spanish and English with automatic fixes, and a sampling profiler with CPU time and memory per function (Linux x86-64).
+new | Releases firmadas y SBOM | Cada binario publicado lleva una atestación de procedencia (Sigstore) y la versión trae su lista de componentes (SPDX). | Signed releases and SBOM | Every published binary carries a provenance attestation (Sigstore) and the release ships its bill of materials (SPDX).
 -->
 
 Esta versión cambia programas que antes compilaban. **Lee la tabla de
@@ -59,10 +66,151 @@ de comprobar y copiar las capturas al lanzar. `congelar` cuesta entre 40 y
 (14 programas, entre −6 % y +5 %; `02_cpu_pi` sube un 6 % con 200 000
 vueltas y baja un 4 % con 4 000 000: sin explicar).
 
-Límites: una biblioteca (`--lib`) llamada desde varios hilos sigue
-atendiendo de a uno. Un puntero de C cruza como número, sin comprobación.
-El mensaje recuerda la línea de hasta 253 `congelar` distintos; después
+Límites: una biblioteca (`--lib`) con variables de nivel superior que se
+pueden modificar sigue atendiendo de a un hilo (ver "C sin huecos"). El
+mensaje recuerda la línea de hasta 253 `congelar` distintos; después
 dice «congelado» sin línea. Hasta 2³⁹ − 1 hilos por programa.
+
+También con hilos: el generador aleatorio tiene un estado por hilo (4
+hilos × 200 000 números: antes entre 68 000 y 247 000 repetidos entre
+hilos, ahora 0) y la cobertura (`cforge test --coverage`) cuenta bien con
+tareas. Una tarea que lee una global reasignada recibe un mensaje que dice
+qué hacer, con el ejemplo de copiarla a una variable local.
+
+**Más carreras al compilar.** De los 24 casos prohibidos que genera Fuzz
+Lab, 21 se rechazan al compilar (87 %; antes 9, el 37 %) y los otros 3 al
+ejecutar (`make carreras-check`). Los 3 que faltan son datos que llegan por
+un parámetro, donde el compilador no sabe qué recibe la función.
+
+### Textos por caracteres
+
+`longitud(t)`, `t[i]`, `para c en t`, `subtexto`, `subcadena`,
+`texto_indice`, `texto_buscar` y `texto_invertir` cuentan **caracteres**
+(puntos de código Unicode), no bytes: `longitud("año")` es 3 y
+`"año"[1]` es `"ñ"`.
+
+- Para trabajar con bytes: `longitud_bytes(t)`, `byte_en(t, i)`,
+  `subtexto_bytes`, `texto_indice_bytes`, `bytes(t)`. Los búferes de bytes
+  y los textos que no son UTF-8 válido siguen por bytes.
+- Un archivo que procesa bytes (un analizador, un formato binario) puede
+  pedir el modo de antes con una línea: `// usar textos_por_bytes`.
+- Mezclar las dos cuentas en una función (`byte_en(t, i)` con una variable
+  y `longitud(t)`) es un error al compilar: con una tilde no coinciden.
+- Costo medido (205 000 caracteres, ms): por bytes 7 · 7 · 6 (índice,
+  `para`, `subtexto`); por caracteres con ASCII 10 · 10 · 10; con tildes
+  12 · 12 · 15. Los analizadores de la stdlib quedan igual (csv 173 → 182,
+  xml 617 → 615, markdown 303 → 295, json 15 → 15: empate).
+- Límites: un carácter es un punto de código, no un grafema; la
+  normalización NFC no es automática (`unicode_nfc` en `stdlib/unicode`);
+  `mayusculas` y `minusculas` solo cambian ASCII; la stdlib trabaja por
+  bytes por dentro.
+
+### Matemática
+
+`exp`, `ln`, `sin`, `cos`, `tan`, `atan`, `asin`, `acos` y `potencia`
+adaptadas de musl libc (avisos en `THIRD_PARTY_NOTICES.md`). 5 000 entradas
+por función, contra el resultado correctamente redondeado:
+
+| Función | Antes: exactas · error máx. | Ahora | C (glibc) y Rust |
+|---|---|---|---|
+| `exp` | 1,0 % · 711 ulp | 99,9 % · 0,50 ulp | ~99,7–100 % · 0,50–0,53 |
+| `ln` | 70,6 % · 1,5 | 100 % · 0,50 | |
+| `sin` | 2,9 % · 90 363 | 97,0 % · 0,71 | |
+| `cos` | 4,7 % · 99 252 | 96,8 % · 0,70 | |
+| `tan` | 35,4 % · 8,99 | 96,2 % · 0,69 | |
+| `atan` | 51,8 % · 3,70 | 98,8 % · 0,69 | |
+| `potencia` | 15,5 % · 37,24 | 99,9 % · 0,50 | |
+
+Un millón de llamadas: `exp` 617 → 121 ms, `ln` 185 → 117, `sin` 218 →
+100, `cos` 229 → 103, `tan` 390 → 119, `atan` 262 → 104, `potencia` 408 →
+145. **Los resultados cambian en el último dígito** respecto de la 6.24:
+si comparas decimales con `==` contra valores guardados, revisa. No está
+la segunda etapa (CORE-MATH, 0,5 ulp garantizado): queda para la 6.26.
+
+### Velocidad
+
+Mismo algoritmo y misma máquina (2 núcleos), tiempo de reloj:
+
+| Programa | 6.24.2 | 6.25.0 | Referencia | Meta | |
+|---|---|---|---|---|---|
+| Objetos y métodos | 1 150 ms | 266 ms | C++ 97,5 ms (2,7×) | 1,2× C++ | ❌ |
+| Cierres | 125 ms | 108 ms | Rust 68 ms (1,6×) | 1,2× Rust | ❌ |
+| JSON | 708 ms | 408 ms | Rust 375–451 ms | 1,2× Rust | ✅ |
+
+Las llamadas a métodos usan un caché por sitio de llamada, seguro con
+hilos. Objetos y cierres mejoran pero **no llegan a la meta**: hace falta
+que el modo turbo acepte llamadas a métodos y a cierres. Pausas del
+recolector medidas (`benchmarks/10_pausas_recolector.cfv`): 3 000 000 de
+objetos de vida corta, 6,8 ms detenido en total (máxima 3,5 ms); 1 000 000
+de objetos vivos, pausa máxima de 46–53 ms; con 4 hilos, 74–84 ms.
+
+### Lenguaje
+
+- **Valores por defecto en métodos y constructores:**
+  `funcion mover(dx, dy = 0)` dentro de una clase.
+- **`claves(objeto)`** ya no incluye los campos privados (desde dentro de
+  la clase, sí).
+- **`importar "modulo" como m`** y luego `m.funcion(…)`. Es un alias para
+  llamar: los nombres del módulo siguen también en el espacio global.
+- En la biblioteca estándar, 1 713 funciones declaran opcional su último
+  parámetro (`opciones = nulo` y parecidos); la lista está en
+  `docs/avance/6.25.0-opcionales.txt`. `make argumentos-check` revisa que
+  ningún ejemplo, receta, documento o prueba llame con argumentos de menos
+  (11 900 funciones, 13 000 llamadas: 0).
+
+### C sin huecos
+
+- **Structs anidados y arreglos por valor:**
+  `extern estructura Segmento { a: Punto, b: Punto, pesos: double[2] }`.
+  Probado en System V x86-64, AAPCS64 y RISC-V (aquí) y en Windows x64 y
+  macOS (CI). Sigue el tope de 64 bytes y no hay uniones.
+- **Callbacks:** `c_callback(f)` da a C el puntero de una función con
+  nombre (hasta 4 enteros o punteros). Probado con `qsort` desde el hilo
+  principal y desde 4 tareas. **Solo x86-64** (Linux, macOS Intel, Windows
+  x64); en ARM64 y RISC-V es un error al compilar.
+- **Punteros de C entre hilos:** un puntero de `extern … : puntero` o de
+  `c_reservar` no pasa a una tarea ni a un canal sin `c_compartido(p)`
+  (error al compilar). Dentro de una lista o un mapa no se detecta.
+- **`--lib` con varios hilos a la vez:** si las variables de nivel superior
+  de la biblioteca no se pueden modificar (números, textos, `congelar`,
+  `protegido`), los hilos del sistema entran sin cerrojo (2 hilos: 896 →
+  452 ms). Si no, de a uno, como en la 6.24.2.
+- **Linux:** un programa que usa `extern` crea sus tareas con
+  `pthread_create`. Antes compartían el bloque por hilo de libc y `malloc`
+  desde varias tareas rompía el programa (5 de 5 corridas; ahora 0 de 5).
+  Crear una tarea cuesta un 35 % más en esos programas.
+- **Puente de C++ y Rust en Windows** (`cforge bindgen` con clang++ y
+  cargo, usando el `sh` de Git para Windows).
+
+### Herramientas
+
+- **`cforge revisar`** (`cforge lint`): linter con 10 reglas, en español e
+  inglés, con `--arreglar` para 4 de ellas (SPEC §12.a).
+- **`cforge perfilar`** (`cforge profile`): tiempo de CPU y memoria por
+  función, por muestreo, sin costo medible. Solo Linux x86-64 (SPEC §12.b).
+- **Tiempo de compilación** (2 000 funciones, 22 000 líneas, el mismo
+  proyecto en los tres lenguajes): `cforge build` 0,98 s y `--release`
+  1,5 s; `g++ -O0` 3,7 s; `rustc` sin optimizar 3,3 s
+  (`benchmarks/tiempo_compilacion`).
+- **Releases firmadas:** cada binario lleva una atestación de procedencia
+  de Sigstore (`gh attestation verify`), y la versión publica su SBOM en
+  SPDX 2.3.
+- `docs/COMPATIBILIDAD.md` (política de compatibilidad), `SECURITY.md` al
+  día, `CONTRIBUTING.md`, guía "Cómo publicar tu paquete", plantillas de
+  issues y de pull request, y dos paquetes de ejemplo en
+  `registry/ejemplos/`.
+
+### Lo que no entró
+
+- Objetos a 1,2× de C++ y cierres a 1,2× de Rust (quedan en 2,7× y 1,6×).
+- CORE-MATH (0,5 ulp garantizado) y la normalización NFC automática.
+- WebAssembly: las listas y los decimales siguen en la máquina emulada, y
+  `bindgen wasm:` sigue experimental. `mayusculas` a 2× de JavaScript no es
+  alcanzable con texto ASCII mientras el texto cruce copiado (solo ir y
+  volver cuesta 1,1 ms contra 0,1 ms).
+- Callbacks de C en ARM64 y el profiler fuera de Linux x86-64.
+- El registro de paquetes sigue vacío: los paquetes de ejemplo no están
+  firmados ni publicados.
 
 ### Cuatro reglas más estrictas
 
@@ -72,9 +220,9 @@ dice «congelado» sin línea. Hasta 2³⁹ − 1 hilos por programa.
 - **`nulo`** solo se puede guardar en un tipo opcional (`T?`).
 - Un campo **`privado`** tampoco se puede leer con `objeto[clave]`.
 
-En la biblioteca estándar, las 626 funciones que reciben `opciones` (o
-`config`) como último parámetro lo declaran opcional: se pueden seguir
-llamando sin él, como antes.
+En la biblioteca estándar, las funciones con un último parámetro opcional
+(`opciones`, `config` y parecidos: 1 713) lo declaran así y se pueden
+seguir llamando sin él, como antes.
 
 ### Migración
 
@@ -93,6 +241,24 @@ llamando sin él, como antes.
 | `tipo(protegido(1))` daba `"mapa"` | da `"protegido"` |
 | Enviar una lista por un canal y seguir modificándola para el otro lado | el otro lado recibe una copia |
 | `enjambre` y `marea` | misma interfaz; las funciones que reciben se ejecutan sobre datos congelados |
+| `longitud(t)` para saber cuántos bytes ocupa un texto | `longitud_bytes(t)` |
+| `mientras (i < longitud(t)) { … byte_en(t, i) … }` | `longitud_bytes(t)` en el ciclo (si no, error al compilar), o `para c en t` |
+| `subtexto(t, a, b)` con posiciones en bytes (de `byte_en`, de un protocolo) | `subtexto_bytes(t, a, b)` |
+| Un archivo entero que analiza bytes | una línea `// usar textos_por_bytes` y queda como antes |
+| `t[i]` devolvía un byte suelto de un carácter con tilde | devuelve el carácter completo |
+| Comparar `sin(x)`, `exp(x)`… con `==` contra un valor guardado de la 6.24 | comparar con tolerancia: el último dígito puede cambiar |
+| `claves(objeto)` para recorrer también los privados | hacerlo desde un método de la clase |
+| Un método llamado con argumentos de menos | darle valor por defecto al parámetro: `funcion m(a, b = 0)` |
+| Pasar un puntero de C a una tarea o a un canal | `c_compartido(p)`, si la biblioteca de C lo permite |
+| Biblioteca `--lib` con una lista o un mapa global que modifica | sigue atendiendo de a un hilo; para varios a la vez: `protegido(…)` o `congelar(…)` |
+| `largo(t)` exportado con `--lib` que devolvía `longitud(t)` a C | `longitud_bytes(t)` si C lo compara con `strlen` |
+
+**En qué orden migrar:** (1) compila; los errores nuevos dicen la línea y
+qué hacer. (2) Busca `longitud(`, `subtexto(` y `[i]` sobre textos que
+vienen de archivos, de la red o de C: si cuentan bytes, cambia a las
+versiones `_bytes` o pon `// usar textos_por_bytes`. (3) Corre tus pruebas:
+lo que comparaba decimales exactos o medía textos con tildes es lo primero
+que salta. (4) `cforge revisar .` sobre el proyecto.
 
 ### Por dentro
 
@@ -105,9 +271,17 @@ llamando sin él, como antes.
 
 ### Pruebas
 
-- `tests/cfv/69_hilos_compartidos.cfv` (fronteras), `tests/nativo/12_hilos`,
+- `tests/cfv/69_hilos_compartidos.cfv` (fronteras), `70` a `75`
+  (aleatorio con hilos, valores por defecto en métodos, matemática, textos
+  por caracteres y por bytes, `importar … como`), `tests/nativo/12_hilos`,
   `13_cabecera`, `limite_hilos`, `tests/yunque/`, `tests/tipos/error_59` a
-  `61`. Reporte de Fuzz Lab: `docs/fuzz/6.25.0.md`.
+  `72`, `tests/carreras/` (24 casos), `tests/ffi` (structs anidados,
+  arreglos, callbacks, libc desde tareas), `tests/revisar/`,
+  `tests/perfilar/`. Comprobaciones nuevas en `make release-check`:
+  `argumentos-check`, `carreras-check`, `perfilar-check`, `revisar-check`
+  y `paquetes-ejemplo-check`. Reporte de Fuzz Lab: `docs/fuzz/6.25.0.md`.
+- La salida real de cada bloque de trabajo está en
+  `docs/avance/6.25.0.md`.
 
 ## 6.24.2 — 2026-12-11
 
