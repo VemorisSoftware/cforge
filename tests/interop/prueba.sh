@@ -10,7 +10,19 @@ cp -r "$RAIZ"/tests/interop/* "$T/"
 cd "$T"
 export CFORGE_STDLIB="$RAIZ/stdlib"
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
-if command -v javac >/dev/null 2>&1; then
+# INTEROP_SOLO="dotnet cpp rust" corre solo esas partes, y entonces la falta
+# de su SDK es un error (CI de macOS y Windows).
+quiere() {
+    [ -z "${INTEROP_SOLO:-}" ] && return 0
+    case " $INTEROP_SOLO " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+hay() {
+    command -v "$1" >/dev/null 2>&1 && return 0
+    if [ -n "${INTEROP_SOLO:-}" ]; then echo "  ✗ falta $1 (INTEROP_SOLO lo exige)"; exit 1; fi
+    return 1
+}
+if quiere java && hay javac; then
     javac Saludo.java
     "$C" java.cfv > java.txt 2>/dev/null
     cat > java.esperado <<'F'
@@ -37,7 +49,7 @@ F
 else
     echo "  - Java: sin JDK, se salta"
 fi
-if command -v dotnet >/dev/null 2>&1; then
+if quiere dotnet && hay dotnet; then
     BASE=$(dirname "$(readlink -f "$(command -v dotnet)")")
     SDK=$(ls -d "$BASE"/sdk/*/ | sort -V | tail -1)
     RT=$(ls -d "$BASE"/shared/Microsoft.NETCore.App/*/ | sort -V | tail -1)
@@ -60,7 +72,7 @@ else
     echo "  - C#: sin .NET, se salta"
 fi
 export CFORGE_INTEROP="$T/interop"
-if command -v clang++ >/dev/null 2>&1; then
+if quiere cpp && hay clang++; then
     # El repositorio no guarda archivos .hpp/.cpp (100 % C-Forge): la
     # librería de ejemplo vive como .txt y se renombra aquí.
     mv cpp/geo.hpp.txt cpp/geo.hpp
@@ -92,7 +104,7 @@ F
 else
     echo "  - C++: sin clang++, se salta"
 fi
-if command -v cargo >/dev/null 2>&1; then
+if quiere rust && hay cargo; then
     "$C" bindgen rust:rust/inventario --instancias "Pila<i64>;Pila<String>;maximo<f64>;maximo<i64>;identidad<String>" > bg.txt 2>&1 || { cat bg.txt; exit 1; }
     grep -q '49 funciones; 0 omitidas → importar "rust:inventario"' bg.txt || { cat bg.txt; exit 1; }
     "$C" rust.cfv > rust.txt
@@ -122,7 +134,7 @@ F
 else
     echo "  - Rust: sin cargo, se salta"
 fi
-if command -v go >/dev/null 2>&1; then
+if quiere go && command -v go >/dev/null 2>&1; then
     mv go/calc/calc.go.txt go/calc/calc.go
     "$C" bindgen go:go/calc | grep -q '10 funciones; 1 omitidas → importar "go:calc"'
     "$C" go.cfv > go.txt
@@ -146,7 +158,7 @@ F
 else
     echo "  - Go: sin go, se salta"
 fi
-if command -v zig >/dev/null 2>&1; then
+if quiere zig && command -v zig >/dev/null 2>&1; then
     mv zig/vector.zig.txt zig/vector.zig
     "$C" bindgen zig:zig/vector.zig | grep -q '10 funciones; 1 omitidas → importar "zig:vector"'
     "$C" zig.cfv > zig.txt
@@ -175,7 +187,7 @@ for l in liblua5.4.so.0 liblua5.4.so liblua.so.5.4 liblua.5.4.dylib liblua.dylib
         [ -e "$d/$l" ] && LUA_OK=1
     done
 done
-if [ -n "$LUA_OK" ]; then
+if quiere lua && [ -n "$LUA_OK" ]; then
     cat > lua.esperado <<'F'
 42
 2.5
@@ -203,6 +215,7 @@ F
 else
     echo "  - Lua: sin liblua, se salta"
 fi
+if quiere wasm; then
 "$C" bindgen wasm:wasm/matematica.wasm | grep -q '6 funciones; 0 omitidas → importar "wasm:matematica"'
 cat > wasm.esperado <<'F'
 42
@@ -221,7 +234,8 @@ F
 "$C" build wasm.cfv --release -o wasm_rel >/dev/null
 ./wasm_rel | diff -u wasm.esperado -
 echo "  ✓ WebAssembly: bindgen wasm: (Zig) y programas WASI (C), sin runtime externo"
-if command -v cc >/dev/null 2>&1 && [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ]; then
+fi
+if quiere hilos && command -v cc >/dev/null 2>&1 && [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ]; then
     cd biblioteca
     "$C" build mate.cfv --lib -o libmate.so | grep -q 'libmate.so'
     grep -q 'const char \* mate_error(void);' mate.h

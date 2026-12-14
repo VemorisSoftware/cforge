@@ -2119,6 +2119,15 @@ funcion dyn_lib_alta(clave) {
 
 funcion dyn_lib_contexto() { retornar __y_bits(__pila(), 0 - 8388608) }
 
+// La biblioteca no tiene estado compartido entre llamadas (lo comprobó el
+// compilador: lib_sin_estado_compartido): desde ahora varios hilos del
+// sistema corren dentro de ella a la vez.
+funcion dyn_lib_paralela() {
+    sea gc = __cargar64(__globales() + 144)
+    si (gc != 0) { __guardar64(gc + 64544, 1) }
+    retornar 0
+}
+
 // Entrada a la biblioteca (ya en la pila del contexto). Verificador interno
 // (siempre activo, unas pocas instrucciones): el contexto es de la clave de
 // este hilo del sistema, nadie más entra a él mientras tanto y la salida es
@@ -2134,7 +2143,13 @@ funcion dyn_lib_entrar(clave) {
         // gc_seguro_salir con la base ya conocida (sin buscarla)
         sea gc = __cargar64(__globales() + 144)
         si (gc != 0) {
-            turno_tomar(gc)                                    // un hilo a la vez dentro de la biblioteca
+            // un hilo a la vez dentro de la biblioteca, salvo que no tenga
+            // estado compartido (dyn_lib_paralela, al terminar su código de
+            // nivel superior)
+            si (__cargar64(gc + 64544) == 0) {
+                turno_tomar(gc)
+                __guardar64(base + 208, 1)
+            }
             mientras (1) {
                 __intercambiar(base + 56, 0)
                 si (__cargar64(gc + 64208) == 0) { retornar 0 }
@@ -2157,7 +2172,10 @@ funcion dyn_lib_salir() {
             __guardar_registros(base + 88)
             __guardar64(base + 64, __pila() - 1024)
             __intercambiar(base + 56, 1)
-            turno_soltar(__cargar64(__globales() + 144))
+            si (__cargar64(base + 208) != 0) {
+                __guardar64(base + 208, 0)
+                turno_soltar(__cargar64(__globales() + 144))
+            }
         }
         si (__intercambiar(base + 224, 0) != 1) { rt_panico("biblioteca: el contexto salió sin ser de este hilo") }
     }
@@ -4242,6 +4260,25 @@ funcion c_leer32(p, desplazamiento) {
     si (x >= 2147483648) { x = x - 4294967296 }
     retornar dyn_entero(x)
 }
+// Marca explícita: este puntero de C se puede usar desde otro hilo (el
+// compilador exige la marca al pasarlo a una tarea o a un canal).
+funcion c_compartido(p) { retornar p }
+
+// Entrada de un callback de C (c_callback): solo desde un hilo de C-Forge
+// (el principal o una tarea), que es quien tiene memoria y recolector
+// propios. Un hilo creado por la biblioteca de C no puede entrar.
+funcion dyn_callback_entrar() {
+    sea g = __globales()
+    sea p = __pila()
+    sea tope = __cargar64(g + 504)
+    si (p <= tope y p > tope - 1073741824) { retornar 0 }
+    si (__cargar64(g + 376) != 0) {
+        si (mem_cache_de_hilo() != 0) { retornar 0 }
+    }
+    rt_panico("c_callback: la función fue llamada desde un hilo que no creó C-Forge\n  Qué hacer: llama a la biblioteca de C desde el hilo principal o desde una tarea, o compila tu código con --lib, que sí atiende hilos de fuera")
+    retornar 0
+}
+
 // Texto del lenguaje a partir de una cadena C (terminada en 0) en p.
 funcion c_texto(p) { retornar dyn_texto(str_desde_c(dyn_entero_c(p))) }
 // Llama a la función C en f (puntero, p. ej. de SDL_GL_GetProcAddress o
@@ -5852,6 +5889,95 @@ funcion c_leer_n(d, n) {
     retornar x
 }
 
+// Campos de structs anidados y de arreglos: el nombre es una ruta «a.b» o
+// «a.0» (el compilador aplana el struct). Posición del primer punto, o -1.
+funcion dyn_struct_punto(nombre, desde) {
+    sea s = dyn_dato(nombre)
+    sea n = str_largo(s)
+    sea d = str_datos(s)
+    sea i = desde
+    mientras (i < n) {
+        si (__cargar8(d + i) == 46) { retornar i }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+// Clave del tramo [a, b) de la ruta: un entero si son dígitos; si no, un texto.
+funcion dyn_struct_tramo(nombre, a, b) {
+    sea s = dyn_dato(nombre)
+    sea d = str_datos(s)
+    sea c0 = __cargar8(d + a)
+    si (c0 >= 48 y c0 <= 57) {
+        sea k = 0
+        sea i = a
+        mientras (i < b) {
+            k = k * 10 + __cargar8(d + i) - 48
+            i = i + 1
+        }
+        retornar dyn_entero(k)
+    }
+    retornar dyn_texto(str_rebanar(s, a, b))
+}
+
+funcion dyn_struct_leer(v, nombre) {
+    sea p = dyn_struct_punto(nombre, 0)
+    si (p < 0) { retornar dyn_campo(v, nombre) }
+    sea n = str_largo(dyn_dato(nombre))
+    sea actual = v
+    sea a = 0
+    mientras (a < n) {
+        sea b = dyn_struct_punto(nombre, a)
+        si (b < 0) { b = n }
+        sea k = dyn_struct_tramo(nombre, a, b)
+        sea t = dyn_tipo(actual)
+        si (dyn_tipo(k) == 6) {
+            si (t != 2) { dyn_error_tipo(str_concatenar("extern: se esperaba una lista en el campo del struct ", dyn_dato(nombre)), actual) }
+            actual = dyn_indice(actual, k)
+        } sino {
+            si (t != 3) { dyn_error_tipo(str_concatenar("extern: se esperaba un objeto o mapa en el campo del struct ", dyn_dato(nombre)), actual) }
+            actual = dyn_campo(actual, k)
+        }
+        a = b + 1
+    }
+    retornar actual
+}
+
+// Guarda x en la ruta, creando los mapas y las listas intermedias (los
+// campos llegan en orden: una lista crece de a un elemento).
+funcion dyn_struct_poner(m, nombre, x) {
+    sea p = dyn_struct_punto(nombre, 0)
+    si (p < 0) { retornar dyn_fijar_indice(m, nombre, x) }
+    sea n = str_largo(dyn_dato(nombre))
+    sea actual = m
+    sea a = 0
+    mientras (a < n) {
+        sea b = dyn_struct_punto(nombre, a)
+        sea ultimo = b < 0
+        si (ultimo) { b = n }
+        sea k = dyn_struct_tramo(nombre, a, b)
+        sea valor = x
+        si (ultimo == 0) {
+            sea hay = 0
+            si (dyn_tipo(k) == 6) { hay = dyn_valor_entero(k) < dyn_valor_entero(longitud(actual)) } sino { hay = tiene_clave(actual, k) == 4 }
+            si (hay) {
+                valor = dyn_indice(actual, k)
+            } sino {
+                sea c1 = __cargar8(str_datos(dyn_dato(nombre)) + b + 1)
+                si (c1 >= 48 y c1 <= 57) { valor = dyn_lista_nueva() } sino { valor = dyn_mapa_nuevo() }
+            }
+            si (hay == 0) {
+                si (dyn_tipo(k) == 6) { agregar(actual, valor) } sino { dyn_fijar_indice(actual, k, valor) }
+            }
+        } sino {
+            si (dyn_tipo(k) == 6) { agregar(actual, valor) } sino { dyn_fijar_indice(actual, k, valor) }
+        }
+        actual = valor
+        a = b + 1
+    }
+    retornar 0
+}
+
 // Valor del lenguaje (mapa u objeto con los campos) → bytes del struct.
 funcion dyn_struct_a_c(v, desc, buf) {
     si (dyn_tipo(v) != 3) { dyn_error_tipo("extern: se esperaba un objeto o mapa con los campos del struct", v) }
@@ -5859,7 +5985,7 @@ funcion dyn_struct_a_c(v, desc, buf) {
     sea i = 0
     mientras (i < n) {
         sea f = desc + 16 + i * 24
-        sea x = dyn_campo(v, __cargar64(f))
+        sea x = dyn_struct_leer(v, __cargar64(f))
         sea d = buf + __cargar64(f + 8)
         sea t = __cargar64(f + 16)
         si (t == 5) { c_guardar_n(d, f32_bits(dyn_a_f64(x)), 4) }
@@ -5906,7 +6032,7 @@ funcion dyn_struct_desde_c(buf, desc) {
         si (t == 11) { x = dyn_entero(c_leer_n(d, 4)) }
         si (t == 4) { x = dyn_entero_desde_c(__cargar64(d)) }
         si (t == 7) { x = dyn_caja(11, __cargar64(d)) }
-        dyn_fijar_indice(m, __cargar64(f), x)
+        dyn_struct_poner(m, __cargar64(f), x)
         i = i + 1
     }
     retornar m

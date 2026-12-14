@@ -106,6 +106,41 @@ EXP double suma_var_mixta(int n, ...) {
     va_end(ap); return s;
 }
 
+/* structs anidados y con arreglos, por valor (6.25) */
+typedef struct { D2 a, b; } Seg;                          /* 32 bytes: 4 double */
+typedef struct { D2 centro; float radio; } Circ;          /* 24 bytes */
+typedef struct { int16_t a; int8_t b; } Par;
+typedef struct { int32_t id; Par par; int64_t n; } Mix;   /* 16 bytes, enteros */
+typedef struct { double v[2]; } V2;                       /* 16 bytes: 2 double */
+typedef struct { int32_t v[3]; uint8_t t[4]; } Arr;       /* 16 bytes, enteros */
+typedef struct { float m[4]; } M4;                        /* 4 float */
+typedef struct { D2 p[3]; int32_t n; } Poli;              /* 56 bytes: memoria */
+typedef struct { float f; Par par; } FP;                  /* 8 bytes: float + enteros */
+typedef struct { Mix m[2]; V2 v; } Todo;                  /* 48 bytes: arreglo de structs anidados */
+
+EXP double seg_largo2(Seg s) { double dx = s.b.x - s.a.x, dy = s.b.y - s.a.y; return dx * dx + dy * dy; }
+EXP Seg seg_mover(Seg s, double d) { s.a.x += d; s.a.y += d; s.b.x += d; s.b.y += d; return s; }
+EXP Circ circ_escalar(Circ c, float k) { c.centro.x *= k; c.centro.y *= k; c.radio *= k; return c; }
+EXP int64_t mix_suma(Mix m) { return m.id + m.par.a * 10 + m.par.b * 100 + m.n * 1000; }
+EXP Mix mix_crear(int32_t id) { Mix m = { id, { (int16_t)(id + 1), (int8_t)(id + 2) }, (int64_t)id * 1000000007LL }; return m; }
+EXP double v2_punto(V2 a, V2 b) { return a.v[0] * b.v[0] + a.v[1] * b.v[1]; }
+EXP V2 v2_girar(V2 a) { V2 r = { { -a.v[1], a.v[0] } }; return r; }
+EXP int64_t arr_suma(Arr a) { return a.v[0] + a.v[1] * 2 + a.v[2] * 3 + a.t[0] * 10 + a.t[1] * 20 + a.t[2] * 30 + a.t[3] * 40; }
+EXP Arr arr_inv(Arr a) { Arr r = { { a.v[2], a.v[1], a.v[0] }, { a.t[3], a.t[2], a.t[1], a.t[0] } }; return r; }
+EXP float m4_suma(M4 m) { return m.m[0] + m.m[1] * 2 + m.m[2] * 3 + m.m[3] * 4; }
+EXP M4 m4_doble(M4 m) { for (int k = 0; k < 4; k++) m.m[k] *= 2; return m; }
+EXP double poli_suma(Poli p) { double s = p.n; for (int k = 0; k < 3; k++) s += p.p[k].x * (k + 1) + p.p[k].y * (k + 4); return s; }
+EXP Poli poli_mover(Poli p, double d) { for (int k = 0; k < 3; k++) { p.p[k].x += d; p.p[k].y -= d; } p.n++; return p; }
+EXP int64_t fp_suma(FP x, int32_t extra) { return (int64_t)(x.f * 2) + x.par.a + x.par.b + extra; }
+EXP double todo_suma(int32_t antes, Todo t, double despues) {
+    return antes + mix_suma(t.m[0]) + 2 * mix_suma(t.m[1]) + t.v.v[0] + t.v.v[1] * 3 + despues;
+}
+EXP Todo todo_crear(int32_t id) { Todo t = { { mix_crear(id), mix_crear(id + 10) }, { { id + 0.5, id + 0.25 } } }; return t; }
+
+/* callbacks: C llama a una función de C-Forge (c_callback) */
+typedef int64_t (*cb4)(int64_t, int64_t, int64_t, int64_t);
+EXP int64_t aplicar4(cb4 f, int64_t a, int64_t b, int64_t c, int64_t d) { return f(a, b, c, d) + 1; }
+
 /* Un fallo de memoria dentro de C: el programa de C-Forge tiene que decir
  * desde qué línea se llamó (tests/ffi/fallo.cfv). */
 EXP int64_t leer_puntero(const int64_t *p) { return *p; }

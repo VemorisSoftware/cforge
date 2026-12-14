@@ -625,11 +625,59 @@ extern "libc" funcion sprintf(buf: puntero, fmt: texto, ..., x: numero, n: enter
 
 <!-- limites:c-ffi -->
 - Parámetros: sin límite práctico; los que no caben en registros (System V: 6 enteros y 8 decimales; AAPCS64: 8 y 8; Windows: 4) van por la pila.
-- Structs de C por valor: de 1 a 64 bytes con campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`); todavía no arreglos, structs anidados ni uniones dentro del struct (por puntero, sí).
+- Structs de C por valor: de 1 a 64 bytes; campos escalares (enteros de 8 a 64 bits, `float`, `double`, punteros, `bool`), otros structs adentro y arreglos `tipo[n]`. Todavía no uniones dentro del struct (por puntero, sí).
+- Callbacks de C (desde la 6.25.0): `c_callback(f)` da un puntero de C a una función con nombre del programa (hasta 4 parámetros enteros o punteros; devuelve un entero). Por ahora solo en x86-64 (Linux, macOS Intel y Windows x64); en ARM64 y RISC-V es un error al compilar. Solo la pueden llamar hilos de C-Forge (el principal o una tarea); un error lanzado adentro salta por encima de la función de C.
+- Punteros de C entre hilos (desde la 6.25.0): un puntero que viene de `extern … : puntero` o de `c_reservar` no pasa a una tarea ni a un canal sin la marca `c_compartido(p)`. Se comprueba al compilar cuando el puntero está en una variable; guardado dentro de una lista, un mapa o un objeto no se detecta.
+- Bibliotecas `--lib` y hilos (desde la 6.25.0): varios hilos del sistema corren dentro de la biblioteca a la vez si sus variables de nivel superior (y las de los módulos que importa) no se pueden modificar: números, textos, booleanos, `congelar(…)` o `protegido(…)`, sin reasignar. Si no, la biblioteca atiende de a un hilo (`CFORGE_LIB_INFORME=1` al compilar dice cuál de los dos casos es).
 <!-- /limites -->
 
+Structs anidados y arreglos por valor (6.25): un campo puede ser otra
+`extern estructura` (declarada antes) o un arreglo `tipo[n]`, también de
+structs. Se pasa un mapa con mapas y listas adentro, y así vuelve:
+
+```cfv
+extern estructura Punto { x: double, y: double }
+extern estructura Segmento { a: Punto, b: Punto, pesos: double[2] }
+extern "geo" funcion punto_en(s: Segmento): Punto
+
+sea p = punto_en({"a": {"x": 0, "y": 0}, "b": {"x": 6, "y": 8}, "pesos": [0.75, 0.25]})
+```
+
+El struct se aplana campo por campo con los desplazamientos de C, y cada
+ABI lo clasifica como manda (octetos de System V, HFA de AAPCS64,
+aplanado de RISC-V, tamaño en Windows).
+
+Callbacks (6.25): `c_callback(f)` da el puntero de C de una función con
+nombre del programa. C la llama con hasta 4 enteros o punteros y recibe un
+entero:
+
+```cfv
+extern "libc" funcion qsort(base: puntero, n: largo, tam: largo, cmp: puntero): vacio
+funcion comparar(a, b) { retornar c_leer32(a, 0) - c_leer32(b, 0) }
+qsort(datos, n, 4, c_callback(comparar))
+```
+
+Corre en el hilo que llamó a C (el principal o una tarea), con las reglas
+de ese hilo; si la llama un hilo que no creó C-Forge, el programa termina
+con un mensaje (para eso está `--lib`). Por ahora solo en x86-64 (Linux,
+macOS Intel y Windows x64): en ARM64 y RISC-V es un error al compilar.
+
+Punteros de C y hilos (6.25): un puntero que devolvió una función de C
+(`extern … : puntero`) o `c_reservar` no pasa a una tarea ni a un canal sin
+decirlo: `c_compartido(p)`. Sin la marca no compila:
+
+```
+puntero de C entre hilos: «db» viene de abrir() y pasa a otro hilo sin marca: muchas bibliotecas de C no aceptan el mismo puntero en dos hilos
+  Qué hacer: si esa biblioteca lo permite, márcalo al pasarlo: c_compartido(db). Si no, crea el recurso dentro de la tarea
+```
+
+En Linux, un programa que usa `extern` crea sus tareas con
+`pthread_create` (6.25): cada tarea tiene su propio bloque de libc y
+`malloc`, `errno` y compañía funcionan desde varias tareas a la vez (antes
+compartían el del hilo principal). RISC-V sigue con `clone`.
+
 📐 Siguiente: `importar c "sqlite3.h"` lee la cabecera y declara las funciones
-automáticamente; callbacks.
+automáticamente; callbacks en ARM64; uniones.
 
 📐 Puentes con JVM (JNI) y .NET (hosting API): fuera del núcleo, como paquetes
 opcionales. El núcleo nunca depende de ellos (`docs/CORE-DIRECTION.md`).
@@ -659,13 +707,21 @@ instalación `@rpath/libmate.dylib`, firmada ad hoc) escribe la biblioteca y
 `mate.h`, desde cualquier sistema. Tipos: `entero` → `int64_t`, `entero32` → `int32_t`,
 `numero` → `double`, `texto` → `const char*`, `booleano` → `bool`, sin
 resultado → `void`. La primera llamada ejecuta el código de nivel superior.
-Desde la 6.12 no hay cerrojo global: cada hilo del sistema que entra
-recibe su propio contexto (pila de 8 MiB, error y último resultado),
-anotado para el recolector; varios hilos corren dentro de la biblioteca a
-la vez y fuera de ella no frenan al recolector. Un error devuelve 0 y su
-texto queda en `mate_error()` del mismo hilo. Los textos devueltos valen
-hasta la siguiente llamada de ese hilo. Las variables de nivel superior son
-compartidas entre hilos (como en un programa con `hilo()`). Se admiten
+Cada hilo del sistema que entra recibe su propio contexto (pila de 8 MiB,
+error y último resultado), anotado para el recolector, y fuera de la
+biblioteca no frena al recolector. Un error devuelve 0 y su texto queda en
+`mate_error()` del mismo hilo. Los textos devueltos valen hasta la
+siguiente llamada de ese hilo.
+
+**Varios hilos a la vez (6.25).** Las variables de nivel superior son de
+toda la biblioteca. Si ninguna se puede modificar (cada una guarda un
+número, un texto, un booleano, `nulo`, `congelar(…)`, `protegido(…)`, un
+canal o un mutex, y no se reasigna; tampoco hay `estatico` en las
+funciones), los hilos del sistema corren dentro de la biblioteca a la vez,
+sin cerrojo: no comparten nada que se pueda modificar sin candado. Si hay
+una lista, un mapa o un objeto sin congelar, o una variable reasignada, la
+biblioteca atiende de a un hilo (como en la 6.24.2). `CFORGE_LIB_INFORME=1
+cforge build … --lib` dice cuál de los dos casos es. Se admiten
 llamadas anidadas (C → biblioteca → C → biblioteca). Las tres son
 reubicables (ASLR): la `.so` desde la 6.14 (empieza en la dirección 0, su
 código es relativo a rip y los punteros de sus datos llevan

@@ -1194,6 +1194,7 @@ funcion alias_funcion(nombre) {
     si (str_igual(nombre, "is_frozen")) { retornar "congelado" }
     si (str_igual(nombre, "deep_copy")) { retornar "copiar" }
     si (str_igual(nombre, "bytes_copy")) { retornar "bytes_copia" }
+    si (str_igual(nombre, "c_shared")) { retornar "c_compartido" }
     retornar 0
 }
 
@@ -1907,17 +1908,53 @@ funcion registrar_estructura_c(c, i) {
         sea campo = lexema_en(tokens, j)
         si (str_igual(lexema_en(tokens, j + 1), ":") == 0) { rt_panico(str_concatenar("extern estructura: falta el tipo del campo ", campo)) }
         sea tipo = tabla_numero(vocab_campos_c(), lexema_en(tokens, j + 2))
-        si (tipo < 0) { rt_panico(str_concatenar("extern estructura: tipo de campo no soportado: ", lexema_en(tokens, j + 2))) }
-        sea t = tamano_campo_c(tipo)
-        desplazamiento = __y_bits(desplazamiento + t - 1, 0 - t)
-        si (t > alineacion) { alineacion = t }
-        sea r = mem_reservar(24)
-        __guardar64(r, campo)
-        __guardar64(r + 8, tipo)
-        __guardar64(r + 16, desplazamiento)
-        vec_agregar(campos, r)
-        desplazamiento = desplazamiento + t
+        // Un struct dentro de otro (ya declarado) y los arreglos «tipo[n]»
+        // se aplanan: cada escalar queda como un campo «a.b» o «a.0» con su
+        // desplazamiento real. Así cada ABI los clasifica como manda C.
+        sea anidada = 0 - 1
+        si (tipo < 0) { anidada = indice_estructura_c(c, lexema_en(tokens, j + 2)) }
+        si (tipo < 0 y anidada < 0) { rt_panico(str_concatenar("extern estructura: tipo de campo no soportado (un struct anidado se declara antes): ", lexema_en(tokens, j + 2))) }
+        sea veces = 0 - 1
+        si (str_igual(lexema_en(tokens, j + 3), "[")) {
+            veces = numero_literal(lexema_en(tokens, j + 4))
+            si (veces < 1 o str_igual(lexema_en(tokens, j + 5), "]") == 0) { rt_panico(str_concatenar("extern estructura: el arreglo se escribe tipo[n], con n de 1 en adelante: ", campo)) }
+        }
+        sea vez = 0
+        mientras (vez < veces o (veces < 0 y vez == 0)) {
+            sea ruta = campo
+            si (veces >= 0) { ruta = str_concatenar(str_concatenar(campo, "."), str_desde_entero(vez)) }
+            si (anidada >= 0) {
+                sea interna = vec_obtener(__cargar64(c + 672), anidada)
+                sea ai = __cargar64(interna + 16)
+                desplazamiento = __y_bits(desplazamiento + ai - 1, 0 - ai)
+                si (ai > alineacion) { alineacion = ai }
+                sea internos = __cargar64(interna + 24)
+                sea q = 0
+                mientras (q < vec_largo(internos)) {
+                    sea fi = vec_obtener(internos, q)
+                    sea ri = mem_reservar(24)
+                    __guardar64(ri, str_concatenar(str_concatenar(ruta, "."), __cargar64(fi)))
+                    __guardar64(ri + 8, __cargar64(fi + 8))
+                    __guardar64(ri + 16, desplazamiento + __cargar64(fi + 16))
+                    vec_agregar(campos, ri)
+                    q = q + 1
+                }
+                desplazamiento = desplazamiento + __cargar64(interna + 8)
+            } sino {
+                sea t = tamano_campo_c(tipo)
+                desplazamiento = __y_bits(desplazamiento + t - 1, 0 - t)
+                si (t > alineacion) { alineacion = t }
+                sea r = mem_reservar(24)
+                __guardar64(r, ruta)
+                __guardar64(r + 8, tipo)
+                __guardar64(r + 16, desplazamiento)
+                vec_agregar(campos, r)
+                desplazamiento = desplazamiento + t
+            }
+            vez = vez + 1
+        }
         j = j + 3
+        si (veces >= 0) { j = j + 3 }
         si (str_igual(lexema_en(tokens, j), ",") o str_igual(lexema_en(tokens, j), ";")) { j = j + 1 }
     }
     si (vec_largo(campos) == 0) { rt_panico(str_concatenar("extern estructura sin campos: ", nombre)) }
@@ -3594,6 +3631,77 @@ funcion intrinseco(c, nombre) {
         argumentos(c)
         si (__cargar64(c + 312) < 0) { __guardar64(c + 312, nueva_etiqueta(c)) }
         op_direccion(c, 4, __cargar64(c + 312))
+        retornar 1
+    }
+    si (str_igual(nombre, "c_callback") y dinamico(c)) {
+        // c_callback(f): puntero de C a la función f del programa. C la
+        // llama con hasta 4 enteros o punteros y recibe un entero. Corre en
+        // el hilo que llamó a C (la pila del lenguaje es la de la máquina).
+        requerir(c, "(")
+        sea tcb = avanzar(c)
+        sea fcb = 0
+        si (__cargar64(tcb) == 1) { fcb = buscar_funcion(c, __cargar64(tcb + 8)) }
+        requerir(c, ")")
+        si (fcb == 0) { error_en(c, "c_callback espera el nombre de una función del programa: c_callback(comparar)") }
+        si (es_arm64(c) o es_riscv(c) o es_wasm(c)) { error_en(c, "c_callback: por ahora solo en x86-64 (Linux, macOS Intel y Windows x64)") }
+        sea ncb = __cargar64(fcb + 16)
+        si (ncb > 4) { error_en(c, "c_callback: la función recibe hasta 4 parámetros (enteros o punteros)") }
+        referenciar(c, fcb)
+        sea saltar_cb = saltar_por_encima(c)
+        sea entrada_cb = nueva_etiqueta(c)
+        definir_etiqueta(c, entrada_cb)
+        x64_empujar_reg(c, 5)  x64_empujar_reg(c, 3)
+        si (es_windows(c)) { x64_empujar_reg(c, 6)  x64_empujar_reg(c, 7) }
+        x64_empujar_reg(c, 12) x64_empujar_reg(c, 13) x64_empujar_reg(c, 14) x64_empujar_reg(c, 15)
+        si (es_windows(c)) {
+            e3(c, 72, 129, 236)  e32(c, 168)                    // sub rsp, 168
+            sea kx = 0
+            mientras (kx < 10) {
+                win_xmm_pila(c, 127, 6 + kx, 16 * kx)           // movdqu [rsp + 16k], xmm(6 + k)
+                kx = kx + 1
+            }
+            e1(c, 81)  e1(c, 82)  e2(c, 65, 80)  e2(c, 65, 81)  // push rcx; rdx; r8; r9
+        } sino {
+            e4(c, 72, 131, 236, 8)                              // sub rsp, 8
+            e1(c, 87)  e1(c, 86)  e1(c, 82)  e1(c, 81)          // push rdi; rsi; rdx; rcx
+        }
+        llamar_runtime(c, "dyn_callback_entrar", 0)
+        sea icb = 0
+        mientras (icb < ncb) {
+            e5(c, 72, 139, 68, 36, 8 * (3 - icb))               // mov rax, [rsp + d]
+            e1(c, 80)                                           // push rax
+            llamar_runtime(c, "dyn_entero_desde_c", 1)
+            e5(c, 72, 137, 68, 36, 8 * (3 - icb))               // mov [rsp + d], rax
+            icb = icb + 1
+        }
+        icb = 0
+        mientras (icb < ncb) {
+            e4(c, 255, 116, 36, 24)                             // push qword [rsp + 24]
+            icb = icb + 1
+        }
+        op_llamar(c, __cargar64(fcb + 8))
+        si (ncb > 0) { op_liberar_pila(c, ncb * 8) }
+        e1(c, 80)                                               // push rax
+        llamar_runtime(c, "dyn_entero_c", 1)
+        si (es_windows(c)) {
+            e4(c, 72, 131, 196, 32)                             // add rsp, 32
+            sea ky = 0
+            mientras (ky < 10) {
+                win_xmm_pila(c, 111, 6 + ky, 16 * ky)           // movdqu xmm(6 + k), [rsp + 16k]
+                ky = ky + 1
+            }
+            e3(c, 72, 129, 196)  e32(c, 168)                    // add rsp, 168
+        } sino {
+            e4(c, 72, 131, 196, 40)                             // add rsp, 40
+        }
+        x64_sacar(c, 15) x64_sacar(c, 14) x64_sacar(c, 13) x64_sacar(c, 12)
+        si (es_windows(c)) { x64_sacar(c, 7)  x64_sacar(c, 6) }
+        x64_sacar(c, 3)  x64_sacar(c, 5)
+        e1(c, 195)                                              // ret
+        definir_etiqueta(c, saltar_cb)
+        op_direccion(c, 4, entrada_cb)
+        empujar(c)
+        llamar_runtime(c, "dyn_entero_desde_c", 1)
         retornar 1
     }
     si (str_igual(nombre, "__trampolin_senal")) {
@@ -8731,6 +8839,67 @@ funcion programa_necesita_celdas(c) {
     retornar 0
 }
 
+// ¿Las variables de nivel superior del programa (y de los módulos que
+// importa) no se pueden modificar después de crearse? Vale si ninguna se
+// reasigna y cada una guarda un número, un texto, un booleano o nulo
+// escritos tal cual, o algo dentro de congelar(…), protegido(…),
+// canal_nuevo(…) o mutex_crear(…). Así dos hilos que entran a la vez a una
+// biblioteca no comparten ningún dato que se pueda modificar sin candado.
+funcion lib_sin_estado_compartido(c) {
+    sea tokens = __cargar64(c)
+    sea n = vec_largo(tokens)
+    sea modo = 0
+    sea nivel = 0
+    sea i = 0
+    mientras (i + 3 < n) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 4) {
+            si (str_igual(__cargar64(t + 8), "{")) { nivel = nivel + 1 }
+            si (str_igual(__cargar64(t + 8), "}")) { nivel = nivel - 1 }
+        }
+        si (__cargar64(t) == 1) {
+            sea lex = __cargar64(t + 8)
+            si (str_igual(lex, "__dialecto")) {
+                modo = numero_literal(lexema_en(tokens, i + 1))
+                nivel = 0
+            }
+            si (modo >= 2 y (str_igual(lex, "estatico") o str_igual(lex, "static"))) { retornar 0 }
+            si (modo >= 2 y nivel == 0 y (str_igual(lex, "sea") o str_igual(lex, "let")) y cr_tipo(tokens, i + 1) == 1) {
+                sea nombre = cr_lex(tokens, i + 1)
+                sea gi = indice_global(c, nombre)
+                si (gi >= 0) { si (global_se_reasigna(c, gi)) { retornar 0 } }
+                sea ini = i + 2
+                si (cr_sim(tokens, ini, ":")) {
+                    sea tope = ini + 8
+                    mientras (ini < tope y cr_sim(tokens, ini, "=") == 0) { ini = ini + 1 }
+                }
+                si (cr_sim(tokens, ini, "=") == 0) { retornar 0 }
+                ini = ini + 1
+                si (cr_sim(tokens, ini, "-")) { ini = ini + 1 }
+                sea fin = ini
+                sea bien = 0
+                sea ti = cr_tipo(tokens, ini)
+                si (ti == 2 o ti == 3) { bien = 1 }
+                si (ti == 1) {
+                    sea v = cr_lex(tokens, ini)
+                    si (str_igual(v, "verdadero") o str_igual(v, "falso") o str_igual(v, "nulo") o str_igual(v, "true") o str_igual(v, "false") o str_igual(v, "null")) { bien = 1 }
+                    si (cr_sim(tokens, ini + 1, "(") y (str_igual(v, "congelar") o str_igual(v, "freeze") o str_igual(v, "protegido") o str_igual(v, "protected") o str_igual(v, "canal_nuevo") o str_igual(v, "mutex_crear"))) {
+                        bien = 1
+                        fin = cr_cierre(tokens, ini + 1, "(", ")")
+                    }
+                }
+                si (bien == 0) { retornar 0 }
+                // el valor termina ahí: lo que sigue está en otra línea
+                si (fin + 1 < n) {
+                    si (__cargar64(vec_obtener(tokens, fin + 1) + 16) == __cargar64(vec_obtener(tokens, fin) + 16) y cr_sim(tokens, fin + 1, ";") == 0 y cr_sim(tokens, fin + 1, "}") == 0) { retornar 0 }
+                }
+            }
+        }
+        i = i + 1
+    }
+    retornar 1
+}
+
 funcion compilar(c) {
     registrar_funciones(c)
     si (__cargar64(c + 416) == 0 o mem_global(19) != 0) {
@@ -8770,6 +8939,17 @@ funcion compilar(c) {
             definicion_funcion(c)
         } sino {
             sentencia(c)
+        }
+    }
+    // Biblioteca sin estado compartido entre llamadas: después de su código
+    // de nivel superior, atiende a varios hilos del sistema a la vez.
+    si (biblioteca y buscar_funcion(c, "dyn_lib_paralela") != 0) {
+        si (variable_entorno_es(c, "CFORGE_LIB_INFORME", "1")) { rt_escribir_texto(2, "biblioteca: informe\n") }
+        si (lib_sin_estado_compartido(c)) {
+            si (variable_entorno_es(c, "CFORGE_LIB_INFORME", "1")) { rt_escribir_texto(2, "biblioteca: sin estado compartido, atiende varios hilos a la vez\n") }
+            llamar_runtime(c, "dyn_lib_paralela", 0)
+        } sino {
+            si (variable_entorno_es(c, "CFORGE_LIB_INFORME", "1")) { rt_escribir_texto(2, "biblioteca: con estado compartido, atiende de a un hilo\n") }
         }
     }
     // las dueñas del nivel superior se destruyen al terminar el programa
@@ -11101,7 +11281,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " bytes longitud_bytes longitud_caracteres subtexto_bytes subtexto_caracteres subcadena_bytes texto_subcadena_bytes texto_indice_bytes texto_indice_caracteres texto_buscar_bytes texto_indice_desde_bytes texto_invertir_bytes dyn_indice_bytes dyn_iter_largo_bytes dyn_iter_obtener_bytes bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " dyn_lib_paralela c_compartido bytes longitud_bytes longitud_caracteres subtexto_bytes subtexto_caracteres subcadena_bytes texto_subcadena_bytes texto_indice_bytes texto_indice_caracteres texto_buscar_bytes texto_indice_desde_bytes texto_invertir_bytes dyn_indice_bytes dyn_iter_largo_bytes dyn_iter_obtener_bytes bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?
@@ -20996,6 +21176,141 @@ funcion cr_revisar_paralelo(c, tokens, sitio) {
     retornar 0
 }
 
+// ── Punteros de C entre hilos ─────────────────────────────────────────────
+// Un puntero que devolvió una función de C (extern … : puntero) o una
+// variable anotada «: puntero» no pasa a otro hilo (argumento o captura de
+// una tarea, envío por un canal) sin la marca c_compartido(p): muchas
+// bibliotecas de C no aceptan el mismo recurso desde dos hilos. Es una
+// comprobación al compilar; al ejecutar un puntero es un número más.
+funcion cr_devuelve_puntero(tokens, nombre) {
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k + 4 < n) {
+        si (cr_id(tokens, k, "extern") y cr_id(tokens, k + 2, "funcion") y cr_id(tokens, k + 3, nombre) y cr_sim(tokens, k + 4, "(")) {
+            sea p = cr_cierre(tokens, k + 4, "(", ")")
+            retornar cr_sim(tokens, p + 1, ":") y (cr_id(tokens, p + 2, "puntero") o cr_id(tokens, p + 2, "pointer"))
+        }
+        k = k + 1
+    }
+    retornar str_igual(nombre, "c_reservar")
+}
+
+// De dónde viene el puntero «nombre» según su última declaración o
+// asignación en [desde, hasta): el nombre de la función de C, "" si solo
+// está anotado, o 0 si no es un puntero de C.
+funcion cr_puntero_declarado(tokens, nombre, desde, hasta) {
+    sea r = 0
+    sea k = desde
+    mientras (k < hasta) {
+        si (cr_id(tokens, k, nombre) y tras_punto(tokens, k) == 0) {
+            si (cr_sim(tokens, k + 1, ":") y (cr_id(tokens, k + 2, "puntero") o cr_id(tokens, k + 2, "pointer"))) { r = "" }
+            si (cr_sim(tokens, k + 1, "=") y cr_sim(tokens, k + 2, "=") == 0) {
+                r = 0
+                si (cr_tipo(tokens, k + 2) == 1 y cr_sim(tokens, k + 3, "(")) {
+                    si (cr_devuelve_puntero(tokens, cr_lex(tokens, k + 2))) { r = cr_lex(tokens, k + 2) }
+                }
+            }
+        }
+        k = k + 1
+    }
+    retornar r
+}
+
+// Inicio de la función que contiene el sitio (su paréntesis de parámetros),
+// o 0 si el sitio está en el nivel superior.
+funcion cr_inicio_funcion(tokens, sitio) {
+    sea k = sitio - 1
+    sea nivel = 0
+    mientras (k >= 0) {
+        si (cr_sim(tokens, k, "}")) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, "{")) {
+            si (nivel == 0) {
+                si (cr_cuerpo_funcion(tokens, k)) {
+                    sea p = k - 1
+                    si (cr_sim(tokens, p, ")") == 0) { p = p - 2 }
+                    retornar cr_apertura(tokens, p, "(", ")")
+                }
+            } sino { nivel = nivel - 1 }
+        }
+        k = k - 1
+    }
+    retornar 0
+}
+
+funcion cr_error_puntero(c, tokens, k, origen, como) {
+    sea nombre = cr_lex(tokens, k)
+    sea msg = str_concatenar(str_concatenar("puntero de C entre hilos: «", nombre), "» ")
+    si (str_largo(origen) > 0) {
+        str_agregar(msg, "viene de ")
+        str_agregar(msg, origen)
+        str_agregar(msg, "() y ")
+    } sino {
+        str_agregar(msg, "es un puntero y ")
+    }
+    str_agregar(msg, como)
+    str_agregar(msg, " sin marca: muchas bibliotecas de C no aceptan el mismo puntero en dos hilos\n  Qué hacer: si esa biblioteca lo permite, márcalo al pasarlo: c_compartido(")
+    str_agregar(msg, nombre)
+    str_agregar(msg, "). Si no, crea el recurso dentro de la tarea")
+    cr_error(c, tokens, k, msg)
+    retornar 0
+}
+
+// Identificadores sueltos entre [a, b) que son punteros de C declarados
+// antes del sitio (en su función, o en el nivel superior).
+funcion cr_revisar_punteros(c, tokens, sitio, a, b, como) {
+    sea inicio = cr_inicio_funcion(tokens, sitio)
+    sea k = a
+    mientras (k < b) {
+        si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_sim(tokens, k + 1, "(") == 0 y cr_sim(tokens, k + 1, ":") == 0) {
+            sea marcado = cr_sim(tokens, k - 1, "(") y (cr_id(tokens, k - 2, "c_compartido") o cr_id(tokens, k - 2, "c_shared"))
+            si (marcado == 0) {
+                sea nombre = cr_lex(tokens, k)
+                sea origen = cr_puntero_declarado(tokens, nombre, inicio, sitio)
+                si (origen == 0 y inicio > 0 y indice_global(c, nombre) >= 0) {
+                    origen = cr_puntero_declarado(tokens, nombre, 0, inicio)
+                }
+                si (origen != 0) { cr_error_puntero(c, tokens, k, origen, como) }
+            }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// Una función con nombre lanzada como tarea: los punteros globales que usa.
+funcion cr_revisar_punteros_funcion(c, tokens, nombre, sitio) {
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k + 2 < n) {
+        si (cr_id(tokens, k, "funcion") y cr_id(tokens, k + 1, nombre) y cr_sim(tokens, k + 2, "(")) {
+            sea locales = vec_nuevo()
+            sea pc = cr_parametros(tokens, k + 2, locales)
+            sea b = pc + 1
+            mientras (cr_sim(tokens, b, "{") == 0 y b < n - 1) { b = b + 1 }
+            sea e = cr_cierre(tokens, b, "{", "}")
+            cr_declarados(tokens, b, e, locales)
+            sea j = b + 1
+            mientras (j < e) {
+                si (cr_tipo(tokens, j) == 1 y tras_punto(tokens, j) == 0 y cr_sim(tokens, j + 1, "(") == 0) {
+                    sea v = cr_lex(tokens, j)
+                    sea marcado = cr_sim(tokens, j - 1, "(") y (cr_id(tokens, j - 2, "c_compartido") o cr_id(tokens, j - 2, "c_shared"))
+                    si (marcado == 0 y cr_contiene(locales, v) == 0 y indice_global(c, v) >= 0) {
+                        sea origen = cr_puntero_declarado(tokens, v, 0, k)
+                        si (origen == 0) { origen = cr_puntero_declarado(tokens, v, e, n) }
+                        si (origen != 0) {
+                            cr_error_puntero(c, tokens, j, origen, str_concatenar(str_concatenar("se usa en ", nombre), "(), que corre en otro hilo,"))
+                        }
+                    }
+                }
+                j = j + 1
+            }
+            retornar 0
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
 funcion revisar_carreras(c) {
     sea tokens = __cargar64(c)
     sea n = vec_largo(tokens)
@@ -21006,6 +21321,10 @@ funcion revisar_carreras(c) {
             sea lex = __cargar64(t + 8)
             si (cr_lanzador(lex) y cr_sim(tokens, i + 1, "(") y tras_punto(tokens, i) == 0 y cr_id(tokens, i - 1, "funcion") == 0) {
                 cr_revisar_manija(c, tokens, i)
+                cr_revisar_punteros(c, tokens, i, i + 2, cr_cierre(tokens, i + 1, "(", ")"), "pasa a otro hilo")
+                si (cr_tipo(tokens, i + 2) == 1 y (cr_sim(tokens, i + 3, ")") o cr_sim(tokens, i + 3, ","))) {
+                    cr_revisar_punteros_funcion(c, tokens, cr_lex(tokens, i + 2), i)
+                }
                 si (str_igual(lex, "paralelo")) { cr_revisar_paralelo(c, tokens, i) }
                 si (cr_id(tokens, i + 2, "funcion") y cr_sim(tokens, i + 3, "(")) {
                     revisar_cierre_tarea(c, tokens, i, i + 2)
@@ -21020,6 +21339,9 @@ funcion revisar_carreras(c) {
                         }
                     }
                 }
+            }
+            si ((str_igual(lex, "canal_enviar") o (str_igual(lex, "enviar") y tras_punto(tokens, i))) y cr_sim(tokens, i + 1, "(")) {
+                cr_revisar_punteros(c, tokens, i, i + 2, cr_cierre(tokens, i + 1, "(", ")"), "se envía por un canal a otro hilo")
             }
             si ((str_igual(lex, "async") o str_igual(lex, "asincrona")) y cr_id(tokens, i + 1, "funcion") y cr_tipo(tokens, i + 2) == 1) {
                 revisar_funcion_tarea(c, tokens, cr_lex(tokens, i + 2), i)
