@@ -28,7 +28,7 @@ pares() {
     corta=$(echo "$FECHA" | awk -F- '{print $3"-"$2"-"$1}')
     printf '%s\n' "/sitemap.xml|<lastmod>$FECHA</lastmod>" "/|C-Forge v$VERSION · actualizado el $corta" \
       "/aprende|C-Forge v$VERSION · actualizado el $corta" "/en/|C-Forge v$VERSION · updated on $corta" \
-      "/|\"dateModified\":\"$FECHA\"" "/vs-rust|\"dateModified\":\"$FECHA\""
+      "/|\"dateModified\":\"${FECHA}T00:00:00-03:00\"" "/vs-rust|\"dateModified\":\"${FECHA}T00:00:00-03:00\""
   fi
 }
 # Encabezados que tienen que venir: [ruta, encabezado (minúsculas)].
