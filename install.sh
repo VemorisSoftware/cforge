@@ -10,6 +10,7 @@
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
 #   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
 #   CFORGE_SIMPLE=1        sin colores ni indicadores (también NO_COLOR=1)
+#   CFORGE_EXIGIR_FIRMA=1  no instala si no puede comprobar la firma de procedencia (necesita gh)
 # ============================================================================
 set -eu
 
@@ -227,6 +228,27 @@ if [ -n "$PAQUETE" ]; then
   paso "Verificando la suma SHA-256" "SHA-256 verificado" verificar_sha \
     || fail "$(cat "$TMP/paso.log" 2>/dev/null | tail -1)"
   [ "$ANIMAR" = "1" ] || ok "SHA-256 verificado"
+  # Firma de procedencia (Sigstore): desde la 6.25.0 cada paquete publicado
+  # lleva una atestación hecha por el workflow de release. Con GitHub CLI
+  # (gh) con sesión iniciada se comprueba aquí; si la firma no corresponde
+  # al archivo, no se instala. CFORGE_EXIGIR_FIRMA=1: sin comprobación no
+  # se instala.
+  V_MAYOR=${VERSION%%.*}; V_RESTO=${VERSION#*.}; V_MENOR=${V_RESTO%%.*}
+  if [ "$V_MAYOR" -gt 6 ] || { [ "$V_MAYOR" -eq 6 ] && [ "$V_MENOR" -ge 25 ]; }; then
+    if tiene gh; then
+      if gh attestation verify "$TMP/${PAQUETE}.tar.gz" --repo "$REPO" > "$TMP/firma.log" 2>&1; then
+        ok "Firma de procedencia verificada (Sigstore, ${REPO})"
+      elif grep -qi "gh auth login\|authentication\|GH_TOKEN\|HTTP 401\|HTTP 403" "$TMP/firma.log"; then
+        [ "${CFORGE_EXIGIR_FIRMA:-0}" = "1" ] && fail "no se pudo comprobar la firma de procedencia: gh no tiene sesión (gh auth login)"
+        info "Firma de procedencia sin comprobar: gh no tiene sesión iniciada (gh auth login)"
+      else
+        fail "la firma de procedencia no corresponde a este archivo: no se instala ($(tail -1 "$TMP/firma.log"))"
+      fi
+    else
+      [ "${CFORGE_EXIGIR_FIRMA:-0}" = "1" ] && fail "no se pudo comprobar la firma de procedencia: falta GitHub CLI (gh)"
+      info "Firma de procedencia sin comprobar (con GitHub CLI se comprueba sola; a mano: gh attestation verify ARCHIVO --repo ${REPO})"
+    fi
+  fi
   tar -xzf "$TMP/${PAQUETE}.tar.gz" -C "$TMP"
   ORIGEN="$TMP/${PAQUETE}"
   [ -x "$ORIGEN/cforge" ] || fail "el paquete no contiene el binario cforge"

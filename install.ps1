@@ -244,6 +244,29 @@ try {
   if ($expected -ne "$actual") { Fail 'la suma SHA-256 no coincide; descarga corrupta' }
   if (-not $Animar) { Info 'SHA-256 verificado' }
 
+  # Firma de procedencia (Sigstore): desde la 6.25.0 cada paquete publicado
+  # lleva una atestacion del workflow de release. Con GitHub CLI (gh) con
+  # sesion iniciada se comprueba aqui; si no corresponde al archivo, no se
+  # instala. CFORGE_EXIGIR_FIRMA=1: sin comprobacion no se instala.
+  $vp = $Version.Split('.')
+  if (([int]$vp[0] -gt 6) -or (([int]$vp[0] -eq 6) -and ([int]$vp[1] -ge 25))) {
+    $exigir = ($env:CFORGE_EXIGIR_FIRMA -eq '1')
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+      $firma = (& gh attestation verify $Zip --repo $Repo 2>&1 | Out-String)
+      if ($LASTEXITCODE -eq 0) {
+        Ok "Firma de procedencia verificada (Sigstore, $Repo)"
+      } elseif ($firma -match 'gh auth login|authentication|GH_TOKEN|HTTP 401|HTTP 403') {
+        if ($exigir) { Fail 'no se pudo comprobar la firma de procedencia: gh no tiene sesion (gh auth login)' }
+        Info 'Firma de procedencia sin comprobar: gh no tiene sesion iniciada (gh auth login)'
+      } else {
+        Fail "la firma de procedencia no corresponde a este archivo: no se instala ($(($firma.Trim() -split "`n")[-1]))"
+      }
+    } else {
+      if ($exigir) { Fail 'no se pudo comprobar la firma de procedencia: falta GitHub CLI (gh)' }
+      Info "Firma de procedencia sin comprobar (con GitHub CLI se comprueba sola; a mano: gh attestation verify ARCHIVO --repo $Repo)"
+    }
+  }
+
   Paso "Forjando en $Dest" "Instalado en $Dest" {
     Expand-Archive $Zip -DestinationPath $Tmp -Force
     $Src = Join-Path $Tmp $Name
