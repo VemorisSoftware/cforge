@@ -587,8 +587,23 @@ funcion puente_cpp(cabecera, lib, opciones = nulo) {
     si (_ptn_windows()) {
         // Windows: sin -fPIC; los símbolos de la capa se exportan con un
         // .def (clang++ de MSVC: /DEF; el de MinGW lo recibe como archivo).
+        // (todas las extern "C" de la capa: las funciones y las de ayuda)
         sea def = "EXPORTS\n"
-        para f en funciones { def = def + "    " + f["simbolo"] + "\n" }
+        sea vistos_def = {}
+        para linea en texto_dividir(cpp, "\n") {
+            sea ec = texto_indice(linea, "extern \"C\"")
+            sea par = texto_indice(linea, "(")
+            si (ec >= 0 y par > ec) {
+                sea antes = texto_recortar(subtexto(linea, ec, par))
+                sea corte = longitud(antes) - 1
+                mientras (corte >= 0 y subtexto(antes, corte, corte + 1) != " " y subtexto(antes, corte, corte + 1) != "*" y subtexto(antes, corte, corte + 1) != "&") { corte = corte - 1 }
+                sea simbolo_def = subtexto(antes, corte + 1, longitud(antes))
+                si (simbolo_def != "" y tiene_clave(vistos_def, simbolo_def) == falso) {
+                    vistos_def[simbolo_def] = verdadero
+                    def = def + "    " + simbolo_def + "\n"
+                }
+            }
+        }
         escribir_archivo(dest + "/capa.def", def)
         sea maquina = _ptn_sh(compilador + " -dumpmachine") ?? ""
         si (texto_contiene(maquina, "msvc")) { modo = " -O2 -shared -Wl,/DEF:" + _ptn_comillas(dest + "/capa.def") }
