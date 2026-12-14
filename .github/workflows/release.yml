@@ -347,6 +347,12 @@ jobs:
     if: needs.validate-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # id-token y attestations: para firmar lo publicado (procedencia y SBOM)
+    # con la identidad de este workflow, sin llaves que guardar.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.validate-version.outputs.version }}
     steps:
@@ -363,6 +369,19 @@ jobs:
           find release-assets -mindepth 2 -type f -exec mv {} release-assets/ \;
           find release-assets -mindepth 1 -type d -empty -delete
           ls -la release-assets
+
+      # SBOM (SPDX 2.3) con el SHA-256 de cada archivo publicado, hecho con el
+      # cforge recién empaquetado. Si no sale, no se publica.
+      - name: Generar el SBOM
+        run: |
+          VERSION="${{ env.VERSION }}"
+          mkdir -p /tmp/cf-sbom && tar -xzf "release-assets/cforge-${VERSION}-linux-x64.tar.gz" -C /tmp/cf-sbom
+          CF=$(find /tmp/cf-sbom -type f -name cforge | head -1)
+          test -x "$CF"
+          (cd release-assets && sha256sum *) > /tmp/sumas-sbom.txt
+          FECHA=$(git log -1 --format=%cd --date=format:%Y-%m-%dT%H:%M:%SZ)
+          CFORGE_STDLIB="$(dirname "$CF")/stdlib" "$CF" herramientas/sbom/sbom.cfv "$VERSION" /tmp/sumas-sbom.txt "$FECHA" "release-assets/cforge-${VERSION}.spdx.json"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['spdxVersion']=='SPDX-2.3' and len(d['files'])>=9, 'SBOM incompleto'" "release-assets/cforge-${VERSION}.spdx.json"
 
       - name: Generar SHA-256
         run: |
@@ -419,11 +438,34 @@ jobs:
           }
           EOF
 
+      # Firmas (Sigstore, sin llaves propias): procedencia de cada archivo y
+      # el SBOM atado a los paquetes. Van antes de publicar: si la firma
+      # falla, no hay release.
+      - name: Firmar la procedencia de cada archivo
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/cforge-*
+            release-assets/cforge_*
+            release-assets/c-forge-*.vsix
+            release-assets/SHA256SUMS
+
+      - name: Firmar el SBOM
+        uses: actions/attest-sbom@v2
+        with:
+          subject-path: |
+            release-assets/cforge-*.tar.gz
+            release-assets/cforge-*.zip
+            release-assets/cforge_*.deb
+          sbom-path: release-assets/cforge-${{ env.VERSION }}.spdx.json
+
       - name: Publicar GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${{ env.VERSION }}"
+          # Notas: cómo comprobar la firma de lo que se descarga.
+          printf '%s\n' "" "## Verificar la descarga" "" "Cada archivo de esta versión lleva una firma de procedencia (Sigstore, con la identidad del workflow de release de este repositorio) y un SBOM firmado (\`cforge-${VERSION}.spdx.json\`, SPDX 2.3):" "" '```sh' "gh attestation verify cforge-${VERSION}-linux-x64.tar.gz --repo VemorisSoftware/cforge" "sha256sum -c SHA256SUMS --ignore-missing" '```' > /tmp/notas-verificar.md
           # Sin betas: cada versión que pasa los gates sale como Latest.
           TITULO="C-Forge v${VERSION}"
           EXTRA="--latest"
@@ -439,10 +481,12 @@ jobs:
             release-assets/cforge-${VERSION}-linux-riscv64.tar.gz \
             "release-assets/c-forge-${VERSION}.vsix" \
             release-assets/SHA256SUMS \
+            "release-assets/cforge-${VERSION}.spdx.json" \
             release-assets/release-manifest.json \
             release-assets/latest.json \
             --title "$TITULO" \
             --generate-notes \
+            --notes-file /tmp/notas-verificar.md \
             $EXTRA
 
   # ── 6. La web, el README y VERSION_ESTABLE apuntan a la versión publicada ──

@@ -32,7 +32,7 @@ EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sy
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
-.PHONY: argumentos-check ensamblado ensamblado-check cabecera-check
+.PHONY: argumentos-check carreras-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -312,7 +312,7 @@ gc-check: build
 	done; \
 	echo "  ✓ recolector: 2 M iteraciones con arena < 50 MB, arenas llenas sin corrupción y suite completa en modo estrés (con generaciones verificadas y sin ellas)"
 
-## Verificador de tipos: 61 errores detectados al compilar y un programa
+## Verificador de tipos: 69 errores detectados al compilar y un programa
 ## con tipos anotados e inferidos que se acepta y ejecuta.
 ## Código máquina escrito a mano (bootstrap/nativo/ens/*.ens): Yunque, el
 ## ensamblador de C-Forge (herramientas/yunque), genera sus bytes dentro del
@@ -349,7 +349,7 @@ tipos-check: build
 	@set -e; cd tests/tipos; \
 	for f in error_*.cfv; do CFORGE_STDLIB=../../stdlib ../../$(TARGET) check $$f 2>&1 | head -1 | sed 's|^\[C-Forge\] ||'; done | diff -u errores.esperados - || { echo "  ✗ tests/tipos"; exit 1; }; \
 	CFORGE_STDLIB=../../stdlib ../../$(TARGET) valido.cfv | grep -q '^\[OK\]'; \
-	echo "  ✓ tipos: 61 errores detectados antes de ejecutar y un programa válido"
+	echo "  ✓ tipos: 69 errores detectados antes de ejecutar y un programa válido"
 
 ## extern con structs de C por valor (1 a 64 bytes, en registros y en
 ## memoria), float de 32 bits y variádicas contra una biblioteca de C
@@ -465,7 +465,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build ensamblado-check cabecera-check argumentos-check nativo-check autoalojado-check semilla-check check test \
+release-check: build ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test \
 	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 	@echo ""
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
@@ -481,6 +481,13 @@ argumentos-check: build
 	  if [ -n "$$CFORGE_DEV" ]; then find "$$CFORGE_DEV" -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' -o -name '*.json' \) -not -path '*/.git/*' -not -path '*/assets/fragua/stdlib*'; fi; } > "$$dir/lista"; \
 	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/auditoria/argumentos.cfv stdlib "$$dir/lista" > "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ argumentos: llamadas a la biblioteca con argumentos de menos"; exit 1; }; \
 	echo "  ✓ $$(tail -1 "$$dir/salida")"; rm -rf "$$dir"
+
+## Carreras de datos: los casos prohibidos del motor de hilos de Fuzz Lab
+## (tests/carreras): ninguno pasa sin error, y los que frena el compilador
+## no retroceden.
+carreras-check: build
+	@sh tests/carreras/prueba.sh ./$(TARGET) > /tmp/cforge-carreras.txt || { cat /tmp/cforge-carreras.txt; exit 1; }; \
+	echo "  ✓ $$(tail -1 /tmp/cforge-carreras.txt)"
 
 ## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
 ## gdb instalado se comprueban puntos de parada, la pila y las variables.

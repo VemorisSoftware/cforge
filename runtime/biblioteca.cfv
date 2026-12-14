@@ -120,7 +120,7 @@ funcion f_arcoseno(x) {
         si (__f64_menor(x, f_(0))) { retornar f_neg(medio) }
         retornar medio
     }
-    retornar f_arcotangente(__f64_div(x, __f64_raiz(__f64_resta(f_(1), __f64_mul(x, x)))))
+    retornar mt_asin(x)
 }
 
 funcion f_exponencial_serie(x) {
@@ -828,6 +828,65 @@ funcion mt_atan(x) {
     retornar z
 }
 
+// R(z) de asin y acos (fdlibm): cociente de dos polinomios.
+funcion mt_asin_r(z) {
+    sea p = __f64_mul(z, __f64_suma(4595172819793696085, __f64_mul(z, __f64_suma((0 - 4623835544539140227), __f64_mul(z, __f64_suma(4596417465768494165, __f64_mul(z, __f64_suma((0 - 4637438604930937029), __f64_mul(z, __f64_suma(4560439845004096136, __f64_mul(z, 4540259411154564873)))))))))))
+    sea q = __f64_suma(4607182418800017408, __f64_mul(z, __f64_suma((0 - 4610777653840302773), __f64_mul(z, __f64_suma(4611733184086379208, __f64_mul(z, __f64_suma((0 - 4618997306433404583), __f64_mul(z, 4590215604441354882))))))))
+    retornar __f64_div(p, q)
+}
+
+// asin(x) con |x| <= 1 (el que llama ya descartó lo demás).
+funcion mt_asin(x) {
+    sea ix = mt_alta(x)
+    sea signo = mt_signo(x)
+    si (ix >= 1072693248) { retornar __f64_mul(x, 4609753056924675352) }       // |x| = 1
+    si (ix < 1071644672) {                                          // |x| < 0.5
+        si (ix < 1045430272) { retornar x }                         // |x| < 2^-26
+        sea r1 = mt_asin_r(__f64_mul(x, x))
+        retornar __f64_suma(x, __f64_mul(x, r1))
+    }
+    sea z = __f64_mul(__f64_resta(4607182418800017408, mt_abs(x)), 4602678819172646912)
+    sea s = __f64_raiz(z)
+    sea r = mt_asin_r(z)
+    sea v = 0
+    si (ix >= 1072640819) {                                         // |x| > 0.975
+        v = __f64_resta(4609753056924675352, __f64_resta(__f64_mul(4611686018427387904, __f64_suma(s, __f64_mul(s, r))), 4364452196894661639))
+    } sino {
+        sea f = __y_bits(s, __desplazar_izq(4294967295, 32))
+        sea c = __f64_div(__f64_resta(z, __f64_mul(f, f)), __f64_suma(s, f))
+        v = __f64_resta(__f64_mul(4602678819172646912, 4609753056924675352), __f64_resta(__f64_resta(__f64_mul(__f64_mul(4611686018427387904, s), r), __f64_resta(4364452196894661639, __f64_mul(4611686018427387904, c))), __f64_resta(__f64_mul(4602678819172646912, 4609753056924675352), __f64_mul(4611686018427387904, f))))
+    }
+    si (signo) { retornar mt_neg(v) }
+    retornar v
+}
+
+// acos(x) con |x| <= 1.
+funcion mt_acos(x) {
+    sea ix = mt_alta(x)
+    sea signo = mt_signo(x)
+    si (ix >= 1072693248) {                                         // |x| = 1
+        si (signo) { retornar __f64_mul(4611686018427387904, 4609753056924675352) }
+        retornar 0
+    }
+    si (ix < 1071644672) {                                          // |x| < 0.5
+        si (ix <= 1012924416) { retornar 4609753056924675352 }
+        sea r0 = mt_asin_r(__f64_mul(x, x))
+        retornar __f64_resta(4609753056924675352, __f64_resta(x, __f64_resta(4364452196894661639, __f64_mul(x, r0))))
+    }
+    si (signo) {
+        sea z = __f64_mul(__f64_suma(4607182418800017408, x), 4602678819172646912)
+        sea s = __f64_raiz(z)
+        sea w = __f64_resta(__f64_mul(mt_asin_r(z), s), 4364452196894661639)
+        retornar __f64_mul(4611686018427387904, __f64_resta(4609753056924675352, __f64_suma(s, w)))
+    }
+    sea z = __f64_mul(__f64_resta(4607182418800017408, x), 4602678819172646912)
+    sea s = __f64_raiz(z)
+    sea df = __y_bits(s, __desplazar_izq(4294967295, 32))
+    sea c = __f64_div(__f64_resta(z, __f64_mul(df, df)), __f64_suma(s, df))
+    sea w = __f64_suma(__f64_mul(mt_asin_r(z), s), c)
+    retornar __f64_mul(4611686018427387904, __f64_suma(df, w))
+}
+
 // ── Formato de números (el texto más corto que no pierde datos) ──────────
 
 // Un decimal sin parte fraccionaria y menor que 1e18 se muestra con todas
@@ -1127,7 +1186,9 @@ funcion tangente(v) {
 }
 funcion arcoseno(v) { retornar dyn_desde_f64(f_arcoseno(dyn_a_f64(v))) }
 funcion arccoseno(v) {
-    retornar dyn_desde_f64(__f64_resta(__f64_div(f_pi(), f_(2)), f_arcoseno(dyn_a_f64(v))))
+    sea x = dyn_a_f64(v)
+    si (f_mayor(f_abs(x), f_(1))) { dyn_error("arccoseno fuera de [-1, 1]") }
+    retornar dyn_desde_f64(mt_acos(x))
 }
 funcion arcotangente(v) { retornar dyn_desde_f64(f_arcotangente(dyn_a_f64(v))) }
 funcion exponencial(v) { retornar dyn_desde_f64(f_exponencial(dyn_a_f64(v))) }

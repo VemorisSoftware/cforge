@@ -20,4 +20,59 @@ afirmar(saludo("Ana") == "hola Ana", "saludo")
 afirmar(primeros([1, 2, 3], 2) == [1, 2] o longitud(primeros([1, 2, 3], 2)) == 2, "primeros")
 afirmar(m["a"] - 1 == 0, "mapa")
 afirmar(x + "!" == "ahora texto!", "variable reasignada sin anotación")
+// ── Hilos: lo que sí se puede no da error al compilar ──
+sea tabla_fija = congelar([1, 2, 3])
+sea limite_v = 10
+sea en_sitio = [4, 5]
+congelar(en_sitio)
+sea con_otro_nombre = [6]
+sea el_otro = con_otro_nombre
+congelar(el_otro)
+sea cuenta_p = protegido(0)
+funcion leer_fijo() { retornar longitud(tabla_fija) + limite_v }
+sea tv1 = tarea(funcion() { retornar leer_fijo() + longitud(en_sitio) + longitud(con_otro_nombre) })
+afirmar(esperar(tv1) == 16, "tarea que lee globales congeladas")
+funcion con_locales() {
+    sea propios = [1, 2]
+    congelar(propios)
+    sea copia = [7]
+    sea otra = copia
+    congelar(otra)
+    sea t = tarea(funcion() { retornar longitud(propios) + longitud(copia) })
+    retornar esperar(t)
+}
+afirmar(con_locales() == 3, "tarea que lee locales congeladas")
+clase Lector {
+    sea v = 5
+    funcion leer() { retornar esto.v }
+}
+sea obj_fijo = congelar({"l": [Lector()]})
+sea tv2 = tarea(funcion() { retornar obj_fijo["l"][0].leer() })
+afirmar(esperar(tv2) == 5, "método que solo lee, sobre algo congelado")
+sea tv3 = tarea(funcion() {
+    sea mio = [1]
+    agregar(mio, 2)
+    sea m2 = {"a": mio}
+    agregar(m2["a"], 3)
+    con_bloqueo(cuenta_p, funcion(n) { retornar n + 1 })
+    retornar longitud(mio)
+})
+afirmar(esperar(tv3) == 3 y valor_protegido(cuenta_p) == 1, "la tarea modifica lo suyo y un protegido")
+afirmar(paralelo(funcion(l) { retornar longitud(l) }, [congelar([1]), congelar([1, 2])]) == [1, 2], "paralelo con lo congelado")
+sea tv4 = tarea(funcion() { retornar 1 })
+sea rv4 = esperar(tv4)
+afirmar(rv4 + tv4["linea"] > 0, "leer una tarea")
+// ── Textos: bytes y caracteres sin mezclarlos ──
+sea tv5 = "año"
+afirmar(longitud(tv5) == 3 y byte_en(tv5, 0) == 97, "longitud por caracteres y un byte suelto")
+funcion bytes_altos(t) {
+    sea n = 0
+    sea i = 0
+    mientras (i < longitud_bytes(t)) {
+        si (byte_en(t, i) > 127) { n = n + 1 }
+        i = i + 1
+    }
+    retornar n
+}
+afirmar(bytes_altos(tv5) == 2, "recorrer bytes con longitud_bytes")
 mostrar("[OK] tipos")

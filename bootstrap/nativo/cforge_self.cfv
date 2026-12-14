@@ -8733,7 +8733,10 @@ funcion programa_necesita_celdas(c) {
 
 funcion compilar(c) {
     registrar_funciones(c)
-    si (__cargar64(c + 416) == 0 o mem_global(19) != 0) { revisar_carreras(c) }
+    si (__cargar64(c + 416) == 0 o mem_global(19) != 0) {
+        revisar_carreras(c)
+        revisar_textos_mezclados(c)
+    }
     // (El flujo empieza con el runtime en modo tipado: no depende del modo.)
     __guardar64(__cargar64(c + 216) + 8, programa_necesita_celdas(c))
     sea principal = nueva_etiqueta(c)
@@ -10547,9 +10550,138 @@ funcion agregar_con_importaciones(fuente, stdlib, texto, nombre, vistas, archivo
     retornar 0
 }
 
+// ── importar "modulo" como alias (6.25) ───────────────────────────────────
+// Después, en ese archivo, alias.funcion(…) llama a la función `funcion`
+// (o `modulo_funcion`) que define ese módulo: importar "json" como js y
+// js.parsear(t) es json_parsear(t). Se resuelve aquí, sobre los tokens:
+// el compilador ve la llamada de siempre. Si el módulo no tiene esa
+// función, error con el archivo y la línea.
+
+// "ruta/al/modulo.cfv" → "modulo"
+funcion alias_base(nombre) {
+    sea fin = str_largo(nombre)
+    si (fin > 4) { si (str_igual(str_rebanar(nombre, fin - 4, fin), ".cfv")) { fin = fin - 4 } }
+    sea ini = fin
+    mientras (ini > 0 y str_byte(nombre, ini - 1) != 47 y str_byte(nombre, ini - 1) != 92) { ini = ini - 1 }
+    retornar str_rebanar(nombre, ini, fin)
+}
+
+// El archivo del módulo: [línea inicial, línea final) en `rango` (16 bytes); 0 si no está.
+funcion alias_rango(archivos, modulo, rango) {
+    sea i = 0
+    mientras (i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        si (str_igual(alias_base(__cargar64(a + 8)), modulo)) {
+            __guardar64(rango, __cargar64(a))
+            __guardar64(rango + 8, 4611686018427387904)
+            si (i + 1 < vec_largo(archivos)) { __guardar64(rango + 8, __cargar64(vec_obtener(archivos, i + 1))) }
+            retornar 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ¿El archivo de ese rango define "funcion nombre(" fuera de toda llave?
+funcion alias_define(tokens, desde, hasta, nombre) {
+    sea n = vec_largo(tokens)
+    sea i = 0
+    mientras (i + 2 < n) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y __cargar64(t + 16) >= desde y __cargar64(t + 16) < hasta) {
+            si (str_igual(__cargar64(t + 8), "funcion") y cr_id(tokens, i + 1, nombre) y cr_sim(tokens, i + 2, "(") y cr_id(tokens, i - 1, "extern") == 0) { retornar 1 }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion alias_error(archivos, linea, mensaje) {
+    sea donde = ctx_nuevo(vec_nuevo())
+    __guardar64(donde + 208, archivos)
+    sea m = ubicacion(donde, linea)
+    str_agregar(m, ": ")
+    str_agregar(m, mensaje)
+    rt_panico(m)
+    retornar 0
+}
+
+funcion alias_de_modulos(tokens, archivos) {
+    sea n = vec_largo(tokens)
+    sea hay = 0
+    sea i = 0
+    mientras (i + 3 < n y hay == 0) {
+        si ((cr_id(tokens, i, "importar") o cr_id(tokens, i, "import")) y cr_tipo(tokens, i + 1) == 3 y (cr_id(tokens, i + 2, "como") o cr_id(tokens, i + 2, "as")) y cr_tipo(tokens, i + 3) == 1) { hay = 1 }
+        i = i + 1
+    }
+    si (hay == 0) { retornar tokens }
+    sea nuevo = vec_nuevo()
+    sea nombres = vec_nuevo()
+    sea modulos = vec_nuevo()
+    sea rango = mem_reservar(16)
+    i = 0
+    mientras (i < n) {
+        sea t = vec_obtener(tokens, i)
+        sea hecho = 0
+        si (__cargar64(t) == 1) {
+            sea lex = __cargar64(t + 8)
+            // otro archivo: sus alias son suyos
+            si (str_igual(lex, "__dialecto")) {
+                __guardar64(nombres, 0)
+                __guardar64(modulos, 0)
+            }
+            si ((str_igual(lex, "importar") o str_igual(lex, "import")) y cr_tipo(tokens, i + 1) == 3 y (cr_id(tokens, i + 2, "como") o cr_id(tokens, i + 2, "as")) y cr_tipo(tokens, i + 3) == 1 y tras_punto(tokens, i) == 0) {
+                sea modulo = alias_base(decodificar_literal(cr_lex(tokens, i + 1)))
+                si (alias_rango(archivos, modulo, rango) == 0) { alias_error(archivos, __cargar64(t + 16), str_concatenar("importar … como: no se encontró el módulo ", modulo)) }
+                vec_agregar(nombres, cr_lex(tokens, i + 3))
+                vec_agregar(modulos, modulo)
+                vec_agregar(nuevo, t)
+                vec_agregar(nuevo, vec_obtener(tokens, i + 1))
+                i = i + 4
+                hecho = 1
+            }
+            si (hecho == 0 y vec_largo(nombres) > 0 y cr_sim(tokens, i + 1, ".") y cr_tipo(tokens, i + 2) == 1 y tras_punto(tokens, i) == 0 y cr_id(tokens, i - 1, "sea") == 0) {
+                sea q = cr_indice_de(nombres, lex)
+                si (q >= 0) {
+                    sea modulo = vec_obtener(modulos, q)
+                    sea pedido = cr_lex(tokens, i + 2)
+                    alias_rango(archivos, modulo, rango)
+                    sea real = 0
+                    si (alias_define(tokens, __cargar64(rango), __cargar64(rango + 8), pedido)) { real = pedido } sino {
+                        sea largo_nombre = str_concatenar(str_concatenar(modulo, "_"), pedido)
+                        si (alias_define(tokens, __cargar64(rango), __cargar64(rango + 8), largo_nombre)) { real = largo_nombre }
+                    }
+                    si (real == 0) {
+                        sea m = str_concatenar("el módulo «", modulo)
+                        str_agregar(m, "» (importado como ")
+                        str_agregar(m, lex)
+                        str_agregar(m, ") no tiene la función «")
+                        str_agregar(m, pedido)
+                        str_agregar(m, "» ni «")
+                        str_agregar(m, modulo)
+                        str_agregar(m, "_")
+                        str_agregar(m, pedido)
+                        str_agregar(m, "»")
+                        alias_error(archivos, __cargar64(t + 16), m)
+                    }
+                    sea u = vec_obtener(tokens, i + 2)
+                    vec_agregar(nuevo, token_en(1, real, __cargar64(u + 16), __cargar64(u + 24)))
+                    i = i + 3
+                    hecho = 1
+                }
+            }
+        }
+        si (hecho == 0) {
+            vec_agregar(nuevo, t)
+            i = i + 1
+        }
+    }
+    retornar nuevo
+}
+
 // Compila la fuente concatenada y devuelve el ejecutable ELF.
 funcion compilar_programa(fuente, archivos, puntaje) {
-    sea tokens = expandir_comptime(traducir_ingles(tokenizar(fuente)), archivos)
+    sea tokens = expandir_comptime(alias_de_modulos(traducir_ingles(tokenizar(fuente)), archivos), archivos)
     sea alcanzables = 0
     // --release (global 19): primera pasada para saber qué funciones se usan.
     si (mem_global(19) != 0 y mem_global(40) == 0) {
@@ -19980,7 +20112,7 @@ funcion cr_contiene(v, nombre) {
 }
 
 funcion cr_metodo_mutante(m) {
-    retornar str_igual(m, "agregar") o str_igual(m, "insertar") o str_igual(m, "eliminar") o str_igual(m, "eliminar_clave") o str_igual(m, "quitar") o str_igual(m, "limpiar") o str_igual(m, "extender") o str_igual(m, "sacar") o str_igual(m, "push") o str_igual(m, "pop") o str_igual(m, "append") o str_igual(m, "insert") o str_igual(m, "remove") o str_igual(m, "clear") o str_igual(m, "extend")
+    retornar str_igual(m, "agregar") o str_igual(m, "insertar") o str_igual(m, "eliminar") o str_igual(m, "eliminar_clave") o str_igual(m, "quitar") o str_igual(m, "quitar_ultimo") o str_igual(m, "bytes_fijar") o str_igual(m, "limpiar") o str_igual(m, "extender") o str_igual(m, "sacar") o str_igual(m, "push") o str_igual(m, "pop") o str_igual(m, "append") o str_igual(m, "insert") o str_igual(m, "remove") o str_igual(m, "clear") o str_igual(m, "extend")
 }
 
 // Parámetros de "( … )" que empieza en p.
@@ -20024,15 +20156,264 @@ funcion cr_declarados(tokens, desde, hasta, nombres) {
     retornar nombres
 }
 
+// Tras una variable en j - 1: salta sus [índices] y .campos y devuelve la
+// posición del token que sigue.
+funcion cr_fin_de_ruta(tokens, j) {
+    sea seguir = 1
+    mientras (seguir) {
+        si (cr_sim(tokens, j, "[")) { j = cr_cierre(tokens, j, "[", "]") + 1 } sino {
+            si (cr_sim(tokens, j, ".") y cr_tipo(tokens, j + 1) == 1 y cr_sim(tokens, j + 2, "(") == 0) { j = j + 2 } sino { seguir = 0 }
+        }
+    }
+    retornar j
+}
+
+// ¿Todas las clases que tienen el método `metodo` modifican `esto` en él?
+// Devuelve "esto.campo" (de la primera) o 0. Sirve cuando no se sabe de
+// qué clase es el objeto: si todas modifican, cualquiera lo hace.
+funcion cr_metodo_siempre_modifica(c, tokens, metodo) {
+    si (__cargar64(c + 824) == 0) { __guardar64(c + 824, vec_nuevo()) }
+    sea memo = __cargar64(c + 824)
+    sea clave = str_concatenar(".", metodo)
+    sea im = 0
+    mientras (im < vec_largo(memo)) {
+        si (str_igual(vec_obtener(memo, im), clave)) { retornar vec_obtener(memo, im + 1) }
+        im = im + 2
+    }
+    sea r = cr_metodo_siempre_modifica_calcular(tokens, metodo)
+    vec_agregar(memo, clave)
+    vec_agregar(memo, r)
+    retornar r
+}
+
+funcion cr_metodo_siempre_modifica_calcular(tokens, metodo) {
+    sea n = vec_largo(tokens)
+    sea campo = 0
+    sea vistas = 0
+    sea k = 0
+    mientras (k + 2 < n) {
+        si ((cr_id(tokens, k, "clase") o cr_id(tokens, k, "class")) y cr_tipo(tokens, k + 1) == 1) {
+            sea abre = k + 2
+            mientras (abre < n y cr_sim(tokens, abre, "{") == 0) { abre = abre + 1 }
+            si (abre >= n) { retornar 0 }
+            sea cierra = cr_cierre(tokens, abre, "{", "}")
+            sea j = abre + 1
+            mientras (j + 2 < cierra) {
+                si (cr_id(tokens, j, "funcion") y cr_id(tokens, j + 1, metodo) y cr_sim(tokens, j + 2, "(")) {
+                    sea b = j + 2
+                    mientras (b < cierra y cr_sim(tokens, b, "{") == 0) { b = b + 1 }
+                    sea e = cr_cierre(tokens, b, "{", "}")
+                    sea esta = 0
+                    sea x = b + 1
+                    mientras (x < e y esta == 0) {
+                        si (cr_id(tokens, x, "esto") o cr_id(tokens, x, "this")) {
+                            si (cr_modifica(tokens, x) != 0) {
+                                esta = str_concatenar("esto", "")
+                                si (cr_sim(tokens, x + 1, ".") y cr_tipo(tokens, x + 2) == 1) {
+                                    str_agregar(esta, ".")
+                                    str_agregar(esta, cr_lex(tokens, x + 2))
+                                }
+                            }
+                        }
+                        x = x + 1
+                    }
+                    si (esta == 0) { retornar 0 }
+                    si (campo == 0) { campo = esta }
+                    vistas = vistas + 1
+                    j = e
+                }
+                j = j + 1
+            }
+            k = cierra
+        }
+        k = k + 1
+    }
+    si (vistas == 0) { retornar 0 }
+    retornar campo
+}
+
+// ¿«nombre» aparece entre desde y hasta como valor entero en un lugar
+// donde podría quedar con otro nombre o congelarse? (pasada a una función
+// del programa, asignada, devuelta…). Leerla con [índice], .campo, `para …
+// en` o una función del lenguaje que no la guarda no cuenta.
+funcion cr_se_escapa(tokens, nombre, desde, hasta) {
+    sea k = desde
+    mientras (k < hasta) {
+        si (cr_id(tokens, k, nombre) y tras_punto(tokens, k) == 0 y cr_id(tokens, k - 1, "sea") == 0) {
+            sea ok = 0
+            si (cr_sim(tokens, k + 1, "[") o cr_sim(tokens, k + 1, ".") o cr_sim(tokens, k + 1, ":")) { ok = 1 }
+            si (cr_id(tokens, k - 1, "en") o cr_id(tokens, k - 1, "in")) { ok = 1 }
+            si (ok == 0 y cr_sim(tokens, k - 1, "(") y cr_tipo(tokens, k - 2) == 1 y (cr_sim(tokens, k + 1, ")") o cr_sim(tokens, k + 1, ","))) {
+                sea f = cr_lex(tokens, k - 2)
+                si (cr_metodo_mutante(f) o str_igual(f, "longitud") o str_igual(f, "mostrar") o str_igual(f, "contiene") o str_igual(f, "a_texto") o str_igual(f, "json_texto") o str_igual(f, "claves") o str_igual(f, "valores") o str_igual(f, "unir") o str_igual(f, "tiene_clave") o str_igual(f, "copiar") o str_igual(f, "tipo") o str_igual(f, "suma") o str_igual(f, "minimo") o str_igual(f, "maximo")) { ok = 1 }
+            }
+            si (ok == 0) { retornar 1 }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// Qué guarda «sea nombre = …» en el token decl (el de "sea"): 2 una lista,
+// 3 un mapa, 4 un objeto de clase, recién creados y sin congelar; 0 otra
+// cosa (o no se sabe).
+funcion cr_clase_de_inicial(c, tokens, decl) {
+    sea ini = decl + 2
+    si (cr_sim(tokens, ini, ":")) {
+        sea tope = ini + 8
+        mientras (ini < tope y cr_sim(tokens, ini, "=") == 0) { ini = ini + 1 }
+    }
+    si (cr_sim(tokens, ini, "=") == 0) { retornar 0 }
+    ini = ini + 1
+    si (cr_sim(tokens, ini, "[")) {
+        sea f = cr_cierre(tokens, ini, "[", "]") + 1
+        si (cr_sim(tokens, f, "[") o cr_sim(tokens, f, ".") o es_operador_binario_cr(tokens, f)) { retornar 0 }
+        retornar 2
+    }
+    si (cr_sim(tokens, ini, "{")) {
+        sea f = cr_cierre(tokens, ini, "{", "}") + 1
+        si (cr_sim(tokens, f, "[") o cr_sim(tokens, f, ".") o es_operador_binario_cr(tokens, f)) { retornar 0 }
+        retornar 3
+    }
+    si (cr_tipo(tokens, ini) == 1 y cr_sim(tokens, ini + 1, "(")) {
+        si (buscar_clase(c, cr_lex(tokens, ini)) != 0) {
+            sea f = cr_cierre(tokens, ini + 1, "(", ")") + 1
+            si (cr_sim(tokens, f, "[") o cr_sim(tokens, f, ".") o es_operador_binario_cr(tokens, f)) { retornar 0 }
+            retornar 4
+        }
+    }
+    retornar 0
+}
+
+// ¿Sigue la expresión en la misma línea con un operador? ([1] + x, {…} ?? y)
+funcion es_operador_binario_cr(tokens, f) {
+    si (f >= vec_largo(tokens)) { retornar 0 }
+    si (__cargar64(vec_obtener(tokens, f) + 16) != __cargar64(vec_obtener(tokens, f - 1) + 16)) { retornar 0 }
+    retornar cr_sim(tokens, f, "+") o cr_sim(tokens, f, "?") o cr_sim(tokens, f, "=") o cr_sim(tokens, f, "!") o cr_sim(tokens, f, "-") o cr_sim(tokens, f, "*")
+}
+
+funcion cr_texto_clase(k) {
+    si (k == 2) { retornar "una lista" }
+    si (k == 3) { retornar "un mapa" }
+    retornar "un objeto"
+}
+
+// Una global que ninguna tarea puede leer, y se sabe al compilar: 1 el
+// programa la reasigna; 2, 3, 4 guarda una lista, un mapa o un objeto sin
+// congelar. 0 si puede estar bien (lo decide la ejecución).
+funcion cr_global_insegura(c, tokens, nombre) {
+    sea gi = indice_global(c, nombre)
+    si (gi < 0) { retornar 0 }
+    // (c + 824: lo ya calculado, [nombre][resultado + 1])
+    si (__cargar64(c + 824) == 0) { __guardar64(c + 824, vec_nuevo()) }
+    sea memo = __cargar64(c + 824)
+    sea im = 0
+    mientras (im < vec_largo(memo)) {
+        si (str_igual(vec_obtener(memo, im), nombre)) { retornar vec_obtener(memo, im + 1) - 1 }
+        im = im + 2
+    }
+    sea r = cr_global_insegura_calcular(c, tokens, nombre, gi)
+    vec_agregar(memo, nombre)
+    vec_agregar(memo, r + 1)
+    retornar r
+}
+
+funcion cr_global_insegura_calcular(c, tokens, nombre, gi) {
+    sea n = vec_largo(tokens)
+    sea nivel = 0
+    sea decl = 0 - 1
+    sea k = 0
+    mientras (k + 3 < n y decl < 0) {
+        si (cr_sim(tokens, k, "{")) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, "}")) { nivel = nivel - 1 }
+        si (nivel == 0 y cr_id(tokens, k, "sea") y cr_id(tokens, k + 1, nombre)) {
+            si (linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16))) { decl = k }
+        }
+        k = k + 1
+    }
+    si (decl < 0) { retornar 0 }
+    si (global_se_reasigna(c, gi)) { retornar 1 }
+    sea clase = cr_clase_de_inicial(c, tokens, decl)
+    si (clase == 0) { retornar 0 }
+    // congelar(nombre), o el valor con otro nombre: puede estar congelada
+    // cuando la tarea la lea
+    k = 0
+    mientras (k + 3 < n) {
+        si ((cr_id(tokens, k, "congelar") o cr_id(tokens, k, "freeze")) y cr_sim(tokens, k + 1, "(") y cr_id(tokens, k + 2, nombre)) { retornar 0 }
+        k = k + 1
+    }
+    si (cr_se_escapa(tokens, nombre, 0, n)) { retornar 0 }
+    retornar clase
+}
+
+// "… usa la variable global «g» (creada en la línea N), que …" y qué hacer.
+funcion cr_error_global(c, tokens, sitio, donde, nombre, clase, via) {
+    sea msg = str_concatenar("carrera de datos: ", cr_texto_tarea(c, tokens, sitio))
+    si (via != 0) {
+        str_agregar(msg, ", a través de ")
+        str_agregar(msg, via)
+        str_agregar(msg, "(),")
+    }
+    str_agregar(msg, " usa la variable global ")
+    str_agregar(msg, cr_texto_creada(c, tokens, nombre, vec_largo(tokens)))
+    si (clase == 1) {
+        str_agregar(msg, ", que el programa reasigna: una tarea no puede leerla, porque su valor puede cambiar mientras corre. Cópiala a una variable local antes de lanzar la tarea (sea ")
+        str_agregar(msg, nombre)
+        str_agregar(msg, "_fijo = ")
+        str_agregar(msg, nombre)
+        str_agregar(msg, ") y usa la copia adentro, o guárdala como protegido(…)")
+    } sino {
+        str_agregar(msg, ", que es ")
+        str_agregar(msg, cr_texto_clase(clase))
+        str_agregar(msg, " sin congelar: no puede estar en dos hilos a la vez. Usa congelar(…) al crearla si los hilos solo leen, o protegido(…) si la modifican")
+    }
+    cr_error(c, tokens, donde, msg)
+    retornar 0
+}
+
+// Globales que el código [desde, hasta) lee, directo o a través de las
+// funciones del programa que llama: la primera insegura da el error.
+funcion cr_revisar_lecturas(c, tokens, sitio, desde, hasta, locales) {
+    sea k = desde
+    mientras (k < hasta) {
+        si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_id(tokens, k - 1, "sea") == 0) {
+            sea nombre = cr_lex(tokens, k)
+            si (cr_sim(tokens, k + 1, "(")) {
+                // llamada a una función del programa: lo que ella lee
+                si (cr_lanzador(nombre) == 0 y cr_id(tokens, k - 1, "funcion") == 0) {
+                    sea g = cr_resumen(c, nombre)
+                    si (g != 0) {
+                        sea leidas = __cargar64(g + 56)
+                        sea q = 0
+                        mientras (q < vec_largo(leidas)) {
+                            sea clase = cr_global_insegura(c, tokens, vec_obtener(leidas, q))
+                            si (clase != 0) { cr_error_global(c, tokens, sitio, k, vec_obtener(leidas, q), clase, nombre) }
+                            q = q + 1
+                        }
+                    }
+                }
+            } sino {
+                si (cr_sim(tokens, k + 1, ":") == 0 y cr_contiene(locales, nombre) == 0 y es_clave_espanol(nombre) == 0) {
+                    sea clase = cr_global_insegura(c, tokens, nombre)
+                    si (clase != 0) { cr_error_global(c, tokens, sitio, k, nombre, clase, 0) }
+                }
+            }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
 // Si el token k empieza una modificación de una variable, devuelve su
 // nombre (o 0).
 funcion cr_modifica(tokens, k) {
     si (cr_tipo(tokens, k) != 1) { retornar 0 }
     si (tras_punto(tokens, k) o cr_id(tokens, k - 1, "sea") o cr_id(tokens, k - 1, "funcion")) { retornar 0 }
     sea nombre = cr_lex(tokens, k)
-    // agregar(x, …) y compañía
-    si (cr_metodo_mutante(nombre) y cr_sim(tokens, k + 1, "(") y cr_tipo(tokens, k + 2) == 1 y (cr_sim(tokens, k + 3, ",") o cr_sim(tokens, k + 3, ")"))) {
-        retornar cr_lex(tokens, k + 2)
+    // agregar(x, …) y compañía, también agregar(x["a"][0].campo, …)
+    si (cr_metodo_mutante(nombre) y cr_sim(tokens, k + 1, "(") y cr_tipo(tokens, k + 2) == 1) {
+        sea fin_arg = cr_fin_de_ruta(tokens, k + 3)
+        si (cr_sim(tokens, fin_arg, ",") o cr_sim(tokens, fin_arg, ")")) { retornar cr_lex(tokens, k + 2) }
     }
     sea j = k + 1
     sea seguir = 1
@@ -20165,6 +20546,102 @@ funcion revisar_cierre_tarea(c, tokens, sitio, a) {
         str_agregar(msg, ", que viene de fuera: a otro hilo solo cruzan datos congelados (de solo lectura), copias o protegido(…)")
         str_agregar(msg, cr_aviso_compartir())
         cr_error(c, tokens, vec_obtener(donde, 0), msg)
+    }
+    // Lo que la tarea lee de fuera y se sabe al compilar que no puede cruzar.
+    sea de_fuera = vec_nuevo()
+    sea ql = 0
+    mientras (ql < vec_largo(locales)) {
+        vec_agregar(de_fuera, vec_obtener(locales, ql))
+        ql = ql + 1
+    }
+    // (las variables de la función que rodea a la tarea no son globales)
+    sea resumenes = cr_resumenes(c)
+    sea rodea = 0
+    ql = 0
+    mientras (ql < vec_largo(resumenes)) {
+        sea rf = vec_obtener(resumenes, ql)
+        si (__cargar64(rf + 8) < a y __cargar64(rf + 16) > e) {
+            rodea = rf
+            sea lr = __cargar64(rf + 32)
+            sea qr = 0
+            mientras (qr < vec_largo(lr)) {
+                vec_agregar(de_fuera, vec_obtener(lr, qr))
+                qr = qr + 1
+            }
+        }
+        ql = ql + 1
+    }
+    cr_revisar_lecturas(c, tokens, sitio, b + 1, e, de_fuera)
+    // Una variable local de quien lanza la tarea, con una lista, un mapa o
+    // un objeto recién creado y sin congelar: no puede cruzar.
+    si (rodea != 0) {
+        ql = 0
+        mientras (ql < vec_largo(usados)) {
+            sea nu = vec_obtener(usados, ql)
+            si (cr_contiene(__cargar64(rodea + 32), nu) y cr_contiene(__cargar64(rodea + 24), nu) == 0) {
+                // su declaración más cercana antes de la tarea
+                sea kd = a - 1
+                sea decl = 0 - 1
+                mientras (kd > __cargar64(rodea + 8) y decl < 0) {
+                    si (cr_id(tokens, kd, "sea") y cr_id(tokens, kd + 1, nu)) { decl = kd }
+                    kd = kd - 1
+                }
+                si (decl >= 0) {
+                    sea clase = cr_clase_de_inicial(c, tokens, decl)
+                    si (clase != 0) {
+                        sea fin_decl = decl + 3
+                        // entre la declaración y la tarea: ni reasignada, ni congelada, ni con otro nombre
+                        sea limpio = 1
+                        sea kk = decl + 3
+                        mientras (kk < sitio y limpio) {
+                            si (cr_id(tokens, kk, nu) y tras_punto(tokens, kk) == 0 y cr_sim(tokens, kk + 1, "=") y cr_sim(tokens, kk + 2, "=") == 0) { limpio = 0 }
+                            si ((cr_id(tokens, kk, "congelar") o cr_id(tokens, kk, "freeze")) y cr_sim(tokens, kk + 1, "(") y cr_id(tokens, kk + 2, nu)) { limpio = 0 }
+                            kk = kk + 1
+                        }
+                        si (limpio y cr_se_escapa(tokens, nu, fin_decl, sitio) == 0) {
+                            sea msg = str_concatenar("carrera de datos: ", cr_texto_tarea(c, tokens, sitio))
+                            str_agregar(msg, " usa ")
+                            str_agregar(msg, cr_texto_creada(c, tokens, nu, a))
+                            str_agregar(msg, ", que es ")
+                            str_agregar(msg, cr_texto_clase(clase))
+                            str_agregar(msg, " sin congelar: no puede estar en dos hilos a la vez. Usa congelar(")
+                            str_agregar(msg, nu)
+                            str_agregar(msg, ") si los hilos solo leen, protegido(")
+                            str_agregar(msg, nu)
+                            str_agregar(msg, ") si la modifican, o un canal")
+                            cr_error(c, tokens, sitio, msg)
+                        }
+                    }
+                }
+            }
+            ql = ql + 1
+        }
+    }
+    // Un método que modifica su objeto, llamado sobre algo que cuelga de una
+    // variable de fuera (base["a"][0].mover()): sea de la clase que sea.
+    k = b + 1
+    mientras (k + 3 < e) {
+        si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_contiene(locales, cr_lex(tokens, k)) == 0 y (cr_sim(tokens, k + 1, "[") o cr_sim(tokens, k + 1, "."))) {
+            sea fr = cr_fin_de_ruta(tokens, k + 1)
+            si (fr > k + 1 y cr_sim(tokens, fr, ".") y cr_tipo(tokens, fr + 1) == 1 y cr_sim(tokens, fr + 2, "(")) {
+                sea metodo = cr_lex(tokens, fr + 1)
+                sea campo_m = 0
+                si (cr_metodo_mutante(metodo) == 0) { campo_m = cr_metodo_siempre_modifica(c, tokens, metodo) }
+                si (campo_m != 0) {
+                    sea msg = str_concatenar("carrera de datos: ", cr_texto_tarea(c, tokens, sitio))
+                    str_agregar(msg, " llama a ")
+                    str_agregar(msg, metodo)
+                    str_agregar(msg, "(), que modifica su objeto (")
+                    str_agregar(msg, campo_m)
+                    str_agregar(msg, "), sobre un dato de ")
+                    str_agregar(msg, cr_texto_creada(c, tokens, cr_lex(tokens, k), a))
+                    str_agregar(msg, ", que viene de fuera")
+                    str_agregar(msg, cr_aviso_compartir())
+                    cr_error(c, tokens, fr + 1, msg)
+                }
+            }
+        }
+        k = k + 1
     }
     // Un método que modifica su objeto (esto), llamado sobre un objeto de fuera.
     k = b + 1
@@ -20345,7 +20822,174 @@ funcion revisar_funcion_tarea(c, tokens, nombre, sitio) {
                 }
                 q = q + 1
             }
+            cr_revisar_lecturas(c, tokens, sitio, b + 1, e, locales)
             retornar 0
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// ── Textos: bytes y caracteres mezclados ──────────────────────────────────
+// En un archivo por caracteres (lo normal desde la 6.25), leer un texto con
+// byte_en(t, i) y medirlo o cortarlo con longitud(t) o subtexto(t, …) en la
+// misma función mezcla dos cuentas que solo coinciden si el texto es ASCII:
+// con una tilde, el ciclo termina antes o corta mal. Error al compilar.
+funcion tx_cuenta_caracteres(n) {
+    retornar str_igual(n, "longitud") o str_igual(n, "subtexto") o str_igual(n, "subcadena") o str_igual(n, "texto_subcadena") o str_igual(n, "texto_indice") o str_igual(n, "texto_indice_desde") o str_igual(n, "texto_buscar") o str_igual(n, "length")
+}
+
+funcion revisar_textos_mezclados(c) {
+    sea tokens = __cargar64(c)
+    sea n = vec_largo(tokens)
+    sea i = 1
+    mientras (i + 3 < n) {
+        // (con un índice fijo, byte_en(t, 0), no hay ciclo que pueda cortarse mal)
+        si (cr_id(tokens, i, "byte_en") y cr_sim(tokens, i + 1, "(") y cr_tipo(tokens, i + 2) == 1 y cr_sim(tokens, i + 3, ",") y tras_punto(tokens, i) == 0 y (cr_tipo(tokens, i + 4) != 2 o cr_sim(tokens, i + 5, ")") == 0)) {
+            sea linea = __cargar64(vec_obtener(tokens, i) + 16)
+            si (linea_de_usuario(c, linea) y por_bytes_linea(c, linea) == 0) {
+                sea nombre = cr_lex(tokens, i + 2)
+                // la función que lo rodea (o, fuera de toda función, su archivo)
+                sea desde = 0
+                sea hasta = n - 1
+                sea k = i - 1
+                sea nivel = 0
+                sea hallada = 0
+                mientras (k >= 0 y hallada == 0) {
+                    si (cr_sim(tokens, k, "}")) { nivel = nivel + 1 }
+                    si (cr_sim(tokens, k, "{")) {
+                        si (nivel == 0) {
+                            si (cr_cuerpo_funcion(tokens, k)) {
+                                desde = k
+                                hasta = cr_cierre(tokens, k, "{", "}")
+                                hallada = 1
+                            }
+                        } sino { nivel = nivel - 1 }
+                    }
+                    si (cr_id(tokens, k, "__dialecto")) {
+                        desde = k
+                        hallada = 2
+                    }
+                    k = k - 1
+                }
+                si (hallada != 1) {
+                    k = i
+                    mientras (k < n - 1 y cr_id(tokens, k, "__dialecto") == 0) { k = k + 1 }
+                    hasta = k
+                }
+                k = desde
+                mientras (k + 2 < hasta) {
+                    si (cr_tipo(tokens, k) == 1 y tx_cuenta_caracteres(cr_lex(tokens, k)) y cr_sim(tokens, k + 1, "(") y cr_id(tokens, k + 2, nombre) y tras_punto(tokens, k) == 0 y (cr_sim(tokens, k + 3, ")") o cr_sim(tokens, k + 3, ","))) {
+                        sea f = buscar_funcion(c, cr_lex(tokens, k))
+                        sea del_lenguaje = 0
+                        si (f == 0 y alias_funcion(cr_lex(tokens, k)) != 0) { f = buscar_funcion(c, alias_funcion(cr_lex(tokens, k))) }
+                        si (f != 0) { si (__cargar64(f + 24) == 1 o linea_del_runtime(c, __cargar64(f + 64))) { del_lenguaje = 1 } }
+                        si (del_lenguaje) {
+                            sea msg = str_concatenar("«", nombre)
+                            str_agregar(msg, "» se lee por bytes con byte_en (línea ")
+                            str_agregar(msg, str_desde_entero(dbg_linea_relativa(c, linea)))
+                            str_agregar(msg, ") y aquí ")
+                            str_agregar(msg, cr_lex(tokens, k))
+                            str_agregar(msg, "() la cuenta por caracteres: con una tilde o un emoji no coinciden. Usa ")
+                            si (str_igual(cr_lex(tokens, k), "longitud") o str_igual(cr_lex(tokens, k), "length")) { str_agregar(msg, "longitud_bytes") } sino si (str_igual(cr_lex(tokens, k), "texto_indice") o str_igual(cr_lex(tokens, k), "texto_buscar")) { str_agregar(msg, "texto_indice_bytes") } sino si (str_igual(cr_lex(tokens, k), "texto_indice_desde")) { str_agregar(msg, "texto_indice_desde_bytes") } sino { str_agregar(msg, "subtexto_bytes") }
+                            str_agregar(msg, "(")
+                            str_agregar(msg, nombre)
+                            si (cr_sim(tokens, k + 3, ",")) { str_agregar(msg, ", …") }
+                            str_agregar(msg, "), o pon «// usar textos_por_bytes» como línea del archivo para que todo el archivo cuente bytes")
+                            cr_error(c, tokens, k, msg)
+                        }
+                    }
+                    k = k + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// sea t = tarea(…) y después t["resultado"] = …: una tarea no se modifica a mano.
+funcion cr_revisar_manija(c, tokens, sitio) {
+    si (cr_sim(tokens, sitio - 1, "=") == 0 o cr_tipo(tokens, sitio - 2) != 1 o cr_id(tokens, sitio - 3, "sea") == 0) { retornar 0 }
+    si (str_igual(cr_lex(tokens, sitio), "paralelo")) { retornar 0 }
+    sea nombre = cr_lex(tokens, sitio - 2)
+    sea region = cr_region(tokens, sitio)
+    sea fin = __cargar64(region + 8)
+    sea k = cr_cierre(tokens, sitio + 1, "(", ")") + 1
+    mientras (k < fin) {
+        // otra variable con ese nombre, o la misma con otro valor: hasta ahí
+        si (cr_id(tokens, k, nombre) y tras_punto(tokens, k) == 0) {
+            si (cr_id(tokens, k - 1, "sea")) { retornar 0 }
+            si (cr_sim(tokens, k + 1, "=") y cr_sim(tokens, k + 2, "=") == 0) { retornar 0 }
+            si (cr_sim(tokens, k + 1, "[") o cr_sim(tokens, k + 1, ".")) {
+                si (cr_modifica(tokens, k) != 0) {
+                    sea msg = str_concatenar("«", nombre)
+                    str_agregar(msg, "» es una tarea (la de la línea ")
+                    str_agregar(msg, str_desde_entero(dbg_linea_relativa(c, dbg_linea_o(tokens, sitio))))
+                    str_agregar(msg, ") y no se modifica a mano: su resultado se lee con esperar(")
+                    str_agregar(msg, nombre)
+                    str_agregar(msg, ")")
+                    cr_error(c, tokens, k, msg)
+                }
+            }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+
+// paralelo(f, [a, b, …]): cada elemento que es una variable local con una
+// lista, un mapa o un objeto recién creado y sin congelar.
+funcion cr_revisar_paralelo(c, tokens, sitio) {
+    sea cierra = cr_cierre(tokens, sitio + 1, "(", ")")
+    // el segundo argumento: después de la coma de primer nivel
+    sea k = sitio + 2
+    sea nivel = 0
+    sea coma = 0 - 1
+    mientras (k < cierra y coma < 0) {
+        si (cr_sim(tokens, k, "(") o cr_sim(tokens, k, "[") o cr_sim(tokens, k, "{")) { nivel = nivel + 1 }
+        si (cr_sim(tokens, k, ")") o cr_sim(tokens, k, "]") o cr_sim(tokens, k, "}")) { nivel = nivel - 1 }
+        si (nivel == 0 y cr_sim(tokens, k, ",")) { coma = k }
+        k = k + 1
+    }
+    si (coma < 0 o cr_sim(tokens, coma + 1, "[") == 0) { retornar 0 }
+    sea fin_lista = cr_cierre(tokens, coma + 1, "[", "]")
+    sea region = cr_region(tokens, sitio)
+    k = coma + 2
+    mientras (k < fin_lista) {
+        si (cr_tipo(tokens, k) == 1 y (cr_sim(tokens, k - 1, "[") o cr_sim(tokens, k - 1, ",")) y (cr_sim(tokens, k + 1, ",") o cr_sim(tokens, k + 1, "]"))) {
+            sea nombre = cr_lex(tokens, k)
+            sea kd = sitio - 1
+            sea decl = 0 - 1
+            sea tope = 0
+            mientras (kd > tope y decl < 0) {
+                si (cr_id(tokens, kd, "sea") y cr_id(tokens, kd + 1, nombre)) { decl = kd }
+                kd = kd - 1
+            }
+            si (decl >= 0) {
+                sea clase = cr_clase_de_inicial(c, tokens, decl)
+                sea limpio = clase != 0
+                sea kk = decl + 3
+                mientras (kk < sitio y limpio) {
+                    si (cr_id(tokens, kk, nombre) y tras_punto(tokens, kk) == 0 y cr_sim(tokens, kk + 1, "=") y cr_sim(tokens, kk + 2, "=") == 0) { limpio = 0 }
+                    si ((cr_id(tokens, kk, "congelar") o cr_id(tokens, kk, "freeze")) y cr_sim(tokens, kk + 1, "(") y cr_id(tokens, kk + 2, nombre)) { limpio = 0 }
+                    si (cr_id(tokens, kk, "sea") y cr_id(tokens, kk + 1, nombre)) { limpio = 0 }
+                    kk = kk + 1
+                }
+                si (limpio y cr_se_escapa(tokens, nombre, decl + 3, sitio) == 0) {
+                    sea msg = str_concatenar("carrera de datos: paralelo reparte «", nombre)
+                    str_agregar(msg, "» (creada en la línea ")
+                    str_agregar(msg, str_desde_entero(dbg_linea_relativa(c, dbg_linea_o(tokens, decl + 1))))
+                    str_agregar(msg, ") entre varios hilos y es ")
+                    str_agregar(msg, cr_texto_clase(clase))
+                    str_agregar(msg, " sin congelar: no puede estar en dos hilos a la vez. Usa congelar(")
+                    str_agregar(msg, nombre)
+                    str_agregar(msg, ") o pasa una copia por elemento: copiar(")
+                    str_agregar(msg, nombre)
+                    str_agregar(msg, ")")
+                    cr_error(c, tokens, k, msg)
+                }
+            }
         }
         k = k + 1
     }
@@ -20361,6 +21005,8 @@ funcion revisar_carreras(c) {
         si (__cargar64(t) == 1 y linea_de_usuario(c, __cargar64(t + 16))) {
             sea lex = __cargar64(t + 8)
             si (cr_lanzador(lex) y cr_sim(tokens, i + 1, "(") y tras_punto(tokens, i) == 0 y cr_id(tokens, i - 1, "funcion") == 0) {
+                cr_revisar_manija(c, tokens, i)
+                si (str_igual(lex, "paralelo")) { cr_revisar_paralelo(c, tokens, i) }
                 si (cr_id(tokens, i + 2, "funcion") y cr_sim(tokens, i + 3, "(")) {
                     revisar_cierre_tarea(c, tokens, i, i + 2)
                 } sino {
@@ -20783,8 +21429,9 @@ funcion cr_resumenes(c) {
     sea k = 0
     mientras (k + 2 < n) {
         si (cr_id(tokens, k, "funcion") y cr_tipo(tokens, k + 1) == 1 y cr_sim(tokens, k + 2, "(") y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16))) {
-            sea f = mem_reservar(56)
+            sea f = mem_reservar(64)
             __guardar64(f, cr_lex(tokens, k + 1))
+            __guardar64(f + 56, vec_nuevo())                    // globales que lee
             sea params = vec_nuevo()
             sea pc = cr_parametros(tokens, k + 2, params)
             sea b = pc + 1
@@ -20821,13 +21468,32 @@ funcion cr_resumenes(c) {
             mientras (j < __cargar64(f + 16)) {
                 // (un mutex suelto ya no alcanza: lo compartido va en protegido(…))
                 si (cr_id(tokens, j, "mutex_desbloquear") y bloqueo > 0) { bloqueo = bloqueo - 1 }
+                // globales que lee (una variable suelta que no es local)
+                si (cr_tipo(tokens, j) == 1 y tras_punto(tokens, j) == 0 y cr_sim(tokens, j + 1, "(") == 0 y cr_sim(tokens, j + 1, ":") == 0 y cr_id(tokens, j - 1, "sea") == 0) {
+                    si (cr_contiene(locales, cr_lex(tokens, j)) == 0) { si (indice_global(c, cr_lex(tokens, j)) >= 0) { cambio = cr_agregar_unico(__cargar64(f + 56), cr_lex(tokens, j)) o cambio } }
+                }
                 si (bloqueo == 0) {
                     sea m = cr_modifica(tokens, j)
                     si (m != 0) { cambio = cr_marcar(c, f, m) o cambio }
+                    // x["a"][0].metodo() con un método que modifica su objeto
+                    si (m == 0 y cr_tipo(tokens, j) == 1 y tras_punto(tokens, j) == 0 y (cr_sim(tokens, j + 1, "[") o cr_sim(tokens, j + 1, "."))) {
+                        sea fr = cr_fin_de_ruta(tokens, j + 1)
+                        si (fr > j + 1 y cr_sim(tokens, fr, ".") y cr_tipo(tokens, fr + 1) == 1 y cr_sim(tokens, fr + 2, "(")) {
+                            si (cr_metodo_mutante(cr_lex(tokens, fr + 1)) == 0) {
+                                si (cr_metodo_siempre_modifica(c, tokens, cr_lex(tokens, fr + 1)) != 0) { cambio = cr_marcar(c, f, cr_lex(tokens, j)) o cambio }
+                            }
+                        }
+                    }
                     // Llamada a otra función del usuario.
                     si (cr_tipo(tokens, j) == 1 y cr_sim(tokens, j + 1, "(") y tras_punto(tokens, j) == 0 y cr_id(tokens, j - 1, "funcion") == 0) {
                         sea g = cr_resumen_lista(lista, cr_lex(tokens, j))
                         si (g != 0 y g != f) {
+                            sea lg = __cargar64(g + 56)
+                            sea ql = 0
+                            mientras (ql < vec_largo(lg)) {
+                                cambio = cr_agregar_unico(__cargar64(f + 56), vec_obtener(lg, ql)) o cambio
+                                ql = ql + 1
+                            }
                             sea mg = __cargar64(g + 40)
                             sea q = 0
                             mientras (q < vec_largo(mg)) {

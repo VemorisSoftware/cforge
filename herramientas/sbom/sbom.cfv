@@ -1,0 +1,90 @@
+// SBOM de una versión de C-Forge, en SPDX 2.3 (JSON).
+//
+//   cforge herramientas/sbom/sbom.cfv VERSION SUMAS FECHA SALIDA
+//
+// SUMAS: archivo con una línea "sha256  nombre" por cada archivo publicado
+// (el formato de sha256sum). FECHA: 2026-12-14T00:00:00Z (la del commit, para
+// que el SBOM sea reproducible). El documento lista cada archivo publicado
+// con su SHA-256 y lo que C-Forge trae de terceros: no enlaza bibliotecas,
+// pero su matemática está adaptada de musl libc (THIRD_PARTY_NOTICES.md).
+importar "json"
+
+sea args = argumentos()
+si (longitud(args) < 4) {
+    mostrar("uso: cforge herramientas/sbom/sbom.cfv VERSION SUMAS FECHA SALIDA")
+    salir(2)
+}
+sea version = args[0]
+sea fecha = args[2]
+
+funcion id_spdx(nombre) {
+    sea r = ""
+    para c en nombre {
+        sea b = byte_en(c, 0)
+        si ((b >= 48 y b <= 57) o (b >= 65 y b <= 90) o (b >= 97 y b <= 122) o c == "." o c == "-") { r = r + c } sino { r = r + "-" }
+    }
+    retornar r
+}
+
+sea paquetes = [{
+    "SPDXID": "SPDXRef-Package-cforge",
+    "name": "cforge",
+    "versionInfo": version,
+    "supplier": "Organization: Vemoris Group S.A.",
+    "downloadLocation": "https://github.com/VemorisSoftware/cforge/releases/tag/v" + version,
+    "homepage": "https://c-forge.org",
+    "filesAnalyzed": falso,
+    "licenseConcluded": "NOASSERTION",
+    "licenseDeclared": "LicenseRef-C-Forge",
+    "copyrightText": "Copyright (c) 2026 Vemoris Group S.A.",
+    "externalRefs": [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:github/VemorisSoftware/cforge@v" + version}]
+}, {
+    "SPDXID": "SPDXRef-Package-musl-math",
+    "name": "musl libc (exp, log, pow, sin, cos, tan, atan, asin, acos: código adaptado y reescrito en C-Forge)",
+    "versionInfo": "1.2.5",
+    "supplier": "Organization: musl libc",
+    "downloadLocation": "https://musl.libc.org",
+    "filesAnalyzed": falso,
+    "licenseConcluded": "MIT",
+    "licenseDeclared": "MIT",
+    "copyrightText": "Copyright (c) 2018, Arm Limited. Copyright (C) 1993 by Sun Microsystems, Inc. Copyright (c) 2005-2020 Rich Felker, et al."
+}]
+sea relaciones = [
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Package-cforge"},
+    {"spdxElementId": "SPDXRef-Package-cforge", "relationshipType": "CONTAINS", "relatedSpdxElement": "SPDXRef-Package-musl-math"}
+]
+sea archivos = []
+para linea en texto_dividir(leer_archivo(args[1]), "\n") {
+    sea partes = texto_dividir(texto_recortar(linea), "  ")
+    si (longitud(partes) == 2) {
+        sea nombre = partes[1]
+        si (texto_empieza_con(nombre, "*")) { nombre = subtexto(nombre, 1, longitud(nombre)) }
+        sea id = "SPDXRef-File-" + id_spdx(nombre)
+        agregar(archivos, {
+            "SPDXID": id,
+            "fileName": "./" + nombre,
+            "checksums": [{"algorithm": "SHA256", "checksumValue": partes[0]}],
+            "licenseConcluded": "NOASSERTION",
+            "copyrightText": "Copyright (c) 2026 Vemoris Group S.A."
+        })
+        agregar(relaciones, {"spdxElementId": "SPDXRef-Package-cforge", "relationshipType": "CONTAINS", "relatedSpdxElement": id})
+    }
+}
+si (longitud(archivos) == 0) {
+    mostrar("sbom: " + args[1] + " no tiene líneas «sha256  nombre»")
+    salir(1)
+}
+sea documento = {
+    "spdxVersion": "SPDX-2.3",
+    "dataLicense": "CC0-1.0",
+    "SPDXID": "SPDXRef-DOCUMENT",
+    "name": "cforge-" + version,
+    "documentNamespace": "https://c-forge.org/spdx/cforge-" + version,
+    "creationInfo": {"created": fecha, "creators": ["Organization: Vemoris Group S.A.", "Tool: cforge-sbom-" + version]},
+    "packages": paquetes,
+    "files": archivos,
+    "relationships": relaciones,
+    "hasExtractedLicensingInfos": [{"licenseId": "LicenseRef-C-Forge", "name": "Licencia de C-Forge", "extractedText": "Ver el archivo LICENSE del repositorio y de cada paquete publicado."}]
+}
+escribir_archivo(args[3], json_bonito(documento) + "\n")
+mostrar("sbom: " + args[3] + " · " + longitud(archivos) + " archivos · SPDX 2.3")

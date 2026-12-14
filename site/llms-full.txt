@@ -242,6 +242,9 @@ mostrar(byte_en(t, 0))          // 195
 - Un texto ASCII no cuesta más. En los demás, recorrer en orden (hacia
   adelante o hacia atrás) es un paso por carácter; saltar a una posición
   lejana cuesta lo que haya que caminar desde la última.
+- Leer un texto con `byte_en(t, i)` y medirlo o cortarlo con `longitud(t)`
+  o `subtexto(t, …)` en la misma función es un error al compilar: son dos
+  cuentas distintas (el mensaje dice cuál usar).
 - Un carácter es un punto de código: "é" escrita como `e` + tilde suelta son
   dos. `unicode_nfc(t)` (`importar "unicode"`) deja las dos formas iguales, y
   `unicode_grafemas(t)` separa lo que se ve como una letra.
@@ -651,9 +654,19 @@ Orden de búsqueda: carpeta del archivo, `./stdlib`, `./cforge_modules`, la
 stdlib junto al ejecutable, `~/.cforge/stdlib` y `CFORGE_STDLIB`. Cada módulo
 se carga una sola vez.
 
-📐 Próximo paso: espacios de nombres (`importar "json" como js` →
-`js.parsear(...)`). Hoy todos los módulos comparten un solo espacio de
-nombres.
+**`importar "modulo" como alias` ✅ (6.25).** En ese archivo,
+`alias.funcion(…)` llama a la función de ese módulo, con su nombre o sin el
+prefijo del módulo:
+
+```cfv
+importar "json" como js
+sea datos = js.parsear("[1, 2, 3]")     // json_parsear
+mostrar(js.serializar(datos))           // json_serializar
+```
+
+Si el módulo no tiene esa función, es un error al compilar. Los nombres
+siguen también en el espacio global (`json_parsear(…)` sigue valiendo):
+todavía no hay módulos con nombres privados entre sí.
 
 En el nivel superior, una variable global solo se usa después de su `sea`
 (antes valía `nulo` en silencio); dentro de una función no se comprueba,
@@ -919,6 +932,21 @@ que poder cruzar y cada hilo devuelve su parte.
 - quien lanza la tarea y modifica lo que ella usa antes de `esperar`;
 - una función con nombre que corre en otro hilo y modifica una global,
   directamente o a través de las funciones que llama.
+- una tarea que lee, directo o a través de las funciones que llama, una
+  global que el programa reasigna, o una global con una lista, un mapa o un
+  objeto recién creado y sin congelar;
+- una tarea que usa una variable local de quien la lanza con una lista, un
+  mapa o un objeto sin congelar, y `paralelo(f, [a, b])` con variables así;
+- `agregar`, `quitar_ultimo` y compañía, o un método que modifica su
+  objeto, sobre algo que cuelga de una variable de fuera
+  (`agregar(base["filas"], x)`, `base["p"][0].mover(1)`);
+- modificar a mano una tarea guardada (`t["resultado"] = …`).
+
+De los 12 casos prohibidos que ataca el motor de hilos de Fuzz Lab, escritos
+directo en la tarea y a través de una función con nombre (24 programas,
+`tests/carreras`), el compilador frena 21 (87 %); los otros 3 pasan el dato
+por un parámetro y los frena la ejecución. `make carreras-check` comprueba
+que ninguno pase sin error.
 
 Lo que el compilador no ve (una función que llega por una lista, un
 parámetro, un resultado) lo frena la ejecución con los mismos mensajes. El
