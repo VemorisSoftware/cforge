@@ -258,9 +258,16 @@ if [ -n "$PAQUETE" ]; then
   if [ "$V_MAYOR" -lt 6 ] || { [ "$V_MAYOR" -eq 6 ] && [ "$V_MENOR" -lt 25 ]; }; then
     # Las versiones anteriores a la 6.25.0 se publicaron sin firma: solo se
     # aceptan si se pidieron por su número (nunca como "la última").
-    [ -n "${CFORGE_VERSION:-}" ] || fail "la última versión que informa el servidor (${VERSION}) es anterior a las firmas: no se instala. Si de verdad quieres esa versión: CFORGE_VERSION=${VERSION}"
+    # >>> transitorio: se quita al publicar la 6.25.0
+    # Mientras la 6.25.0 no esté publicada, la última versión es la 6.24.2,
+    # que salió sin firma: se instala con una advertencia. Cualquier otra
+    # versión anterior sigue pidiéndose por su número.
+    if [ -z "${CFORGE_VERSION:-}" ] && [ "$VERSION" != "6.24.2" ]; then
+      fail "la última versión que informa el servidor (${VERSION}) es anterior a las firmas: no se instala. Si de verdad quieres esa versión: CFORGE_VERSION=${VERSION}"
+    fi
+    # <<< transitorio
     CON_FIRMA=0
-    info "La ${VERSION} es anterior a las firmas (6.25.0): solo se comprobó la suma SHA-256"
+    printf '%s\n' "[C-Forge] ⚠ ADVERTENCIA: la ${VERSION} se publicó SIN FIRMA (las firmas empiezan en la 6.25.0). Solo se comprobó la suma SHA-256: eso detecta una descarga dañada, no garantiza que los archivos sean los que publicó C-Forge." >&2
   fi
   if [ "$CON_FIRMA" = "1" ] && [ "${CFORGE_SIN_FIRMA:-0}" = "1" ]; then
     printf '%s\n' "[C-Forge] ⚠ ADVERTENCIA: CFORGE_SIN_FIRMA=1. La firma NO se comprobó: nada garantiza que estos archivos sean los que publicó C-Forge." >&2
