@@ -45,6 +45,12 @@ all: build
 ## cforge (Linux x86-64) compilado por la semilla.
 build: cforge-desde-semilla
 
+# (Dentro del gate en paralelo ya están compilados: herramientas/gate/gate.sh
+# pone GATE_YA_COMPILADO=1 para que cada comprobación no los rehaga a la vez.)
+ifdef GATE_YA_COMPILADO
+cforge-desde-semilla: ;
+cforge-nativo: ;
+else
 cforge-desde-semilla:
 	@cp $(SEMILLA) ./.semilla && chmod +x ./.semilla
 	@CFORGE_STDLIB=stdlib ./.semilla -o $(TARGET) $(FUENTES_CFORGE) >/dev/null && rm -f ./.semilla
@@ -60,6 +66,7 @@ cforge-nativo:
 	cmp "$$dir/s2" "$$dir/s3"; \
 	cp "$$dir/s3" cforge-nativo; rm -rf "$$dir"; \
 	echo "  ✓ cforge-nativo: Stage 2 = Stage 3, $$(wc -c < cforge-nativo) bytes, sin libc ni C++"
+endif
 
 ## Regenera el runtime incrustado (tras cambiar runtime/*.cfv o VERSION).
 embebido:
@@ -465,9 +472,24 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-release-check: build ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test \
-	stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
-	@echo ""
+GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+
+## Gate completo. Compila una vez y reparte las comprobaciones entre todos
+## los núcleos; las que ya pasaron con las mismas entradas salen de la caché
+## (.cache-gate/, ver herramientas/gate/gate.sh). GATE_SIN_CACHE=1 las
+## corre todas; make release-check-serie es el de antes, una tras otra.
+release-check: build cforge-nativo
+	@sh herramientas/gate/gate.sh $(GATE)
+	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## Gate rápido para el trabajo de cada bloque (unos 5 minutos sin caché):
+## compilar, la suite del lenguaje, hilos y fronteras, la cabecera de los
+## bloques y los errores al compilar. No reemplaza al completo.
+release-check-rapido: build cforge-nativo
+	@sh herramientas/gate/gate.sh test cabecera-check carreras-check tipos-check nativo-check ffi-check errores-check
+	@echo "  ✓ gate rápido (el completo: make release-check)"
+
+release-check-serie: build $(GATE)
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
 
 ## cforge perfilar (muestreo de la CPU, Linux x86-64): la función que más
