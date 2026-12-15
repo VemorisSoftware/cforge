@@ -1,0 +1,68 @@
+name: Avisos de seguridad (firmar y publicar)
+
+# Firma registry/avisos.json con la llave de C-Forge (la misma de los
+# releases; la privada sale del secreto CFORGE_LLAVE_FIRMA y nunca se escribe
+# en el registro) y la sube al release "avisos" (preliminar: nunca es el
+# "Latest" que usan los instaladores). cforge auditar la descarga de ahí y
+# sin firma válida no la usa.
+on:
+  push:
+    branches: [main]
+    paths: [registry/avisos.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: avisos
+  cancel-in-progress: false
+
+jobs:
+  firmar:
+    name: Firmar y publicar avisos.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar el formato
+        run: |
+          python3 - <<'PY'
+          import json, re
+          d = json.load(open("registry/avisos.json"))
+          assert d.get("format") == 1, "format debe ser 1"
+          ids = set()
+          for a in d["avisos"]:
+              for k in ("id", "paquete", "vulnerables", "gravedad", "titulo"):
+                  assert k in a, f"aviso sin {k}: {a}"
+              assert re.fullmatch(r"CFSA-\d{4}-\d{4}", a["id"]), a["id"]
+              assert a["id"] not in ids, "id repetido " + a["id"]
+              assert a["gravedad"] in ("baja", "media", "alta", "crítica"), a["gravedad"]
+              ids.add(a["id"])
+          print(f"✓ {len(ids)} aviso(s)")
+          PY
+      - name: Firmar con la llave de C-Forge
+        env:
+          CFORGE_LLAVE_FIRMA: ${{ secrets.CFORGE_LLAVE_FIRMA }}
+        run: |
+          set -eu
+          [ -n "$CFORGE_LLAVE_FIRMA" ] || { echo "✗ falta el secreto CFORGE_LLAVE_FIRMA"; exit 1; }
+          mkdir -p salida
+          cp registry/avisos.json salida/avisos.json
+          umask 077
+          printf '%s\n' "$CFORGE_LLAVE_FIRMA" > "$RUNNER_TEMP/llave.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/llave.pem" -out salida/avisos.json.sig salida/avisos.json
+          rm -f "$RUNNER_TEMP/llave.pem"
+          sed -n "/^LLAVE_PUBLICA='/,/^-----END PUBLIC KEY-----'/p" install.sh | sed "s/^LLAVE_PUBLICA='//; s/'\$//" > "$RUNNER_TEMP/publica.pem"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/publica.pem" -signature salida/avisos.json.sig salida/avisos.json
+      - name: Subir al release "avisos"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if ! gh release view avisos >/dev/null 2>&1; then
+            gh release create avisos --prerelease --latest=false --title "Avisos de seguridad" \
+              --notes "Base de avisos de seguridad para cforge auditar (firmada). No es una versión de C-Forge."
+          fi
+          gh release upload avisos salida/avisos.json salida/avisos.json.sig --clobber
+          echo "✓ avisos.json publicado: https://github.com/${{ github.repository }}/releases/download/avisos/avisos.json"

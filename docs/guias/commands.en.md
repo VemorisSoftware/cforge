@@ -121,3 +121,49 @@ Intel syntax and ARM64; RISC-V is shown as 32-bit words. Each `call`/`bl` to
 another function shows its name. All x86-64 code the compiler generates is
 decoded; on ARM64 a few NEON vector instructions from the SIMD module remain
 as `.word`.
+
+## `cforge explain` (`explicar`)
+
+```sh
+cforge explain E0027         # also: e27, 27
+cforge explain --list
+```
+
+Common compiler errors end with `= more info: cforge explain E00NN`. The
+explanation comes with an example that fails and its fix. Codes are stable:
+new ones are added at the end and an existing one never changes meaning.
+Editor mode (`cforge check --diagnosticos`) does not carry the code.
+
+## `cforge expand` (`expandir`)
+
+```sh
+cforge expand main.cfv
+```
+
+Shows the program as the compiler sees it before generating code: each
+`comptime(…)` replaced by its value, code written in English turned into the
+Spanish dialect (the one that compiles) and module aliases
+(`import "json" as j` → `json_serializar`) resolved. Only the program's
+files, without runtime, stdlib or comments. The output can be saved and
+compiled: it runs the same as the original.
+
+It does not yet show how generics, `async` or `match` are lowered (that
+happens while generating code, not in the program text).
+
+## `cforge audit` (`auditar`)
+
+```sh
+cforge audit                            # in the project folder (reads cforge.lock)
+cforge audit --ignore CFSA-2026-0001
+cforge audit --offline                  # with the last verified database
+```
+
+Checks each dependency in `cforge.lock` (package and version) against the
+C-Forge security advisory database. The database is signed with the same key
+as the releases (RSA-4096, SHA-256): if the signature is not valid, it is not
+used. The last verified database stays in `~/.cforge/avisos` and is verified
+again every time it is used. Exits with 0 when no dependency is affected, 1
+when some is and 2 when it could not audit.
+
+Advisories are added to `registry/avisos.json` with a pull request; when it
+reaches `main`, `.github/workflows/avisos.yml` signs and publishes it.

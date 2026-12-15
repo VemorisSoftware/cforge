@@ -122,3 +122,50 @@ sintaxis Intel y ARM64; RISC-V se muestra en palabras de 32 bits. Cada
 `call`/`bl` a otra función lleva su nombre al lado. Desensambla todo el
 código x86-64 que genera el compilador; en ARM64 quedan como `.word` algunas
 instrucciones vectoriales NEON del módulo SIMD.
+
+## `cforge explicar` (`explain`)
+
+```sh
+cforge explicar E0027        # también: e27, 27
+cforge explicar --lista
+```
+
+Los errores frecuentes del compilador terminan con
+`= más información: cforge explicar E00NN`. La explicación trae un ejemplo
+que falla y su arreglo. Los códigos son estables: uno nuevo se agrega al
+final y uno existente no cambia de significado. El modo del editor
+(`cforge check --diagnosticos`) no lleva el código.
+
+## `cforge expandir` (`expand`)
+
+```sh
+cforge expandir principal.cfv
+```
+
+Muestra el programa como lo ve el compilador antes de generar código: cada
+`comptime(…)` reemplazado por su valor, el código escrito en inglés pasado
+al dialecto en español (el que compila) y los alias de módulos
+(`importar "json" como j` → `json_serializar`) resueltos. Muestra solo los
+archivos del programa, sin runtime ni stdlib, y sin comentarios. Lo que
+imprime se puede guardar y compilar: corre igual que el original.
+
+Todavía no muestra cómo se bajan los genéricos, `async` ni `coincidir` (eso
+ocurre al generar el código, no en el texto del programa).
+
+## `cforge auditar` (`audit`)
+
+```sh
+cforge auditar                          # en la carpeta del proyecto (lee cforge.lock)
+cforge auditar --ignorar CFSA-2026-0001
+cforge auditar --sin-red                # con la última base verificada
+```
+
+Compara cada dependencia del `cforge.lock` (paquete y versión) con la base
+de avisos de seguridad de C-Forge. La base va firmada con la misma llave de
+los releases (RSA-4096, SHA-256): si la firma no es válida, no se usa. La
+última base verificada queda en `~/.cforge/avisos` y se vuelve a verificar
+cada vez que se usa. Sale con 0 si no hay dependencias afectadas, 1 si hay
+alguna y 2 si no se pudo auditar.
+
+Los avisos se agregan a `registry/avisos.json` con un pull request; al
+llegar a `main`, `.github/workflows/avisos.yml` los firma y los publica.

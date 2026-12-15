@@ -30,6 +30,21 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     desensamblado (x86-64 en sintaxis Intel y ARM64; RISC-V en palabras),
     con el nombre de la función al lado de cada llamada; respeta `--target`
     y `--release`. Sin las funciones nombradas, muestra las del programa.
+  - `cforge auditar` / `audit`: busca las dependencias del `cforge.lock` en
+    la base de avisos de seguridad de C-Forge, firmada con la llave de los
+    releases (sin firma válida no se usa; la última verificada queda en
+    caché para `--sin-red`). Sale con 1 si hay dependencias afectadas;
+    `--ignorar ID` / `--ignore ID`. La base vive en `registry/avisos.json`
+    y `.github/workflows/avisos.yml` la firma y la publica.
+  - Códigos de error estables (E0001–E0035) en los errores más frecuentes del
+    compilador: la primera línea no cambia y al final se agrega
+    `= más información: cforge explicar E00NN`. `cforge explicar E0001`
+    (`explain`) da la explicación con un ejemplo que falla y su arreglo, en
+    español e inglés; `--lista` muestra todos.
+  - `cforge expandir` / `expand`: el programa como lo ve el compilador, con
+    `comptime` ya evaluado, el inglés pasado al dialecto que compila y los
+    alias de módulos resueltos (solo el código del programa). Lo expandido
+    se compila y corre igual que el original.
   - stdlib `desarma`: `bt`/`bts`/`btr`/`btc`, `mfence`/`lfence`/`sfence`,
     `unpcklpd`, `rep movs`/`rep stos`, `dmb`/`dsb`/`isb`, `rbit`/`clz`/`rev`.
     Desensambla todo el código que genera el compilador para x86-64 y, en

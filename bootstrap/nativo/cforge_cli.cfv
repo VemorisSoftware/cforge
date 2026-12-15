@@ -86,11 +86,14 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge desactualizados               Versión en uso, compatible y última de cada dependencia (outdated)")
     mostrar("  cforge sin-usar [--quitar]           Dependencias que ningún .cfv importa (unused [--remove])")
     mostrar("  cforge licencias [--permitidas L]    Licencia de cada dependencia; falla si alguna no está en L (licenses [--allowed L])")
+    mostrar("  cforge auditar [--ignorar ID]        Avisos de seguridad de las dependencias, base firmada (audit)")
     mostrar("  cforge cache [limpiar [qué]]         La caché que comparten todos los proyectos (cache [clean])")
     mostrar("")
     mostrar("Dentro del ejecutable:")
     mostrar("  cforge peso archivo.cfv [--release]  Qué ocupa cada archivo y las funciones más grandes (bloat)")
     mostrar("  cforge asm archivo.cfv [función…]    El código máquina de una función, desensamblado")
+    mostrar("  cforge explicar E0001 [--lista]      Explica un código de error, con ejemplo (explain)")
+    mostrar("  cforge expandir archivo.cfv          El programa con comptime ya evaluado y en un solo idioma (expand)")
     mostrar("")
     mostrar("Compilador autoalojado: escrito en C-Forge, sin C++ ni libc.")
     retornar 0
@@ -501,10 +504,97 @@ funcion orden_bindgen(cabecera) {
 // en el binario como pkg.cfv. Recibe: la orden tal como se escribió (para
 // responder en español o en inglés), la ruta del ejecutable, la plataforma,
 // la versión y los argumentos de la línea de órdenes.
+// ── cforge expandir ─────────────────────────────────────────────────────────
+funcion ex_archivo_de(archivos, linea) {
+    sea nombre = 0
+    sea i = 0
+    mientras (archivos != 0 y i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) { nombre = __cargar64(a + 8) }
+        i = i + 1
+    }
+    retornar nombre
+}
+
+funcion ex_del_usuario(nombre) {
+    si (nombre == 0) { retornar 0 }
+    si (empieza_con(nombre, "runtime/")) { retornar 0 }
+    sea stdlib = ruta_stdlib()
+    si (str_largo(stdlib) > 0 y empieza_con(nombre, stdlib)) { retornar 0 }
+    retornar 1
+}
+
+// ¿Va un espacio entre el token anterior y éste?
+funcion ex_espacio(previo, t) {
+    si (previo == 0) { retornar 0 }
+    sea a = __cargar64(previo + 8)
+    sea b = __cargar64(t + 8)
+    // con posición en la fuente: como estaban (pegados o separados)
+    si (__cargar64(previo + 24) > 0 y __cargar64(t + 24) > 0 y __cargar64(previo + 16) == __cargar64(t + 16)) {
+        si (__cargar64(t + 24) == __cargar64(previo + 24) + str_largo(a)) { retornar 0 }
+        retornar 1
+    }
+    si (__cargar64(previo) == 4 y (str_igual(a, "(") o str_igual(a, "[") o str_igual(a, "."))) { retornar 0 }
+    si (__cargar64(t) == 4 y (str_igual(b, ")") o str_igual(b, "]") o str_igual(b, ",") o str_igual(b, ".") o str_igual(b, ":"))) { retornar 0 }
+    si (__cargar64(t) == 4 y (str_igual(b, "(") o str_igual(b, "[")) y (__cargar64(previo) == 1 o str_igual(a, ")") o str_igual(a, "]"))) {
+        // si (…), mientras (…), para (…): con espacio; llamadas e índices: sin
+        si (str_igual(a, "si") o str_igual(a, "mientras") o str_igual(a, "coincidir") o str_igual(a, "retornar") o str_igual(a, "y") o str_igual(a, "o") o str_igual(a, "no") o str_igual(a, "en")) { retornar 1 }
+        retornar 0
+    }
+    retornar 1
+}
+
+funcion expandir_imprimir(tokens, archivos, ingles) {
+    si (tokens == 0 o tokens == 1) { retornar 1 }
+    sea salida = str_nuevo(4096)
+    sea actual = 0
+    sea texto = str_nuevo(1024)
+    sea linea = 0 - 1
+    sea previo = 0
+    sea saltar = 0
+    sea i = 0
+    mientras (i < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        sea l = __cargar64(t + 16)
+        sea nombre = ex_archivo_de(archivos, l)
+        si (saltar > 0) { saltar = saltar - 1 } sino {
+            si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) { saltar = 1 } sino {
+                si (__cargar64(t) != 5 y ex_del_usuario(nombre)) {
+                    si (actual == 0 o str_igual(actual, nombre) == 0) {
+                        si (actual != 0) { str_agregar(salida, formatear(texto)) str_agregar(salida, "\n") }
+                        texto = str_nuevo(1024)
+                        str_agregar(salida, "// ── ")
+                        str_agregar(salida, nombre)
+                        str_agregar(salida, " ──\n")
+                        actual = nombre
+                        linea = l
+                        previo = 0
+                    }
+                    si (l != linea) {
+                        si (previo != 0) { str_agregar(texto, "\n") }
+                        si (l > linea + 1 y previo != 0) { str_agregar(texto, "\n") }
+                        linea = l
+                        previo = 0
+                    }
+                    si (ex_espacio(previo, t)) { str_agregar_byte(texto, 32) }
+                    str_agregar(texto, __cargar64(t + 8))
+                    previo = t
+                }
+            }
+        }
+        i = i + 1
+    }
+    si (actual != 0) { str_agregar(salida, formatear(texto)) }
+    mostrar(salida)
+    retornar 0
+}
+
 funcion herramienta_de(orden) {
     si (str_igual(orden, "actualizar") o str_igual(orden, "update")) { retornar "herramientas/ordenes/actualizar.cfv" }
     si (str_igual(orden, "desinstalar") o str_igual(orden, "uninstall")) { retornar "herramientas/ordenes/actualizar.cfv" }
     si (str_igual(orden, "vigilar") o str_igual(orden, "watch")) { retornar "herramientas/ordenes/vigilar.cfv" }
+    si (str_igual(orden, "explicar") o str_igual(orden, "explain")) { retornar "herramientas/ordenes/explicar.cfv" }
+    si (str_igual(orden, "auditar") o str_igual(orden, "audit")) { retornar "herramientas/ordenes/auditar.cfv" }
     retornar 0
 }
 
@@ -558,6 +648,14 @@ funcion orden_herramienta_si_es(orden) {
         sea codigo = ejecutar_recurso("herramientas/ordenes/asm.cfv", args)
         sys_borrar(str_c(volcado))
         sys_salir(codigo)
+    }
+    // cforge expandir / expand archivo.cfv: el programa como lo ve el compilador
+    // después de comptime, la traducción del inglés y los alias de módulos.
+    si (str_igual(orden, "expandir") o str_igual(orden, "expand")) {
+        sea archivo = requerir_archivo(2)
+        __guardar64(cf_estado() + 56, 1)
+        compilar_archivo(archivo)
+        sys_salir(expandir_imprimir(__cargar64(cf_estado() + 56), __cargar64(cf_estado() + 64), str_igual(orden, "expand")))
     }
     // cforge peso / bloat archivo.cfv [--release] [--target T] [--todo]: compila
     // en memoria; el compilador imprime el informe al terminar el código.

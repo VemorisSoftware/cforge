@@ -1,0 +1,215 @@
+// herramientas/ordenes/auditar.cfv — cforge auditar / audit [--ignorar ID] [--sin-red]
+//
+// Busca las dependencias del cforge.lock del proyecto en la base de avisos
+// de seguridad de C-Forge (release "avisos", .github/workflows/avisos.yml). La base
+// va firmada con la llave de los releases (RSA-4096, SHA-256; la privada
+// solo vive en GitHub Secrets): sin
+// firma válida no se usa. La última base verificada queda en caché
+// (~/.cforge/avisos) para --sin-red / --offline.
+//
+// Sale con 1 si alguna dependencia tiene un aviso que no se ignoró.
+//
+// La CLI lo ejecuta con: <orden> <ejecutable> <plataforma> <versión> [argumentos…]
+// Solo para pruebas: CFORGE_AVISOS_URL (otra base) y CFORGE_AVISOS_LLAVE_N
+// (otra llave, en hex), que se avisa en la salida.
+// usar textos_por_bytes
+
+importar "json"
+importar "federa"
+
+// >>> llave pública
+sea LLAVE_N = "8bfd820e151eaa13e4ae25351522982aa243a9355339dd4e917408a7f38d1d91db4959c7d1f27cbe133efdbf863e9f50cda8a1218b8f17eebfdbec497ca9e3232bebc6a656257ad7dc837925c7d66fb17d499cc649067fe911bf4fd841bee54db908d850b5e6d46ae724159dc8d34c665287b84b566f9178f65df245af27286ea8d70cabba035eef94a8ef2be5cae43895ff3ae60f863ed4917e1ed055f366e92f073fdc8e94b12a9ac06f426b124f1ad67d1e0253873f971d1636d5a979de8b4d7321d43ece561edad4f86c4067e433305cd896431cb9c921117bcb050e61c479473c62c1747daa32c4ece22ef044f7360635d3c8924cf4248e5490c980e7d88f3148800f5844c9b23e838b2ff24330a558c2e4d173263510e9ae26d33ae0d5e2d3e6925cda4bdc81beb44e1162889e394d9d588812cdf7089d1dbe9f76a2c4921ba3890065dc4b360081fdfcd566445da9f434afbe536803b6c9fa6a3dcd1f024608dfabb80e9f8ee46ef871cfb0ee19d77e31ed3d38506fb441ab685f06b684dc6f0b4c9829385d99a72b60ddd7ace09521aaa8e92780f1a618ad89bec14874ea3a7641b51a64e968744e58e1010a8f40661fa5e4855245ddc13af76c19f119c6e7bb1ef4e204a5bcc0131deab0d25e1212ac9d58b8adaf04e52d9fab9c054789bdd2fe9be0144c627d3956e9c6e382244498397989edfc69594d6bd57f81"
+sea LLAVE_E = "010001"
+// <<< llave pública
+
+sea args = argumentos()
+sea INGLES = args[0] == "audit"
+funcion t(es, en) {
+    si (INGLES) { retornar en }
+    retornar es
+}
+funcion decir(x) { mostrar("[C-Forge] " + x) }
+funcion fallar(x) {
+    mostrar("[error] " + x)
+    salir(2)
+}
+funcion entorno(n, d) {
+    sea v = variable_entorno(n)
+    si (v == nulo o v == "") { retornar d }
+    retornar v
+}
+funcion barras(r) { retornar texto_reemplazar(r, "\\", "/") }
+funcion ultima_barra(r) {
+    sea k = 0 - 1
+    sea j = 0
+    mientras (j < longitud(r)) {
+        si (subtexto(r, j, j + 1) == "/") { k = j }
+        j = j + 1
+    }
+    retornar k
+}
+
+sea IGNORADOS = []
+sea SIN_RED = falso
+sea DIR = "."
+sea i = 4
+mientras (i < longitud(args)) {
+    sea a = args[i]
+    si ((a == "--ignorar" o a == "--ignore") y i + 1 < longitud(args)) {
+        IGNORADOS.agregar(args[i + 1])
+        i = i + 1
+    } sino si (a == "--sin-red" o a == "--offline") { SIN_RED = verdadero } sino si (texto_empieza_con(a, "-") == falso) {
+        DIR = barras(a)
+        si (texto_termina_con(DIR, ".cfv") o texto_termina_con(DIR, ".toml")) {
+            sea k = ultima_barra(DIR)
+            DIR = si(k < 0, ".", subtexto(DIR, 0, k))
+        }
+    }
+    i = i + 1
+}
+
+// ── Dependencias del cforge.lock ────────────────────────────────────────────
+// alias = "usuario/repo@spec#commit#sha256:hex#tag"
+funcion dependencias() {
+    sea r = []
+    sea ruta = DIR + "/cforge.lock"
+    si (existe_archivo(ruta) == falso) { retornar r }
+    para l en texto_dividir(leer_archivo(ruta), "\n") {
+        sea k = texto_indice(l, "=")
+        sea q = texto_indice(l, "\"")
+        si (k > 0 y q > k) {
+            sea valor = subtexto(l, q + 1, longitud(l))
+            valor = subtexto(valor, 0, texto_indice(valor, "\""))
+            sea partes = texto_dividir(valor, "#")
+            sea spec = partes[0]
+            sea arroba = texto_indice(spec, "@")
+            sea paquete = si(arroba < 0, spec, subtexto(spec, 0, arroba))
+            sea version = si(arroba < 0, "", subtexto(spec, arroba + 1, longitud(spec)))
+            si (longitud(partes) >= 4 y partes[3] != "") { version = partes[3] }
+            si (texto_empieza_con(version, "v")) { version = subtexto(version, 1, longitud(version)) }
+            r.agregar({"alias": texto_recortar(subtexto(l, 0, k)), "paquete": paquete, "version": version})
+        }
+    }
+    retornar r
+}
+
+// ── Versiones (X.Y.Z) y rangos ("<1.2.4", ">=1.0.0, <1.2.4", "*") ───────────
+funcion partes_version(v) {
+    sea r = []
+    para p en texto_dividir(v, ".") { r.agregar(a_numero(p) ?? 0) }
+    mientras (longitud(r) < 3) { r.agregar(0) }
+    retornar r
+}
+funcion comparar(a, b) {
+    sea x = partes_version(a)
+    sea y = partes_version(b)
+    sea k = 0
+    mientras (k < 3) {
+        si (x[k] < y[k]) { retornar 0 - 1 }
+        si (x[k] > y[k]) { retornar 1 }
+        k = k + 1
+    }
+    retornar 0
+}
+funcion cumple(version, rango) {
+    si (texto_recortar(rango) == "*") { retornar verdadero }
+    si (version == "") { retornar verdadero }               // sin versión (una rama): se avisa
+    para c en texto_dividir(rango, ",") {
+        c = texto_recortar(c)
+        sea op = "="
+        para o en [">=", "<=", ">", "<", "="] {
+            si (op == "=" y texto_empieza_con(c, o)) { op = o }
+        }
+        sea v = texto_recortar(subtexto(c, si(texto_empieza_con(c, op), longitud(op), 0), longitud(c)))
+        sea d = comparar(version, v)
+        si (op == ">=" y d < 0) { retornar falso }
+        si (op == "<=" y d > 0) { retornar falso }
+        si (op == ">" y d <= 0) { retornar falso }
+        si (op == "<" y d >= 0) { retornar falso }
+        si (op == "=" y d != 0) { retornar falso }
+    }
+    retornar verdadero
+}
+
+// ── Base de avisos ──────────────────────────────────────────────────────────
+sea URL = entorno("CFORGE_AVISOS_URL", "https://github.com/VemorisSoftware/cforge/releases/download/avisos/avisos.json")
+sea N = entorno("CFORGE_AVISOS_LLAVE_N", LLAVE_N)
+si (N != LLAVE_N) { decir(t("ADVERTENCIA: se usa una llave de avisos de prueba (CFORGE_AVISOS_LLAVE_N)", "WARNING: using a test advisory key (CFORGE_AVISOS_LLAVE_N)")) }
+sea CACHE = barras(entorno("CFORGE_HOME", barras(entorno("HOME", entorno("USERPROFILE", "."))) + "/.cforge")) + "/avisos"
+
+funcion firmada(texto, firma) {
+    sea ok = falso
+    intentar { ok = federa_rsa_verificar(bytes_de_hex(N), bytes_de_hex(LLAVE_E), texto, firma) } capturar (e) { ok = falso }
+    retornar ok
+}
+
+funcion base() {
+    si (SIN_RED == falso) {
+        sea tmp = barras(entorno("TMPDIR", entorno("TEMP", "/tmp"))) + "/cforge-avisos-" + tiempo_ms()
+        sea ok = verdadero
+        para par en [[URL, tmp + ".json"], [URL + ".sig", tmp + ".sig"]] {
+            sea codigo = 1
+            intentar { codigo = ejecutar_programa("curl", ["-fsSL", "--retry", "2", "-o", par[1], par[0]]) } capturar (e) { codigo = 1 }
+            si (codigo != 0) { ok = falso }
+        }
+        si (ok) {
+            sea texto = leer_archivo(tmp + ".json")
+            sea firma = leer_archivo(tmp + ".sig")
+            intentar { eliminar_archivo(tmp + ".json") } capturar (e) { }
+            intentar { eliminar_archivo(tmp + ".sig") } capturar (e) { }
+            si (firmada(texto, firma) == falso) { fallar(t("la firma de la base de avisos no es válida: no se usa", "the advisory database signature is not valid: not used")) }
+            intentar {
+                si (es_carpeta(CACHE) == falso) {
+                    sea padre = subtexto(CACHE, 0, ultima_barra(CACHE))
+                    si (es_carpeta(padre) == falso) { crear_carpeta(padre) }
+                    crear_carpeta(CACHE)
+                }
+                escribir_archivo(CACHE + "/avisos.json", texto)
+                escribir_archivo(CACHE + "/avisos.json.sig", firma)
+            } capturar (e) { }
+            decir(t("base de avisos descargada y con firma verificada", "advisory database downloaded and signature verified"))
+            retornar texto
+        }
+        decir(t("no se pudo descargar la base de avisos; se usa la última verificada", "could not download the advisory database; using the last verified one"))
+    }
+    si (existe_archivo(CACHE + "/avisos.json") == falso) {
+        fallar(t("no hay base de avisos en caché (corre cforge auditar con red una vez)", "no cached advisory database (run cforge audit online once)"))
+    }
+    sea texto = leer_archivo(CACHE + "/avisos.json")
+    si (firmada(texto, leer_archivo(CACHE + "/avisos.json.sig")) == falso) { fallar(t("la base de avisos en caché no tiene firma válida", "the cached advisory database has no valid signature")) }
+    decir(t("base de avisos en caché, firma verificada", "cached advisory database, signature verified"))
+    retornar texto
+}
+
+sea deps = dependencias()
+si (longitud(deps) == 0) {
+    decir(t("el proyecto no tiene dependencias en cforge.lock: nada que auditar", "the project has no dependencies in cforge.lock: nothing to audit"))
+    salir(0)
+}
+sea db = nulo
+intentar { db = json_parsear(base()) } capturar (e) { fallar(t("la base de avisos no es JSON válido", "the advisory database is not valid JSON")) }
+si (tipo_de(db) != "mapa" o db["format"] != 1) { fallar(t("la base de avisos no es formato 1", "the advisory database is not format 1")) }
+sea avisos = db["avisos"] ?? []
+
+sea hallados = 0
+sea ignorados = 0
+para d en deps {
+    para a en avisos {
+        si (a["paquete"] == d["paquete"] y cumple(d["version"], a["vulnerables"] ?? "*")) {
+            si (contiene(IGNORADOS, a["id"])) { ignorados = ignorados + 1 } sino {
+                hallados = hallados + 1
+                mostrar("")
+                mostrar("  " + a["id"] + "  [" + (a["gravedad"] ?? "?") + "]  " + d["paquete"] + " " + si(d["version"] == "", t("(sin versión)", "(no version)"), d["version"]))
+                mostrar("    " + si(INGLES y tiene_clave(a, "titulo_en"), a["titulo_en"], a["titulo"] ?? ""))
+                si (tiene_clave(a, "corregida")) { mostrar("    " + t("corregido en ", "fixed in ") + a["corregida"] + t(": cforge renovar ", ": cforge refresh ") + d["alias"]) } sino { mostrar("    " + t("sin versión corregida todavía", "no fixed version yet")) }
+                si (tiene_clave(a, "url")) { mostrar("    " + a["url"]) }
+            }
+        }
+    }
+}
+mostrar("")
+sea resumen = longitud(deps) + t(" dependencia(s), ", " dependency(ies), ") + longitud(avisos) + t(" aviso(s) en la base: ", " advisory(ies) in the database: ")
+si (hallados == 0) { decir(resumen + t("ninguna afectada", "none affected") + si(ignorados > 0, " (" + ignorados + t(" ignorado(s))", " ignored)"), "")) } sino {
+    decir(resumen + hallados + t(" afectada(s)", " affected"))
+    salir(1)
+}
