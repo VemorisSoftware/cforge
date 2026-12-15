@@ -4,6 +4,17 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **Órdenes nuevas, en español y en inglés** (guía: `docs/guias/ordenes.md`,
+  `docs/guias/commands.en.md`):
+  - `cforge actualizar` / `update`: baja la última versión (o
+    `--version X.Y.Z`), comprueba la firma con la llave de C-Forge que va
+    dentro de `cforge` y el SHA-256, prueba el binario nuevo y recién
+    entonces reemplaza el binario y la biblioteca. Si algo falla, no cambia
+    nada.
+  - `cforge desinstalar` / `uninstall`: muestra lo que borraría y solo borra
+    con `--si` / `--yes` (`--todo` / `--all`: también la caché de paquetes).
+- `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
+  devuelve su código de salida, en Linux, macOS y Windows.
 - La terminal queda solo con texto: `install.sh`, `install.ps1` y `cforge`
   (sin argumentos, `--help` y `build`) ya no muestran la mascota, dibujos,
   barras animadas ni colores. La salida es la misma en una terminal que en un

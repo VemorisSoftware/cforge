@@ -1,7 +1,7 @@
 #!/bin/sh
 # herramientas/firma/poner-llave.sh LLAVE_PUBLICA.pem [CARPETA]
 # Pone la llave PÚBLICA de C-Forge en install.sh (PEM), en install.ps1
-# (módulo y exponente en base64) y en herramientas/cforge/actualizar.cfv
+# (módulo y exponente en base64) y en herramientas/ordenes/actualizar.cfv
 # (módulo en hex, para cforge actualizar). Nunca recibe ni lee la llave privada.
 #
 # La llave privada la crea el dueño del repositorio, en su equipo:
@@ -23,6 +23,6 @@ PEM=$(openssl rsa -pubin -in "$PUB" -pubout 2>/dev/null)
 PEM="$PEM" perl -0pi -e 's/(# >>> llave pública\n).*?(# <<< llave pública)/$1 . "LLAVE_PUBLICA=\x27" . $ENV{PEM} . "\x27\n" . $2/se' "$RAIZ/install.sh"
 MODULO="$MODULO" perl -0pi -e 's/(# >>> llave publica\n).*?(# <<< llave publica)/$1 . "\$LlaveModulo = \x27" . $ENV{MODULO} . "\x27\n\$LlaveExponente = \x27AQAB\x27\n" . $2/se' "$RAIZ/install.ps1"
 HEX=$(openssl rsa -pubin -in "$PUB" -noout -modulus | sed 's/^Modulus=//' | tr 'A-F' 'a-f')
-HEX="$HEX" perl -0pi -e 's/(\/\/ >>> llave pública\n).*?(\/\/ <<< llave pública)/$1 . "sea LLAVE_N = \"" . $ENV{HEX} . "\"\nsea LLAVE_E = \"010001\"\n" . $2/se' "$RAIZ/herramientas/cforge/actualizar.cfv"
-grep -q "BEGIN PUBLIC KEY" "$RAIZ/install.sh" && grep -q "LlaveModulo = '$(printf '%s' "$MODULO" | cut -c1-24)" "$RAIZ/install.ps1" && grep -q "LLAVE_N = \"$(printf '%s' "$HEX" | cut -c1-24)" "$RAIZ/herramientas/cforge/actualizar.cfv" || { echo "✗ no se pudo poner la llave"; exit 1; }
+HEX="$HEX" perl -0pi -e 's/(\/\/ >>> llave pública\n).*?(\/\/ <<< llave pública)/$1 . "sea LLAVE_N = \"" . $ENV{HEX} . "\"\nsea LLAVE_E = \"010001\"\n" . $2/se' "$RAIZ/herramientas/ordenes/actualizar.cfv"
+grep -q "BEGIN PUBLIC KEY" "$RAIZ/install.sh" && grep -q "LlaveModulo = '$(printf '%s' "$MODULO" | cut -c1-24)" "$RAIZ/install.ps1" && grep -q "LLAVE_N = \"$(printf '%s' "$HEX" | cut -c1-24)" "$RAIZ/herramientas/ordenes/actualizar.cfv" || { echo "✗ no se pudo poner la llave"; exit 1; }
 echo "✓ llave pública RSA-$bits puesta en install.sh, install.ps1 y actualizar.cfv (huella SHA-256: $(openssl rsa -pubin -in "$PUB" -outform DER 2>/dev/null | openssl dgst -sha256 | sed 's/.*= //'))"
