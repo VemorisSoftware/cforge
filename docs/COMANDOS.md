@@ -41,7 +41,7 @@ Nombres que no se pueden repetir ni confundir:
 | `probar` | `test` | Ejecutar las pruebas | `comprobar` |
 | `medir` | `bench` | Benchmarks | `perfilar` |
 | `perfilar` | `profile` | Dónde se va el tiempo de CPU (y flamegraph) | `medir`, `peso` |
-| `peso` | `size` | Qué ocupa cada función/paquete dentro del binario | `perfilar` |
+| `peso` | `bloat` | Qué ocupa cada función/paquete dentro del binario | `perfilar` |
 | `instalar` | `install` | Descargar las dependencias del proyecto (ya existe) | `actualizar` |
 | `renovar` | `refresh` | Subir las dependencias dentro de sus rangos (lo que `cargo update`) | `actualizar` |
 | `actualizar` | `update` | Actualizar el propio `cforge` (como `rustup update`) | `renovar`, `instalar` |
@@ -185,7 +185,7 @@ que en Cargo es `update` (dependencias) aquí sería `renovar`/`refresh`.
 | `cargo upgrade` (rompe semver a pedido) | — | ❌ | `renovar --mayor` / `refresh --major` | chico | medio |
 | `cargo watch` | — | ❌ | `vigilar` / `watch` | mediano | alto |
 | `cargo sweep` | Caché global sin limpieza | ❌ | `cache limpiar` / `cache clean` | chico | bajo |
-| `cargo bloat` | Solo el tamaño total (`build --bytes`) | 🟡 | `peso` / `size` | mediano | medio |
+| `cargo bloat` | Solo el tamaño total (`build --bytes`) | 🟡 | `peso` / `bloat` | mediano | medio |
 | `cargo script` (archivo suelto con dependencias) | `cforge archivo.cfv` corre un archivo suelto, pero sin dependencias declaradas dentro | 🟡 | `script` / `script` | mediano | alto |
 | `cargo llvm-cov` | `cforge test --coverage` (líneas, en la terminal) | 🟡 | `cobertura` / `coverage` (+ HTML y lcov) | chico | medio |
 | `cargo outdated` | — | ❌ | `desactualizados` / `outdated` | chico | medio |
@@ -229,21 +229,45 @@ Lo que más pesa de lo que falta: `auditar`, `explicar`, `script`, `vigilar`,
 - **`perfilar`** hoy funciona solo en Linux x86-64; el flamegraph es
   sencillo, pero llevarlo a macOS y Windows es trabajo aparte.
 
-## Orden propuesto (pendiente de aprobación)
+## De qué prueba sale cada ✅
 
-Primero los 15 que ni Rust ni C++ traen sin plugins, en cuatro tandas: de lo
-chico y sin infraestructura nueva a lo grande. Cada tanda saldría como una
-versión completa, con las mismas reglas de siempre (gate, CI, Fuzz Lab de
-30 min e instalar encima).
+| Comando | Prueba (en `make release-check`) |
+|---|---|
+| `run`, `build`, `check`, `--target`, `--lib` | `make cabecera-check`, `make cli-check`, CI en 6 plataformas |
+| `test` (`--coverage`) | `tests/herramientas/prueba.sh` (`cubierto.cfv`) |
+| `nuevo`, `add`, `remove`, `install`, `publish`, `pkg` | `tests/paquetes/prueba.sh`, `registro.sh`, `firmados.sh` |
+| `fmt` | `tests/formato/` |
+| `revisar` (`--arreglar`) | `make revisar-check` (`tests/revisar/`) |
+| `perfilar` | `make perfilar-check` (`tests/perfilar/`) |
+| `depurar`, `build -g` | `make depurar-check` (`tests/depurar/`, gdb y lldb) |
+| `repl` | `make repl-check` (`tests/repl/`) |
+| `lsp` | `tests/lsp/prueba.py` |
+| `doc`, `bindgen` | `tests/herramientas/prueba.sh`, `tests/interop/` |
+| `doctor`, `--version` | `make install-check` |
 
-| Tanda | Comandos | Por qué en este orden |
+## Lo que conviene no copiar
+
+| De | Qué | Por qué |
 |---|---|---|
-| 1 | `cobertura`, `desactualizados`, `sin-usar`, `desinstalar` | Chicos. Usan lo que ya existe (`test --coverage`, `cforge.lock`, `importar`). Dan resultados rápido. |
-| 2 | `vigilar`, `script`, `actualizar` | Alto impacto en el uso diario. `actualizar` reutiliza la comprobación de firma de los instaladores. |
-| 3 | `peso`, `licencias`, `perfilar --llamas`, caché compartida | Medianos. La caché va después de medir si hace falta: hoy un programa compila en ~1 s. |
-| 4 | `auditar`, `explicar`, `expandir`, `asm` | Grandes. `auditar` necesita la base de avisos firmada; `explicar`, los códigos de error; `asm`, un desensamblador. |
+| `rustup` | Varios toolchains (`default`, canales stable/beta/nightly) | Un solo binario sin componentes es más simple de instalar y de soportar. Basta `actualizar` y fijar la versión del proyecto en `cforge.toml`. |
+| `rustc`, `g++` | Ediciones y `-std=` | Las versiones siguen `docs/COMPATIBILIDAD.md`; dos dialectos vivos a la vez duplican pruebas y errores. |
+| `g++` | `-Ofast` | Rompe IEEE 754 sin avisar. Basta normal y `--release`. |
+| `g++` | `-E` (preprocesador) | C-Forge no tiene preprocesador, a propósito: `comptime` lo reemplaza con tipos. |
+| `cargo` | `login` con token | Publicar con firma Ed25519 (`pkg keygen`) evita guardar secretos. |
+| CMake | Generadores (Ninja, MSBuild) | No hay paso de configuración que generar. |
 
-Después, lo demás que falta o está a medias, por impacto: `renovar`,
-nombres en español que faltan (`comprobar`, `probar`, `construir`,
-`ejecutar`…), `arbol`, `buscar`, `evaluar`, `medir`, `revisar --estricto`,
-`instalar --global`, `metadatos`, `copiar-deps` e `inspeccionar`.
+## Plan (aprobado el 15 de diciembre)
+
+Se programan los 13 que ni Rust ni C++ traen sin plugins, en español e
+inglés, cada uno con pruebas, ayuda en `cforge --help` y documentación:
+
+| Bloque | Comandos |
+|---|---|
+| A | `actualizar`/`update`, `desinstalar`/`uninstall` |
+| B | `vigilar`/`watch`, `script` |
+| C | `desactualizados`/`outdated`, `sin-usar`/`unused`, `licencias`/`licenses`, caché compartida (`cache`) |
+| D | `peso`/`bloat`, `asm` |
+| E | `auditar`/`audit`, `explicar`/`explain`, `expandir`/`expand` |
+
+`release-check-rapido` por bloque y una sola publicación al final, con todo
+en verde.
