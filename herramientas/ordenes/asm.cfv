@@ -1,0 +1,98 @@
+// herramientas/ordenes/asm.cfv — cforge asm archivo.cfv [función…] [--release] [--target T]
+//
+// Muestra el código máquina de las funciones pedidas (o de todas las del
+// programa, si no se nombra ninguna), desensamblado con la stdlib desarma:
+// x86-64 en sintaxis Intel y ARM64. Las llamadas y saltos a otra función
+// llevan su nombre al lado. RISC-V se muestra en palabras de 32 bits.
+//
+// La CLI lo ejecuta con: asm <ejecutable> <plataforma> <versión> <volcado> [funciones…] [--en]
+// El volcado lo escribe el compilador: "A\tarquitectura" y una línea por
+// función "F\tinicio\tfin\tnombre\tarchivo\thex" (hex solo en las pedidas).
+importar "desarma"
+
+sea args = argumentos()
+sea INGLES = falso
+sea PEDIDAS = []
+sea k = 5
+mientras (k < longitud(args)) {
+    si (args[k] == "--en") { INGLES = verdadero } sino { PEDIDAS.agregar(args[k]) }
+    k = k + 1
+}
+funcion t(es, en) {
+    si (INGLES) { retornar en }
+    retornar es
+}
+
+sea ARQ = "x86_64"
+sea FUNCIONES = []
+sea POR_INICIO = {}
+para linea en texto_dividir(leer_archivo(args[4]), "\n") {
+    sea c = texto_dividir(linea, "\t")
+    si (longitud(c) >= 2 y c[0] == "A") { ARQ = c[1] }
+    si (longitud(c) >= 6 y c[0] == "F") {
+        sea f = {"inicio": texto_a_numero(c[1]), "fin": texto_a_numero(c[2]), "nombre": c[3], "archivo": c[4], "hex": c[5]}
+        FUNCIONES.agregar(f)
+        POR_INICIO["" + f["inicio"]] = f["nombre"]
+    }
+}
+
+sea elegidas = []
+para f en FUNCIONES { si (f["hex"] != "") { elegidas.agregar(f) } }
+si (longitud(elegidas) == 0) {
+    si (longitud(PEDIDAS) > 0) {
+        mostrar("[error] " + t("no hay ninguna función con ese nombre: ", "no function with that name: ") + unir(PEDIDAS, ", "))
+    } sino {
+        mostrar("[error] " + t("el programa no tiene funciones propias; nombra una: cforge asm archivo.cfv principal", "the program has no functions of its own; name one: cforge asm file.cfv main"))
+    }
+    salir(1)
+}
+
+funcion hex_de(v) {
+    sea h = "0123456789abcdef"
+    si (v == 0) { retornar "0x0" }
+    sea r = ""
+    sea x = v
+    mientras (x > 0) {
+        sea d = x % 16
+        r = subtexto(h, d, d + 1) + r
+        x = (x - d) / 16
+    }
+    retornar "0x" + r
+}
+
+// "call 0x1a2b" → "call 0x1a2b  ; nombre" cuando el destino es el inicio de una función.
+funcion anotar(texto) {
+    sea partes = texto_dividir(texto, " ")
+    sea ultimo = partes[longitud(partes) - 1]
+    si (texto_empieza_con(ultimo, "#")) { ultimo = subtexto(ultimo, 1, longitud(ultimo)) }      // ARM64
+    si (texto_empieza_con(ultimo, "0x") y longitud(partes) == 2) {
+        sea v = 0
+        sea j = 2
+        mientras (j < longitud(ultimo)) {
+            v = v * 16 + texto_indice("0123456789abcdef", subtexto(ultimo, j, j + 1))
+            j = j + 1
+        }
+        si (POR_INICIO.contiene("" + v)) { retornar texto + "  ; " + POR_INICIO["" + v] }
+    }
+    retornar texto
+}
+
+para f en elegidas {
+    sea codigo = bytes_de_hex(f["hex"])
+    mostrar("[C-Forge] " + f["nombre"] + "  (" + f["archivo"] + ", " + (f["fin"] - f["inicio"]) + " bytes, " + ARQ + ")")
+    si (ARQ == "riscv64") {
+        sea p = 0
+        mientras (p + 4 <= longitud(codigo)) {
+            mostrar("  " + hex_de(f["inicio"] + p) + ":  " + hex_de_bytes(subtexto(codigo, p, p + 4)))
+            p = p + 4
+        }
+        mostrar(t("  (RISC-V: sin desensamblador todavía; se muestran las palabras)", "  (RISC-V: no disassembler yet; raw words shown)"))
+    } sino {
+        para i en desarma(codigo, ARQ, f["inicio"]) {
+            sea b = hex_de_bytes(i["bytes"])
+            mientras (longitud(b) < 20) { b = b + " " }
+            mostrar("  " + hex_de(i["direccion"]) + ":  " + b + "  " + anotar(i["texto"]))
+        }
+    }
+    mostrar("")
+}

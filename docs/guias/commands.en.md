@@ -106,3 +106,18 @@ Compiles (without writing the executable) and shows how much code each file
 contributes (the C-Forge runtime, each stdlib module and yours) and the 20
 largest functions, with their size and percentage. With `--release` it is the
 code that actually ships; without `--release` it includes the whole runtime.
+
+## `cforge asm`
+
+```sh
+cforge asm main.cfv                          # the program's functions
+cforge asm main.cfv add --release            # one function, as it ships with --release
+cforge asm main.cfv add --target linux-arm64
+```
+
+Compiles without writing the executable and disassembles the named
+functions (or all of the program's) with the `desarma` stdlib: x86-64 in
+Intel syntax and ARM64; RISC-V is shown as 32-bit words. Each `call`/`bl` to
+another function shows its name. All x86-64 code the compiler generates is
+decoded; on ARM64 a few NEON vector instructions from the SIMD module remain
+as `.word`.

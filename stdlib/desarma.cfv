@@ -5,7 +5,8 @@
 //
 //   · x86-64: enteros (ALU, mov/movabs/movzx/movsx/movsxd, lea, push/pop,
 //     imul/mul/div/idiv, desplazamientos y rotaciones, inc/dec/neg/not,
-//     test, xchg, cmovcc, setcc, jcc, call/jmp/ret, bswap, popcnt, bsf/bsr)
+//     test, xchg, cmovcc, setcc, jcc, call/jmp/ret, bswap, popcnt, bsf/bsr,
+//     bt/bts/btr/btc)
 //     y SSE escalar/empaquetado (mov*, add/sub/mul/div/min/max/sqrt,
 //     and/xor, cvt*, ucomis*/comis*, movd/movq), con REX, SIB y RIP.
 //   · ARM64: aritmética y lógica (inmediatos lógicos incluidos), mov/movz/
@@ -200,6 +201,16 @@ funcion _dsm_x86_una(b, p0, dir) {
     sea op = x
     p = p + 1
     sea fin = funcion(mn, ops, q) { retornar {"mn": mn, "op": ops, "largo": q - p0} }
+    // instrucciones de cadena: movs/stos (con rep)
+    si (op == 164 o op == 165 o op == 170 o op == 171) {
+        sea t = 8
+        si (op == 165 o op == 171) { t = tv }
+        sea letra = {"8": "b", "16": "w", "32": "d", "64": "q"}["" + t]
+        sea ptr = {"8": "byte", "16": "word", "32": "dword", "64": "qword"}["" + t] + " ptr "
+        sea pre = si(st["rep"] == 243, "rep ", "")
+        si (op <= 165) { retornar fin(pre + "movs" + letra, ptr + "[rdi], " + ptr + "[rsi]", p) }
+        retornar fin(pre + "stos" + letra, ptr + "[rdi], " + _dsm_reg(0, t, st["rex"]), p)
+    }
     // ALU 00-3F
     si (op < 64 y op % 8 < 6) {
         sea nom = _DSM_ALU[piso(op / 8)]
@@ -379,6 +390,35 @@ funcion _dsm_x86_0f(b, p, p0, dir, st, tv) {
         sea mr = _dsm_modrm(b, p, st)
         retornar fin("nop", _dsm_e(mr, tv, st), mr["fin"])
     }
+    // unpcklpd/unpckhpd (66) y unpcklps/unpckhps
+    si (op == 20 o op == 21) {
+        sea mr = _dsm_modrm(b, p, st)
+        sea nom = si(op == 20, "unpckl", "unpckh") + si(st["op16"], "pd", "ps")
+        retornar fin(nom, "xmm" + mr["reg"] + ", " + _dsm_e(mr, 128, st), mr["fin"])
+    }
+    // lfence/mfence/sfence, ldmxcsr/stmxcsr y clflush
+    si (op == 174) {
+        sea mr = _dsm_modrm(b, p, st)
+        sea r = mr["reg"] % 8
+        si (mr["mod"] == 3) {
+            si (r == 5) { retornar fin("lfence", "", mr["fin"]) }
+            si (r == 6) { retornar fin("mfence", "", mr["fin"]) }
+            si (r == 7) { retornar fin("sfence", "", mr["fin"]) }
+            retornar nulo
+        }
+        si (r == 2) { retornar fin("ldmxcsr", _dsm_e(mr, 32, st), mr["fin"]) }
+        si (r == 3) { retornar fin("stmxcsr", _dsm_e(mr, 32, st), mr["fin"]) }
+        si (r == 7) { retornar fin("clflush", _dsm_e(mr, 8, st), mr["fin"]) }
+        retornar nulo
+    }
+    // bt/bts/btr/btc con inmediato (grupo 0F BA /4–/7)
+    si (op == 186) {
+        sea mr = _dsm_modrm(b, p, st)
+        sea r = mr["reg"] % 8
+        si (r < 4) { retornar nulo }
+        sea nom = ["bt", "bts", "btr", "btc"][r - 4]
+        retornar fin(nom, _dsm_e(mr, tv, st) + ", " + _dsm_imm_txt(byte_en(b, mr["fin"]), 8, falso), mr["fin"] + 1)
+    }
     si (op == 16 o op == 17 o op == 40 o op == 41) {
         sea mr = _dsm_modrm(b, p, st)
         sea suf = _dsm_sse_sufijo(st)
@@ -486,6 +526,11 @@ funcion _dsm_x86_0f(b, p, p0, dir, st, tv) {
         sea nom = si(op == 188, "bsf", "bsr")
         si (st["rep"] == 243) { nom = si(op == 188, "tzcnt", "lzcnt") }
         retornar fin(nom, _dsm_reg(mr["reg"], tv, st["rex"]) + ", " + _dsm_e(mr, tv, st), mr["fin"])
+    }
+    si (op == 163 o op == 171 o op == 179 o op == 187) {
+        sea mr = _dsm_modrm(b, p, st)
+        sea nom = {"163": "bt", "171": "bts", "179": "btr", "187": "btc"}["" + op]
+        retornar fin(nom, _dsm_e(mr, tv, st) + ", " + _dsm_reg(mr["reg"], tv, st["rex"]), mr["fin"])
     }
     si (op >= 200 y op <= 207) { retornar fin("bswap", _dsm_reg(op - 200 + st["rex_b"] * 8, tv, st["rex"]), p) }
     retornar nulo
@@ -807,6 +852,10 @@ funcion _dsm_x86_asm(linea, dir, etiquetas) {
         sea op = {"popcnt": 184, "tzcnt": 188, "lzcnt": 189}[mn]
         retornar _dsm_armar(char_de(243), a["tam"], rex, char_de(15) + char_de(op), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
     }
+    si (mn == "bt" o mn == "bts" o mn == "btr" o mn == "btc") {
+        sea op = {"bt": 163, "bts": 171, "btr": 179, "btc": 187}[mn]
+        retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(op), _dsm_codificar_e(b["n"], a, rex), b["n"], falso)
+    }
     si (mn == "bsf" o mn == "bsr") { retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(si(mn == "bsf", 188, 189)), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
     retornar _dsm_x86_asm_sse(mn, a, b, rex)
 }
@@ -1098,6 +1147,22 @@ funcion _dsm_a64_una(w, dir) {
     si (b(10, 22) == 3508160 y b(0, 5) == 0) { retornar res("br", _dsm_xr(rn, verdadero, falso)) }
     si (b(10, 22) == 3510208 y b(0, 5) == 0) { retornar res("blr", _dsm_xr(rn, verdadero, falso)) }
     si (b(21, 11) == 1696 y b(0, 5) == 1) { retornar res("svc", _dsm_imm_a64(b(5, 16))) }
+    // Barreras dmb/dsb/isb.
+    si (b(12, 20) == 872499 y b(0, 5) == 31 y b(5, 3) >= 4 y b(5, 3) <= 6) {
+        sea op2 = b(5, 3)
+        sea crm = b(8, 4)
+        si (op2 == 6) { retornar res("isb", si(crm == 15, "", "#" + crm)) }
+        sea nombres = {"15": "sy", "14": "st", "13": "ld", "11": "ish", "10": "ishst", "9": "ishld", "7": "nsh", "6": "nshst", "5": "nshld", "3": "osh", "2": "oshst", "1": "oshld"}
+        sea opc = si(nombres.contiene("" + crm), nombres["" + crm], "#" + crm)
+        retornar res(si(op2 == 5, "dmb", "dsb"), opc)
+    }
+    // Un operando: rbit, rev16, rev32/rev, clz, cls.
+    si (b(21, 10) == 726 y b(16, 5) == 0 y b(10, 6) <= 5) {
+        sea o = b(10, 6)
+        sea nom = ["rbit", "rev16", si(sf, "rev32", "rev"), "rev", "clz", "cls"][o]
+        si (o == 3 y sf == falso) { retornar nulo }
+        retornar res(nom, R(rd, falso) + ", " + R(rn, falso))
+    }
     // Saltos.
     si (b(26, 5) == 5) {
         sea off = _dsm_s(b(0, 26), 26) * 4

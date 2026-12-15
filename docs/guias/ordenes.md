@@ -107,3 +107,18 @@ Compila (sin escribir el ejecutable) y muestra cuánto código aporta cada
 archivo (el runtime de C-Forge, cada módulo de la stdlib y los tuyos) y las
 20 funciones más grandes, con su tamaño y su porcentaje. Con `--release` es
 el código que de verdad queda; sin `--release` incluye todo el runtime.
+
+## `cforge asm`
+
+```sh
+cforge asm principal.cfv                       # las funciones del programa
+cforge asm principal.cfv sumar --release       # una función, como queda en --release
+cforge asm principal.cfv sumar --target linux-arm64
+```
+
+Compila sin escribir el ejecutable y desensambla el código de las funciones
+nombradas (o de todas las del programa) con la stdlib `desarma`: x86-64 en
+sintaxis Intel y ARM64; RISC-V se muestra en palabras de 32 bits. Cada
+`call`/`bl` a otra función lleva su nombre al lado. Desensambla todo el
+código x86-64 que genera el compilador; en ARM64 quedan como `.word` algunas
+instrucciones vectoriales NEON del módulo SIMD.

@@ -90,6 +90,7 @@ funcion cli_ayuda_cuerpo() {
     mostrar("")
     mostrar("Dentro del ejecutable:")
     mostrar("  cforge peso archivo.cfv [--release]  Qué ocupa cada archivo y las funciones más grandes (bloat)")
+    mostrar("  cforge asm archivo.cfv [función…]    El código máquina de una función, desensamblado")
     mostrar("")
     mostrar("Compilador autoalojado: escrito en C-Forge, sin C++ ni libc.")
     retornar 0
@@ -523,6 +524,40 @@ funcion orden_herramienta_si_es(orden) {
         sea permitidas = valor_de_opcion("--permitidas")
         si (permitidas == 0) { permitidas = valor_de_opcion("--allowed") }
         sys_salir(orden_licencias(str_igual(orden, "licenses"), permitidas))
+    }
+    // cforge asm archivo.cfv [función…] [--release] [--target T]: compila en
+    // memoria, el compilador vuelca el código de esas funciones y la
+    // herramienta asm lo desensambla (stdlib desarma).
+    si (str_igual(orden, "asm")) {
+        sea archivo = requerir_archivo(2)
+        si (tiene_argumento("--release")) { mem_fijar_global(19, 1) }
+        sea destino_previo = mem_global(33)
+        sea objetivo = valor_de_opcion("--target")
+        si (objetivo != 0) { fijar_destino(objetivo) }
+        si (mem_global(33) == 7) { rt_panico("cforge asm: no disponible para WebAssembly") }
+        sea volcado = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-asm-", str_concatenar(str_desde_entero(sys_proceso_id()), ".txt")))
+        __guardar64(cf_estado() + 48, volcado)
+        compilar_archivo(archivo)
+        __guardar64(cf_estado() + 48, 0)
+        // la herramienta se compila para esta máquina, no para el --target
+        mem_fijar_global(33, destino_previo)
+        mem_fijar_global(19, 0)
+        sea args = vec_nuevo()
+        vec_agregar(args, orden)
+        vec_agregar(args, sys_ruta_ejecutable())
+        vec_agregar(args, sys_nombre_plataforma())
+        vec_agregar(args, version_cforge())
+        vec_agregar(args, volcado)
+        sea k = 3
+        mientras (k < rt_argc()) {
+            sea a = rt_argumento(k)
+            si (str_igual(a, "--target")) { k = k + 1 } sino { si (empieza_con(a, "-") == 0) { vec_agregar(args, a) } }
+            si (str_igual(a, "--en") o str_igual(a, "--english")) { vec_agregar(args, "--en") }
+            k = k + 1
+        }
+        sea codigo = ejecutar_recurso("herramientas/ordenes/asm.cfv", args)
+        sys_borrar(str_c(volcado))
+        sys_salir(codigo)
     }
     // cforge peso / bloat archivo.cfv [--release] [--target T] [--todo]: compila
     // en memoria; el compilador imprime el informe al terminar el código.

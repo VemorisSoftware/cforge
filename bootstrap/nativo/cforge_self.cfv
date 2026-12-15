@@ -11141,7 +11141,98 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     dbg_preparar(contexto)
     si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(contexto) }
     compilar(contexto)
-    retornar empaquetar(contexto)
+    sea programa = empaquetar(contexto)
+    si (__cargar64(cf_estado() + 48) != 0 y es_wasm(contexto) == 0) { asm_volcar(contexto) }
+    retornar programa
+}
+
+// ── cforge asm ──────────────────────────────────────────────────────────────
+// Después de enlazar (con los saltos y llamadas ya resueltos) escribe para la
+// herramienta asm: la arquitectura, dónde empieza y termina cada función y el
+// código de las pedidas (por nombre, o las del programa si no se nombra
+// ninguna). La herramienta lo desensambla con la stdlib desarma.
+funcion asm_volcar(c) {
+    sea ruta = __cargar64(cf_estado() + 48)
+    __guardar64(cf_estado() + 48, 0)                           // solo la primera compilación
+    sea codigo = ctx_codigo(c)
+    sea fin = posicion_codigo(c)
+    sea etiquetas = __cargar64(c + 40)
+    sea fs = __cargar64(c + 144)
+    sea pedidas = vec_nuevo()
+    sea k = 3
+    mientras (k < rt_argc()) {
+        sea a = rt_argumento(k)
+        si (empieza_con(a, "-")) {
+            si (str_igual(a, "--target") o str_igual(a, "-o")) { k = k + 1 }
+        } sino { vec_agregar(pedidas, a) }
+        k = k + 1
+    }
+    // inicios ordenados
+    sea pos = vec_nuevo()
+    sea cuales = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(fs)) {
+        sea f = vec_obtener(fs, i)
+        sea p = vec_obtener(etiquetas, __cargar64(f + 8))
+        si (p >= 0) {
+            vec_agregar(pos, p)
+            vec_agregar(cuales, f)
+            sea j = vec_largo(pos) - 1
+            mientras (j > 0 y vec_obtener(pos, j - 1) > vec_obtener(pos, j)) {
+                sea tp = vec_obtener(pos, j)
+                vec_fijar(pos, j, vec_obtener(pos, j - 1))
+                vec_fijar(pos, j - 1, tp)
+                sea tf = vec_obtener(cuales, j)
+                vec_fijar(cuales, j, vec_obtener(cuales, j - 1))
+                vec_fijar(cuales, j - 1, tf)
+                j = j - 1
+            }
+        }
+        i = i + 1
+    }
+    sea s = str_nuevo(4096)
+    si (es_arm64(c)) { str_agregar(s, "A\tarm64\n") } sino { si (es_riscv(c)) { str_agregar(s, "A\triscv64\n") } sino { str_agregar(s, "A\tx86_64\n") } }
+    sea hex = "0123456789abcdef"
+    i = 0
+    mientras (i < vec_largo(pos)) {
+        sea f = vec_obtener(cuales, i)
+        sea ini = vec_obtener(pos, i)
+        sea fin_i = fin
+        si (i + 1 < vec_largo(pos)) { fin_i = vec_obtener(pos, i + 1) }
+        sea archivo = peso_archivo(c, f)
+        sea elegida = 0
+        si (vec_largo(pedidas) > 0) {
+            sea q = 0
+            mientras (q < vec_largo(pedidas)) {
+                si (str_igual(vec_obtener(pedidas, q), __cargar64(f))) { elegida = 1 }
+                q = q + 1
+            }
+        } sino {
+            elegida = __cargar64(f + 24) == 2 y cf_empieza_con(archivo, "stdlib/") == 0 y cf_empieza_con(archivo, "runtime") == 0 y cf_empieza_con(archivo, "C-Forge") == 0 y cf_empieza_con(archivo, "(") == 0
+        }
+        str_agregar(s, "F\t")
+        str_agregar(s, str_desde_entero(ini))
+        str_agregar(s, "\t")
+        str_agregar(s, str_desde_entero(fin_i))
+        str_agregar(s, "\t")
+        str_agregar(s, __cargar64(f))
+        str_agregar(s, "\t")
+        str_agregar(s, archivo)
+        str_agregar(s, "\t")
+        si (elegida) {
+            sea b = ini
+            mientras (b < fin_i) {
+                sea v = str_byte(codigo, b)
+                str_agregar_byte(s, str_byte(hex, v / 16))
+                str_agregar_byte(s, str_byte(hex, v % 16))
+                b = b + 1
+            }
+        }
+        str_agregar(s, "\n")
+        i = i + 1
+    }
+    archivo_escribir(ruta, s)
+    retornar 0
 }
 
 // ── comptime ──────────────────────────────────────────────────────────────
@@ -11352,7 +11443,8 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(48)
+        e = mem_reservar(56)
+        __guardar64(e + 48, 0)                                 // cforge asm: archivo del volcado
         __guardar64(e, 0)
         __guardar64(e + 8, 0)
         __guardar64(e + 16, 0)                                 // proyecto de cforge script

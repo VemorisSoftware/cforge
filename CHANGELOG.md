@@ -26,6 +26,14 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   - `cforge peso` / `bloat`: qué ocupa cada archivo (runtime, stdlib, el
     programa) y las funciones más grandes dentro del código del ejecutable,
     con o sin `--release`.
+  - `cforge asm archivo.cfv [función…]`: el código máquina de una función,
+    desensamblado (x86-64 en sintaxis Intel y ARM64; RISC-V en palabras),
+    con el nombre de la función al lado de cada llamada; respeta `--target`
+    y `--release`. Sin las funciones nombradas, muestra las del programa.
+  - stdlib `desarma`: `bt`/`bts`/`btr`/`btc`, `mfence`/`lfence`/`sfence`,
+    `unpcklpd`, `rep movs`/`rep stos`, `dmb`/`dsb`/`isb`, `rbit`/`clz`/`rev`.
+    Desensambla todo el código que genera el compilador para x86-64 y, en
+    ARM64, todo salvo 56 instrucciones vectoriales NEON (de 178 133).
 - `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
   devuelve su código de salida, en Linux, macOS y Windows.
 - `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa
