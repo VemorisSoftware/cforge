@@ -1336,3 +1336,404 @@ funcion pq_mostrar(m) {
     } sino { mostrar(m) }
     retornar 0
 }
+
+// ── cforge desactualizados, sin-usar, licencias y cache ───────────────────────
+// Mensajes en español o en inglés según el nombre de la orden (ingles = 1).
+
+funcion pq_t(ingles, es, en) {
+    si (ingles) { retornar en }
+    retornar es
+}
+
+// Largo en caracteres (UTF-8) para alinear columnas.
+funcion pq_largo(s) {
+    sea n = 0
+    sea i = 0
+    mientras (i < str_largo(s)) {
+        si (__y_bits(str_byte(s, i), 192) != 128) { n = n + 1 }
+        i = i + 1
+    }
+    retornar n
+}
+
+// Imprime filas (vectores de textos) con las columnas alineadas.
+funcion pq_tabla(filas) {
+    sea anchos = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(filas)) {
+        sea f = vec_obtener(filas, i)
+        sea j = 0
+        mientras (j < vec_largo(f)) {
+            si (j >= vec_largo(anchos)) { vec_agregar(anchos, 0) }
+            si (pq_largo(vec_obtener(f, j)) > vec_obtener(anchos, j)) { vec_fijar(anchos, j, pq_largo(vec_obtener(f, j))) }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    mientras (i < vec_largo(filas)) {
+        sea f = vec_obtener(filas, i)
+        sea linea = str_nuevo(128)
+        str_agregar(linea, "  ")
+        sea j = 0
+        mientras (j < vec_largo(f)) {
+            sea c = vec_obtener(f, j)
+            str_agregar(linea, c)
+            si (j + 1 < vec_largo(f)) {
+                sea k = pq_largo(c)
+                mientras (k < vec_obtener(anchos, j) + 2) {
+                    str_agregar_byte(linea, 32)
+                    k = k + 1
+                }
+            }
+            j = j + 1
+        }
+        mostrar(linea)
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion pq_fila(a, b, c, d) {
+    sea f = vec_nuevo()
+    vec_agregar(f, a)
+    vec_agregar(f, b)
+    si (c != 0) { vec_agregar(f, c) }
+    si (d != 0) { vec_agregar(f, d) }
+    retornar f
+}
+
+// Especificación de una dependencia con el tag que eligió cforge.lock.
+funcion pq_espec_bloqueada(alias, spec, lock) {
+    sea e = especificacion(spec)
+    sea previo = toml_valor(lock, "paquetes", alias)
+    si (previo != 0 y parte_lock(previo, 3) != 0) { __guardar64(e + 24, parte_lock(previo, 3)) }
+    retornar e
+}
+
+// cforge desactualizados / outdated: versión en uso, la más nueva que entra
+// en el rango de cforge.toml y la última publicada (tags semver de git).
+funcion orden_desactualizados(ingles) {
+    sea proyecto = proyecto_requerido()
+    sea deps = toml_dependencias(toml_leer(unir_ruta(proyecto, "cforge.toml")))
+    sea lock = toml_leer(unir_ruta(proyecto, "cforge.lock"))
+    si (vec_largo(deps) == 0) {
+        mostrar(pq_t(ingles, "[C-Forge] el proyecto no tiene dependencias", "[C-Forge] the project has no dependencies"))
+        retornar 0
+    }
+    sea filas = vec_nuevo()
+    vec_agregar(filas, pq_fila(pq_t(ingles, "paquete", "package"), pq_t(ingles, "en uso", "in use"), pq_t(ingles, "compatible", "compatible"), pq_t(ingles, "última", "latest")))
+    sea viejos = 0
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        sea d = vec_obtener(deps, i)
+        sea alias = __cargar64(d + 8)
+        sea spec = __cargar64(d + 16)
+        si (empieza_con(spec, "pkg:")) {
+            vec_agregar(filas, pq_fila(alias, str_rebanar(spec, 4, str_largo(spec)), "-", pq_t(ingles, "(registro: cforge pkg)", "(registry: cforge pkg)")))
+        } sino {
+            sea e = especificacion(spec)
+            sea ref = __cargar64(e + 16)
+            sea tags = etiquetas_de(e, url_paquete(e))
+            sea ultima = 0
+            sea ultima_v = 0
+            sea compatible = 0
+            sea compatible_v = 0
+            sea j = 0
+            mientras (j < vec_largo(tags)) {
+                sea t = vec_obtener(tags, j)
+                sea v = semver_partes(t)
+                si (v != 0) {
+                    si (ultima == 0 o semver_comparar(v, ultima_v) > 0) {
+                        ultima = t
+                        ultima_v = v
+                    }
+                    si (ref != 0 y es_rango(ref) y semver_cumple(v, ref) y (compatible == 0 o semver_comparar(v, compatible_v) > 0)) {
+                        compatible = t
+                        compatible_v = v
+                    }
+                }
+                j = j + 1
+            }
+            sea en_uso = "-"
+            sea previo = toml_valor(lock, "paquetes", alias)
+            si (previo != 0 y parte_lock(previo, 3) != 0) { en_uso = parte_lock(previo, 3) } sino {
+                si (ref != 0 y es_rango(ref) == 0) { en_uso = ref } sino {
+                    si (previo != 0 y parte_lock(previo, 1) != 0 y str_largo(parte_lock(previo, 1)) >= 8) { en_uso = str_rebanar(parte_lock(previo, 1), 0, 8) }
+                }
+            }
+            sea marca = ""
+            sea en_uso_v = semver_partes(en_uso)
+            si (en_uso_v != 0 y ultima_v != 0 y semver_comparar(ultima_v, en_uso_v) > 0) {
+                viejos = viejos + 1
+                marca = "  ←"
+            }
+            si (compatible == 0) { compatible = "-" }
+            si (ultima == 0) { ultima = pq_t(ingles, "(sin versiones)", "(no versions)") }
+            vec_agregar(filas, pq_fila(alias, en_uso, compatible, str_concatenar(ultima, marca)))
+        }
+        i = i + 1
+    }
+    pq_tabla(filas)
+    si (viejos == 0) {
+        mostrar(pq_t(ingles, "[C-Forge] todas las dependencias están en su última versión", "[C-Forge] all dependencies are on their latest version"))
+    } sino {
+        mostrar(str_concatenar(str_concatenar("[C-Forge] ", str_desde_entero(viejos)), pq_t(ingles, " con una versión más nueva (←): cambia la versión en cforge.toml y corre cforge install", " with a newer version (←): change the version in cforge.toml and run cforge install")))
+    }
+    retornar 0
+}
+
+// Nombres importados (lo de antes de la primera "/") por los .cfv del
+// proyecto, sin carpetas ocultas.
+funcion pq_importados(proyecto) {
+    sea archivos = vec_nuevo()
+    archivos_de(proyecto, "", archivos)
+    sea usados = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(archivos)) {
+        sea r = vec_obtener(archivos, i)
+        si (termina_en(r, ".cfv") y empieza_con(r, ".") == 0 y posicion_de_texto(r, "/.") < 0) {
+            sea tokens = tokenizar(archivo_leer(unir_ruta(proyecto, r)))
+            sea k = 0
+            mientras (k + 1 < vec_largo(tokens)) {
+                sea t = vec_obtener(tokens, k)
+                sea u = vec_obtener(tokens, k + 1)
+                si (__cargar64(t) == 1 y __cargar64(u) == 3 y (str_igual(__cargar64(t + 8), "importar") o str_igual(__cargar64(t + 8), "import"))) {
+                    sea nombre = decodificar_literal(__cargar64(u + 8))
+                    si (posicion_de(nombre, 47) > 0) { nombre = str_rebanar(nombre, 0, posicion_de(nombre, 47)) }
+                    si (contiene_texto(usados, nombre) == 0) { vec_agregar(usados, nombre) }
+                }
+                k = k + 1
+            }
+        }
+        i = i + 1
+    }
+    retornar usados
+}
+
+// cforge sin-usar / unused: dependencias de cforge.toml que ningún .cfv del
+// proyecto importa. Con --quitar / --remove las quita. Código 1 si quedan.
+funcion orden_sin_usar(ingles, quitar) {
+    sea proyecto = proyecto_requerido()
+    sea deps = toml_dependencias(toml_leer(unir_ruta(proyecto, "cforge.toml")))
+    sea usados = pq_importados(proyecto)
+    sea sobran = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        sea alias = __cargar64(vec_obtener(deps, i) + 8)
+        si (contiene_texto(usados, alias) == 0) { vec_agregar(sobran, alias) }
+        i = i + 1
+    }
+    si (vec_largo(sobran) == 0) {
+        mostrar(pq_t(ingles, "[C-Forge] todas las dependencias se usan", "[C-Forge] all dependencies are used"))
+        retornar 0
+    }
+    i = 0
+    mientras (i < vec_largo(sobran)) {
+        sea alias = vec_obtener(sobran, i)
+        si (quitar) {
+            toml_fijar(unir_ruta(proyecto, "cforge.toml"), "dependencias", alias, 0)
+            mostrar(str_concatenar(pq_t(ingles, "[C-Forge] quitada: ", "[C-Forge] removed: "), alias))
+        } sino {
+            mostrar(str_concatenar(pq_t(ingles, "[C-Forge] no se usa: ", "[C-Forge] unused: "), alias))
+        }
+        i = i + 1
+    }
+    si (quitar) { retornar 0 }
+    mostrar(pq_t(ingles, "[C-Forge] para quitarlas: cforge sin-usar --quitar", "[C-Forge] to remove them: cforge unused --remove"))
+    retornar 1
+}
+
+// Licencia por el texto del archivo LICENSE (SPDX), o 0.
+funcion pq_licencia_de_texto(t) {
+    si (posicion_de_texto(t, "GNU AFFERO GENERAL PUBLIC LICENSE") >= 0) { retornar "AGPL-3.0" }
+    si (posicion_de_texto(t, "GNU LESSER GENERAL PUBLIC LICENSE") >= 0) {
+        si (posicion_de_texto(t, "Version 2.1") >= 0) { retornar "LGPL-2.1" }
+        retornar "LGPL-3.0"
+    }
+    si (posicion_de_texto(t, "GNU GENERAL PUBLIC LICENSE") >= 0) {
+        si (posicion_de_texto(t, "Version 2,") >= 0) { retornar "GPL-2.0" }
+        retornar "GPL-3.0"
+    }
+    si (posicion_de_texto(t, "Apache License") >= 0 y posicion_de_texto(t, "Version 2.0") >= 0) { retornar "Apache-2.0" }
+    si (posicion_de_texto(t, "Mozilla Public License Version 2.0") >= 0 o posicion_de_texto(t, "Mozilla Public License, version 2.0") >= 0) { retornar "MPL-2.0" }
+    si (posicion_de_texto(t, "Permission is hereby granted, free of charge") >= 0) { retornar "MIT" }
+    si (posicion_de_texto(t, "Redistribution and use in source and binary forms") >= 0) {
+        si (posicion_de_texto(t, "Neither the name") >= 0 o posicion_de_texto(t, "3. ") >= 0) { retornar "BSD-3-Clause" }
+        retornar "BSD-2-Clause"
+    }
+    si (posicion_de_texto(t, "Permission to use, copy, modify, and/or distribute") >= 0) { retornar "ISC" }
+    si (posicion_de_texto(t, "This is free and unencumbered software released into the public domain") >= 0) { retornar "Unlicense" }
+    si (posicion_de_texto(t, "This software is provided 'as-is'") >= 0) { retornar "Zlib" }
+    retornar 0
+}
+
+// Licencia de un paquete descargado: la que declara su cforge.toml, o la de
+// su archivo LICENSE; 0 si no se sabe.
+funcion pq_licencia(dir) {
+    sea toml = toml_leer(unir_ruta(dir, "cforge.toml"))
+    sea l = toml_valor(toml, "paquete", "licencia")
+    si (l == 0) { l = toml_valor(toml, "package", "license") }
+    si (l != 0) { retornar l }
+    sea nombres = vec_nuevo()
+    vec_agregar(nombres, "LICENSE")
+    vec_agregar(nombres, "LICENSE.md")
+    vec_agregar(nombres, "LICENSE.txt")
+    vec_agregar(nombres, "LICENCIA")
+    vec_agregar(nombres, "LICENCIA.md")
+    vec_agregar(nombres, "COPYING")
+    sea i = 0
+    mientras (i < vec_largo(nombres)) {
+        sea r = unir_ruta(dir, vec_obtener(nombres, i))
+        si (existe_ruta(r)) { retornar pq_licencia_de_texto(archivo_leer(r)) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// "MIT, Apache-2.0" → ["MIT", "Apache-2.0"]
+funcion pq_lista_comas(texto) {
+    sea r = vec_nuevo()
+    si (texto == 0) { retornar r }
+    sea inicio = 0
+    sea i = 0
+    mientras (i <= str_largo(texto)) {
+        si (i == str_largo(texto) o str_byte(texto, i) == 44) {
+            sea p = recortar(str_rebanar(texto, inicio, i))
+            si (str_largo(p) > 0) { vec_agregar(r, p) }
+            inicio = i + 1
+        }
+        i = i + 1
+    }
+    retornar r
+}
+
+// cforge licencias / licenses [--permitidas "MIT, Apache-2.0"]: la licencia
+// de cada dependencia. Con una lista de permitidas (la opción, o
+// [licencias] permitidas = "…" en cforge.toml), código 1 si alguna no está.
+funcion orden_licencias(ingles, permitidas_opcion) {
+    sea proyecto = proyecto_requerido()
+    sea toml = toml_leer(unir_ruta(proyecto, "cforge.toml"))
+    sea deps = toml_dependencias(toml)
+    sea lock = toml_leer(unir_ruta(proyecto, "cforge.lock"))
+    sea texto_permitidas = permitidas_opcion
+    si (texto_permitidas == 0) { texto_permitidas = toml_valor(toml, "licencias", "permitidas") }
+    si (texto_permitidas == 0) { texto_permitidas = toml_valor(toml, "licenses", "allowed") }
+    sea permitidas = pq_lista_comas(texto_permitidas)
+    si (vec_largo(deps) == 0) {
+        mostrar(pq_t(ingles, "[C-Forge] el proyecto no tiene dependencias", "[C-Forge] the project has no dependencies"))
+        retornar 0
+    }
+    sea filas = vec_nuevo()
+    si (vec_largo(permitidas) > 0) {
+        vec_agregar(filas, pq_fila(pq_t(ingles, "paquete", "package"), pq_t(ingles, "licencia", "license"), "", 0))
+    } sino {
+        vec_agregar(filas, pq_fila(pq_t(ingles, "paquete", "package"), pq_t(ingles, "licencia", "license"), 0, 0))
+    }
+    sea malas = 0
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        sea d = vec_obtener(deps, i)
+        sea alias = __cargar64(d + 8)
+        sea spec = __cargar64(d + 16)
+        sea dir = 0
+        si (empieza_con(spec, "pkg:")) {
+            sea p = pkg_partes(spec)
+            dir = directorio_firmado(vec_obtener(p, 0), vec_obtener(p, 1))
+        } sino { dir = directorio_paquete(pq_espec_bloqueada(alias, spec, lock)) }
+        sea lic = 0
+        si (existe_ruta(dir) == 0) { lic = pq_t(ingles, "(sin descargar: cforge install)", "(not downloaded: cforge install)") } sino {
+            lic = pq_licencia(dir)
+            si (lic == 0) { lic = pq_t(ingles, "desconocida", "unknown") }
+        }
+        si (vec_largo(permitidas) > 0) {
+            sea marca = "✓"
+            si (contiene_texto(permitidas, lic) == 0) {
+                marca = pq_t(ingles, "✗ no permitida", "✗ not allowed")
+                malas = malas + 1
+            }
+            vec_agregar(filas, pq_fila(alias, lic, marca, 0))
+        } sino { vec_agregar(filas, pq_fila(alias, lic, 0, 0)) }
+        i = i + 1
+    }
+    pq_tabla(filas)
+    si (malas > 0) {
+        mostrar(str_concatenar(str_concatenar("[C-Forge] ", str_desde_entero(malas)), pq_t(ingles, " dependencia(s) con una licencia no permitida", " dependency(ies) with a license that is not allowed")))
+        retornar 1
+    }
+    retornar 0
+}
+
+// Borra una carpeta entera con la herramienta del sistema.
+funcion pq_borrar_carpeta(ruta) {
+    si (existe_ruta(ruta) == 0 y sys_listar(ruta) == 0) { retornar 0 }
+    sea args = vec_nuevo()
+    si (sys_es_windows()) {
+        vec_agregar(args, "/c")
+        vec_agregar(args, "rmdir")
+        vec_agregar(args, "/s")
+        vec_agregar(args, "/q")
+        vec_agregar(args, ruta)
+        retornar sys_ejecutar_programa(buscar_programa("cmd"), args)
+    }
+    vec_agregar(args, "-rf")
+    vec_agregar(args, ruta)
+    retornar sys_ejecutar_programa(buscar_programa("rm"), args)
+}
+
+funcion pq_contar(dir, niveles) {
+    sea l = sys_listar(dir)
+    si (l == 0) { retornar 0 }
+    sea n = 0
+    sea i = 0
+    mientras (i < vec_largo(l)) {
+        sea nombre = vec_obtener(l, i)
+        si (str_igual(nombre, ".") == 0 y str_igual(nombre, "..") == 0) {
+            si (niveles <= 1) { n = n + 1 } sino { n = n + pq_contar(unir_ruta(dir, nombre), niveles - 1) }
+        }
+        i = i + 1
+    }
+    retornar n
+}
+
+// cforge cache: la caché que comparten todos los proyectos (paquetes de git
+// por versión, paquetes firmados del registro, índices de versiones y los
+// proyectos de cforge script). cforge cache limpiar [paquetes|scripts|
+// indices|todo] la borra; se vuelve a bajar cuando haga falta.
+funcion orden_cache(ingles, sub, que) {
+    sea dir = directorio_cforge()
+    si (sub == 0 o str_igual(sub, "ver") o str_igual(sub, "show")) {
+        mostrar(str_concatenar(pq_t(ingles, "[C-Forge] caché compartida por todos tus proyectos: ", "[C-Forge] cache shared by all your projects: "), dir))
+        sea filas = vec_nuevo()
+        vec_agregar(filas, pq_fila(pq_t(ingles, "paquetes de git (versiones)", "git packages (versions)"), str_desde_entero(pq_contar(unir_ruta(dir, "paquetes"), 3) - pq_contar(unir_ruta(unir_ruta(dir, "paquetes"), "registro"), 2)), 0, 0))
+        vec_agregar(filas, pq_fila(pq_t(ingles, "paquetes del registro", "registry packages"), str_desde_entero(pq_contar(unir_ruta(unir_ruta(dir, "paquetes"), "registro"), 2)), 0, 0))
+        vec_agregar(filas, pq_fila(pq_t(ingles, "índices de versiones", "version indexes"), str_desde_entero(pq_contar(unir_ruta(dir, "indices"), 2)), 0, 0))
+        vec_agregar(filas, pq_fila(pq_t(ingles, "scripts (cforge script)", "scripts (cforge script)"), str_desde_entero(pq_contar(unir_ruta(dir, "scripts"), 1)), 0, 0))
+        pq_tabla(filas)
+        mostrar(pq_t(ingles, "[C-Forge] para borrarla: cforge cache limpiar [paquetes|scripts|indices|todo]", "[C-Forge] to delete it: cforge cache clean [packages|scripts|indexes|all]"))
+        retornar 0
+    }
+    si (str_igual(sub, "limpiar") o str_igual(sub, "clean")) {
+        sea partes = vec_nuevo()
+        si (que == 0 o str_igual(que, "todo") o str_igual(que, "all")) {
+            vec_agregar(partes, "paquetes")
+            vec_agregar(partes, "indices")
+            vec_agregar(partes, "scripts")
+        } sino {
+            si (str_igual(que, "paquetes") o str_igual(que, "packages")) { vec_agregar(partes, "paquetes") }
+            si (str_igual(que, "indices") o str_igual(que, "indexes")) { vec_agregar(partes, "indices") }
+            si (str_igual(que, "scripts")) { vec_agregar(partes, "scripts") }
+        }
+        si (vec_largo(partes) == 0) { rt_panico(pq_t(ingles, "uso: cforge cache limpiar [paquetes|scripts|indices|todo]", "usage: cforge cache clean [packages|scripts|indexes|all]")) }
+        sea i = 0
+        mientras (i < vec_largo(partes)) {
+            sea r = unir_ruta(dir, vec_obtener(partes, i))
+            si (pq_borrar_carpeta(r) != 0) { rt_panico(str_concatenar(pq_t(ingles, "no se pudo borrar ", "could not delete "), r)) }
+            i = i + 1
+        }
+        mostrar(pq_t(ingles, "[C-Forge] caché borrada; se vuelve a bajar cuando haga falta", "[C-Forge] cache deleted; it is downloaded again when needed"))
+        retornar 0
+    }
+    rt_panico(pq_t(ingles, "uso: cforge cache [limpiar [paquetes|scripts|indices|todo]]", "usage: cforge cache [clean [packages|scripts|indexes|all]]"))
+    retornar 1
+}

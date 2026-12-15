@@ -19,6 +19,10 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     `.cfv` se puede ejecutar directo en Linux y macOS.
   - `cforge vigilar` / `watch`: recompila y vuelve a ejecutar al guardar,
     deteniendo el programa que seguía corriendo.
+  - `cforge desactualizados` / `outdated`, `sin-usar` / `unused`
+    (`--quitar`), `licencias` / `licenses` (`--permitidas`) y `cache`
+    (`limpiar`): revisar las dependencias del proyecto y la caché que
+    comparten todos los proyectos.
 - `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
   devuelve su código de salida, en Linux, macOS y Windows.
 - `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa

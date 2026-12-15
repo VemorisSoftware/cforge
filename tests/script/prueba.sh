@@ -33,7 +33,7 @@ importar "textos"
 mostrar(gritar("hola " + argumentos()[0]))
 EOF
 cd "$T/proyecto/herramientas"
-salida=$(limite 120 "$C" script saludar.cfv mundo 2>"$T/err.txt" | tr -d '\r'); c=$?
+limite 120 "$C" script saludar.cfv mundo > "$T/out.txt" 2>"$T/err.txt"; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
 [ $c = 0 ] && [ "$salida" = "HOLA MUNDO!" ] && bien "dependencia de la cabecera, con argumentos" || mal "primera vez (código $c): $salida / $(cat "$T/err.txt")"
 grep -q "vemoris/textos" "$T/err.txt" && bien "la descarga se informa por la salida de errores, no se mezcla con la del script" || mal "mensajes de descarga: $(cat "$T/err.txt")"
 lock=$(ls "$CFORGE_HOME"/scripts/*/cforge.lock 2>/dev/null | head -1)
@@ -41,19 +41,19 @@ lock=$(ls "$CFORGE_HOME"/scripts/*/cforge.lock 2>/dev/null | head -1)
 
 # Segunda vez, sin el repositorio: usa la caché.
 mv "$T/repos" "$T/repos.fuera"
-salida=$(limite 120 "$C" script saludar.cfv otra 2>&1 | tr -d '\r'); c=$?
+limite 120 "$C" script saludar.cfv otra > "$T/out.txt" 2>&1; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
 [ $c = 0 ] && [ "$salida" = "HOLA OTRA!" ] && bien "segunda vez sin red: usa la caché" || mal "segunda vez (código $c): $salida"
 mv "$T/repos.fuera" "$T/repos"
 
 # Sin cabecera: igual que cforge archivo.cfv.
 printf '#!/usr/bin/env -S cforge script\nmostrar(1 + 2)\n' > "$T/simple.cfv"
-salida=$(limite 60 "$C" script "$T/simple.cfv" 2>&1 | tr -d '\r'); c=$?
+limite 60 "$C" script "$T/simple.cfv" > "$T/out.txt" 2>&1; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
 [ $c = 0 ] && [ "$salida" = "3" ] && bien "sin dependencias y con #!" || mal "sin dependencias (código $c): $salida"
 
 # Ejecutable directo con #! (Linux y macOS).
 if [ "$(uname -s)" != "${uname_windows:-x}" ] && command -v env >/dev/null; then
   mkdir -p "$T/bin"; ln -sf "$C" "$T/bin/cforge"; chmod +x "$T/simple.cfv"
-  salida=$(PATH="$T/bin:$PATH" limite 60 "$T/simple.cfv" 2>&1 | tr -d '\r'); c=$?
+  PATH="$T/bin:$PATH" limite 60 "$T/simple.cfv" > "$T/out.txt" 2>&1; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bien "#! directo: no aplica en Windows" ;;
     *) [ $c = 0 ] && [ "$salida" = "3" ] && bien "./archivo.cfv directo con #!" || mal "#! directo (código $c): $salida" ;; esac
 fi

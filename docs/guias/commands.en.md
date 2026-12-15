@@ -81,3 +81,17 @@ Your programs get three new library functions:
 `proceso_estado(process)` (`nulo` while it runs; otherwise its exit code) and
 `proceso_detener(process)`. And `ejecutar_programa(program, arguments)`,
 which waits and returns the exit code.
+
+## Project dependencies
+
+They work inside a project (with `cforge.toml`):
+
+| Command | What it does |
+|---|---|
+| `cforge outdated` (`desactualizados`) | For each dependency: the version in use, the newest one within its range (`^1.2`, `~1.2`) and the latest published; marks with `←` those that have a newer one. |
+| `cforge unused` (`sin-usar`) | Dependencies in `cforge.toml` that no `.cfv` in the project imports. Exits with code 1 if there are any, for CI. `--remove` (`--quitar`) removes them. |
+| `cforge licenses` (`licencias`) | Each dependency's license: the one its `cforge.toml` declares (`licencia = "MIT"`) or the one in its `LICENSE`/`COPYING` file (MIT, Apache-2.0, BSD, GPL, LGPL, AGPL, MPL, ISC, Unlicense, Zlib). With `--allowed "MIT, Apache-2.0"`, or `[licenses] allowed = "…"` in `cforge.toml`, exits with code 1 if any is not on the list. |
+| `cforge cache` (`cache`) | The cache shared by all your projects (`~/.cforge`, or `CFORGE_HOME`): each version of each package is downloaded once. `cforge cache clean [packages\|scripts\|indexes\|all]` deletes it; it is downloaded again when needed. |
+
+C-Forge has no per-project build folder (like Rust's `target/`): it compiles
+the whole program in about a second, so only downloads are shared.

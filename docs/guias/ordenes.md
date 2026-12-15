@@ -81,3 +81,18 @@ Para tus programas hay tres funciones nuevas en la biblioteca:
 `proceso_estado(proceso)` (`nulo` mientras corre; si no, su código) y
 `proceso_detener(proceso)`. Y `ejecutar_programa(programa, argumentos)`, que
 espera y devuelve el código de salida.
+
+## Dependencias del proyecto
+
+Funcionan dentro de un proyecto (con `cforge.toml`):
+
+| Orden | Qué hace |
+|---|---|
+| `cforge desactualizados` (`outdated`) | Por cada dependencia: la versión en uso, la más nueva que entra en su rango (`^1.2`, `~1.2`) y la última publicada; marca con `←` las que tienen una más nueva. |
+| `cforge sin-usar` (`unused`) | Las dependencias de `cforge.toml` que ningún `.cfv` del proyecto importa. Sale con código 1 si hay alguna, para usarlo en CI. `--quitar` (`--remove`) las quita. |
+| `cforge licencias` (`licenses`) | La licencia de cada dependencia: la que declara su `cforge.toml` (`licencia = "MIT"`) o la de su archivo `LICENSE`/`COPYING` (MIT, Apache-2.0, BSD, GPL, LGPL, AGPL, MPL, ISC, Unlicense, Zlib). Con `--permitidas "MIT, Apache-2.0"`, o `[licencias] permitidas = "…"` en `cforge.toml`, sale con código 1 si alguna no está en la lista. |
+| `cforge cache` (`cache`) | La caché que comparten todos tus proyectos (`~/.cforge`, o `CFORGE_HOME`): cada versión de cada paquete se baja una sola vez. `cforge cache limpiar [paquetes\|scripts\|indices\|todo]` la borra; se vuelve a bajar cuando haga falta. |
+
+C-Forge no tiene una carpeta de compilación por proyecto (como `target/` de
+Rust): compila el programa completo en alrededor de un segundo, así que lo
+único que se comparte es lo descargado.
