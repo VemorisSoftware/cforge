@@ -8,10 +8,6 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   (sin argumentos, `--help` y `build`) ya no muestran la mascota, dibujos,
   barras animadas ni colores. La salida es la misma en una terminal que en un
   log (`[C-Forge] …`). `CFORGE_SIMPLE` ya no hace falta.
-- CI de macOS: SDL2 se instala en un paso propio y visible, sin ocultar
-  fallos; `tests/limite.sh` da el tope de tiempo sin depender de coreutils.
-- `release.yml`: publica solo cuando cambia `VERSION` en `main`, y nunca
-  corren dos a la vez.
 
 ## 6.25.0 — 2026-12-14
 
