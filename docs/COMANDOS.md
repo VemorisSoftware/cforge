@@ -9,6 +9,29 @@ tenga integrado, sin plugins ni herramientas aparte.
 Revisado contra el código (`bootstrap/nativo/cforge_cli.cfv`,
 `bootstrap/nativo/paquetes.cfv`) y contra `cforge --help` de la 6.25.0.
 
+## Ya programado (rama `nuevos-comandos`, PR #223, sale en la próxima versión)
+
+Las tablas de abajo describen la 6.25.0 publicada. Estos comandos ya están
+programados, con pruebas en Linux, macOS y Windows, ayuda en `cforge --help`
+y documentación en español e inglés (`docs/guias/ordenes.md`,
+`docs/guias/commands.en.md`):
+
+| Comando | Prueba | Queda pendiente |
+|---|---|---|
+| `actualizar` / `update` | `tests/actualizar/prueba.sh` y `.ps1` (firma real de la 6.25.0) | — |
+| `desinstalar` / `uninstall` | `tests/actualizar/prueba.sh` y `.ps1` | — |
+| `vigilar` / `watch` | `tests/vigilar/prueba.sh` | — |
+| `script` | `tests/script/prueba.sh` | — |
+| `desactualizados` / `outdated` | `tests/dependencias/prueba.sh` | — |
+| `sin-usar` / `unused` | `tests/dependencias/prueba.sh` | — |
+| `licencias` / `licenses` | `tests/dependencias/prueba.sh` | — |
+| `cache` (caché compartida) | `tests/dependencias/prueba.sh` | — |
+| `peso` / `bloat` | `tests/peso/prueba.sh` | WebAssembly |
+| `asm` | `tests/asm/prueba.sh` (todo el código x86-64 del compilador se desensambla) | RISC-V se muestra en palabras; WebAssembly; 56 instrucciones NEON de ARM64 quedan como `.word` |
+| `explicar` / `explain` | `tests/explicar/prueba.sh` (35 códigos, los 74 errores de `tests/tipos` llevan código) | Darle código a los errores menos frecuentes |
+| `expandir` / `expand` | `tests/expandir/prueba.sh` | Mostrar cómo se bajan genéricos, `async` y `coincidir` |
+| `auditar` / `audit` | `tests/auditar/prueba.sh` (base firmada, alterada, caché sin red) | La base `registry/avisos.json` empieza vacía |
+
 ## Cómo leer las tablas
 
 | Marca | Significa |
