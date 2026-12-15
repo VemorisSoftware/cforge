@@ -9,7 +9,6 @@
 #   CFORGE_PREFIX=$HOME/.local   carpeta de instalación (por defecto: /usr/local)
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
 #   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
-#   CFORGE_SIMPLE=1        sin colores ni indicadores (también NO_COLOR=1)
 #   CFORGE_SIN_FIRMA=1     instala sin comprobar la firma (no recomendado; muestra una advertencia)
 # ============================================================================
 set -eu
@@ -43,121 +42,18 @@ rOCVIaqo6SeA8aYYrYm+wUh06jp2QbUaZOlodE5Y4QEKj0BmH6XkhVJF3cE692wZ
 GITHUB="${CFORGE_GITHUB_URL:-https://github.com/${REPO}}"
 
 # ── Interfaz ───────────────────────────────────────────────────────────────
-# Con terminal de verdad: colores, barra de descarga y pasos con indicador.
-# Sin terminal (CI, logs) o con NO_COLOR/CFORGE_SIMPLE: texto simple.
-ANIMAR=0
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${CFORGE_SIMPLE:-0}" != "1" ] && [ "${TERM:-dumb}" != "dumb" ]; then
-  ANIMAR=1
-fi
-E=$(printf '\033')
-if [ "$ANIMAR" = "1" ]; then
-  B="${E}[1m"; G="${E}[32m"; R="${E}[31m"; O="${E}[33m"; D="${E}[2m"; N="${E}[0m"
-  printf '%s' "${E}[?25l"
-else
-  B=''; G=''; R=''; O=''; D=''; N=''
-fi
-
-restaurar() { [ "$ANIMAR" = "1" ] && printf '%s' "${E}[?25h${E}[0m"; return 0; }
-
-info()  { if [ "$ANIMAR" = "1" ]; then printf "  ${D}%s${N}\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
-ok()    { if [ "$ANIMAR" = "1" ]; then printf "  ✅ %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
-warn()  { if [ "$ANIMAR" = "1" ]; then printf "  ⚠️  %s\n" "$1"; else printf "[C-Forge] %s\n" "$1"; fi; }
-fail()  {
-  if [ "$ANIMAR" = "1" ]; then printf "\r${E}[2K  ❌ ${R}%s${N}\n" "$1" >&2; else printf "[error] %s\n" "$1" >&2; fi
-  restaurar; exit 1
-}
+# Solo texto ("[C-Forge] …"): sin dibujos, animaciones ni colores, igual en
+# una terminal que en un log.
+info() { printf '[C-Forge] %s\n' "$1"; }
+ok()   { printf '[C-Forge] %s\n' "$1"; }
+warn() { printf '[C-Forge] %s\n' "$1"; }
+fail() { printf '[error] %s\n' "$1" >&2; exit 1; }
 tiene() { command -v "$1" >/dev/null 2>&1; }
 
-# Reloj en milisegundos (GNU date con %N; si no, segundos).
-ahora_ms() {
-  t=$(date +%s%N 2>/dev/null)
-  case "$t" in *N|"") echo $(( $(date +%s) * 1000 )) ;; *) echo $(( t / 1000000 )) ;; esac
-}
-INICIO_MS=$(ahora_ms)
-
-COLUMNAS=$( (stty size </dev/tty) 2>/dev/null | awk '{print $2}')
-[ -n "$COLUMNAS" ] || COLUMNAS=$(tput cols 2>/dev/null || echo 80)
-
-# ── Barra de descarga ────────────────────────────────────────────────────
-# barra PORCENTAJE(0-100 o -1 si no se sabe) CUADRO TEXTO
-barra() {
-  awk -v e="$E" -v p="$1" -v k="$2" -v txt="$3" -v cols="$COLUMNAS" 'BEGIN {
-    w = cols - 44; if (w > 30) w = 30; if (w < 10) w = 10
-    s = "  "
-    if (p < 0) {                       # sin tamaño: un tramo que avanza
-      pos = k % (w + 4) - 2
-      for (x = 0; x < w; x++) s = s ((x >= pos && x < pos + 4) ? "█" : e "[2m░" e "[0m")
-    } else {
-      lleno = int(p * w / 100)
-      for (x = 0; x < w; x++) s = s (x < lleno ? "█" : e "[2m░" e "[0m")
-    }
-    printf "\r%s[2K%s %s", e, s, txt
-  }'
-}
-
-# MB con un decimal y coma (1,8 MB)
-mb() { awk -v b="$1" 'BEGIN { v = sprintf("%.1f", b / 1048576); sub(/\./, ",", v); print v }'; }
-
-# Descarga mostrando la barra con el avance, el tamaño y la velocidad reales.
-descargar_con_barra() { # url destino etiqueta
-  if [ "$ANIMAR" != "1" ] || ! tiene curl; then
-    paso "Descargando $3" "Descargado $3" descargar "$1" "$2"; return
-  fi
-  : > "$TMP/cabeceras"
-  curl -fsSL --retry 3 -D "$TMP/cabeceras" "$1" -o "$2" 2>"$TMP/paso.log" &
-  pid=$!
-  t0=$(ahora_ms); k=0
-  while kill -0 "$pid" 2>/dev/null; do
-    total=$(awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }' "$TMP/cabeceras" 2>/dev/null | tr -d '\r')
-    actual=0
-    [ -f "$2" ] && actual=$(wc -c < "$2" | tr -d ' ')
-    dt=$(( $(ahora_ms) - t0 )); [ "$dt" -gt 0 ] || dt=1
-    vel=$(awk -v a="$actual" -v t="$dt" 'BEGIN { v = sprintf("%.1f", a / 1048.576 / t); sub(/\./, ",", v); print v }')
-    if [ "${total:-0}" -gt 0 ]; then
-      pct=$(( actual * 100 / total )); [ "$pct" -le 99 ] || pct=99
-      if [ "$COLUMNAS" -ge 66 ]; then
-        barra "$pct" "$k" "$(printf '%3d%%' "$pct")  ${D}$(mb "$actual")/$(mb "$total") MB · ${vel} MB/s${N}"
-      else
-        barra "$pct" "$k" "$(printf '%3d%%' "$pct")"
-      fi
-    else
-      barra -1 "$k" "${D}$(mb "$actual") MB${N}"
-    fi
-    k=$((k + 1)); sleep 0.08
-  done
-  if wait "$pid"; then
-    BYTES=$(wc -c < "$2" | tr -d ' ')
-    printf "\r${E}[2K  ✅ Descargado %s ${D}(%s MB)${N}\n" "$3" "$(mb "$BYTES")"
-    return 0
-  fi
-  printf "\r${E}[2K  ❌ Descargando %s\n" "$3"
-  return 1
-}
-
-# Ejecuta un paso largo con un indicador; al terminar deja ✅ o ❌.
+# Ejecuta un paso; si falla, muestra lo que escribió.
 paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
-  msg=$1; hecho=$2; shift 2
-  if [ "$ANIMAR" != "1" ]; then
-    info "$msg"
-    "$@" > "$TMP/paso.log" 2>&1 || { cat "$TMP/paso.log" >&2; return 1; }
-    return 0
-  fi
-  "$@" > "$TMP/paso.log" 2>&1 &
-  pid=$!
-  i=0
-  while kill -0 "$pid" 2>/dev/null; do
-    case $((i % 10)) in
-      0) c="⠋";; 1) c="⠙";; 2) c="⠹";; 3) c="⠸";; 4) c="⠼";; 5) c="⠴";; 6) c="⠦";; 7) c="⠧";; 8) c="⠇";; *) c="⠏";;
-    esac
-    printf "\r${E}[2K  ${D}%s${N} %s" "$c" "$msg"
-    i=$((i + 1)); sleep 0.08
-  done
-  if wait "$pid"; then
-    printf "\r${E}[2K  ✅ %s\n" "$hecho"; return 0
-  fi
-  printf "\r${E}[2K  ❌ %s\n" "$msg"
-  sed 's/^/    /' "$TMP/paso.log" | tail -5 >&2
-  return 1
+  info "$1"; shift 2
+  "$@" > "$TMP/paso.log" 2>&1 || { cat "$TMP/paso.log" >&2; return 1; }
 }
 
 descargar() { # url destino
@@ -197,12 +93,6 @@ case "$OS-$ARCH" in
   *) fail "sistema no soportado: ${OS} ${ARCH}. En Windows: irm https://c-forge.org/install.ps1 | iex" ;;
 esac
 [ "${CFORGE_FROM_SOURCE:-0}" = "1" ] && PAQUETE=""
-case "$OS" in Darwin) SISTEMA="macOS" ;; *) SISTEMA="$OS" ;; esac
-
-# ── Bienvenida ─────────────────────────────────────────────────────────────
-if [ "$ANIMAR" = "1" ]; then
-  printf "\n  ${B}C-Forge v${VERSION}${N} ${D}· ${SISTEMA} ${ARCH}${N}\n\n"
-fi
 
 # ── Destino ────────────────────────────────────────────────────────────────
 PREFIX="${CFORGE_PREFIX:-/usr/local}"
@@ -217,14 +107,9 @@ BIN_DIR="$PREFIX/bin"
 LIB_DIR="$PREFIX/lib/cforge"
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"; restaurar' EXIT INT TERM
+trap 'rm -rf "$TMP"' EXIT INT TERM
 
-# sudo pide la contraseña antes de las animaciones, no en medio de ellas.
-if [ -n "$SUDO" ] && [ "$ANIMAR" = "1" ]; then
-  printf '%s' "${E}[?25h"; sudo -v || fail "se necesita sudo para instalar en ${PREFIX}"; printf '%s' "${E}[?25l"
-fi
-
-[ "$ANIMAR" = "1" ] || info "instalando C-Forge v${VERSION} para ${OS} ${ARCH}"
+info "instalando C-Forge v${VERSION} para ${OS} ${ARCH}"
 
 verificar_sha() {
   descargar "${BASE}/SHA256SUMS" "$TMP/SHA256SUMS" \
@@ -240,14 +125,13 @@ verificar_sha() {
 if [ -n "$PAQUETE" ]; then
   # ── Binario oficial ──────────────────────────────────────────────────────
   BASE="${GITHUB}/releases/download/v${VERSION}"
-  descargar_con_barra "${BASE}/${PAQUETE}.tar.gz" "$TMP/${PAQUETE}.tar.gz" "${PAQUETE}" \
+  paso "Descargando ${PAQUETE}" "" descargar "${BASE}/${PAQUETE}.tar.gz" "$TMP/${PAQUETE}.tar.gz" \
     || fail "no se pudo descargar ${BASE}/${PAQUETE}.tar.gz"
-  BYTES=$(wc -c < "$TMP/${PAQUETE}.tar.gz" | tr -d ' ')
   # La verificación es obligatoria: sin SHA256SUMS o sin la línea del
   # paquete no se instala nada.
   paso "Verificando la suma SHA-256" "SHA-256 verificado" verificar_sha \
     || fail "$(cat "$TMP/paso.log" 2>/dev/null | tail -1)"
-  [ "$ANIMAR" = "1" ] || ok "SHA-256 verificado"
+  ok "SHA-256 verificado"
   # ── Firma ────────────────────────────────────────────────────
   # Desde la 6.25.0, SHA256SUMS va firmado (RSA-4096, SHA-256) con la llave
   # de C-Forge; la llave pública viene en este instalador y se comprueba con
@@ -260,10 +144,10 @@ if [ -n "$PAQUETE" ]; then
     # aceptan si se pidieron por su número (nunca como "la última").
     [ -n "${CFORGE_VERSION:-}" ] || fail "la última versión que informa el servidor (${VERSION}) es anterior a las firmas: no se instala. Si de verdad quieres esa versión: CFORGE_VERSION=${VERSION}"
     CON_FIRMA=0
-    printf '%s\n' "[C-Forge] ⚠ ADVERTENCIA: la ${VERSION} se publicó SIN FIRMA (las firmas empiezan en la 6.25.0). Solo se comprobó la suma SHA-256: eso detecta una descarga dañada, no garantiza que los archivos sean los que publicó C-Forge." >&2
+    printf '%s\n' "[C-Forge] ADVERTENCIA: la ${VERSION} se publicó SIN FIRMA (las firmas empiezan en la 6.25.0). Solo se comprobó la suma SHA-256: eso detecta una descarga dañada, no garantiza que los archivos sean los que publicó C-Forge." >&2
   fi
   if [ "$CON_FIRMA" = "1" ] && [ "${CFORGE_SIN_FIRMA:-0}" = "1" ]; then
-    printf '%s\n' "[C-Forge] ⚠ ADVERTENCIA: CFORGE_SIN_FIRMA=1. La firma NO se comprobó: nada garantiza que estos archivos sean los que publicó C-Forge." >&2
+    printf '%s\n' "[C-Forge] ADVERTENCIA: CFORGE_SIN_FIRMA=1. La firma NO se comprobó: nada garantiza que estos archivos sean los que publicó C-Forge." >&2
   elif [ "$CON_FIRMA" = "1" ]; then
     COMO_SEGUIR="Para instalar sin comprobar la firma (no recomendado): CFORGE_SIN_FIRMA=1"
     case "$LLAVE_PUBLICA" in *PENDIENTE*) fail "este instalador todavía no trae la llave pública de C-Forge: no puede comprobar la firma. ${COMO_SEGUIR}" ;; esac
@@ -416,7 +300,7 @@ PLIST
 }
 if [ "${CFORGE_SIN_ICONOS:-0}" != "1" ]; then
   if paso "Dando a los archivos .cfv el ícono de C-Forge" "Archivos .cfv con el ícono de C-Forge" registrar_cfv 2>/dev/null; then
-    [ "$ANIMAR" = "1" ] || ok "archivos .cfv con el ícono de C-Forge"
+    ok "archivos .cfv con el ícono de C-Forge"
   else
     warn "no se pudo registrar el ícono de los archivos .cfv (C-Forge funciona igual)"
   fi
@@ -426,24 +310,10 @@ VERSION_TXT=$("$BIN_DIR/cforge" --version | head -1)
 EN_PATH=1
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) EN_PATH=0 ;; esac
 
-if [ "$ANIMAR" != "1" ]; then
-  printf "\n"
-  ok "${VERSION_TXT} instalado en ${BIN_DIR}/cforge"
-  [ "$EN_PATH" = "1" ] || warn "agrega ${BIN_DIR} a tu PATH:  export PATH=\"${BIN_DIR}:\$PATH\""
-  printf "\n  Prueba:\n    echo 'mostrar(\"Hola, mundo\")' > hola.cfv\n    cforge hola.cfv\n\n"
-  return 0
-fi
-
-# ── Final ──────────────────────────────────────────────────────────────────
-FIN_MS=$(ahora_ms)
-SEG=$(awk -v ms="$(( FIN_MS - INICIO_MS ))" 'BEGIN { v = sprintf("%.1f", ms / 1000); sub(/\./, ",", v); print v }')
-if [ -n "${BYTES:-}" ]; then DETALLE="$(mb "$BYTES") MB · SHA-256 verificado"; else DETALLE="desde el código fuente"; fi
-printf "\n  🚀 ${B}C-Forge v%s listo${N} en %s\n     ${D}%s s · %s${N}\n" "$VERSION" "${BIN_DIR}/cforge" "$SEG" "$DETALLE"
-if [ "$EN_PATH" = "0" ]; then
-  printf "\n  ⚠️  Agrega C-Forge a tu PATH:\n     export PATH=\"%s:\$PATH\"\n" "$BIN_DIR"
-fi
-printf "\n  ${D}Primeros pasos:${N} cforge init mi_app   ${D}·${N}   cforge --help\n\n"
-restaurar
+printf "\n"
+ok "${VERSION_TXT} instalado en ${BIN_DIR}/cforge"
+[ "$EN_PATH" = "1" ] || warn "agrega ${BIN_DIR} a tu PATH:  export PATH=\"${BIN_DIR}:\$PATH\""
+printf "\n  Prueba:\n    echo 'mostrar(\"Hola, mundo\")' > hola.cfv\n    cforge hola.cfv\n\n"
 }
 
 main "$@"

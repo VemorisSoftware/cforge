@@ -10,7 +10,7 @@ PAQUETE=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 VERSION=$2
 ANTERIOR=${3:-}
 RAIZ=$(cd "$(dirname "$0")/../.." && pwd)
-export CFORGE_SIN_ICONOS=1 CFORGE_SIMPLE=1
+export CFORGE_SIN_ICONOS=1
 if [ -z "$ANTERIOR" ]; then
   ANTERIOR=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/VemorisSoftware/cforge/releases/latest | sed -n 's#.*/tag/v\{0,1\}\([0-9][0-9.]*\)$#\1#p')
 fi

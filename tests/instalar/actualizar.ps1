@@ -6,7 +6,7 @@
 param([string]$Paquete, [string]$Version, [string]$Anterior = '')
 $ErrorActionPreference = 'Stop'
 $Raiz = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$env:CFORGE_SIN_ICONOS = '1'; $env:CFORGE_SIMPLE = '1'
+$env:CFORGE_SIN_ICONOS = '1'
 if (-not $Anterior) {
   $Anterior = (Invoke-RestMethod 'https://api.github.com/repos/VemorisSoftware/cforge/releases/latest').tag_name -replace '^v', ''
 }

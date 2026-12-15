@@ -78,190 +78,15 @@ funcion cli_ayuda_cuerpo() {
     retornar 0
 }
 
-// ── Bienvenida: Forge, la mascota de C-Forge, en la terminal ─────────────────
+// ── Bienvenida ──────────────────────────────────────────────────────────────
 //
-// "cforge" sin argumentos muestra a Forge (el cuadrado naranja de c-forge.org)
-// con los comandos para empezar. Sin color si NO_COLOR o CFORGE_SIMPLE están
-// definidas, si TERM falta o es "dumb", o en Windows.
+// Solo texto: sin mascota, dibujos ni colores, igual en una terminal que en
+// un log o con "| grep". "cforge" sin argumentos y "cforge --help" muestran
+// la ayuda.
 
-funcion bienvenida_con_color() {
-    si (sys_es_windows()) { retornar 0 }
-    si (sys_variable_entorno("NO_COLOR") != 0) { retornar 0 }
-    si (sys_variable_entorno("CFORGE_SIMPLE") != 0) { retornar 0 }
-    sea t = sys_variable_entorno("TERM")
-    si (t == 0) { retornar 0 }
-    si (str_largo(t) == 0 o str_igual(t, "dumb")) { retornar 0 }
-    // Solo en una terminal: con "cforge --help | grep" o en CI sale texto simple.
-    si (sys_es_terminal(1) == 0) { retornar 0 }
-    retornar 1
-}
+funcion cli_bienvenida() { retornar cli_ayuda() }
 
-funcion bv_esc(r, codigo) {
-    str_agregar_byte(r, 27)
-    str_agregar(r, "[")
-    str_agregar(r, codigo)
-    str_agregar(r, "m")
-    retornar r
-}
-
-funcion bv_verdadero_color() {
-    sea c = sys_variable_entorno("COLORTERM")
-    si (c == 0) { retornar 0 }
-    retornar str_igual(c, "truecolor") o str_igual(c, "24bit")
-}
-
-// Color de una celda de Forge: O naranja, W blanco, D oscuro.
-funcion bv_color(c, fondo) {
-    sea tc = bv_verdadero_color()
-    si (c == 79) {
-        si (tc) { si (fondo) { retornar "48;2;255;106;50" } retornar "38;2;255;106;50" }
-        si (fondo) { retornar "48;5;202" }
-        retornar "38;5;202"
-    }
-    si (c == 87) {
-        si (tc) { si (fondo) { retornar "48;2;255;255;255" } retornar "38;2;255;255;255" }
-        si (fondo) { retornar "48;5;231" }
-        retornar "38;5;231"
-    }
-    si (tc) { si (fondo) { retornar "48;2;24;24;24" } retornar "38;2;24;24;24" }
-    si (fondo) { retornar "48;5;234" }
-    retornar "38;5;234"
-}
-
-// Dos filas de la rejilla → una línea de medios bloques (▀ ▄).
-funcion bv_fila(r, a, b) {
-    str_agregar(r, "  ")
-    sea x = 0
-    mientras (x < str_largo(a)) {
-        sea ca = str_byte(a, x)
-        sea cb = str_byte(b, x)
-        si (ca == 46 y cb == 46) {
-            str_agregar(r, " ")
-        } sino {
-            si (ca == 46) {
-                bv_esc(r, bv_color(cb, 0))
-                str_agregar(r, "▄")
-            } sino {
-                si (cb == 46) {
-                    bv_esc(r, bv_color(ca, 0))
-                } sino {
-                    bv_esc(r, str_concatenar(str_concatenar(bv_color(ca, 0), ";"), bv_color(cb, 1)))
-                }
-                str_agregar(r, "▀")
-            }
-            bv_esc(r, "0")
-        }
-        x = x + 1
-    }
-    retornar r
-}
-
-funcion bv_texto(r, estilo, texto) {
-    si (str_largo(estilo) > 0) { bv_esc(r, estilo) }
-    str_agregar(r, texto)
-    si (str_largo(estilo) > 0) { bv_esc(r, "0") }
-    retornar r
-}
-
-funcion bv_naranja() {
-    si (bv_verdadero_color()) { retornar "1;38;2;255;106;50" }
-    retornar "1;38;5;202"
-}
-
-funcion bv_comando(r, comando, relleno, descripcion) {
-    str_agregar(r, "    ")
-    bv_texto(r, bv_naranja(), "❯ ")
-    bv_texto(r, "1", comando)
-    str_agregar(r, relleno)
-    bv_texto(r, "2", descripcion)
-    str_agregar(r, "\n")
-    retornar r
-}
-
-// Forge como en c-forge.org: ojos cuadrados con la pupila arriba a la
-// izquierda. 15 columnas y 16 filas (8 líneas de medios bloques).
-funcion bv_forge_grande() {
-    sea f = vec_nuevo()
-    vec_agregar(f, "..OOOOOOOOOOO..")
-    vec_agregar(f, ".OOOOOOOOOOOOO.")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOWDDWWOWDDWWOO")
-    vec_agregar(f, "OOWDDWWOWDDWWOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOOOODOOODOOOOO")
-    vec_agregar(f, "OOOOOODDDOOOOOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, ".OOOOOOOOOOOOO.")
-    vec_agregar(f, "..OOOOOOOOOOO..")
-    vec_agregar(f, "...............")
-    retornar f
-}
-
-// Dibuja a Forge con un texto a la derecha de cada línea (textos: vec, "" = nada).
-funcion bv_dibujar(r, filas, textos) {
-    sea k = 0
-    mientras (k + 1 < vec_largo(filas)) {
-        bv_fila(r, vec_obtener(filas, k), vec_obtener(filas, k + 1))
-        sea linea = k / 2
-        si (linea < vec_largo(textos)) {
-            str_agregar(r, "   ")
-            str_agregar(r, vec_obtener(textos, linea))
-        }
-        str_agregar(r, "\n")
-        k = k + 2
-    }
-    retornar r
-}
-
-funcion bv_estilo(estilo, texto) {
-    sea r = str_nuevo(64)
-    bv_texto(r, estilo, texto)
-    retornar r
-}
-
-// Cabecera con Forge: título, subtítulo y sitio.
-funcion bv_cabecera(r, subtitulo) {
-    sea t = vec_nuevo()
-    vec_agregar(t, "")
-    vec_agregar(t, "")
-    vec_agregar(t, str_concatenar(bv_estilo(bv_naranja(), "C-Forge"), bv_estilo("2", str_concatenar(" v", version_cforge()))))
-    vec_agregar(t, subtitulo)
-    vec_agregar(t, bv_estilo("2", "c-forge.org · Vemoris Software"))
-    str_agregar(r, "\n")
-    bv_dibujar(r, bv_forge_grande(), t)
-    retornar r
-}
-
-funcion cli_bienvenida() {
-    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
-    sea r = str_nuevo(8192)
-    bv_cabecera(r, str_concatenar("Compilador nativo · ", sys_nombre_plataforma()))
-    str_agregar(r, "\n")
-    bv_texto(r, "2", "  Empieza:")
-    str_agregar(r, "\n")
-    bv_comando(r, "cforge hola.cfv", "        ", "Ejecutar un programa")
-    bv_comando(r, "cforge init mi_app", "     ", "Crear un proyecto")
-    bv_comando(r, "cforge repl", "            ", "Consola interactiva")
-    bv_comando(r, "cforge doctor", "          ", "Revisar la instalación")
-    bv_comando(r, "cforge --help", "          ", "Todos los comandos")
-    str_agregar(r, "\n")
-    sys_escribir(1, str_datos(r), str_largo(r))
-    retornar 0
-}
-
-// cforge --help: en una terminal con color, Forge encabeza la ayuda.
-funcion cli_ayuda_con_forge() {
-    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
-    sea r = str_nuevo(8192)
-    bv_cabecera(r, "Ayuda: todos los comandos")
-    str_agregar(r, "\n")
-    sys_escribir(1, str_datos(r), str_largo(r))
-    retornar cli_ayuda_cuerpo()
-}
+funcion cli_ayuda_con_forge() { retornar cli_ayuda() }
 
 // Tamaño para personas: "812 B", "33,8 KB", "1,4 MB", en unidades
 // decimales (1 KB = 1000 bytes, como los gestores de archivos y las
@@ -327,22 +152,9 @@ funcion mensaje_construido(salida, bytes, tipo) {
     retornar m
 }
 
-// Mensaje de cforge build; con color, Forge (el grande) al lado.
+// Mensaje de cforge build: una línea de texto.
 funcion mostrar_construido(mensaje, ejecutar) {
-    si (bienvenida_con_color() == 0) {
-        mostrar(mensaje)
-        retornar 0
-    }
-    sea t = vec_nuevo()
-    vec_agregar(t, "")
-    vec_agregar(t, "")
-    vec_agregar(t, bv_estilo("1;32", mensaje))
-    si (ejecutar != 0) { vec_agregar(t, str_concatenar(bv_estilo("2", "Ejecútalo: "), bv_estilo("1", ejecutar))) } sino { vec_agregar(t, "") }
-    vec_agregar(t, bv_estilo("2", "Forjado con C-Forge"))
-    sea r = str_nuevo(8192)
-    str_agregar(r, "\n")
-    bv_dibujar(r, bv_forge_grande(), t)
-    sys_escribir(1, str_datos(r), str_largo(r))
+    mostrar(mensaje)
     retornar 0
 }
 
