@@ -13,7 +13,7 @@ bien() { echo "  ✓ asm: $1"; }
 mal() { echo "  ✗ asm: $1"; fallas=$((fallas + 1)); }
 printf 'funcion doble(x) { retornar x * 2 }\nfuncion triple(x) { retornar x * 3 }\nmostrar(doble(21) + triple(1))\n' > "$T/app.cfv"
 cd "$T"
-limite 120 "$C" asm app.cfv --release > a.txt 2>&1; c=$?
+limite 120 "$C" asm app.cfv --release --target linux > a.txt 2>&1; c=$?   # x86-64 en cualquier máquina
 [ $c = 0 ] && grep -q "^\[C-Forge\] doble  (app.cfv, [0-9]* bytes, x86_64)" a.txt && grep -q "^\[C-Forge\] triple " a.txt \
   && grep -Eq "^  0x[0-9a-f]+:  55 +push rbp$" a.txt && grep -Eq "ret$" a.txt && bien "x86-64: las funciones del programa, sintaxis Intel" || mal "x86-64 ($c): $(head -5 a.txt)"
 grep -Eq "call 0x[0-9a-f]+  ; [a-z_]+" a.txt && bien "las llamadas llevan el nombre de la función" || mal "sin nombres en las llamadas: $(grep call a.txt | head -3)"
