@@ -90,12 +90,15 @@ oficial=$(cd "$T" && tar -xzf "$CACHE/$PAQ" "cforge-$V-$P/cforge" && sumar "$T/c
   && bien "actualizar instala el binario oficial de la $V (idéntico byte por byte)" || mal "actualizar --forzar (código $c): $salida"
 
 instalar_prueba
-mkdir -p "$XDG_DATA_HOME/mime/packages"; touch "$XDG_DATA_HOME/mime/packages/cforge.xml"
+# Lo que registra el instalador para el ícono de los .cfv: en Linux, el tipo
+# MIME; en macOS, ~/Applications/C-Forge.app.
+if [ "$(uname -s)" = Darwin ]; then REGISTRO="$HOME/Applications/C-Forge.app"; mkdir -p "$REGISTRO/Contents"
+else REGISTRO="$XDG_DATA_HOME/mime/packages/cforge.xml"; mkdir -p "$(dirname "$REGISTRO")"; touch "$REGISTRO"; fi
 salida=$(limite 60 "$CF" desinstalar 2>&1); c=$?
 [ $c = 2 ] && echo "$salida" | grep -q "cforge desinstalar --si" && [ -x "$CF" ] && bien "desinstalar sin --si: solo lista" || mal "desinstalar sin --si (código $c): $salida"
 
 salida=$(limite 60 "$CF" uninstall --yes --all 2>&1); c=$?
-[ $c = 0 ] && [ -z "$(ls -A "$T/pre/bin")" ] && [ ! -e "$T/pre/lib/cforge" ] && [ ! -e "$XDG_DATA_HOME/mime/packages/cforge.xml" ] && [ ! -e "$HOME/.cforge" ] \
+[ $c = 0 ] && [ -z "$(ls -A "$T/pre/bin")" ] && [ ! -e "$T/pre/lib/cforge" ] && [ ! -e "$REGISTRO" ] && [ ! -e "$HOME/.cforge" ] \
   && bien "uninstall --yes --all: borra binario, enlace, biblioteca, tipos de archivo y caché" || mal "uninstall --yes --all (código $c): $salida"
 
 [ $fallas = 0 ]
