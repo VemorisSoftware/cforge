@@ -24,5 +24,5 @@ total=$(sed -n 's/.*ejecutable: \([0-9,]*\) KB.*/\1/p' salida2.txt | tr -d ,)
 [ "$(grep -c "^ \{4\}" salida2.txt)" -ge 20 ] && bien "las 20 funciones más grandes" || mal "funciones: $(cat salida2.txt)"
 limite 120 "$C" bloat app.cfv --release > salida3.txt 2>&1; c=$?
 [ $c = 0 ] && grep -q "executable code" salida3.txt && grep -q "Largest functions" salida3.txt && bien "bloat en inglés" || mal "bloat ($c): $(head -3 salida3.txt)"
-ls "$T" | grep -qv "\.txt$\|app.cfv" && mal "dejó archivos: $(ls "$T")" || bien "no escribe ningún ejecutable"
+ls "$T" | grep -Eqv '\.txt$|^app\.cfv$' && mal "dejó archivos: $(ls "$T")" || bien "no escribe ningún ejecutable"
 [ $fallas = 0 ]

@@ -33,8 +33,16 @@ importar "textos"
 mostrar(gritar("hola " + argumentos()[0]))
 EOF
 cd "$T/proyecto/herramientas"
-limite 120 "$C" script saludar.cfv mundo > "$T/out.txt" 2>"$T/err.txt"; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
-[ $c = 0 ] && [ "$salida" = "HOLA MUNDO!" ] && bien "dependencia de la cabecera, con argumentos" || mal "primera vez (código $c): $salida / $(cat "$T/err.txt")"
+# si tarda, deja qué procesos siguen vivos y el rastro de git (para diagnosticar)
+( sleep 45; ps -ax -o pid,ppid,stat,etime,command 2>/dev/null | grep -E "cforge|git|herramienta" | grep -v grep ) > "$T/diag.txt" 2>&1 &
+VIGIA=$!
+GIT_TRACE="$(nativa "$T/git.trace")" limite 120 "$C" script saludar.cfv mundo > "$T/out.txt" 2>"$T/err.txt"; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
+kill $VIGIA 2>/dev/null; wait $VIGIA 2>/dev/null
+[ $c = 0 ] && [ "$salida" = "HOLA MUNDO!" ] && bien "dependencia de la cabecera, con argumentos" || {
+  mal "primera vez (código $c): $salida / $(cat "$T/err.txt")"
+  echo "--- procesos a los 45 s:"; cat "$T/diag.txt" 2>/dev/null
+  echo "--- últimas líneas de GIT_TRACE:"; tail -15 "$T/git.trace" 2>/dev/null
+}
 grep -q "vemoris/textos" "$T/err.txt" && bien "la descarga se informa por la salida de errores, no se mezcla con la del script" || mal "mensajes de descarga: $(cat "$T/err.txt")"
 lock=$(ls "$CFORGE_HOME"/scripts/*/cforge.lock 2>/dev/null | head -1)
 [ -n "$lock" ] && grep -Eq '^textos = "vemoris/textos@v1.0.0#[0-9a-f]{40}#sha256:[0-9a-f]{64}' "$lock" && bien "cforge.lock propio en la caché del script" || mal "sin cforge.lock en la caché: $(ls -R "$CFORGE_HOME" 2>&1 | head -5)"
