@@ -95,3 +95,14 @@ They work inside a project (with `cforge.toml`):
 
 C-Forge has no per-project build folder (like Rust's `target/`): it compiles
 the whole program in about a second, so only downloads are shared.
+
+## `cforge bloat` (`peso`)
+
+```sh
+cforge bloat main.cfv --release      # or without --release; --all: every function
+```
+
+Compiles (without writing the executable) and shows how much code each file
+contributes (the C-Forge runtime, each stdlib module and yours) and the 20
+largest functions, with their size and percentage. With `--release` it is the
+code that actually ships; without `--release` it includes the whole runtime.

@@ -8740,8 +8740,194 @@ funcion definicion_clase(c) {
     retornar 0
 }
 
+// ── cforge peso / bloat ─────────────────────────────────────────────────────
+// Qué ocupa cada función y cada archivo dentro del código del ejecutable. Se
+// calcula al terminar de generar el código, con la posición de cada función.
+
+funcion peso_pedido() {
+    retornar rt_argc() > 1 y (str_igual(rt_argumento(1), "peso") o str_igual(rt_argumento(1), "bloat"))
+}
+
+funcion peso_t(es, en) {
+    si (str_igual(rt_argumento(1), "bloat")) { retornar en }
+    retornar es
+}
+
+// Archivo de una función: "runtime" para el del lenguaje; si no, el archivo
+// de su línea (los de la stdlib como stdlib/x.cfv).
+funcion peso_archivo(c, f) {
+    si (__cargar64(f + 24) != 2) { retornar peso_t("runtime de C-Forge", "C-Forge runtime") }
+    sea linea = __cargar64(f + 64)
+    sea archivos = __cargar64(c + 208)
+    sea nombre = 0
+    sea i = 0
+    mientras (archivos != 0 y i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) { nombre = __cargar64(a + 8) }
+        i = i + 1
+    }
+    si (nombre == 0) { retornar peso_t("(sin archivo)", "(no file)") }
+    si (cf_empieza_con(nombre, "runtime/")) { retornar peso_t("runtime de C-Forge", "C-Forge runtime") }
+    sea stdlib = ruta_stdlib()
+    si (str_largo(nombre) > str_largo(stdlib) y cf_empieza_con(nombre, stdlib)) {
+        sea r = str_rebanar(nombre, str_largo(stdlib), str_largo(nombre))
+        mientras (str_largo(r) > 0 y (str_byte(r, 0) == 47 o str_byte(r, 0) == 92)) { r = str_rebanar(r, 1, str_largo(r)) }
+        retornar str_concatenar("stdlib/", r)
+    }
+    retornar nombre
+}
+
+// "12,3 KB  ··· " con el porcentaje del total.
+funcion peso_cifra(bytes, total) {
+    sea r = tamano_legible(bytes)
+    mientras (str_largo(r) < 10) { r = str_concatenar(" ", r) }
+    sea pm = 0
+    si (total > 0) { pm = (bytes * 1000 + total / 2) / total }
+    sea por = str_desde_entero(pm / 10)
+    str_agregar(por, ",")
+    str_agregar(por, str_desde_entero(pm % 10))
+    str_agregar(por, " %")
+    mientras (str_largo(por) < 7) { por = str_concatenar(" ", por) }
+    retornar str_concatenar(str_concatenar(r, "  "), por)
+}
+
+funcion peso_informe(c) {
+    sea fin = posicion_codigo(c)
+    sea etiquetas = __cargar64(c + 40)
+    sea fs = __cargar64(c + 144)
+    sea pos = vec_nuevo()
+    sea cuales = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(fs)) {
+        sea f = vec_obtener(fs, i)
+        sea p = vec_obtener(etiquetas, __cargar64(f + 8))
+        si (p >= 0) {
+            // inserción ordenada (casi siempre ya viene en orden)
+            vec_agregar(pos, p)
+            vec_agregar(cuales, f)
+            sea j = vec_largo(pos) - 1
+            mientras (j > 0 y vec_obtener(pos, j - 1) > vec_obtener(pos, j)) {
+                sea tp = vec_obtener(pos, j)
+                vec_fijar(pos, j, vec_obtener(pos, j - 1))
+                vec_fijar(pos, j - 1, tp)
+                sea tf = vec_obtener(cuales, j)
+                vec_fijar(cuales, j, vec_obtener(cuales, j - 1))
+                vec_fijar(cuales, j - 1, tf)
+                j = j - 1
+            }
+        }
+        i = i + 1
+    }
+    sea n = vec_largo(pos)
+    si (n == 0) { retornar 0 }
+    // tamaño de cada función y totales por archivo
+    sea tam = vec_nuevo()
+    sea arch_nombre = vec_nuevo()
+    sea arch_bytes = vec_nuevo()
+    sea arch_cuantas = vec_nuevo()
+    i = 0
+    mientras (i < n) {
+        sea fin_i = fin
+        si (i + 1 < n) { fin_i = vec_obtener(pos, i + 1) }
+        sea t = fin_i - vec_obtener(pos, i)
+        vec_agregar(tam, t)
+        sea a = peso_archivo(c, vec_obtener(cuales, i))
+        sea k = 0
+        sea hallado = 0 - 1
+        mientras (k < vec_largo(arch_nombre) y hallado < 0) {
+            si (str_igual(vec_obtener(arch_nombre, k), a)) { hallado = k }
+            k = k + 1
+        }
+        si (hallado < 0) {
+            vec_agregar(arch_nombre, a)
+            vec_agregar(arch_bytes, 0)
+            vec_agregar(arch_cuantas, 0)
+            hallado = vec_largo(arch_nombre) - 1
+        }
+        vec_fijar(arch_bytes, hallado, vec_obtener(arch_bytes, hallado) + t)
+        vec_fijar(arch_cuantas, hallado, vec_obtener(arch_cuantas, hallado) + 1)
+        i = i + 1
+    }
+    sea arranque = vec_obtener(pos, 0)
+    sea total = fin
+    sea m = str_concatenar(peso_t("[C-Forge] código del ejecutable: ", "[C-Forge] executable code: "), tamano_legible(total))
+    str_agregar(m, peso_t(" en ", " in "))
+    str_agregar(m, str_desde_entero(n))
+    str_agregar(m, peso_t(" funciones", " functions"))
+    si (mem_global(19) == 0) { str_agregar(m, peso_t(" (sin --release: con todo el runtime)", " (without --release: the whole runtime)")) }
+    mostrar(m)
+    mostrar("")
+    mostrar(peso_t("  Por archivo:", "  By file:"))
+    // archivos de mayor a menor (selección: son pocos)
+    sea usados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(arch_nombre)) {
+        sea mejor = 0 - 1
+        sea k = 0
+        mientras (k < vec_largo(arch_nombre)) {
+            si (contiene_numero(usados, k) == 0 y (mejor < 0 o vec_obtener(arch_bytes, k) > vec_obtener(arch_bytes, mejor))) { mejor = k }
+            k = k + 1
+        }
+        vec_agregar(usados, mejor)
+        sea l = str_concatenar("    ", peso_cifra(vec_obtener(arch_bytes, mejor), total))
+        str_agregar(l, "  ")
+        str_agregar(l, vec_obtener(arch_nombre, mejor))
+        str_agregar(l, "  (")
+        str_agregar(l, str_desde_entero(vec_obtener(arch_cuantas, mejor)))
+        str_agregar(l, ")")
+        mostrar(l)
+        i = i + 1
+    }
+    si (arranque > 0) { mostrar(str_concatenar(str_concatenar("    ", peso_cifra(arranque, total)), peso_t("  arranque", "  startup"))) }
+    // las funciones más grandes
+    sea tope = 20
+    si (tiene_argumento_cf("--todo") o tiene_argumento_cf("--all")) { tope = n }
+    mostrar("")
+    mostrar(peso_t("  Funciones más grandes:", "  Largest functions:"))
+    usados = vec_nuevo()
+    i = 0
+    mientras (i < tope y i < n) {
+        sea mejor = 0 - 1
+        sea k = 0
+        mientras (k < n) {
+            si ((mejor < 0 o vec_obtener(tam, k) > vec_obtener(tam, mejor)) y contiene_numero(usados, k) == 0) { mejor = k }
+            k = k + 1
+        }
+        vec_agregar(usados, mejor)
+        sea f = vec_obtener(cuales, mejor)
+        sea l = str_concatenar("    ", peso_cifra(vec_obtener(tam, mejor), total))
+        str_agregar(l, "  ")
+        str_agregar(l, __cargar64(f))
+        str_agregar(l, "  ")
+        str_agregar(l, peso_archivo(c, f))
+        mostrar(l)
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion contiene_numero(v, x) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (vec_obtener(v, i) == x) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tiene_argumento_cf(a) {
+    sea i = 2
+    mientras (i < rt_argc()) {
+        si (str_igual(rt_argumento(i), a)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
 // Tabla de todas las clases: [n][registro]*  (al final de los datos).
 funcion emitir_tabla_clases(c) {
+    // con --release, solo en la pasada final (la primera solo mide qué se usa)
+    si (peso_pedido() y es_wasm(c) == 0 y (mem_global(19) == 0 o __cargar64(c + 416) != 0)) { peso_informe(c) }
     sea traza = tr_emitir(c)
     sea datos = ctx_datos(c)
     mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }

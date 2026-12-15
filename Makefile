@@ -511,6 +511,7 @@ ordenes-check: build
 	@sh tests/script/prueba.sh ./$(TARGET)
 	@sh tests/vigilar/prueba.sh ./$(TARGET)
 	@sh tests/dependencias/prueba.sh ./$(TARGET)
+	@sh tests/peso/prueba.sh ./$(TARGET)
 
 revisar-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \

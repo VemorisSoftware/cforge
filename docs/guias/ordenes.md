@@ -96,3 +96,14 @@ Funcionan dentro de un proyecto (con `cforge.toml`):
 C-Forge no tiene una carpeta de compilación por proyecto (como `target/` de
 Rust): compila el programa completo en alrededor de un segundo, así que lo
 único que se comparte es lo descargado.
+
+## `cforge peso` (`bloat`)
+
+```sh
+cforge peso principal.cfv --release      # o sin --release; --todo: todas las funciones
+```
+
+Compila (sin escribir el ejecutable) y muestra cuánto código aporta cada
+archivo (el runtime de C-Forge, cada módulo de la stdlib y los tuyos) y las
+20 funciones más grandes, con su tamaño y su porcentaje. Con `--release` es
+el código que de verdad queda; sin `--release` incluye todo el runtime.

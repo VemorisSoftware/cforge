@@ -23,6 +23,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     (`--quitar`), `licencias` / `licenses` (`--permitidas`) y `cache`
     (`limpiar`): revisar las dependencias del proyecto y la caché que
     comparten todos los proyectos.
+  - `cforge peso` / `bloat`: qué ocupa cada archivo (runtime, stdlib, el
+    programa) y las funciones más grandes dentro del código del ejecutable,
+    con o sin `--release`.
 - `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
   devuelve su código de salida, en Linux, macOS y Windows.
 - `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa
