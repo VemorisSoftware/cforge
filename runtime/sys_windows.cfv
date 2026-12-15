@@ -235,6 +235,42 @@ funcion sys_ejecutar_programa(ruta, argumentos) {
     retornar __y_bits(__cargar64(codigo), 4294967295)
 }
 
+// ── Procesos sin esperar (proceso_lanzar / proceso_estado / proceso_detener) ──
+// El "id" es el HANDLE del proceso.
+funcion sys_proceso_lanzar(ruta, argumentos) {
+    sea linea = str_nuevo(256)
+    sys_citar(linea, ruta)
+    sea i = 0
+    mientras (i < vec_largo(argumentos)) {
+        str_agregar_byte(linea, 32)
+        sys_citar(linea, vec_obtener(argumentos, i))
+        i = i + 1
+    }
+    sea inicio = mem_reservar(104)                             // STARTUPINFOA
+    mem_llenar(inicio, 0, 104)
+    __guardar8(inicio, 104)
+    sea info = mem_reservar(24)                                // PROCESS_INFORMATION
+    mem_llenar(info, 0, 24)
+    si (__y_bits(__winapi("kernel32.dll", "CreateProcessA", str_c(ruta), str_c(linea), 0, 0, 1, 0, 0, 0, inicio, info), 4294967295) == 0) {
+        retornar 0 - 1
+    }
+    __winapi("kernel32.dll", "CloseHandle", __cargar64(info + 8))
+    retornar __cargar64(info)
+}
+
+funcion sys_proceso_estado(h) {
+    si (__y_bits(__winapi("kernel32.dll", "WaitForSingleObject", h, 0), 4294967295) == 258) { retornar 0 - 1 }   // WAIT_TIMEOUT
+    sea codigo = sys_casilla()
+    __winapi("kernel32.dll", "GetExitCodeProcess", h, codigo)
+    retornar __y_bits(__cargar64(codigo), 4294967295)
+}
+
+// Windows no tiene señales: cualquier señal termina el proceso.
+funcion sys_proceso_senal(h, senal) {
+    __winapi("kernel32.dll", "TerminateProcess", h, 1)
+    retornar 0
+}
+
 // Crea un directorio; 0 si se creó o ya existía (ERROR_ALREADY_EXISTS).
 funcion sys_crear_directorio(ruta_c) {
     ruta_c = sys_ruta_nativa(ruta_c)

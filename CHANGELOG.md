@@ -13,8 +13,16 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     nada.
   - `cforge desinstalar` / `uninstall`: muestra lo que borraría y solo borra
     con `--si` / `--yes` (`--todo` / `--all`: también la caché de paquetes).
+  - `cforge script`: ejecuta un archivo suelto con sus dependencias
+    declaradas en la cabecera (`//! [dependencias]`), con su propio
+    `cforge.lock` en la caché. Un `#!` en la primera línea se ignora: un
+    `.cfv` se puede ejecutar directo en Linux y macOS.
+  - `cforge vigilar` / `watch`: recompila y vuelve a ejecutar al guardar,
+    deteniendo el programa que seguía corriendo.
 - `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
   devuelve su código de salida, en Linux, macOS y Windows.
+- `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa
+  sin esperarlo, consultar si terminó y detenerlo, en Linux, macOS y Windows.
 - La terminal queda solo con texto: `install.sh`, `install.ps1` y `cforge`
   (sin argumentos, `--help` y `build`) ya no muestran la mascota, dibujos,
   barras animadas ni colores. La salida es la misma en una terminal que en un

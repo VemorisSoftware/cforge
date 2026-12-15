@@ -110,6 +110,39 @@ funcion sys_ejecutar_programa(ruta, argumentos) {
     retornar 128 + __y_bits(s, 127)
 }
 
+// ── Procesos sin esperar (proceso_lanzar / proceso_estado / proceso_detener) ──
+funcion sys_proceso_lanzar(ruta, argumentos) {
+    sea n = vec_largo(argumentos)
+    sea argv = mem_reservar((n + 2) * 8)
+    __guardar64(argv, str_c(ruta))
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(argv + 8 + i * 8, str_c(vec_obtener(argumentos, i)))
+        i = i + 1
+    }
+    __guardar64(argv + 8 + n * 8, 0)
+    sea pid = sys_i32(__libsistema("fork"))
+    si (pid == 0) {
+        __libsistema("execve", str_c(ruta), argv, __cargar64(__globales() + 496))
+        __libsistema("_exit", 127)
+    }
+    retornar pid
+}
+
+funcion sys_proceso_estado(pid) {
+    sea estado = mem_reservar(8)
+    __guardar64(estado, 0)
+    sea r = sys_i32(__libsistema("waitpid", pid, estado, 1))   // WNOHANG
+    sea s = __y_bits(__cargar64(estado), 65535)
+    mem_liberar(estado)
+    si (r == 0) { retornar 0 - 1 }
+    si (r < 0) { retornar 0 - 2 }
+    si (__y_bits(s, 127) == 0) { retornar __y_bits(__desplazar_der(s, 8), 255) }
+    retornar 128 + __y_bits(s, 127)
+}
+
+funcion sys_proceso_senal(pid, senal) { retornar sys_i32(__libsistema("kill", pid, senal)) }
+
 // Crea un directorio (0755); 0 si se creó o ya existía.
 funcion sys_crear_directorio(ruta_c) {
     si (sys_i32(__libsistema("mkdir", ruta_c, 493)) == 0) { retornar 0 }

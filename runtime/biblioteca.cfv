@@ -2428,6 +2428,66 @@ funcion ejecutar_programa(programa, argumentos) {
     retornar dyn_entero(sys_ejecutar_programa(ruta, args))
 }
 
+// Lanza un programa sin esperarlo (sin shell; ruta o nombre buscado en el
+// PATH) y devuelve el proceso: un mapa {"pid", "codigo"} para proceso_estado
+// y proceso_detener ("codigo" es nulo mientras corre).
+funcion proceso_lanzar(programa, argumentos) {
+    sea p = dyn_texto_de(programa, "proceso_lanzar")
+    sea ruta = ejecutar_buscar(p)
+    si (ruta == 0) { dyn_error(str_concatenar("proceso_lanzar: no se encontró ", p)) }
+    sea args = vec_nuevo()
+    si (argumentos != 0) {
+        si (dyn_tipo(argumentos) != 2) { dyn_error("proceso_lanzar: los argumentos van en una lista de textos") }
+        sea l = dyn_dato(argumentos)
+        sea k = 0
+        mientras (k < vec_largo(l)) {
+            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), "proceso_lanzar"))
+            k = k + 1
+        }
+    }
+    sea id = sys_proceso_lanzar(ruta, args)
+    si (id <= 0) { dyn_error(str_concatenar("proceso_lanzar: no se pudo lanzar ", p)) }
+    sea m = map_nuevo()
+    map_fijar(m, "pid", dyn_entero(id))
+    map_fijar(m, "codigo", 0)
+    retornar dyn_caja(3, m)
+}
+
+funcion proceso_mapa(proceso, quien) {
+    si (proceso == 0 o dyn_tipo(proceso) != 3 o map_tiene(dyn_dato(proceso), "pid") == 0) { dyn_error(str_concatenar(quien, ": se espera lo que devuelve proceso_lanzar")) }
+    retornar dyn_dato(proceso)
+}
+
+// nulo mientras el proceso sigue corriendo; si terminó, su código de salida
+// (128 + señal si lo terminó una señal). Se puede consultar más de una vez.
+funcion proceso_estado(proceso) {
+    sea m = proceso_mapa(proceso, "proceso_estado")
+    si (map_obtener(m, "codigo") != 0) { retornar map_obtener(m, "codigo") }
+    sea r = sys_proceso_estado(dyn_entero_arg(map_obtener(m, "pid")))
+    si (r == 0 - 1) { retornar 0 }
+    si (r == 0 - 2) { r = 0 }
+    map_fijar(m, "codigo", dyn_entero(r))
+    retornar map_obtener(m, "codigo")
+}
+
+// Detiene el proceso: primero le pide terminar y, si sigue vivo al segundo,
+// lo fuerza. Devuelve su código de salida.
+funcion proceso_detener(proceso) {
+    sea m = proceso_mapa(proceso, "proceso_detener")
+    si (proceso_estado(proceso) != 0) { retornar map_obtener(m, "codigo") }
+    sea p = dyn_entero_arg(map_obtener(m, "pid"))
+    sys_proceso_senal(p, 15)                                   // SIGTERM
+    sea n = 0
+    mientras (n < 20) {
+        si (proceso_estado(proceso) != 0) { retornar map_obtener(m, "codigo") }
+        sys_dormir_ms(50)
+        n = n + 1
+    }
+    sys_proceso_senal(p, 9)                                    // SIGKILL
+    mientras (proceso_estado(proceso) == 0) { sys_dormir_ms(10) }
+    retornar map_obtener(m, "codigo")
+}
+
 funcion ejecutar_existe(ruta) {
     sea fd = sys_abrir(str_c(ruta), sys_abrir_lectura(), 0)
     si (fd < 0) { retornar 0 }

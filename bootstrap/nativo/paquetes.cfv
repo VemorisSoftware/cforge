@@ -809,7 +809,7 @@ funcion descargar_bloqueado(e, bloqueado) {
         str_agregar(m, "@")
         str_agregar(m, ref_efectiva(e))
     }
-    mostrar(m)
+    pq_mostrar(m)
     sea args = vec_nuevo()
     vec_agregar(args, "-c")
     vec_agregar(args, "advice.detachedHead=false")
@@ -987,7 +987,9 @@ funcion paquete_registrado(paquetes, alias) {
 // Antes de compilar un archivo: si pertenece a un proyecto, registra sus
 // paquetes para que importar "alias" los encuentre (global 36).
 funcion preparar_paquetes(ruta_archivo) {
-    sea proyecto = buscar_proyecto(directorio_de(absoluta(ruta_archivo)))
+    // cforge script: el proyecto es el de la caché del script.
+    sea proyecto = __cargar64(cf_estado() + 16)
+    si (proyecto == 0) { proyecto = buscar_proyecto(directorio_de(absoluta(ruta_archivo))) }
     si (proyecto == 0) { retornar 0 }
     sea paquetes = vec_nuevo()
     mem_fijar_global(54, toml_leer(unir_ruta(proyecto, "cforge.lock")))
@@ -1045,8 +1047,9 @@ funcion proyecto_requerido() {
 }
 
 // Descarga todas las dependencias y escribe cforge.lock.
-funcion orden_install() {
-    sea proyecto = proyecto_requerido()
+funcion orden_install() { retornar instalar_en(proyecto_requerido()) }
+
+funcion instalar_en(proyecto) {
     sea paquetes = vec_nuevo()
     sea lock = vec_nuevo()
     vec_agregar(lock, "# cforge.lock — generado por cforge: especificación#commit#sha256 del árbol[#tag elegido para un rango].")
@@ -1054,7 +1057,7 @@ funcion orden_install() {
     mem_fijar_global(54, toml_leer(unir_ruta(proyecto, "cforge.lock")))
     registrar_dependencias(proyecto, paquetes, lock)
     archivo_escribir(unir_ruta(proyecto, "cforge.lock"), unir_lineas(lock))
-    mostrar(str_concatenar(str_concatenar("✓ ", str_desde_entero(vec_largo(paquetes))), " paquete(s) listos"))
+    pq_mostrar(str_concatenar(str_concatenar("✓ ", str_desde_entero(vec_largo(paquetes))), " paquete(s) listos"))
     retornar 0
 }
 
@@ -1265,5 +1268,71 @@ funcion orden_publish() {
     vec_agregar(args, str_concatenar(registro_url(), "/api/publicar"))
     si (curl(args) != 0) { rt_panico("el registro rechazó la publicación (ver arriba)") }
     mostrar(str_concatenar("✓ publicado: ", nombre))
+    retornar 0
+}
+
+// ── cforge script ───────────────────────────────────────────────────────────
+// Un archivo suelto que declara sus dependencias en la cabecera:
+//
+//   #!/usr/bin/env -S cforge script
+//   //! [dependencias]
+//   //! json = "usuario/repo@^1.2"
+//
+// cforge script archivo.cfv arma un proyecto en la caché del script
+// ($CFORGE_HOME/scripts/<sha-256 de la cabecera>/, con su cforge.toml y su
+// cforge.lock), descarga lo que falte la primera vez y ejecuta el archivo
+// en su lugar. Sin cabecera, es lo mismo que cforge archivo.cfv.
+
+// Líneas "alias = "spec"" de la cabecera //!, o un vector vacío.
+funcion script_dependencias(texto) {
+    sea deps = vec_nuevo()
+    sea lineas = lineas_de(texto)
+    sea en_deps = 0
+    sea i = 0
+    mientras (i < vec_largo(lineas)) {
+        sea l = recortar(vec_obtener(lineas, i))
+        si (i == 0 y empieza_con(l, "#!")) { i = i + 1 } sino {
+            si (empieza_con(l, "//!") == 0) { i = vec_largo(lineas) } sino {
+                sea c = recortar(str_rebanar(l, 3, str_largo(l)))
+                si (empieza_con(c, "[")) {
+                    en_deps = str_igual(c, "[dependencias]") o str_igual(c, "[dependencies]")
+                } sino {
+                    si (en_deps y posicion_de(c, 61) > 0) { vec_agregar(deps, c) }
+                }
+                i = i + 1
+            }
+        }
+    }
+    retornar deps
+}
+
+funcion orden_script(ruta) {
+    si (existe_ruta(ruta) == 0) { rt_panico(str_concatenar("no existe el archivo: ", ruta)) }
+    sea deps = script_dependencias(archivo_leer(ruta))
+    si (vec_largo(deps) > 0) {
+        sea toml = str_nuevo(512)
+        str_agregar(toml, "# Proyecto de cforge script (generado; se puede borrar).\n[paquete]\nnombre = \"script\"\nversion = \"0.0.0\"\nprincipal = \"principal.cfv\"\n\n[dependencias]\n")
+        sea i = 0
+        mientras (i < vec_largo(deps)) {
+            str_agregar(toml, vec_obtener(deps, i))
+            str_agregar(toml, "\n")
+            i = i + 1
+        }
+        sea dir = unir_ruta(unir_ruta(directorio_cforge(), "scripts"), str_rebanar(pq_sha256_hex(toml), 0, 16))
+        crear_directorios(dir)
+        si (existe_ruta(unir_ruta(dir, "cforge.toml")) == 0) { archivo_escribir(unir_ruta(dir, "cforge.toml"), toml) }
+        __guardar64(cf_estado() + 16, dir)
+        si (existe_ruta(unir_ruta(dir, "cforge.lock")) == 0) { instalar_en(dir) }
+    }
+    retornar 0
+}
+
+// Mensaje del gestor de paquetes: a la salida estándar, o a la de errores
+// con cforge script (la salida estándar es la del script).
+funcion pq_mostrar(m) {
+    si (__cargar64(cf_estado() + 16) != 0) {
+        rt_escribir_texto(2, m)
+        rt_escribir_texto(2, "\n")
+    } sino { mostrar(m) }
     retornar 0
 }

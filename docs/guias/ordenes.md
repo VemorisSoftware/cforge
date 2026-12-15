@@ -38,3 +38,46 @@ cforge desinstalar --si --todo  # también la caché de paquetes (~/.cforge)
 
 En inglés: `cforge uninstall --yes --all`. En Windows también quita la
 carpeta del PATH del usuario y la asociación de los archivos `.cfv`.
+
+## `cforge script`
+
+Ejecuta un archivo suelto que declara sus dependencias en la cabecera, sin
+crear un proyecto:
+
+```c
+#!/usr/bin/env -S cforge script
+//! [dependencias]
+//! textos = "vemoris/textos@v1.0.0"
+importar "textos"
+mostrar(gritar("hola " + argumentos()[0]))
+```
+
+```sh
+cforge script saludar.cfv mundo
+./saludar.cfv mundo        # en Linux y macOS, con chmod +x
+```
+
+La primera vez arma un proyecto en la caché del script
+(`~/.cforge/scripts/<hash>/`, con su `cforge.toml` y su `cforge.lock`) y
+descarga las dependencias; las siguientes usa la caché, sin red. Los
+mensajes de la descarga van a la salida de errores, así la salida del script
+se puede pasar a otro programa. Un `cforge.toml` de una carpeta superior no
+se usa. Sin cabecera, es lo mismo que `cforge archivo.cfv`. La primera línea
+`#!` se ignora en cualquier archivo `.cfv`.
+
+## `cforge vigilar` (`watch`)
+
+```sh
+cforge vigilar principal.cfv [argumentos del programa]
+```
+
+Compila y ejecuta; cada vez que cambia un `.cfv` de la carpeta del archivo
+(o de sus subcarpetas) o el `cforge.toml`, detiene el programa si sigue
+corriendo, recompila y lo vuelve a ejecutar. Un error al compilar se muestra
+y se espera el próximo cambio. Ctrl+C termina todo, también el programa.
+
+Para tus programas hay tres funciones nuevas en la biblioteca:
+`proceso_lanzar(programa, argumentos)` (devuelve el proceso sin esperarlo),
+`proceso_estado(proceso)` (`nulo` mientras corre; si no, su código) y
+`proceso_detener(proceso)`. Y `ejecutar_programa(programa, argumentos)`, que
+espera y devuelve el código de salida.

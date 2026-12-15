@@ -38,3 +38,46 @@ cforge uninstall --yes --all   # also the package cache (~/.cforge)
 
 In Spanish: `cforge desinstalar --si --todo`. On Windows it also removes the
 folder from the user PATH and the `.cfv` file association.
+
+## `cforge script`
+
+Runs a standalone file that declares its dependencies in its header, without
+creating a project:
+
+```c
+#!/usr/bin/env -S cforge script
+//! [dependencies]
+//! textos = "vemoris/textos@v1.0.0"
+import "textos"
+print(gritar("hello " + argumentos()[0]))
+```
+
+```sh
+cforge script greet.cfv world
+./greet.cfv world          # on Linux and macOS, after chmod +x
+```
+
+The first time it sets up a project in the script's cache
+(`~/.cforge/scripts/<hash>/`, with its own `cforge.toml` and `cforge.lock`)
+and downloads the dependencies; after that it uses the cache, offline.
+Download messages go to standard error, so the script's output can be piped
+to another program. A `cforge.toml` in a parent folder is not used. Without a
+header, it is the same as `cforge file.cfv`. A first `#!` line is ignored in
+any `.cfv` file.
+
+## `cforge watch` (`vigilar`)
+
+```sh
+cforge watch main.cfv [program arguments]
+```
+
+Builds and runs; every time a `.cfv` in the file's folder (or subfolders) or
+`cforge.toml` changes, it stops the program if it is still running, rebuilds
+and runs it again. A build error is shown and it waits for the next change.
+Ctrl+C ends everything, including the program.
+
+Your programs get three new library functions:
+`proceso_lanzar(program, arguments)` (returns the process without waiting),
+`proceso_estado(process)` (`nulo` while it runs; otherwise its exit code) and
+`proceso_detener(process)`. And `ejecutar_programa(program, arguments)`,
+which waits and returns the exit code.
