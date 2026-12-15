@@ -558,6 +558,7 @@ argumentos-check: build
 carreras-check: build
 	@sh tests/carreras/prueba.sh ./$(TARGET) > /tmp/cforge-carreras.txt || { cat /tmp/cforge-carreras.txt; exit 1; }; \
 	echo "  ✓ $$(tail -1 /tmp/cforge-carreras.txt)"
+	@sh tests/carreras/tiempo.sh ./$(TARGET)
 
 ## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
 ## gdb instalado se comprueban puntos de parada, la pila y las variables.

@@ -27,6 +27,19 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   devuelve su código de salida, en Linux, macOS y Windows.
 - `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa
   sin esperarlo, consultar si terminó y detenerlo, en Linux, macOS y Windows.
+
+### Arreglos
+
+- **Compilar programas con tareas era mucho más lento en la 6.25.0.** La
+  revisión de punteros de C entre hilos recorría todo el runtime por cada
+  identificador dentro de una tarea. `cforge check tests/cfv/69_hilos_compartidos.cfv`:
+  6,6 s en la 6.25.0, 0,74 s ahora (0,28 s en la 6.24.2, que no tenía esta
+  revisión). Prueba nueva: 40 tareas se revisan en 2 s; con la 6.25.0 pasaban
+  los 15 s.
+- Windows: los argumentos de un programa lanzado por C-Forge llevan comillas
+  solo cuando hacen falta, con las barras invertidas escapadas según las
+  reglas de Windows. Antes iban siempre entre comillas, y `cmd /c exit` no
+  reconocía `"exit"`.
 - La terminal queda solo con texto: `install.sh`, `install.ps1` y `cforge`
   (sin argumentos, `--help` y `build`) ya no muestran la mascota, dibujos,
   barras animadas ni colores. La salida es la misma en una terminal que en un

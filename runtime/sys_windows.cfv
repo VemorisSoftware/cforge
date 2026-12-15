@@ -195,13 +195,52 @@ funcion sys_variable_entorno(nombre) {
 }
 
 // Argumento citado para la línea de órdenes de Windows.
+// Un argumento de la línea de órdenes con las reglas de CommandLineToArgvW:
+// sin comillas si no hacen falta (así cmd /c reconoce "exit", "dir"…); si
+// tiene espacios, tabuladores o comillas, entre comillas, con las barras
+// invertidas dobladas antes de una comilla y al final.
 funcion sys_citar(r, arg) {
-    str_agregar_byte(r, 34)
+    sea hace_falta = str_largo(arg) == 0
     sea i = 0
     mientras (i < str_largo(arg)) {
-        si (str_byte(arg, i) == 34) { str_agregar_byte(r, 92) }
-        str_agregar_byte(r, str_byte(arg, i))
+        sea b = str_byte(arg, i)
+        si (b == 32 o b == 9 o b == 10 o b == 11 o b == 34) { hace_falta = 1 }
         i = i + 1
+    }
+    si (hace_falta == 0) {
+        str_agregar(r, arg)
+        retornar 0
+    }
+    str_agregar_byte(r, 34)
+    sea barras = 0
+    i = 0
+    mientras (i < str_largo(arg)) {
+        sea b = str_byte(arg, i)
+        si (b == 92) {
+            barras = barras + 1
+        } sino {
+            si (b == 34) {
+                sea k1 = 0
+                mientras (k1 < barras * 2 + 1) {
+                    str_agregar_byte(r, 92)
+                    k1 = k1 + 1
+                }
+            } sino {
+                sea k2 = 0
+                mientras (k2 < barras) {
+                    str_agregar_byte(r, 92)
+                    k2 = k2 + 1
+                }
+            }
+            barras = 0
+            str_agregar_byte(r, b)
+        }
+        i = i + 1
+    }
+    sea k3 = 0
+    mientras (k3 < barras * 2) {
+        str_agregar_byte(r, 92)
+        k3 = k3 + 1
     }
     str_agregar_byte(r, 34)
     retornar 0

@@ -11166,10 +11166,13 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(24)
+        e = mem_reservar(48)
         __guardar64(e, 0)
         __guardar64(e + 8, 0)
         __guardar64(e + 16, 0)                                 // proyecto de cforge script
+        __guardar64(e + 24, 0)                                 // carreras: tokens de la caché
+        __guardar64(e + 32, 0)                                 //   extern que devuelven puntero
+        __guardar64(e + 40, 0)                                 //   primer token del usuario + 1
         mem_fijar_global(29, e)
     }
     retornar e
@@ -21236,17 +21239,49 @@ funcion cr_revisar_paralelo(c, tokens, sitio) {
 // una tarea, envío por un canal) sin la marca c_compartido(p): muchas
 // bibliotecas de C no aceptan el mismo recurso desde dos hilos. Es una
 // comprobación al compilar; al ejecutar un puntero es un número más.
-funcion cr_devuelve_puntero(tokens, nombre) {
+// Caché de la revisión de punteros, por lista de tokens: se calcula una vez
+// por programa, no por cada identificador (antes era cuadrático en el largo
+// del runtime: 6,5 s para revisar tests/cfv/69_hilos_compartidos.cfv).
+funcion cr_cache(tokens) {
+    sea e = cf_estado()
+    si (__cargar64(e + 24) != tokens) {
+        __guardar64(e + 24, tokens)
+        __guardar64(e + 32, 0)
+        __guardar64(e + 40, 0)
+    }
+    retornar e
+}
+
+// Funciones extern que devuelven un puntero (y c_reservar).
+funcion cr_externs_puntero(tokens) {
+    sea e = cr_cache(tokens)
+    si (__cargar64(e + 32) != 0) { retornar __cargar64(e + 32) }
+    sea lista = vec_nuevo()
+    vec_agregar(lista, "c_reservar")
     sea n = vec_largo(tokens)
     sea k = 0
     mientras (k + 4 < n) {
-        si (cr_id(tokens, k, "extern") y cr_id(tokens, k + 2, "funcion") y cr_id(tokens, k + 3, nombre) y cr_sim(tokens, k + 4, "(")) {
+        si (cr_id(tokens, k, "extern") y cr_id(tokens, k + 2, "funcion") y cr_tipo(tokens, k + 3) == 1 y cr_sim(tokens, k + 4, "(")) {
             sea p = cr_cierre(tokens, k + 4, "(", ")")
-            retornar cr_sim(tokens, p + 1, ":") y (cr_id(tokens, p + 2, "puntero") o cr_id(tokens, p + 2, "pointer"))
+            si (cr_sim(tokens, p + 1, ":") y (cr_id(tokens, p + 2, "puntero") o cr_id(tokens, p + 2, "pointer"))) { vec_agregar(lista, cr_lex(tokens, k + 3)) }
         }
         k = k + 1
     }
-    retornar str_igual(nombre, "c_reservar")
+    __guardar64(e + 32, lista)
+    retornar lista
+}
+
+funcion cr_devuelve_puntero(tokens, nombre) { retornar cr_contiene(cr_externs_puntero(tokens), nombre) }
+
+// Primer token del código del usuario (antes van el runtime y la stdlib).
+funcion cr_primer_usuario(c, tokens) {
+    sea e = cr_cache(tokens)
+    si (__cargar64(e + 40) != 0) { retornar __cargar64(e + 40) - 1 }
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k < n y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16)) == 0) { k = k + 1 }
+    __guardar64(e + 40, k + 1)
+    retornar k
 }
 
 // De dónde viene el puntero «nombre» según su última declaración o
@@ -21313,15 +21348,20 @@ funcion cr_error_puntero(c, tokens, k, origen, como) {
 // antes del sitio (en su función, o en el nivel superior).
 funcion cr_revisar_punteros(c, tokens, sitio, a, b, como) {
     sea inicio = cr_inicio_funcion(tokens, sitio)
+    // Los punteros que importan son variables del usuario: no se busca en
+    // el runtime ni en la stdlib, que van antes.
+    sea primero = cr_primer_usuario(c, tokens)
+    sea desde = inicio
+    si (desde < primero) { desde = primero }
     sea k = a
     mientras (k < b) {
         si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_sim(tokens, k + 1, "(") == 0 y cr_sim(tokens, k + 1, ":") == 0) {
             sea marcado = cr_sim(tokens, k - 1, "(") y (cr_id(tokens, k - 2, "c_compartido") o cr_id(tokens, k - 2, "c_shared"))
             si (marcado == 0) {
                 sea nombre = cr_lex(tokens, k)
-                sea origen = cr_puntero_declarado(tokens, nombre, inicio, sitio)
-                si (origen == 0 y inicio > 0 y indice_global(c, nombre) >= 0) {
-                    origen = cr_puntero_declarado(tokens, nombre, 0, inicio)
+                sea origen = cr_puntero_declarado(tokens, nombre, desde, sitio)
+                si (origen == 0 y inicio > primero y indice_global(c, nombre) >= 0) {
+                    origen = cr_puntero_declarado(tokens, nombre, primero, inicio)
                 }
                 si (origen != 0) { cr_error_puntero(c, tokens, k, origen, como) }
             }
@@ -21349,7 +21389,7 @@ funcion cr_revisar_punteros_funcion(c, tokens, nombre, sitio) {
                     sea v = cr_lex(tokens, j)
                     sea marcado = cr_sim(tokens, j - 1, "(") y (cr_id(tokens, j - 2, "c_compartido") o cr_id(tokens, j - 2, "c_shared"))
                     si (marcado == 0 y cr_contiene(locales, v) == 0 y indice_global(c, v) >= 0) {
-                        sea origen = cr_puntero_declarado(tokens, v, 0, k)
+                        sea origen = cr_puntero_declarado(tokens, v, cr_primer_usuario(c, tokens), k)
                         si (origen == 0) { origen = cr_puntero_declarado(tokens, v, e, n) }
                         si (origen != 0) {
                             cr_error_puntero(c, tokens, j, origen, str_concatenar(str_concatenar("se usa en ", nombre), "(), que corre en otro hilo,"))
