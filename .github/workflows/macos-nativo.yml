@@ -66,8 +66,12 @@ jobs:
         run: |
           chmod +x dist-macos/cforge dist-macos/pruebas/*
           uname -a
-          if [ "$(uname -m)" = arm64 ]; then softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true; fi
-          command -v gtimeout >/dev/null || brew install coreutils >/dev/null 2>&1 || true
+          if [ "$(uname -m)" = arm64 ]; then
+            # Rosetta 2: si no queda andando, el trabajo falla aquí con un mensaje claro.
+            arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+            arch -x86_64 /usr/bin/true || { echo "::error::Rosetta 2 no quedó instalada"; exit 1; }
+            echo "✓ Rosetta 2 lista"
+          fi
 
       - name: extern con structs de C por valor, float y variádicas (System V)
         run: CC="cc -arch x86_64" sh tests/ffi/prueba.sh ./dist-macos/cforge
@@ -162,11 +166,27 @@ jobs:
           export CFORGE_STDLIB="$PWD/stdlib"
           ./dist-macos/cforge tests/apple/objc.cfv | diff -u tests/apple/objc.salida -
 
-      - name: ejemplos/ (servidor HTTP, hilos, SDL2 si está)
+      - name: Instalar SDL2 (Homebrew)
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ENV_HINTS: 1
         run: |
-          brew install sdl2 >/dev/null 2>&1 || true
-          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
-          sh tests/nativo/ejemplos.sh dist-macos/cforge
+          # Sin "|| true": si Homebrew falla, se ve y el trabajo falla.
+          if brew list sdl2 >/dev/null 2>&1; then echo "SDL2 ya estaba: $(brew list --versions sdl2)"; exit 0; fi
+          for intento in 1 2 3; do
+            inicio=$(date +%s)
+            if HOMEBREW_NO_AUTO_UPDATE=$([ $intento = 1 ] && echo 1 || echo) brew install sdl2; then
+              echo "✓ SDL2 instalado en $(( $(date +%s) - inicio )) s (intento $intento): $(brew list --versions sdl2)"; exit 0
+            fi
+            echo "::warning::brew install sdl2 falló (intento $intento de 3)"
+            [ $intento = 3 ] || sleep 20
+          done
+          echo "::error::no se pudo instalar SDL2 con Homebrew (3 intentos)"; exit 1
+
+      - name: ejemplos/ (servidor HTTP, hilos, SDL2)
+        timeout-minutes: 15
+        run: sh tests/nativo/ejemplos.sh dist-macos/cforge
 
       - name: Base de datos (SQLite del sistema)
         run: |
@@ -231,7 +251,24 @@ jobs:
           uname -a
           file dist-macos-arm64/cforge
           codesign -dv dist-macos-arm64/cforge 2>&1 | head -5 || true
-          brew install coreutils sdl2 >/dev/null 2>&1 || true
+
+      - name: Instalar SDL2 (Homebrew)
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ENV_HINTS: 1
+        run: |
+          # Sin "|| true": si Homebrew falla, se ve y el trabajo falla.
+          if brew list sdl2 >/dev/null 2>&1; then echo "SDL2 ya estaba: $(brew list --versions sdl2)"; exit 0; fi
+          for intento in 1 2 3; do
+            inicio=$(date +%s)
+            if HOMEBREW_NO_AUTO_UPDATE=$([ $intento = 1 ] && echo 1 || echo) brew install sdl2; then
+              echo "✓ SDL2 instalado en $(( $(date +%s) - inicio )) s (intento $intento): $(brew list --versions sdl2)"; exit 0
+            fi
+            echo "::warning::brew install sdl2 falló (intento $intento de 3)"
+            [ $intento = 3 ] || sleep 20
+          done
+          echo "::error::no se pudo instalar SDL2 con Homebrew (3 intentos)"; exit 1
 
       - name: extern con structs de C por valor, float y variádicas (AAPCS64 de Apple)
         run: sh tests/ffi/prueba.sh ./dist-macos-arm64/cforge
@@ -325,9 +362,8 @@ jobs:
           [ "$ok" = "$total" ]
 
       - name: ejemplos/ (servidor HTTP, hilos, SDL2 de Homebrew)
-        run: |
-          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
-          sh tests/nativo/ejemplos.sh dist-macos-arm64/cforge
+        timeout-minutes: 15
+        run: sh tests/nativo/ejemplos.sh dist-macos-arm64/cforge
 
       - name: Gestor de paquetes (init, add, install, importar)
         run: sh tests/paquetes/prueba.sh dist-macos-arm64/cforge

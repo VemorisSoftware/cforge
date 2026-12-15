@@ -8,6 +8,7 @@
 C=${1:-./cforge-nativo}
 C=$(cd "$(dirname "$C")" && pwd)/$(basename "$C")
 cd "$(dirname "$0")/../.." || exit 1
+. tests/limite.sh   # timeout portátil: GNU timeout o perl (macOS)
 export CFORGE_STDLIB="$PWD/stdlib"
 tmp=$(mktemp -d /tmp/cforge-ejemplos.XXXXXX)
 ok=0; total=0; fallas=""
@@ -66,12 +67,12 @@ for f in ejemplos/*.cfv; do
       ;;
     plataformas)
       if ! hay_sdl; then echo "  · $b: omitido (falta SDL2)"; total=$((total - 1)); continue; fi
-      (cd ejemplos && SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} timeout 10 "$C" "$b.cfv") > "$tmp/out" 2>/dev/null
+      (cd ejemplos && SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} limite 10 "$C" "$b.cfv") > "$tmp/out" 2>/dev/null
       echo $? > "$tmp/codigo"
       if diff -u "ejemplos/salidas/$b.salida" "$tmp/out" && diff -q "ejemplos/salidas/$b.codigo" "$tmp/codigo" >/dev/null; then ok=$((ok + 1)); else falla "$b" "salida o código distintos"; fi
       ;;
     *)
-      (cd ejemplos && SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} timeout 10 "$C" "$b.cfv") > "$tmp/out" 2>/dev/null
+      (cd ejemplos && SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} limite 10 "$C" "$b.cfv") > "$tmp/out" 2>/dev/null
       echo $? > "$tmp/codigo"
       sed "s/random \(.*\): .*/random \1: N/" "$tmp/out" > "$tmp/out2" && mv "$tmp/out2" "$tmp/out"
       if diff -u "ejemplos/salidas/$b.salida" "$tmp/out" && diff -q "ejemplos/salidas/$b.codigo" "$tmp/codigo" >/dev/null; then ok=$((ok + 1)); else falla "$b" "salida o código distintos"; fi
