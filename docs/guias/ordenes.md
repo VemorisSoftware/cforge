@@ -77,9 +77,9 @@ corriendo, recompila y lo vuelve a ejecutar. Un error al compilar se muestra
 y se espera el próximo cambio. Ctrl+C termina todo, también el programa.
 
 Para tus programas hay tres funciones nuevas en la biblioteca:
-`proceso_lanzar(programa, argumentos)` (devuelve el proceso sin esperarlo),
-`proceso_estado(proceso)` (`nulo` mientras corre; si no, su código) y
-`proceso_detener(proceso)`. Y `ejecutar_programa(programa, argumentos)`, que
+`programa_lanzar(programa, argumentos)` (devuelve el proceso sin esperarlo),
+`programa_estado(proceso)` (`nulo` mientras corre; si no, su código) y
+`programa_detener(proceso)`. Y `ejecutar_programa(programa, argumentos)`, que
 espera y devuelve el código de salida.
 
 ## Dependencias del proyecto

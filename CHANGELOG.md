@@ -51,7 +51,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     ARM64, todo salvo 56 instrucciones vectoriales NEON (de 178 133).
 - `ejecutar_programa(programa, argumentos)`: ejecuta un programa sin shell y
   devuelve su código de salida, en Linux, macOS y Windows.
-- `proceso_lanzar`, `proceso_estado` y `proceso_detener`: lanzar un programa
+- `programa_lanzar`, `programa_estado` y `programa_detener`: lanzar un programa
   sin esperarlo, consultar si terminó y detenerlo, en Linux, macOS y Windows.
 
 ### Arreglos

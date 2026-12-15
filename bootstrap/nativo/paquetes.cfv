@@ -1667,27 +1667,31 @@ funcion orden_licencias(ingles, permitidas_opcion) {
 // Borra una carpeta entera con la herramienta del sistema.
 funcion pq_borrar_carpeta(ruta) {
     si (existe_ruta(ruta) == 0 y sys_listar(ruta) == 0) { retornar 0 }
-    sea args = vec_nuevo()
-    si (sys_es_windows()) {
-        vec_agregar(args, "/c")
-        vec_agregar(args, "rmdir")
-        vec_agregar(args, "/s")
-        vec_agregar(args, "/q")
-        // rmdir toma "C:/…" como opciones: barras de Windows
-        sea w = str_nuevo(str_largo(ruta))
-        sea i = 0
-        mientras (i < str_largo(ruta)) {
-            sea ch = str_byte(ruta, i)
-            si (ch == 47) { ch = 92 }
-            str_agregar_byte(w, ch)
-            i = i + 1
-        }
-        vec_agregar(args, w)
-        retornar sys_ejecutar_programa(buscar_programa("cmd"), args)
+    retornar pq_borrar_arbol(ruta)
+}
+
+// Borra la carpeta con todo lo de adentro, sin seguir enlaces (un enlace se
+// borra a sí mismo, no lo que apunta). 0 si quedó borrada.
+funcion pq_borrar_arbol(ruta) {
+    sea c = str_c(ruta)
+    si (sys_es_enlace(c)) {
+        si (sys_borrar_directorio(c) != 0) { sys_borrar(c) }
+        retornar existe_ruta(ruta)
     }
-    vec_agregar(args, "-rf")
-    vec_agregar(args, ruta)
-    retornar sys_ejecutar_programa(buscar_programa("rm"), args)
+    sea l = sys_listar(ruta)
+    si (l == 0) {
+        sys_borrar(c)
+        retornar existe_ruta(ruta)
+    }
+    sea i = 0
+    mientras (i < vec_largo(l)) {
+        sea nombre = vec_obtener(l, i)
+        si (str_igual(nombre, ".") == 0 y str_igual(nombre, "..") == 0) { pq_borrar_arbol(unir_ruta(ruta, nombre)) }
+        i = i + 1
+    }
+    sys_borrar_directorio(c)
+    si (existe_ruta(ruta) o sys_listar(ruta) != 0) { retornar 1 }
+    retornar 0
 }
 
 funcion pq_contar(dir, niveles) {

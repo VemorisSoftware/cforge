@@ -77,9 +77,9 @@ and runs it again. A build error is shown and it waits for the next change.
 Ctrl+C ends everything, including the program.
 
 Your programs get three new library functions:
-`proceso_lanzar(program, arguments)` (returns the process without waiting),
-`proceso_estado(process)` (`nulo` while it runs; otherwise its exit code) and
-`proceso_detener(process)`. And `ejecutar_programa(program, arguments)`,
+`programa_lanzar(program, arguments)` (returns the process without waiting),
+`programa_estado(process)` (`nulo` while it runs; otherwise its exit code) and
+`programa_detener(process)`. And `ejecutar_programa(program, arguments)`,
 which waits and returns the exit code.
 
 ## Project dependencies
