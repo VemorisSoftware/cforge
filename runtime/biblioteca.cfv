@@ -2407,6 +2407,66 @@ funcion ejecutar_capturar(programa, argumentos) {
     retornar dyn_caja(3, m)
 }
 
+// Ejecuta un programa (ruta, o nombre buscado en el PATH; en Windows se
+// prueba también con .exe) con sus argumentos (lista de textos), sin shell,
+// y devuelve su código de salida. La salida va a la terminal. Linux, macOS
+// y Windows. Si no se encuentra el programa: error.
+funcion ejecutar_programa(programa, argumentos) {
+    sea p = dyn_texto_de(programa, "ejecutar_programa")
+    sea ruta = ejecutar_buscar(p)
+    si (ruta == 0) { dyn_error(str_concatenar("ejecutar_programa: no se encontró ", p)) }
+    sea args = vec_nuevo()
+    si (argumentos != 0) {
+        si (dyn_tipo(argumentos) != 2) { dyn_error("ejecutar_programa: los argumentos van en una lista de textos") }
+        sea l = dyn_dato(argumentos)
+        sea k = 0
+        mientras (k < vec_largo(l)) {
+            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), "ejecutar_programa"))
+            k = k + 1
+        }
+    }
+    retornar dyn_entero(sys_ejecutar_programa(ruta, args))
+}
+
+funcion ejecutar_existe(ruta) {
+    sea fd = sys_abrir(str_c(ruta), sys_abrir_lectura(), 0)
+    si (fd < 0) { retornar 0 }
+    sys_cerrar(fd)
+    retornar 1
+}
+
+// Ruta de un programa: tal cual si trae carpeta; si no, buscado en el PATH.
+funcion ejecutar_buscar(p) {
+    sea win = sys_es_windows()
+    si (str_buscar(p, "/", 0) >= 0 o str_buscar(p, "\\", 0) >= 0) {
+        si (ejecutar_existe(p)) { retornar p }
+        si (win y ejecutar_existe(str_concatenar(p, ".exe"))) { retornar str_concatenar(p, ".exe") }
+        retornar 0
+    }
+    sea camino = sys_variable_entorno("PATH")
+    si (camino == 0) { camino = "/usr/local/bin:/usr/bin:/bin" }
+    sea sep = 58
+    sea barra = "/"
+    si (win) {
+        sep = 59
+        barra = "\\"
+    }
+    sea inicio = 0
+    sea i = 0
+    mientras (i <= str_largo(camino)) {
+        si (i == str_largo(camino) o str_byte(camino, i) == sep) {
+            si (i > inicio) {
+                sea c = str_concatenar(str_concatenar(str_rebanar(camino, inicio, i), barra), p)
+                si (ejecutar_existe(c)) { retornar c }
+                si (win y ejecutar_existe(str_concatenar(c, ".exe"))) { retornar str_concatenar(c, ".exe") }
+            }
+            inicio = i + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
 funcion cobertura_iniciar(ruta) { retornar cobertura_iniciar_ruta(dyn_a_str(ruta)) }
 
 funcion salir(codigo) {
