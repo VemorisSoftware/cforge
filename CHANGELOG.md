@@ -2,7 +2,17 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.26.0 — 2026-12-16
+
+<!-- web
+new | cforge se actualiza y se desinstala solo | `cforge actualizar` baja la última versión, comprueba la firma de C-Forge y el SHA-256, prueba el binario nuevo y recién entonces lo reemplaza. `cforge desinstalar --si` lo quita del equipo. | cforge updates and uninstalls itself | `cforge update` downloads the latest version, checks the C-Forge signature and the SHA-256, tests the new binary and only then replaces it. `cforge uninstall --yes` removes it from the machine.
+new | vigilar y script | `cforge vigilar` recompila y reinicia el programa al guardar. `cforge script` corre un archivo suelto con sus dependencias escritas dentro. | watch and script | `cforge watch` rebuilds and restarts the program on save. `cforge script` runs a single file with its dependencies written inside it.
+new | Dependencias bajo control | `desactualizados`, `sin-usar`, `licencias` y `cache`: qué dependencia tiene versión nueva, cuál nadie importa, qué licencia trae cada una y la caché que comparten tus proyectos. | Dependencies under control | `outdated`, `unused`, `licenses` and `cache`: which dependency has a new version, which one nobody imports, each one's license and the cache your projects share.
+new | auditar con avisos firmados | `cforge auditar` compara tu `cforge.lock` con la base de avisos de seguridad de C-Forge, firmada con la llave de los releases. | audit with signed advisories | `cforge audit` checks your `cforge.lock` against the C-Forge security advisory database, signed with the release key.
+new | Errores con código y explicación | Los errores frecuentes del compilador traen un código estable (E0001–E0035) y `cforge explicar E0001` da la explicación con un ejemplo, en español e inglés. | Errors with a code and an explanation | Common compiler errors carry a stable code (E0001–E0035) and `cforge explain E0001` gives the explanation with an example, in Spanish and English.
+new | peso, asm y expandir | Qué ocupa cada función del ejecutable, su código máquina desensamblado (x86-64 y ARM64) y el programa con `comptime` ya evaluado. | bloat, asm and expand | What each function takes up in the executable, its disassembled machine code (x86-64 and ARM64) and the program with `comptime` already evaluated.
+fix | Compilar con tareas vuelve a ser rápido | La revisión de punteros de C entre hilos ya no recorre todo el runtime por cada tarea (6,6 s → 0,74 s). | Building with tasks is fast again | The C-pointers-across-threads check no longer walks the whole runtime for every task (6.6 s → 0.74 s).
+-->
 
 - **Órdenes nuevas, en español y en inglés** (guía: `docs/guias/ordenes.md`,
   `docs/guias/commands.en.md`):
