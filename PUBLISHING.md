@@ -8,7 +8,8 @@
 ## GitHub
 
 Antes de crear el repositorio, revisa que el nombre público sea `C-Forge` y que
-la licencia incluida (C-Forge License, uso libre) represente la decisión de Vemoris Group.
+la licencia incluida (Apache 2.0 con la excepción para el runtime, `LICENSE` y
+`NOTICE`) represente la decisión de Vemoris Group S.A.
 
 ```bash
 git init

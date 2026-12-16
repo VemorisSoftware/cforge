@@ -2,6 +2,36 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.26.1 — 2026-12-16
+
+<!-- web
+change | C-Forge ahora es open source | C-Forge ahora es open source (Apache 2.0). El nombre C-Forge™ y el logo CFv siguen siendo de Vemoris Group S.A. | C-Forge is now open source | C-Forge is now open source (Apache 2.0). The C-Forge™ name and the CFv logo still belong to Vemoris Group S.A.
+-->
+
+**C-Forge ahora es open source (Apache 2.0). El nombre C-Forge™ y el logo
+CFv siguen siendo de Vemoris Group S.A.**
+
+*C-Forge is now open source (Apache 2.0). The C-Forge™ name and the CFv
+logo still belong to Vemoris Group S.A.*
+
+- Licencia `Apache-2.0 WITH Swift-exception`: los programas compilados con
+  C-Forge llevan dentro el runtime y la biblioteca estándar, y no tienen que
+  incluir ningún aviso de C-Forge ([`LICENSE`](https://github.com/VemorisSoftware/cforge/blob/main/LICENSE), [`NOTICE`](https://github.com/VemorisSoftware/cforge/blob/main/NOTICE)).
+  / *`Apache-2.0 WITH Swift-exception` license: programs compiled with C-Forge
+  carry the runtime and standard library inside, and don't have to include
+  any C-Forge notice.*
+- Uso del nombre y del logo: [`MARCA.md`](https://github.com/VemorisSoftware/cforge/blob/main/MARCA.md) / [`TRADEMARKS.md`](https://github.com/VemorisSoftware/cforge/blob/main/TRADEMARKS.md).
+  «Hecho con C-Forge» se permite; un fork necesita otro nombre. / *"Made
+  with C-Forge" is allowed; a fork needs a different name.*
+- Contribuir requiere aceptar el [CLA](https://github.com/VemorisSoftware/cforge/blob/main/CLA.md). / *Contributing requires
+  accepting the [CLA](https://github.com/VemorisSoftware/cforge/blob/main/CLA.md).*
+- La extensión de VS Code pasa a la misma licencia; el `.deb` trae
+  `/usr/share/doc/cforge/copyright`; winget y Homebrew declaran la licencia.
+  / *The VS Code extension moves to the same license; the `.deb` ships
+  `/usr/share/doc/cforge/copyright`; winget and Homebrew declare the license.*
+- Sin cambios en el lenguaje, el compilador ni el runtime. / *No changes to
+  the language, the compiler or the runtime.*
+
 ## 6.26.0 — 2026-12-16
 
 <!-- web

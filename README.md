@@ -1,4 +1,4 @@
-# C-Forge
+# C-Forge™
 
 ![C-Forge](assets/cforgev-logo.svg)
 
@@ -314,6 +314,13 @@ Reporta vulnerabilidades siguiendo [`SECURITY.md`](SECURITY.md).
 
 ## Licencia
 
-Consulta [`LICENSE`](LICENSE). Copyright © 2026 Vemoris Group.
+C-Forge es código abierto: licencia **Apache 2.0** con la excepción para el
+runtime de Swift (`Apache-2.0 WITH Swift-exception`, ver [`LICENSE`](LICENSE)
+y [`NOTICE`](NOTICE)). Los programas que compiles con C-Forge no tienen que
+incluir ningún aviso de C-Forge. Copyright © 2025-2026 Vemoris Group S.A.
+
+El nombre C-Forge™ y el logo CFv son marcas de Vemoris Group S.A.: ver
+[`MARCA.md`](MARCA.md) ([`TRADEMARKS.md`](TRADEMARKS.md) en inglés). Para
+contribuir: [`CONTRIBUTING.md`](CONTRIBUTING.md) y el [CLA](CLA.md).
 
 El estado verificable de cada componente está en [`capabilities.json`](capabilities.json).
