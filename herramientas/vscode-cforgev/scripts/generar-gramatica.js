@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 // Genera syntaxes/cforgev.tmLanguage.json desde el compilador:
 //   node scripts/generar-gramatica.js [ruta de cforge]      (por defecto: cforge)
 //   node scripts/generar-gramatica.js --vocabulario vocab.json

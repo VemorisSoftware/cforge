@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # herramientas/firma/poner-llave.sh LLAVE_PUBLICA.pem [CARPETA]
 # Pone la llave PÚBLICA de C-Forge en install.sh (PEM), en install.ps1
 # (módulo y exponente en base64) y en herramientas/ordenes/actualizar.cfv

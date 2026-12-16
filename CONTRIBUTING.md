@@ -85,7 +85,16 @@ editor y el sitio:
 - El CI corre en Linux, macOS y Windows (x86-64 y ARM64). Tiene que quedar
   verde antes de la revisión.
 
-## Licencia
+## Licencia y CLA
 
-Al contribuir aceptas que tu aporte se publique con la licencia del
-proyecto ([LICENSE](LICENSE)).
+C-Forge se publica con la licencia Apache 2.0 ([LICENSE](LICENSE)). Antes de
+que tu primer pull request se fusione tienes que aceptar el
+[acuerdo de licencia para contribuidores (CLA)](CLA.md): sigues siendo
+dueño de tu aporte, pero le das a Vemoris Group S.A. un permiso amplio para
+publicarlo con cualquier licencia, para que Vemoris mantenga los derechos de
+todo C-Forge. Se acepta con un comentario en el pull request:
+`Acepto el CLA de C-Forge (versión 1.0)`.
+
+Agrega `// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception` en la primera línea de los
+archivos fuente nuevos (después del `#!`, si lo hay). El nombre y el logo
+de C-Forge tienen sus propias reglas: [MARCA.md](MARCA.md).

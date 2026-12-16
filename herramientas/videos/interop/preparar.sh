@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # herramientas/videos/interop/preparar.sh [cforge] — compila las partes de
 # la demo (C, C++ con plantilla, Rust con genéricos, Java, C# y un paquete
 # de npm) en $DEMO_DIR (por defecto ./salida). Pensado para un Mac con Apple

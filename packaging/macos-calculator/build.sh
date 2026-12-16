@@ -1,4 +1,5 @@
 #!/bin/zsh
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 
 set -euo pipefail
 

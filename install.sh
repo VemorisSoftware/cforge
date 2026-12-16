@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # ============================================================================
 # Instalador oficial de C-Forge — https://c-forge.org
 #
