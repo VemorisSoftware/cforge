@@ -44,10 +44,21 @@ function Suma($f) { (Get-FileHash $f -Algorithm SHA256).Hash }
 
 try {
   Instalar-Prueba
+  # la versión de este cforge, como si fuera la última publicada
+  $Esta = ((& $CF --version) -replace '^C-Forge ([0-9.]+).*$', '$1')
+  $Latest = Join-Path $T 'srv\releases\latest\download\latest.json'
+  Set-Content $Latest "{`"version`": `"$Esta`"}" -NoNewline
   $r = Correr $CF @('actualizar')
-  if ($r.Codigo -eq 0 -and $r.Salida -match "ya tienes la última versión: $V") { Bien 'ya es la última' } else { Mal "ya es la última ($($r.Codigo)): $($r.Salida)" }
+  if ($r.Codigo -eq 0 -and $r.Salida -match "ya tienes la última versión: $Esta") { Bien 'ya es la última' } else { Mal "ya es la última ($($r.Codigo)): $($r.Salida)" }
   $r = Correr $CF @('update')
-  if ($r.Codigo -eq 0 -and $r.Salida -match "you already have the latest version: $V") { Bien 'update en inglés' } else { Mal "update en inglés ($($r.Codigo)): $($r.Salida)" }
+  if ($r.Codigo -eq 0 -and $r.Salida -match "you already have the latest version: $Esta") { Bien 'update en inglés' } else { Mal "update en inglés ($($r.Codigo)): $($r.Salida)" }
+  Set-Content $Latest "{`"version`": `"$V`"}" -NoNewline
+  # más nueva que la publicada: no se baja de versión sin pedirlo
+  if ($Esta -ne $V) {
+    $antes = Suma $CF
+    $r = Correr $CF @('actualizar')
+    if ($r.Codigo -eq 0 -and $r.Salida -match "tienes la $Esta y la última publicada es la $V" -and (Suma $CF) -eq $antes) { Bien 'más nueva que la publicada: no la cambia' } else { Mal "más nueva ($($r.Codigo)): $($r.Salida)" }
+  }
 
   Add-Content (Join-Path $D 'SHA256SUMS') '# alterado'
   $antes = Suma $CF

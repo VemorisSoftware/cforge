@@ -59,11 +59,23 @@ CF="$T/pre/bin/cforge"
 sumar() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -c1-64; else shasum -a 256 "$1" | cut -c1-64; fi; }
 
 instalar_prueba
+# la versión de este cforge, como si fuera la última publicada
+ESTA=$("$C" --version | sed -n 's/^C-Forge \([0-9][0-9.]*\).*/\1/p')
+printf '{"version": "%s"}\n' "$ESTA" > "$T/srv/releases/latest/download/latest.json"
 salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
-[ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $V" && bien "ya es la última" || mal "ya es la última (código $c): $salida"
+[ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && bien "ya es la última" || mal "ya es la última (código $c): $salida"
 
 salida=$(limite 120 "$CF" update 2>&1); c=$?
-[ $c = 0 ] && echo "$salida" | grep -q "you already have the latest version: $V" && bien "update en inglés" || mal "update en inglés (código $c): $salida"
+[ $c = 0 ] && echo "$salida" | grep -q "you already have the latest version: $ESTA" && bien "update en inglés" || mal "update en inglés (código $c): $salida"
+printf '{"version": "%s"}\n' "$V" > "$T/srv/releases/latest/download/latest.json"
+
+# más nueva que la publicada: no se baja de versión sin pedirlo
+if [ "$ESTA" != "$V" ]; then
+  antes=$(sumar "$CF")
+  salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
+  [ $c = 0 ] && echo "$salida" | grep -q "tienes la $ESTA y la última publicada es la $V: no se cambia" && [ "$(sumar "$CF")" = "$antes" ] \
+    && bien "más nueva que la publicada: no la cambia" || mal "más nueva (código $c): $salida"
+fi
 
 echo "# alterado" >> "$D/SHA256SUMS"
 antes=$(sumar "$CF")
