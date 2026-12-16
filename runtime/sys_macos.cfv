@@ -168,14 +168,28 @@ funcion sys_directorio_actual() {
 }
 
 // Nombres de un directorio (opendir/readdir; dirent de macOS: d_name en 21).
+// struct dirent con inodos de 64 bits: el nombre empieza en el byte 21. En
+// Intel, opendir/readdir dan la estructura vieja (inodos de 32 bits, el
+// nombre en el byte 8): ahí se usan opendir$INODE64 y readdir$INODE64 (por
+// dlsym, como stat). Sin esto, en macOS Intel los nombres salían mal y
+// recorrer una carpeta (cforge install, cforge script) no terminaba.
 funcion sys_listar(ruta) {
-    sea d = __libsistema("opendir", str_c(ruta))
+    sea abrir = 0
+    sea leer = 0
+    si (str_igual(sys_nombre_plataforma(), "macOS x86-64")) {
+        abrir = __libsistema("dlsym", 0 - 2, str_c("opendir$INODE64"))      // RTLD_DEFAULT
+        leer = __libsistema("dlsym", 0 - 2, str_c("readdir$INODE64"))
+        si (abrir == 0 o leer == 0) { retornar 0 }
+    }
+    sea d = 0
+    si (abrir != 0) { d = __ccall(abrir, str_c(ruta)) } sino { d = __libsistema("opendir", str_c(ruta)) }
     si (d == 0) { retornar 0 }
     sea r = vec_nuevo()
-    sea e = __libsistema("readdir", d)
+    sea e = 0
+    si (leer != 0) { e = __ccall(leer, d) } sino { e = __libsistema("readdir", d) }
     mientras (e != 0) {
         vec_agregar(r, str_desde_c(e + 21))
-        e = __libsistema("readdir", d)
+        si (leer != 0) { e = __ccall(leer, d) } sino { e = __libsistema("readdir", d) }
     }
     __libsistema("closedir", d)
     retornar r

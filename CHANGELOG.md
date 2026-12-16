@@ -56,6 +56,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ### Arreglos
 
+- **macOS Intel: `cforge install` con dependencias de git no terminaba.**
+  Listar una carpeta leía mal los nombres (se usaba la estructura de
+  inodos de 32 bits). Ahora usa
+  `opendir$INODE64`/`readdir$INODE64`, como ya hacía `stat`.
+
 - **Compilar programas con tareas era mucho más lento en la 6.25.0.** La
   revisión de punteros de C entre hilos recorría todo el runtime por cada
   identificador dentro de una tarea. `cforge check tests/cfv/69_hilos_compartidos.cfv`:
