@@ -9,10 +9,10 @@ tenga integrado, sin plugins ni herramientas aparte.
 Revisado contra el código (`bootstrap/nativo/cforge_cli.cfv`,
 `bootstrap/nativo/paquetes.cfv`) y contra `cforge --help` de la 6.25.0.
 
-## Ya programado (rama `nuevos-comandos`, PR #223, sale en la próxima versión)
+## Ya publicado en la 6.26.0 (PR #223)
 
-Las tablas de abajo describen la 6.25.0 publicada. Estos comandos ya están
-programados, con pruebas en Linux, macOS y Windows, ayuda en `cforge --help`
+Las tablas de abajo describen la 6.25.0. Estos comandos salieron en la 6.26.0,
+con pruebas en Linux, macOS y Windows, ayuda en `cforge --help`
 y documentación en español e inglés (`docs/guias/ordenes.md`,
 `docs/guias/commands.en.md`):
 
