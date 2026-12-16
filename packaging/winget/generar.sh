@@ -60,7 +60,7 @@ PublisherUrl: https://c-forge.org
 PublisherSupportUrl: https://github.com/VemorisSoftware/cforge/issues
 PackageName: C-Forge
 PackageUrl: https://c-forge.org
-License: Uso libre (C-Forge License)
+License: Apache-2.0 WITH Swift-exception
 LicenseUrl: https://github.com/VemorisSoftware/cforge/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Vemoris Group S.A.
 ShortDescription: Lenguaje de programación compilado con sintaxis en español e inglés
@@ -87,7 +87,7 @@ PublisherUrl: https://c-forge.org
 PublisherSupportUrl: https://github.com/VemorisSoftware/cforge/issues
 PackageName: C-Forge
 PackageUrl: https://c-forge.org
-License: Freeware (C-Forge License)
+License: Apache-2.0 WITH Swift-exception
 LicenseUrl: https://github.com/VemorisSoftware/cforge/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Vemoris Group S.A.
 ShortDescription: Compiled programming language with Spanish and English syntax

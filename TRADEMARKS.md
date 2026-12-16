@@ -1,4 +1,4 @@
-# Use of the C-Forge name and logo
+# Use of the C-Forge™ name and logo
 
 (Español: [MARCA.md](MARCA.md).)
 
@@ -9,6 +9,9 @@ of the Apache 2.0 license). This policy explains what you can do without
 asking and what you can't, following the same idea as the Rust trademark
 policy: anyone can talk about C-Forge and use it, and nobody gets confused
 about what the official C-Forge is.
+
+The C-Forge file extension, `.cfv`, stands for "C-Forge Vemoris". Anyone may
+use it for C-Forge source files.
 
 ## What you can do without asking
 

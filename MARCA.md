@@ -1,4 +1,4 @@
-# Uso del nombre y del logo de C-Forge
+# Uso del nombre y del logo de C-Forge™
 
 (English: [TRADEMARKS.md](TRADEMARKS.md).)
 
@@ -9,6 +9,9 @@ licencia Apache 2.0). Esta política explica qué puedes hacer sin preguntar y
 qué no, con la misma idea que la política de marcas de Rust: que cualquiera
 pueda hablar de C-Forge y usarlo, y que nadie confunda a la gente sobre qué
 es el C-Forge oficial.
+
+La extensión de los archivos de C-Forge, `.cfv`, significa «C-Forge
+Vemoris». Cualquiera puede usarla para archivos de código C-Forge.
 
 ## Lo que puedes hacer sin pedir permiso
 

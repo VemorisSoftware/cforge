@@ -509,6 +509,12 @@ jobs:
           VERSION="${{ env.VERSION }}"
           # Notas: cómo comprobar la firma de lo que se descarga.
           printf '%s\n' "" "## Verificar la descarga" "" "Cada archivo de esta versión lleva una firma de procedencia (Sigstore, con la identidad del workflow de release de este repositorio) y un SBOM firmado (\`cforge-${VERSION}.spdx.json\`, SPDX 2.3):" "" '```sh' "gh attestation verify cforge-${VERSION}-linux-x64.tar.gz --repo VemorisSoftware/cforge" "sha256sum -c SHA256SUMS --ignore-missing" '```' > /tmp/notas-verificar.md
+          # Arriba de las notas: la sección de esta versión del CHANGELOG (sin el
+          # bloque <!-- web … -->, que es para el sitio).
+          awk -v v="$VERSION" 'index($0, "## " v " ") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md \
+            | sed '/^<!-- web/,/^-->/d' > /tmp/notas.md
+          [ -s /tmp/notas.md ] || { echo "::error::CHANGELOG.md no tiene la sección ## $VERSION"; exit 1; }
+          cat /tmp/notas-verificar.md >> /tmp/notas.md
           # Sin betas: cada versión que pasa los gates sale como Latest.
           TITULO="C-Forge v${VERSION}"
           EXTRA="--latest"
@@ -530,7 +536,7 @@ jobs:
             release-assets/latest.json \
             --title "$TITULO" \
             --generate-notes \
-            --notes-file /tmp/notas-verificar.md \
+            --notes-file /tmp/notas.md \
             $EXTRA
 
   # ── 6. La web, el README y VERSION_ESTABLE apuntan a la versión publicada ──
