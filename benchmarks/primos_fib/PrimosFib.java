@@ -1,0 +1,1 @@
+public class PrimosFib{static long fib(long n){return n<2?n:fib(n-1)+fib(n-2);}public static void main(String[] a){long cantidad=0;for(long c=2;c<=200000;c++){long d=2;boolean p=true;while(d*d<=c&&p){if(c%d==0)p=false;d++;}if(p)cantidad++;}System.out.println(cantidad);System.out.println(fib(30));}}

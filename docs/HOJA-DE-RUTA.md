@@ -2,261 +2,233 @@
 
 (English: [HOJA-DE-RUTA.en.md](HOJA-DE-RUTA.en.md).)
 
-Esta hoja de ruta elimina los frenos de la crítica externa verificada en
+Esta hoja de ruta elimina todos los frenos de C-Forge, hasta los más chicos.
+Están verificados en
 [`EXIGENCIAS.md`](EXIGENCIAS.md#crítica-externa-verificada-el-16-de-diciembre-de-2026-con-la-6261).
 La meta es que C-Forge sea mejor que C++ y Rust en todo, medido de forma
-honesta. Hay una prioridad por encima de todo: que C-Forge deje de depender
-de un sistema operativo.
+honesta.
+
+**Decisión del 16 de diciembre de 2026:**
+
+- C-Forge adopta **ownership y préstamos como Rust, y son obligatorios. El
+  recolector de basura se elimina.**
+- Sale como **C-Forge 7.0**, con la herramienta de migración `cforge migrar`.
+- La 6.x recibe parches de seguridad durante 12 meses, según
+  [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md).
 
 **Reglas para todas las versiones:**
 
-- Cada bloque grande sale en su propia versión. Las versiones de abajo
-  pueden correrse según lo que se mida, pero el orden se mantiene.
+- Cada bloque sale en su propia versión, en el orden de abajo. Las
+  versiones de cada bloque pueden correrse según lo que se mida, pero el
+  orden se mantiene.
 - Antes de publicar: CI en verde en las 6 plataformas, `release-check`
   completo, Fuzz Lab de 30 minutos e instalar encima de la versión anterior.
 - Nada se anuncia sin medirlo, y cada medición dice en qué máquina y con
   qué versión se hizo.
-- No se rompe código existente sin seguir [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md).
-- Al terminar cada fase hay un reporte con números reales: qué frenos se
+- Al terminar cada bloque hay un reporte con números reales: qué frenos se
   eliminaron y cuáles quedan.
+
+## Lo que pide `COMPATIBILIDAD.md` para la 7.0
+
+La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
+
+1. **Anuncio al menos 6 meses antes**, con dos versiones menores de por
+   medio. El anuncio es esta hoja de ruta (16 de diciembre de 2026), así que
+   la 7.0 no sale antes del **16 de junio de 2027**.
+2. **La última 6.x avisa de todo lo que cambia.** La 6.28 y la 6.29 corren
+   la revisión de préstamos de la 7.0 como **avisos**, con `cforge migrar
+   --revisar`: un programa que compila sin avisos en la 6.29 compila en la
+   7.0.
+3. **Guía de migración completa** (`docs/MIGRAR-A-7.md`, en español e
+   inglés) el día que sale la 7.0.
+4. **La 6.29 recibe arreglos de seguridad durante 12 meses** desde que sale
+   la 7.0.
 
 ## Resumen
 
-| Fase | Versión | Qué elimina | Hecho cuando… |
+| Bloque | Versión | Qué elimina | Hecho cuando… |
 |---|---|---|---|
-| 0 | 6.26.2 | Números viejos en la web; crítica sin verificar | `EXIGENCIAS.md` verificado y la web con números medidos hoy ✅ |
-| 1a | 6.27.0 | GC obligatorio | Modo sin GC con RAII, arenas y asignadores; el compilador rechaza lo que necesite el GC |
-| 1b | 6.28.0 | Dependencia del SO | `--target freestanding`: kernel mínimo que arranca en QEMU (x86-64 y RISC-V64) e imprime por serial |
-| 1c | 6.29.0 | Solo 64 bits | Cortex-M (Thumb-2) y RISC-V 32: LED en QEMU, `.bin`/`.hex`/`.uf2`, 2 KB / 64 KB / 264 KB de RAM |
-| 1d | 6.30.0 | Sin tiempo real | Latencia determinista medida en modo sin GC; luego `MIT OR Apache-2.0 WITH Swift-exception` |
-| 2 | 6.31 – 6.34 | Optimizador, GC, objetos | IR en forma SSA; objetos ≤ 1,2× de C++; GC con pausas < 1 ms; dentro de 1,1× de C en cómputo |
-| 3 | 6.35 – 6.37 | Concurrencia | Tareas M:N con work-stealing; concurrencia estructurada; carreras al compilar por tipos |
-| 4 | 6.38 – 6.41 | Herramientas | DAP y PDB; `cforge perfil`; incremental medido en 200 000 líneas; LSP completo |
-| 5 | 6.42 en adelante | Ecosistema | Núcleo chico + paquetes oficiales; registro firmado; SDKs desde OpenAPI; web, móvil y GPU |
-| 6 | en paralelo | Confianza | Perfil seguro tipo MISRA; casos reales con métricas; `GOBERNANZA.md` |
+| 0 | 6.26.2 | Los frenos chicos (29–34) | Ver abajo |
+| 1 | 6.27 – 6.29, 7.0 | El GC y sus pausas | Ownership obligatorio; 0 pausas; stdlib sin GC; `cforge migrar` |
+| 1 | 7.1 | La dependencia del SO | Kernel mínimo propio que arranca en QEMU (x86-64 y RISC-V64) |
+| 1 | 7.2 | Solo 64 bits | LED en Cortex-M con 2 KB de RAM en QEMU; `.bin`/`.hex`/`.uf2` |
+| 1 | 7.3 | Solo Apache | `MIT OR Apache-2.0 WITH Swift-exception` |
+| 2 | 7.4 – 7.6 | Rendimiento | IR SSA; objetos ≤ 1,2× de C++; cierres ≤ 1,1×; dentro de 1,1× de C |
+| 3 | 7.7 – 7.8 | Concurrencia | Tareas M:N con work-stealing; concurrencia estructurada |
+| 4 | 7.9 – 7.12 | Herramientas | DAP y PDB; `cforge perfil`; incremental; LSP completo; pila entre lenguajes |
+| 5 | 7.13 en adelante | Ecosistema | Núcleo chico; registro firmado; SDKs; web; móvil; GPU |
 
-## Fase 0 — Verificar y planificar (6.26.2)
+## 6. Los chicos — 6.26.2 (ya en curso)
 
-- ✅ Cada afirmación de la crítica verificada en `EXIGENCIAS.md`: 3 falsas
-  o ya resueltas, 12 a medias y 16 ciertas.
-- ✅ Benchmarks de la web medidos de nuevo con la 6.26.1. El «73 ms vs
-  25 ms» era viejo: con el código en funciones son 16 ms (Rust 16, C 32).
-  Lo que sí es cierto quedó escrito en la web: objetos 2,7× y cierres 1,6×
-  más lentos que C++, y las variables globales sin optimizar (64 ms).
-- ✅ Esta hoja de ruta.
-- Arreglos de la 6.26.2:
-  - Compilación lenta.
-  - RISC-V (`asm` en palabras).
-  - Instrucciones NEON sin desensamblar.
-  - Mascota.
-  - Instalador de macOS en el CI (espera fija de 2 s).
-  - Variables del nivel superior tan rápidas como las locales: es el freno
-    más barato de todos.
+Van primero porque ya están empezados:
 
-**Hecho cuando:** `primos + fib(30)` suelto en el nivel superior queda a
-≤ 1,1× de la versión en funciones (hoy 64 ms frente a 16 ms).
+29. Compilación igual o más rápida que la 6.24.2, con una prueba de tiempo
+    en el gate.
+30. Prueba de instalar encima de la anterior en RISC-V.
+31. Las 56 instrucciones NEON que `cforge asm` todavía no desensambla.
+32. ✅ El benchmark de C, verificado: mismo algoritmo y enteros de 64 bits;
+    gcc y clang con `-O2`, `-O3` y `-march=native`; mediana de 10 corridas;
+    el arranque del proceso contado igual en todos. Resultado: C con clang
+    15 ms, Rust 15 ms y C-Forge 15 ms; C con gcc 23 ms, porque gcc no usa
+    la división de 32 bits. La tabla de la web muestra el compilador más
+    rápido de C y C++ en cada prueba (`benchmarks/primos_fib`,
+    `benchmarks/nativo_vs`, `benchmarks/comparativa`).
+33. La salida de `install.sh` y de `--help` sin la mascota vieja, mostrada.
+34. De dónde sale el pie «Generated by Claude Code» en los PR.
 
-## Fase 1 — Independencia del sistema operativo 🔥
+## 🥇 1. Sin GC y sin depender del sistema operativo
 
-### 1a. Modo sin GC (6.27.0)
+### Ownership (6.27 – 6.29 y 7.0)
 
-- `// modo sin_gc` (o `cforge build --sin-gc`): ni recolector ni
-  asignaciones ocultas. Memoria con RAII (`destruir`, `mover`,
-  `finalmente`, que ya existen), arenas (`arena_nueva`, `arena_soltar`) y
-  asignadores propios (interfaz `Asignador`: `reservar`, `soltar`,
-  `cambiar_tamano`).
-- El compilador rechaza en ese modo todo lo que necesite el GC: listas y
-  mapas dinámicos sin asignador, cierres que capturan, textos concatenados
-  sin destino. El error dice qué usar en su lugar (código nuevo en
-  `cforge explicar`).
-- Tipos de tamaño fijo obligatorios en ese modo: `i8`…`u64`, `f32`/`f64`,
-  estructuras y arreglos de largo fijo.
+1. **Diseño primero:** [`PROPIEDAD.md`](PROPIEDAD.md) (español e inglés),
+   que tiene que aprobar Vemoris antes de escribir código. Cubre:
+   - Dueño, movimiento y préstamos (`&` para leer, `&mut` para modificar).
+   - Lifetimes deducidos sin anotaciones en los casos comunes.
+   - `compartido` (conteo de referencias) para grafos y árboles.
+   - Hilos, closures, `congelar`, `protegido` y canales.
+   - Una comparación honesta con Rust.
+2. **Revisión de préstamos y liberación determinista (RAII).**
+   - **6.28:** la revisión corre como avisos.
+   - **6.29:** avisa de todo lo que cambia en la 7.0.
+   - **7.0:** los avisos pasan a ser errores.
+   - **Hecho cuando:**
+     - `benchmarks/10_pausas_recolector.cfv` reescrito da **0 pausas**
+       (hoy 49 ms con 1 millón de objetos vivos y 107 ms con 4 hilos).
+     - Fuzz Lab no encuentra un uso después de liberar ni una doble
+       liberación con AddressSanitizer en los programas de prueba.
+3. **El runtime sin GC, y toda la stdlib** (486 módulos) pasa al modelo
+   nuevo.
+   - **Hecho cuando** `cforge peso` no muestra ninguna función `gc_*` en
+     ningún programa.
+4. **`cforge migrar`:** convierte el código de la 6.x. Agrega `&`, `&mut`,
+   `mover` y `compartido` donde hace falta y deja comentado lo que no puede
+   decidir solo.
+   - **Hecho cuando:**
+     - Migra `tests/`, `ejemplos/`, `site/` y los proyectos internos
+       (Atalaya, VSR y la plataforma de informes).
+     - Cada programa migrado da la misma salida que en la 6.29.
+5. **Errores que enseñan:** cada error de préstamos tiene explicación,
+   ejemplo y arreglo automático en el LSP (acción rápida), en español e
+   inglés, y su código en `cforge explicar`.
+   - **Hecho cuando** la prueba de `explicar` compila todos los ejemplos (ya
+     existe para E0001–E0035) y cada arreglo automático deja el programa
+     compilando.
 
-**Hecho cuando:**
+**Riesgos:**
 
-- Un programa en modo sin GC enlaza **sin** el código del recolector (`cforge peso` no muestra `gc_*`).
-- Ninguna asignación pasa por el heap del GC: un contador en `--debug` lo comprueba en las pruebas.
-- Fuzz Lab con un objetivo nuevo de programas sin GC.
+- La migración es el cambio más grande desde la 1.0. **Mitigación:** 6
+  meses de avisos y `cforge migrar` probado contra todo el código propio
+  antes de la 7.0.
+- La revisión de préstamos puede frenar la compilación. **Mitigación:** la
+  prueba de tiempo del gate (punto 29) también vigila la 7.0.
 
-**Riesgo:** dividir el lenguaje en dos. **Mitigación:** el modo sin GC es un
-subconjunto estricto; todo programa sin GC también compila en modo normal.
+### Sin sistema operativo (7.1 y 7.2)
 
-### 1b. Destino sin sistema operativo (6.28.0)
+6. **Destino freestanding (7.1):** `--target freestanding-x86_64` y
+   `freestanding-riscv64`.
+   - Sin syscalls y con un punto de entrada propio (`#[Entrada]`).
+   - Script de enlazado generado, o uno propio con `--enlazado archivo.ld`.
+   - Biblioteca `nucleo`, como `core` de Rust: enteros, decimales,
+     rebanadas, textos fijos, `Opción`/`Resultado` y formato sin asignar.
+7. **Bajo nivel (7.1), siempre dentro de `inseguro { }`:**
+   - Registros `volatil` en direcciones físicas (MMIO).
+   - Ensamblador en línea (reusando el ensamblador Yunque).
+   - Atributos `#[Interrupcion]`, `#[Alinear(n)]` y `#[Seccion(".x")]`.
+8. **32 bits (7.2):**
+   - **Primero:** Cortex-M (Thumb-2: RP2040 y STM32) y RISC-V 32 (RV32IMC:
+     ESP32-C3).
+   - **Después, evaluación honesta:**
+     - **Xtensa (ESP32 clásico):** se puede, pero es un backend grande
+       (registros en ventana y un ABI propio). Solo si hay demanda: el
+       ESP32-C3 ya cubre WiFi y BLE.
+     - **AVR de 8 bits (Arduino Uno):** se puede con tipos fijos y sin
+       asignación dinámica, pero cuesta mucho. Hay 2 KB de RAM, punteros de
+       16 bits y memoria Harvard (flash y RAM separadas), y no hay división
+       por hardware. Sería una demostración medida, después de Cortex-M y
+       RISC-V 32.
+9. **Formatos (7.2):** `.bin`, `.hex` (Intel HEX) y `.uf2`.
+10. **Pruebas en QEMU dentro del CI:**
+    - Un LED en Cortex-M con 2 KB de RAM (`qemu-system-arm`, mirando el
+      registro GPIO).
+    - Un kernel mínimo propio que arranca en `qemu-system-x86_64`
+      (Multiboot2) y en `qemu-system-riscv64` (OpenSBI), imprime por el
+      puerto serial y atiende una interrupción del temporizador.
+11. **Licencia MIT (7.3):** cuando 1 a 10 estén en verde, pasar a `MIT OR
+    Apache-2.0 WITH Swift-exception`, como Rust, en el repositorio, el sitio
+    y los paquetes.
 
-- `--target freestanding-x86_64` y `freestanding-riscv64`: sin syscalls,
-  punto de entrada propio (`#[Entrada]`), script de enlazado generado (o
-  `--enlazado archivo.ld`) y sin runtime obligatorio.
-- Biblioteca `nucleo`, como `core` de Rust: enteros, decimales, textos de
-  largo fijo, rebanadas, `Opción`/`Resultado`, formato sin asignar y
-  aritmética con desborde controlado. No depende de nada del sistema
-  operativo.
-- Bajo nivel, solo dentro de `inseguro { }`:
-  - `volatil<T>` en una dirección física (MMIO).
-  - Ensamblador en línea (`asm("…", entradas, salidas)`, reusando el
-    ensamblador Yunque).
-  - Atributos `#[Interrupcion]`, `#[Alinear(n)]` y `#[Seccion(".x")]`.
+## 🥈 2. Rendimiento (7.4 – 7.6)
 
-**Hecho cuando** (pruebas en CI con QEMU):
+12. **Optimizador con IR en forma SSA:**
+    - Inlining (también entre módulos).
+    - Escape analysis.
+    - Análisis de alias.
+    - Desenrollado de bucles.
+    - Vectorización automática (AVX2, AVX-512 y NEON).
+    - PGO.
+    - Cada pase tiene un interruptor, y Fuzz Lab compara el resultado con y
+      sin optimizar.
+13. **Variables del nivel superior optimizadas.** Hoy son 2,4× más lentas
+    que las locales: primos + fib(30) tarda 37 ms suelto en el nivel
+    superior y 15 ms dentro de funciones (mediana de 10 corridas).
+14. **Metas**, con las tablas de `benchmarks/` y medidas como en el punto 32:
+    - Objetos ≤ 1,2× de C++ (hoy 2,8×).
+    - Cierres ≤ 1,1× (hoy 1,6×).
+    - En general, dentro de 1,1× de C: fib, textos y árboles incluidos.
+      Hoy C++ es 11 % más rápido en fib, y Rust 15–25 % más rápido en
+      árboles y textos.
 
-- Un kernel mínimo propio arranca en `qemu-system-x86_64` (Multiboot2) y en `qemu-system-riscv64` (OpenSBI) e imprime `Hola desde C-Forge` por el puerto serial.
-- Toma una interrupción del temporizador y la cuenta.
-- El ELF no tiene ninguna syscall: se revisa con `cforge asm`.
+## 🥉 3. Concurrencia (7.7 – 7.8)
 
-**Riesgo:** el runtime actual mezcla GC, textos y E/S. **Mitigación:**
-separarlo en `nucleo` (sin SO) y `sistema` (con SO), y medir el tamaño de
-cada uno con `cforge peso`.
+15. **Async liviano:** tareas M:N con work-stealing.
+    - **Hecho cuando:**
+      - 1 millón de tareas vivas caben en < 1 GB.
+      - Las conexiones por segundo están al nivel de Tokio y de Go, con el
+        mismo servidor.
+16. **Concurrencia estructurada:** ninguna tarea queda huérfana, y la
+    cancelación es segura (los `finalmente` corren y los dueños liberan).
 
-### 1c. Arquitecturas de 32 bits (6.29.0)
+## 4. Herramientas (7.9 – 7.12)
 
-- **Primero:**
-  - ARM Cortex-M (Thumb-2): Raspberry Pi Pico/RP2040 (Cortex-M0+) y STM32 (Cortex-M3/M4).
-  - RISC-V 32 (RV32IMC): ESP32-C3.
-  - Backends nuevos sobre la misma estructura de los de 64 bits.
-- **Formatos de salida:** ELF bare-metal, `.bin`, `.hex` (Intel HEX) y `.uf2` (para la Pico).
+17. **Depurador:** DWARF (Linux y macOS) y PDB (Windows), con puntos de
+    parada y variables en VS Code (DAP), GDB y LLDB, probado en el CI en las
+    3 plataformas.
+18. **`cforge perfil` / `profile`:** CPU, asignaciones y contención de
+    hilos, con flamegraph, en las 3 plataformas.
+19. **Compilación incremental.**
+    - **Hecho cuando:** en un proyecto de 200 000 líneas, cambiar una
+      función recompila en < 200 ms.
+20. **LSP al nivel de rust-analyzer:** renombrar, referencias, extraer
+    función, acciones rápidas e inlay hints.
+21. **Pila de llamadas que cruza lenguajes** (C-Forge ↔ C/C++/Rust).
 
-**Hecho cuando** (en CI con QEMU):
+## 5. Ecosistema (7.13 en adelante)
 
-- Un LED parpadea en Cortex-M (`qemu-system-arm -M mps2-an385` o `microbit`, mirando el registro GPIO).
-- El mismo programa funciona con **2 KB, 64 KB y 264 KB** de RAM (QEMU con memoria limitada, más un tope en el script de enlazado).
-- El `.uf2` pasa la validación del formato.
-- **Medido y publicado:** tamaño del binario y RAM estática en cada placa, frente a C (`arm-none-eabi-gcc -Os`) y Rust (`thumbv6m-none-eabi`).
+22. **Núcleo oficial chico de la stdlib:** memoria, texto, colecciones, E/S,
+    hilos, red y crypto. El resto pasa a paquetes oficiales.
+23. **Registro de paquetes firmado,** con búsqueda y avisos
+    (`cforge auditar` ya existe).
+24. **Bindgen más profundo:** tipos complejos de Rust y C++, callbacks en
+    todas las arquitecturas y callbacks asíncronos.
+25. **Generador de SDKs desde OpenAPI** (Stripe, AWS, Firebase e IA).
+26. **Framework web completo:** panel y serverless, sobre las rutas, el ORM
+    y las migraciones que ya existen.
+27. **Apps móviles con interfaz** (iOS y Android).
+28. **GPU real:** Vulkan, Metal y DX12, y cómputo en GPU.
 
-**Después (evaluación honesta, no compromiso):**
+## Confianza (en paralelo)
 
-- **Xtensa (ESP32 clásico):**
-  - **Se puede.** Es un backend nuevo con registros en ventana y un ABI
-    propio, más el formato de imagen del ESP-IDF.
-  - **Costo:** grande, similar a un backend de 64 bits nuevo. El soporte
-    de LLVM para Xtensa recién se está estabilizando.
-  - **Recomendación:** hacerlo solo si la demanda lo justifica; el ESP32-C3
-    (RISC-V) cubre WiFi/BLE.
-- **AVR de 8 bits (Arduino Uno, ATmega328P):**
-  - **Se puede, pero solo para el modo sin GC** y con tipos fijos.
-  - **Por qué cuesta:**
-    - Hay 2 KB de RAM.
-    - Los punteros son de 16 bits.
-    - Arquitectura Harvard: la flash y la RAM tienen espacios de
-      direcciones separados (`PROGMEM`).
-    - No hay división por hardware.
-  - **Costo:** grande, con un beneficio bajo frente a C.
-  - **Recomendación:** después de Cortex-M y RISC-V 32, y solo como
-    demostración medida.
+- **Perfil seguro al estilo MISRA,** como base para ISO 26262.
+- **Casos reales con métricas publicadas:** Atalaya, VSR y la plataforma
+  de informes.
+- **`GOBERNANZA.md`:** cómo se decide, quién mantiene y el compromiso de
+  continuidad.
 
-### 1d. Tiempo real y licencia MIT (6.30.0)
+## Cómo trabajamos
 
-- **En modo sin GC:**
-  - Ninguna asignación oculta, comprobada por el compilador.
-  - Latencia de interrupción y de bucle de control medida en QEMU y en una
-    placa real (Pico), con el peor caso publicado (no solo el promedio).
-- Cuando 1a, 1b, 1c y la latencia estén en verde: `MIT OR Apache-2.0 WITH
-  Swift-exception` en todo el repositorio, el sitio y los paquetes
-  (`LICENSE-MIT`, cabeceras SPDX, winget, Homebrew, `.deb`), igual que Rust.
-
-## Fase 2 — Rendimiento igual o mejor que C++ (6.31 – 6.34)
-
-- **IR en forma SSA** entre el árbol y el código de máquina:
-  - Inlining entre módulos.
-  - Escape analysis (sacar asignaciones del heap).
-  - Análisis de alias.
-  - Desenrollado de bucles.
-  - Vectorización automática (AVX2, AVX-512, NEON) y PGO.
-- **Caché de métodos por sitio de llamada:** objetos de 2,7× a **≤ 1,2× de
-  C++** (`benchmarks/comparativa/objetos`), y cierres de 1,6× a ≤ 1,2×.
-- **GC moderno** (cuando se usa el GC):
-  - Generacional, e incremental o concurrente.
-  - **Pausa máxima < 1 ms con gigabytes en uso.** Hoy son 49 ms con 1 millón
-    de objetos vivos y 107 ms con 4 hilos (`benchmarks/10_pausas_recolector.cfv`).
-- **Benchmarks públicos y reproducibles** contra C, C++ y Rust, al estilo
-  Benchmarks Game, corridos en el CI y publicados en c-forge.org con la
-  máquina, la versión y el compilador de cada lenguaje.
-
-**Hecho cuando:**
-
-- Cómputo puro (nbody, spectral-norm, fannkuch, mandelbrot, fasta y binary-trees en modo sin GC) **dentro de 1,1× de C**.
-- Ninguna prueba de la tabla de la web peor que 1,2× de C++ o Rust.
-
-**Riesgo:** un optimizador nuevo trae fallos de código. **Mitigación:** cada
-pase tiene interruptor (`--sin-pase X`), y Fuzz Lab compara el resultado
-con y sin optimizar.
-
-## Fase 3 — Concurrencia mejor que Rust (6.35 – 6.37)
-
-- **Tareas M:N** con work-stealing sobre un grupo de hilos.
-  - **Meta:** 1 millón de tareas vivas con < 1 GB de RAM, y conexiones por
-    segundo al nivel de Tokio y de las goroutines de Go, medido con el mismo
-    servidor.
-- **Concurrencia estructurada:** ninguna tarea queda huérfana al salir de
-  su ámbito, y la cancelación es segura (los bloques `finalmente` corren).
-- **Carreras al compilar con tipos:** marcas al estilo Send/Sync, que
-  cubren lo que se pasa por parámetros y canales (hoy se revisan las
-  capturas, las globales y los punteros de C), con mensajes en español e
-  inglés.
-- **`Resultado<T, E>` con `?`**, con tipos (hoy `Ok`/`Error` y `?` no
-  tienen tipo), junto a `intentar` para quien lo prefiera.
-
-## Fase 4 — Herramientas de primer nivel (6.38 – 6.41)
-
-- **Depurador:**
-  - DWARF completo (variables locales y tipos) en Linux y macOS.
-  - PDB en Windows.
-  - Adaptador DAP para VS Code, más GDB y LLDB.
-  - **Hecho cuando:** una prueba en el CI pone un punto de parada, lee una
-    variable y muestra la pila en las 3 plataformas.
-- **`cforge perfil` / `profile`:** CPU, asignaciones, pausas del GC y
-  contención de hilos, con flamegraph; en las 3 plataformas.
-- **Compilación incremental** por módulo y por función.
-  - **Hecho cuando:** en un proyecto de 200 000 líneas, cambiar una
-    función recompila en < 200 ms.
-- **LSP al nivel de rust-analyzer:**
-  - Renombrar en todo el proyecto y referencias.
-  - Extraer función y acciones rápidas.
-  - Inlay hints.
-  - Navegación en < 50 ms en el proyecto de 200 000 líneas.
-- **Pila de llamadas entre lenguajes:** un panic de Rust o una falla de C
-  llamados desde C-Forge muestran la pila completa, de los dos lados.
-
-## Fase 5 — Ecosistema (6.42 en adelante)
-
-- **Stdlib en dos niveles:**
-  - **Núcleo oficial chico,** mantenido por Vemoris: memoria, texto,
-    colecciones, E/S, hilos, red y crypto.
-  - **Paquetes oficiales separados** para el resto (bases de datos,
-    formatos de imagen, física…), cada uno con su versión.
-  - **Riesgo:** romper programas que hoy importan esos módulos.
-    **Mitigación:** un período de transición con avisos, siguiendo
-    `COMPATIBILIDAD.md`.
-- **Registro oficial de paquetes:** firmado, con búsqueda y avisos de
-  seguridad (`cforge auditar` ya existe).
-- **Bindgen profundo:**
-  - Tipos complejos de Rust y C++.
-  - Callbacks en todas las arquitecturas (hoy solo x86-64) y callbacks
-    asíncronos.
-  - La frontera con el ownership de Rust, la JVM y .NET.
-  - Pruebas con librerías reales grandes.
-- **SDKs desde OpenAPI:** generar el cliente de Stripe, AWS, Firebase y
-  APIs de IA (hoy `contrato` solo genera la documentación).
-- **Web:** panel de administración y despliegue serverless sobre lo que ya
-  hay (`web`, `api_rapida`, `modelo_db` y migraciones).
-- **Móvil:** apps nativas con interfaz en iOS y Android.
-- **GPU real:** Vulkan, Metal y DirectX 12, y cómputo con shaders escritos
-  en C-Forge (hoy `gpu` corre en la CPU).
-
-## Fase 6 — Confianza (en paralelo, desde ya)
-
-- **Perfil seguro al estilo MISRA** (`cforge revisar --perfil seguro`):
-  reglas comprobadas por el compilador, como base para ISO 26262 o
-  IEC 61508. Documentar qué haría falta para una auditoría externa
-  (ampliar `EXTERNAL-AUDIT-SCOPE.md`).
-- **Casos reales:** Atalaya, VSR y la plataforma de informes, con métricas
-  publicadas (tráfico, memoria, latencia y tiempo sin caídas).
-- **`GOBERNANZA.md`:** cómo se decide, quién mantiene, el compromiso de
-  continuidad y qué pasa si Vemoris deja de mantener C-Forge. La licencia
-  Apache 2.0 ya permite un fork con otro nombre.
-
-## Cómo se reporta
-
-Al cerrar cada fase:
-
-- Una tabla «antes / después» con los mismos benchmarks y la misma máquina.
-- La lista de frenos de `EXIGENCIAS.md` con su estado nuevo.
-- Lo que quedó pendiente.
+- **Ahora:** terminar la 6.26.2 y escribir `PROPIEDAD.md`.
+- **Desde el 18 de diciembre:** el código del ownership y del destino sin
+  sistema operativo.
+- **Al cerrar cada bloque:** una tabla «antes / después» con los mismos
+  benchmarks y la misma máquina, y la lista de `EXIGENCIAS.md` con su
+  estado nuevo.
