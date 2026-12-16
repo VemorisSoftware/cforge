@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Abre VS Code con la extensión (carpeta del .vsix desempaquetado o el
 // código fuente) y corre test/suite.js dentro de él.
 //   node test/ejecutar.js [carpeta de la extensión]

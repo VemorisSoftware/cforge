@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Genera los manifiestos de WinGet (esquema 1.28.0, o $ESQUEMA) de una release publicada.
 #
 #   sh packaging/winget/generar.sh 5.0.0 [salida]

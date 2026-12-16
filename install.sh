@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # ============================================================================
 # Instalador oficial de C-Forge — https://c-forge.org
 #

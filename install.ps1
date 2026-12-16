@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # ============================================================================
 # Instalador oficial de C-Forge para Windows - https://c-forge.org
 #

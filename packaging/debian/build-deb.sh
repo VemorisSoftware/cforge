@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # build-deb.sh VERSION ARQUITECTURA BINARIO — paquete .deb de C-Forge.
 # El binario (cforge para Linux x64 o ARM64) lo compila C-Forge mismo
 # (make build / compilación cruzada); no se necesita C++.

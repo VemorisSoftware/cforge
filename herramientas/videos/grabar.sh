@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Graba la terminal real de C-Forge para los videos:
 #   sh herramientas/videos/grabar.sh [ruta de cforge]
 # Con VHS (vhs) deja saludo.gif y saludo.mp4; sin VHS, con asciinema,

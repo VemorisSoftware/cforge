@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // ── Cargador de C-Forge para WebAssembly (navegador y Node.js) ──────────────
 // Uso en el navegador:
 //   import { iniciar } from "./app.mjs";

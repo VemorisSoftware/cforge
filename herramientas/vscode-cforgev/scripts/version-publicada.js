@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // ¿Está la versión X de la extensión en el Marketplace (estable o preliminar)?
 //   node scripts/version-publicada.js vemoris-group.cforgev-language 6.11.3
 // Sale con 0 si está, 1 si no, 2 si no se pudo consultar. Consulta la API

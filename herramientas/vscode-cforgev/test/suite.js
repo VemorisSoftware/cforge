@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Corre dentro de VS Code: la extensión se activa, registra sus comandos y,
 // si hay cforge (CFORGE), el servidor de lenguaje completa palabras clave y
 // funciones de la biblioteca estándar.

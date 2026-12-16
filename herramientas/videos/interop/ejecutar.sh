@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # herramientas/videos/interop/ejecutar.sh [cforge] — corre la demo ya
 # preparada (preparar.sh): el programa nativo y el de npm, con la salida real.
 set -eu

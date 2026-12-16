@@ -3,6 +3,7 @@ const FUNCIONES = {"forja_entrada": 4597, "forja_listas": 4600, "tsen": 4641, "t
 const EXTERNAS = [["js", "forja_entrada", [5], 5], ["js", "forja_listas", [0, 0, 0, 0, 5], 4]];
 const EXPORTADAS = [];
 const WASM = "./forja.wasm";
+// SPDX-License-Identifier: Apache-2.0
 // ── Cargador de C-Forge para WebAssembly (navegador y Node.js) ──────────────
 // Uso en el navegador:
 //   import { iniciar } from "./app.mjs";
