@@ -30,7 +30,12 @@ $h = (Get-FileHash (Join-Path $D $n) -Algorithm SHA256).Hash.ToLower()
 Set-Content -Path (Join-Path $D 'SHA256SUMS') -Value "$h  $n" -NoNewline -Encoding ascii
 $puerto = 21000 + ($PID % 20000)
 $srv = Start-Process python -ArgumentList '-m', 'http.server', $puerto, '--bind', '127.0.0.1', '--directory', (Join-Path $T 'srv') -PassThru -WindowStyle Hidden
-Start-Sleep 3
+# esperar a que el servidor responda (en ARM64 Python tarda más en arrancar)
+$listo = $false
+for ($i = 0; $i -lt 60 -and -not $listo; $i++) {
+  try { Invoke-WebRequest "http://127.0.0.1:$puerto/" -UseBasicParsing -TimeoutSec 2 | Out-Null; $listo = $true } catch { Start-Sleep -Milliseconds 500 }
+}
+if (-not $listo) { throw "el servidor local no respondió en 30 s" }
 try {
   # (paquete recien compilado, sin la firma de una version publicada; la firma se prueba en ensayo-firma.yml)
   $env:CFORGE_SIN_FIRMA = '1'

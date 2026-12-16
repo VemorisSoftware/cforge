@@ -20,6 +20,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   `lanzar { }`, que no existe (es `tarea(funcion() { … })`), y varios
   ejemplos no eran programas completos. Ahora la prueba compila los 32
   ejemplos: cada uno que «falla» da su código y su arreglo compila.
+- CI: las pruebas que levantan un servidor local esperan a que responda,
+  en vez de una espera fija de 2–3 s (fallaba a veces en macOS ARM64 y en
+  Windows ARM64).
 
 ## 6.26.1 — 2026-12-16
 

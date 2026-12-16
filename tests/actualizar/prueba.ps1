@@ -20,7 +20,11 @@ Copy-Item (Join-Path $Cache 'SHA256SUMS'), (Join-Path $Cache 'SHA256SUMS.sig'), 
 Set-Content (Join-Path $T 'srv\releases\latest\download\latest.json') "{`"version`": `"$V`"}" -NoNewline
 $Puerto = 18000 + (Get-Random -Maximum 2000)
 $Srv = Start-Process python -ArgumentList '-m', 'http.server', "$Puerto", '--bind', '127.0.0.1', '--directory', (Join-Path $T 'srv') -PassThru -WindowStyle Hidden
-Start-Sleep -Seconds 3
+$listo = $false
+for ($i = 0; $i -lt 60 -and -not $listo; $i++) {
+  try { Invoke-WebRequest "http://127.0.0.1:$Puerto/" -UseBasicParsing -TimeoutSec 2 | Out-Null; $listo = $true } catch { Start-Sleep -Milliseconds 500 }
+}
+if (-not $listo) { throw 'el servidor local no respondió en 30 s' }
 $env:CFORGE_GITHUB_URL = "http://127.0.0.1:$Puerto"
 $env:NO_PROXY = '127.0.0.1'
 $env:TEMP = Join-Path $T 'tmp'; $env:TMP = $env:TEMP

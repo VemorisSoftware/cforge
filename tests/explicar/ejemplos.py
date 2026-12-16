@@ -1,6 +1,7 @@
 # tests/explicar/ejemplos.py CFORGE — cada ejemplo de cforge explicar es un
 # programa completo: el que "falla" da ese código y el arreglo compila.
 import json, os, re, subprocess, sys, tempfile
+sys.stdout.reconfigure(encoding="utf-8")
 C = sys.argv[1]
 raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 s = open(os.path.join(raiz, "herramientas", "ordenes", "explicar.cfv"), encoding="utf-8").read()

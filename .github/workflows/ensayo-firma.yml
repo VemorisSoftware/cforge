@@ -162,7 +162,7 @@ jobs:
           # límite de tiempo que existe en Linux y en macOS (macOS no trae timeout)
           limite() { s=$1; shift; perl -e 'alarm shift; exec @ARGV or die "no se pudo ejecutar\n"' "$s" "$@"; }
           (cd servidor && python3 -m http.server 8765 >/dev/null 2>&1 &)
-          sleep 2
+          i=0; while ! curl -fs "http://127.0.0.1:8765/" >/dev/null 2>&1; do i=$((i + 1)); [ $i -gt 300 ] && { echo "el servidor local no respondió en 30 s"; exit 1; }; sleep 0.1; done
           echo "openssl del sistema: $(openssl version)"
           CFORGE_GITHUB_URL=http://127.0.0.1:8765 CFORGE_VERSION="$VERSION" CFORGE_PREFIX="$HOME/ensayo" limite 300 sh install.sh 2>&1 | tee instalar.txt
           grep -q "SHA-256 verificado" instalar.txt
@@ -202,7 +202,11 @@ jobs:
         shell: pwsh
         run: |
           $srv = Start-Process python -ArgumentList '-m','http.server','8765','--directory','servidor' -PassThru -WindowStyle Hidden
-          Start-Sleep 3
+          $listo = $false
+          for ($i = 0; $i -lt 60 -and -not $listo; $i++) {
+            try { Invoke-WebRequest "http://127.0.0.1:8765/" -UseBasicParsing -TimeoutSec 2 | Out-Null; $listo = $true } catch { Start-Sleep -Milliseconds 500 }
+          }
+          if (-not $listo) { throw 'el servidor local no respondió en 30 s' }
           $env:CFORGE_GITHUB_URL = 'http://127.0.0.1:8765'; $env:CFORGE_VERSION = $env:VERSION
           ./install.ps1 *>&1 | Tee-Object instalar.txt
           if (-not (Select-String -Path instalar.txt -Pattern 'SHA-256 verificado' -Quiet)) { throw 'falta SHA-256 verificado' }
