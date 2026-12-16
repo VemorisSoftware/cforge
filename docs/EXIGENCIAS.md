@@ -132,7 +132,91 @@ Puntos de las tablas 1 a 6 (39 en total):
 | ❌ | 6 |
 | ➖ | 1 |
 
+## Crítica externa (verificada el 16 de diciembre de 2026, con la 6.26.1)
+
+Cada punto de la crítica externa, comprobado contra el repositorio con una
+prueba que se puede repetir. **✅ falso/viejo** (con la prueba), **🟡 a
+medias** o **❌ cierto**. Máquina de las mediciones: Linux x86-64, Xeon
+2,3 GHz, 2 núcleos; gcc 13, rustc 1.97, Java 21. El orden en que se
+eliminan los frenos está en [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md).
+
+### Ecosistema, comunidad y mercado
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Pocas librerías; los SDKs (Stripe, AWS, Firebase, IA) se hacen a mano | 🟡 | 486 módulos (`ls stdlib/*.cfv \| wc -l`); `cforge bindgen` para C, C++, Rust, Go, Zig y WebAssembly. `contrato`/`openapi` **genera** documentación OpenAPI, pero no hay generador de clientes **desde** OpenAPI: cierto. Fase 5. |
+| Depurar fallas que cruzan lenguajes es difícil | ❌ | No hay pila de llamadas que cruce C-Forge ↔ C/C++/Rust: un panic de Rust o una fuga de C se ven solo del lado de C-Forge. Fase 4. |
+| Sin demanda laboral | ❌ | Cierto. No se arregla con código: depende de adopción (Fases 5 y 6). |
+| Poca documentación de terceros | ❌ | Cierto: no hay hilos de Stack Overflow ni cursos externos. |
+
+### Rendimiento, compilador y concurrencia
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| «~3 veces más lento que C/C++ (73 ms vs 25 ms)» | 🟡 | El número es viejo y mezcla dos cosas. Medido hoy (`benchmarks/07_enteros_primos_fib.cfv`, mejor de 11): con el código **dentro de funciones**, 16 ms; Rust 16 ms; C (gcc -O2) 32 ms; Java 21 64 ms con el arranque. Con el mismo código **suelto en el nivel superior** (variables globales), 64 ms: eso sí es un freno (las globales no se optimizan). `benchmarks/nativo_vs` (fib, primos, adler, bucle, ordenar): las 5 a la par o mejor que C, C++ y Rust. `benchmarks/comparativa`: pierde con objetos (263 ms vs C++ 97: 2,7×) y cierres (104 vs 65: 1,6×). |
+| Sin optimizador industrial: ni vectorización automática, ni desenrollado, ni reordenamiento | ❌ | Cierto: el compilador genera código desde el árbol, sin IR en forma SSA, sin SIMD automático, sin PGO. Fase 2. |
+| Sin GPU (CUDA/ROCm/shaders) | 🟡 | `gpu`/`wgpu`: API al estilo wgpu con shaders escritos en C-Forge, pero el backend es **de software** (corre en la CPU). OpenGL 3.3 por SDL2. Sin GPU real para cómputo: cierto. Fase 5. |
+| Concurrencia con hilos del sistema operativo | ❌ | Cierto: `marea` (al estilo Tokio) corre «sobre los hilos reales de C-Forge» (`stdlib/marea.cfv`, línea 2). Sin tareas M:N ni work-stealing. Fase 3. |
+| Sin verificación de hilos al compilar (como Rust) | ✅ falso desde la 6.25 | `cforge check` rechaza carreras de datos al compilar: una tarea que modifica una variable de fuera da `carrera de datos … (E0027)`; también punteros de C entre hilos (E0028). 27 casos en `tests/carreras/` (en el gate). Lo que sí falta: un sistema de tipos completo como Send/Sync, que cubra lo que se pasa por parámetros y canales. Fase 3. |
+
+### Web, móvil y videojuegos
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Sin frameworks web maduros | 🟡 | Hay servidor HTTP/HTTPS/WebSocket (`web`), rutas con documentación automática (`api_rapida`/`fastapi`), ORM (`modelo_db`/`orm`) y migraciones (`db_migrar_lista` en `stdlib/db.cfv`). Falta el panel de administración y el despliegue serverless. Fase 5. |
+| Móvil muy limitado | ❌ | Cierto: `--target ios` da bibliotecas `.a` y `--target android` ejecutables de consola; no hay interfaz nativa. Fase 5. |
+| Gráficos básicos, sin Vulkan/DX12/Metal | ❌ | Cierto: 2D/3D por software y OpenGL 3.3. Fase 5. |
+
+### Licencia y gobernanza
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Licencia propietaria, prohíbe forks | ✅ resuelto en la 6.26.1 | `LICENSE`: Apache 2.0 con la excepción para el runtime de Swift; GitHub la muestra como Apache-2.0 (`gh api repos/VemorisSoftware/cforge -q .license.spdx_id`). Un fork es legal; solo necesita otro nombre (`MARCA.md`). |
+| Bus factor = 1 | ❌ | Cierto: no hay `GOBERNANZA.md` ni más de un mantenedor. Fase 6. |
+
+### Hardware, sistema operativo y bajo nivel
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Depende de un sistema operativo; no sirve para kernels ni bare-metal | ❌ | Cierto: los 21 nombres que acepta `--target` (`fijar_destino` en `bootstrap/nativo/cforge_cli.cfv`) son Linux, Android, Windows, macOS, iOS o WebAssembly; el runtime usa syscalls. Fase 1. |
+| GC mark-sweep, sin tiempo real | ❌ | Cierto. Medido (`benchmarks/10_pausas_recolector.cfv`, `--release`): pausa más larga 4 ms con objetos que mueren pronto, **49 ms** con 1 millón de objetos vivos y **107 ms** con 4 hilos. `destruir`, `mover` y `finalmente` (RAII, 6.24) existen, pero el GC siempre está. Fases 1 (sin GC) y 2 (GC moderno). |
+| Solo 64 bits | ❌ | Cierto: x86-64, ARM64, RISC-V 64 y WebAssembly. Fase 1. |
+| Necesita varios MB de RAM | 🟡 | En Linux, «hola» (`--release`, 44 512 bytes) usa **2,0 MiB** de RSS máximo; C 1,6 MiB, Rust 2,1 MiB (medido con `posix_spawn` + `wait4`). No es «varios MB» frente a C o Rust, pero sí impide un microcontrolador de 2–520 KB: cierto en ese sentido. Fase 1. |
+| Sin acceso a registros físicos (volatile, MMIO) | 🟡 | `inseguro { }` con punteros verificados existe (`docs/SPEC.md`); no hay `volatil`, direcciones físicas ni ensamblador en línea. Fase 1. |
+| Sin auditorías ni certificaciones | ❌ | Cierto (ver `docs/EXTERNAL-AUDIT-SCOPE.md`). Fase 6. |
+
+### Diseño del lenguaje
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| El GC le quita identidad de lenguaje de sistemas | 🟡 | Hay RAII con `destruir`/`mover`/`finalmente` (6.24), pero todavía no un modo sin GC. Es justamente la Fase 1. |
+| Errores solo con excepciones (`intentar`/`capturar`) | ✅ falso desde la 5.0 | `Ok`/`Error`, `Alguno`/`Ninguno`, el operador `?` y `coincidir` (`docs/SPEC.md` §3.4): `sea q = dividir(a, b)?` retorna el `Error` sin desenrollar la pila. `intentar`/`capturar` es opcional. Fase 3 los pule (tipos `Resultado<T, E>`). |
+
+### Compilador y herramientas
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Sin DWARF ni PDB | 🟡 | `cforge build -g` emite DWARF y `cforge depurar` abre gdb/lldb con puntos de parada y variables (`make depurar-check`, en el gate). Falta PDB en Windows y un adaptador DAP para VS Code. Fase 4. |
+| Sin IR maduro (alias, inlining entre módulos, escape analysis, PGO) | ❌ | Cierto. Fase 2. |
+| GC stop-the-world | ❌ | Cierto (ver las pausas medidas arriba). Fase 2. |
+| LSP básico | 🟡 | `cforge lsp` tiene diagnósticos, autocompletado, ir a la definición, hover y formato. Faltan renombrar, referencias, acciones rápidas, extraer función e inlay hints. Fase 4. |
+| Sin profiler | 🟡 | `cforge perfilar` mide CPU y memoria por función (solo Linux x86-64, `make perfilar-check`). Falta flamegraph, pausas del GC, contención de hilos y las demás plataformas. Fase 4. |
+| Sin compilación incremental | 🟡 | El compilador entero (39 434 líneas con el runtime) se compila en **1,16 s** desde cero, así que hoy no se nota. Sin caché por módulo ni función; con 200 000 líneas no está medido. Fase 4. |
+
+### Interoperabilidad y foco
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| 486 módulos propios son deuda técnica | ❌ | Cierto como riesgo: un equipo chico no puede seguir a MySQL, PostgreSQL, TLS, PNG y JPEG a la vez. Fase 5 propone un núcleo chico y paquetes oficiales aparte. |
+| Interop amplia pero poco profunda | 🟡 | `bindgen` cubre C, C++, Rust, Go, Zig y WebAssembly con pruebas (`make ffi-check`), pero los callbacks de C solo funcionan en x86-64 y no hay pruebas con librerías grandes de Rust o C++, ni puente con el GC de la JVM o .NET. Fase 5. |
+| Sin casos reales en producción | ❌ | Cierto: Atalaya, VSR y la plataforma de informes son internos y no tienen métricas publicadas. Fase 6. |
+
+**Resumen de la crítica (31 afirmaciones):** ✅ 3 falsas o ya resueltas ·
+🟡 12 a medias · ❌ 16 ciertas.
+
 ## Plan para el 18 de diciembre (lo difícil del lenguaje)
+
+Este plan quedó dentro de la Fase 1 y la Fase 2 de [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md).
 
 Estos cinco no se empiezan antes del 18. Para cada uno: qué se hace, cómo
 se mide y qué se prueba.

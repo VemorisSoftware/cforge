@@ -36,4 +36,7 @@ limite 60 "$C" explicar --lista > o.txt 2>&1; c=$?
 [ $c = 0 ] && [ "$(grep -c '^  E0' o.txt)" -ge 35 ] && bien "--lista" || mal "--lista ($c): $(head -3 o.txt)"
 limite 60 "$C" explicar E9999 > o.txt 2>&1; c=$?
 [ $c = 1 ] && grep -q "no hay ningún error con el código E9999" o.txt && bien "código inexistente: error y código 1" || mal "E9999 ($c): $(cat o.txt)"
+# cada ejemplo es un programa completo que da (o no) su código
+PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+"$PY" "$R/tests/explicar/ejemplos.py" "$C" || fallas=$((fallas + 1))
 [ $fallas = 0 ]

@@ -2,6 +2,25 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- **Crítica externa verificada** en `docs/EXIGENCIAS.md`: de 31
+  afirmaciones, 3 son falsas o ya están resueltas (licencia, errores con
+  `Ok`/`Error` y `?`, carreras de datos detectadas al compilar), 12 son
+  ciertas a medias y 16 son ciertas. El plan para eliminarlas está en
+  `docs/HOJA-DE-RUTA.md` / `docs/HOJA-DE-RUTA.en.md`.
+- **Rendimiento en c-forge.org medido de nuevo con la 6.26.1.** El «73 ms»
+  de primos + fib(30) ahora es 16 ms con el código dentro de funciones
+  (Rust 16 ms, C con gcc -O2 32 ms). Suelto en el nivel superior son 64 ms:
+  las variables globales todavía no se optimizan, y la web lo dice. La
+  tabla de Comparar se rehízo con programas que están en el repositorio
+  (`benchmarks/nativo_vs`, `benchmarks/comparativa`); quedan a la vista
+  objetos (2,7× más lento que C++) y cierres (1,6×).
+- `cforge explicar`: los ejemplos de E0027, E0028 y E0029 usaban
+  `lanzar { }`, que no existe (es `tarea(funcion() { … })`), y varios
+  ejemplos no eran programas completos. Ahora la prueba compila los 32
+  ejemplos: cada uno que «falla» da su código y su arreglo compila.
+
 ## 6.26.1 — 2026-12-16
 
 <!-- web
