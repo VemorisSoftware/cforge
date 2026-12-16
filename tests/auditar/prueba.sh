@@ -45,7 +45,8 @@ limite 120 "$C" auditar > a.txt 2>&1; c=$?
 grep -q "firma verificada" a.txt && grep -q "ADVERTENCIA: se usa una llave de avisos de prueba" a.txt && bien "firma verificada; la llave de prueba se avisa" || mal "firma: $(head -3 a.txt)"
 limite 120 "$C" audit --ignore CFSA-2026-0001 > b.txt 2>&1; c=$?
 [ $c = 0 ] && grep -q "none affected (1 ignored)" b.txt && bien "audit --ignore, en inglés: código 0" || mal "--ignore ($c): $(cat b.txt)"
-CFORGE_AVISOS_URL="http://127.0.0.1:1/nada.json" limite 120 "$C" auditar > c.txt 2>&1; c=$?
+# en una subshell: una asignación delante de una función de sh puede quedar puesta (sh de macOS)
+(CFORGE_AVISOS_URL="http://127.0.0.1:1/nada.json"; export CFORGE_AVISOS_URL; limite 120 "$C" auditar > c.txt 2>&1); c=$?
 [ $c = 1 ] && grep -q "se usa la última verificada" c.txt && grep -q "CFSA-2026-0001" c.txt && bien "sin red: usa la caché verificada" || mal "caché ($c): $(cat c.txt)"
 printf ' ' >> "$T/web/avisos.json"
 limite 120 "$C" auditar > d.txt 2>&1; c=$?

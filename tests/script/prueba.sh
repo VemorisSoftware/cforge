@@ -36,7 +36,7 @@ cd "$T/proyecto/herramientas"
 # si tarda, deja qué procesos siguen vivos y el rastro de git (para diagnosticar)
 ( sleep 45; ps -ax -o pid,ppid,stat,etime,command 2>/dev/null | grep -E "cforge|git|herramienta" | grep -v grep ) > "$T/diag.txt" 2>&1 &
 VIGIA=$!
-GIT_TRACE="$(nativa "$T/git.trace")" limite 120 "$C" script saludar.cfv mundo > "$T/out.txt" 2>"$T/err.txt"; c=$?; salida=$(tr -d '\r' < "$T/out.txt")
+(GIT_TRACE="$(nativa "$T/git.trace")"; export GIT_TRACE; limite 120 "$C" script saludar.cfv mundo > "$T/out.txt" 2>"$T/err.txt"); c=$?; salida=$(tr -d '\r' < "$T/out.txt")
 kill $VIGIA 2>/dev/null; wait $VIGIA 2>/dev/null
 [ $c = 0 ] && [ "$salida" = "HOLA MUNDO!" ] && bien "dependencia de la cabecera, con argumentos" || {
   mal "primera vez (código $c): $salida / $(cat "$T/err.txt")"
