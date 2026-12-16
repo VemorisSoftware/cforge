@@ -17,7 +17,7 @@ VERSION  := 6.26.1
 # anterior en macOS, Linux y Windows) se publica como Latest.
 # VERSION_ESTABLE es la última versión publicada: la usan el sitio y el
 # README, y la actualiza el workflow de release al publicar.
-VERSION_ESTABLE := 6.26.0
+VERSION_ESTABLE := 6.26.1
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 
