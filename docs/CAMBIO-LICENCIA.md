@@ -2,8 +2,12 @@
 
 Este PR deja listos `LICENSE` (Apache 2.0 con la excepción para el runtime),
 `NOTICE`, `MARCA.md`/`TRADEMARKS.md`, `CLA.md`, la sección de licencia de
-`CONTRIBUTING.md`/`CONTRIBUTING.en.md` y la cabecera SPDX en los archivos
-fuente. Además agrega `NOTICE` a los paquetes que publica `release.yml`.
+`CONTRIBUTING.md`/`CONTRIBUTING.en.md` y la cabecera SPDX
+(`Apache-2.0 WITH Swift-exception`) en los archivos fuente. Además agrega
+`NOTICE` a los paquetes que publica `release.yml`, pasa la extensión de VS
+Code a la misma licencia (con su `NOTICE`) y agrega
+`/usr/share/doc/cforge/copyright` (formato DEP-5), `NOTICE` y
+`THIRD_PARTY_NOTICES.md` al `.deb`.
 
 Lo de abajo todavía dice "licencia propietaria" o "de uso libre", o prohíbe
 modificar y redistribuir. Se cambia **el día que se publique**, junto con
@@ -29,9 +33,6 @@ Después: `./cforge site/generar.cfv --sitio site` regenera `site/*.html`.
 |---|---|---|
 | `README.md` (sección Licencia, línea ~317) | «Consulta LICENSE. Copyright © 2026 Vemoris Group.» | Apache 2.0, enlace a `NOTICE` y a `MARCA.md` |
 | `PUBLISHING.md` (línea 11) | «C-Forge License, uso libre» | Apache 2.0 |
-| `herramientas/vscode-cforgev/LICENSE` | «Proprietary License… Vemoris Group and Javier. All rights reserved» (lleva un nombre de persona) | Apache 2.0 (o la licencia que se decida para la extensión) |
-| `herramientas/vscode-cforgev/package.json` | `"license": "SEE LICENSE IN LICENSE"` | `"license": "Apache-2.0"` |
-| `herramientas/vscode-cforgev/README.md` (línea 57) | «Todos los derechos reservados» | Apache 2.0 |
 | `capabilities.json` | no dice la licencia | (opcional) agregar `"license": "Apache-2.0"` |
 | `CHANGELOG.md` | entradas viejas (líneas ~2072 y ~2154) hablan de la licencia anterior | No se tocan (es historia); se agrega una entrada nueva |
 
@@ -41,7 +42,6 @@ Después: `./cforge site/generar.cfv --sitio site` regenera `site/*.html`.
 |---|---|---|
 | `packaging/winget/generar.sh` (líneas 63 y 90) | `License: Uso libre (C-Forge License)` / `Freeware (C-Forge License)` | `License: Apache-2.0` |
 | `packaging/homebrew/Formula/cforge.rb.template` | `license :cannot_represent` | `license "Apache-2.0"` |
-| `packaging/debian/build-deb.sh` | el `.deb` no trae `/usr/share/doc/cforge/copyright` | agregar `copyright` (formato DEP-5, `License: Apache-2.0`) |
 | `install.sh`, `install.ps1` | no dicen nada de la licencia | nada que cambiar |
 | `cforge --version` / `cforge --help` | no dicen nada de la licencia | nada que cambiar |
 
@@ -55,9 +55,8 @@ Después: `./cforge site/generar.cfv --sitio site` regenera `site/*.html`.
 ## Para revisar con el abogado
 
 - **Excepción del runtime:** se usó el texto de la «Swift-exception» de SPDX
-  (Swift la usa igual). La cabecera de los archivos dice solo `Apache-2.0`,
-  como se pidió; la forma SPDX exacta sería `Apache-2.0 WITH Swift-exception`.
-- **CLA:** hoy es una licencia amplia con derecho a relicenciar (el aportante
-  sigue siendo dueño). La otra opción es la cesión de derechos.
+  (Swift la usa igual); las cabeceras dicen `Apache-2.0 WITH Swift-exception`.
+- **CLA:** licencia amplia con derecho a relicenciar (el aportante sigue
+  siendo dueño), decidido por Vemoris.
 - **NOTICE:** dice 2025-2026; el repositorio empieza el 20 de julio de 2026.
 - **Ley aplicable del CLA:** Chile.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # herramientas/gate/gate.sh — corre las comprobaciones de release-check en
 # paralelo (todos los núcleos) y se salta las que ya pasaron con las mismas
 # entradas (caché en .cache-gate/).

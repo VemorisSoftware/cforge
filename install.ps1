@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # ============================================================================
 # Instalador oficial de C-Forge para Windows - https://c-forge.org
 #

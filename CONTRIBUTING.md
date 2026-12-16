@@ -95,6 +95,6 @@ publicarlo con cualquier licencia, para que Vemoris mantenga los derechos de
 todo C-Forge. Se acepta con un comentario en el pull request:
 `Acepto el CLA de C-Forge (versión 1.0)`.
 
-Agrega `// SPDX-License-Identifier: Apache-2.0` en la primera línea de los
+Agrega `// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception` en la primera línea de los
 archivos fuente nuevos (después del `#!`, si lo hay). El nombre y el logo
 de C-Forge tienen sus propias reglas: [MARCA.md](MARCA.md).

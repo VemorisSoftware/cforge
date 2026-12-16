@@ -54,4 +54,8 @@ Si `cforge` no está en el `PATH`, indica su ruta en el ajuste `cforge.ruta`.
 | `cforge.ruta` | `cforge` | Ejecutable de C-Forge |
 | `cforge.lsp.habilitado` | `true` | Iniciar el servidor de lenguaje |
 
-Copyright © 2026 Vemoris Group. Todos los derechos reservados.
+## Licencia
+
+Apache 2.0 ([LICENSE](LICENSE)). Copyright © 2025-2026 Vemoris Group S.A.
+Ver [NOTICE](NOTICE). El nombre «C-Forge» y el logo CFv son marcas de
+Vemoris Group S.A.

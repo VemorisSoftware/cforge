@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 "use strict";
 
 // Extensión de C-Forge para VS Code: cliente del servidor de lenguaje

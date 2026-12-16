@@ -98,6 +98,6 @@ under any license, so Vemoris keeps the rights to all of C-Forge. You accept
 it with a comment on the pull request:
 `I accept the C-Forge CLA (version 1.0)`.
 
-Add `// SPDX-License-Identifier: Apache-2.0` as the first line of new source
+Add `// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception` as the first line of new source
 files (after the `#!`, if any). The C-Forge name and logo have their own
 rules: [TRADEMARKS.md](TRADEMARKS.md).

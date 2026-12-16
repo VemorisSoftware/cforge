@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # herramientas/videos/interop/grabar.sh [cforge] — prepara la demo y graba
 # la terminal real: con VHS deja interop.gif e interop.mp4; sin VHS, con
 # asciinema, interop.cast; con --sin-grabar solo la corre (CI).
