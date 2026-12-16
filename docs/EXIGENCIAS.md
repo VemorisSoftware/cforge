@@ -132,7 +132,97 @@ Puntos de las tablas 1 a 6 (39 en total):
 | ❌ | 6 |
 | ➖ | 1 |
 
+## Crítica externa (verificada el 16 de diciembre de 2026, con la 6.26.1)
+
+Cada punto de la crítica externa, comprobado contra el repositorio con una
+prueba que se puede repetir. **✅ falso/viejo** (con la prueba), **🟡 a
+medias** o **❌ cierto**. Máquina de las mediciones: Linux x86-64, Xeon
+2,3 GHz, 2 núcleos; gcc 13, rustc 1.97, Java 21. El orden en que se
+eliminan los frenos está en [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md).
+
+**Decisión del 16 de diciembre de 2026:** C-Forge 7.0 adopta ownership y
+préstamos obligatorios, como Rust, y elimina el recolector de basura, con
+`cforge migrar` para el código de la 6.x. La 6.x recibe parches de
+seguridad durante 12 meses (`COMPATIBILIDAD.md`). Con eso desaparecen de
+raíz los frenos del GC: pausas, tiempo real y RAM mínima.
+
+### Ecosistema, comunidad y mercado
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Pocas librerías; los SDKs (Stripe, AWS, Firebase, IA) se hacen a mano | 🟡 | 486 módulos (`ls stdlib/*.cfv \| wc -l`); `cforge bindgen` para C, C++, Rust, Go, Zig y WebAssembly. `contrato`/`openapi` **genera** documentación OpenAPI, pero no hay generador de clientes **desde** OpenAPI: cierto. Bloque 5. |
+| Depurar fallas que cruzan lenguajes es difícil | ❌ | No hay pila de llamadas que cruce C-Forge ↔ C/C++/Rust: un panic de Rust o una fuga de C se ven solo del lado de C-Forge. Bloque 4. |
+| Sin demanda laboral | ❌ | Cierto. No se arregla con código: depende de adopción (bloques 5 y 6). |
+| Poca documentación de terceros | ❌ | Cierto: no hay hilos de Stack Overflow ni cursos externos. |
+
+### Rendimiento, compilador y concurrencia
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| «~3 veces más lento que C/C++ (73 ms vs 25 ms)» | 🟡 | El número es viejo y mezcla dos cosas. Medido hoy con `benchmarks/primos_fib/medir.sh` (mediana de 10 corridas, arranque incluido, enteros de 64 bits en todos): con el código **dentro de funciones**, C-Forge 15 ms; C con clang 15 ms; Rust 15 ms; C con gcc 23 ms (gcc no usa la división de 32 bits; `-O3 -march=native` da lo mismo); Java 63 ms. Con el mismo código **suelto en el nivel superior** (variables globales), 37 ms: 2,4× más lento, eso sí es un freno. `benchmarks/nativo_vs` (con gcc y clang, mediana de 10): a la par o mejor en 4 de 5; fib pierde con g++ (56 ms vs 62: 1,11×). `benchmarks/comparativa`: pierde con objetos (267 ms vs C++ 97: 2,8×), cierres (105 vs 66: 1,6×), textos y árboles frente a Rust (1,25× y 1,15×). |
+| Sin optimizador industrial: ni vectorización automática, ni desenrollado, ni reordenamiento | ❌ | Cierto: el compilador genera código desde el árbol, sin IR en forma SSA, sin SIMD automático, sin PGO. Bloque 2. |
+| Sin GPU (CUDA/ROCm/shaders) | 🟡 | `gpu`/`wgpu`: API al estilo wgpu con shaders escritos en C-Forge, pero el backend es **de software** (corre en la CPU). OpenGL 3.3 por SDL2. Sin GPU real para cómputo: cierto. Bloque 5. |
+| Concurrencia con hilos del sistema operativo | ❌ | Cierto: `marea` (al estilo Tokio) corre «sobre los hilos reales de C-Forge» (`stdlib/marea.cfv`, línea 2). Sin tareas M:N ni work-stealing. Bloque 3. |
+| Sin verificación de hilos al compilar (como Rust) | ✅ falso desde la 6.25 | `cforge check` rechaza carreras de datos al compilar: una tarea que modifica una variable de fuera da `carrera de datos … (E0027)`; también punteros de C entre hilos (E0028). 27 casos en `tests/carreras/` (en el gate). Lo que sí falta: un sistema de tipos completo como Send/Sync, que cubra lo que se pasa por parámetros y canales. Bloque 3. |
+
+### Web, móvil y videojuegos
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Sin frameworks web maduros | 🟡 | Hay servidor HTTP/HTTPS/WebSocket (`web`), rutas con documentación automática (`api_rapida`/`fastapi`), ORM (`modelo_db`/`orm`) y migraciones (`db_migrar_lista` en `stdlib/db.cfv`). Falta el panel de administración y el despliegue serverless. Bloque 5. |
+| Móvil muy limitado | ❌ | Cierto: `--target ios` da bibliotecas `.a` y `--target android` ejecutables de consola; no hay interfaz nativa. Bloque 5. |
+| Gráficos básicos, sin Vulkan/DX12/Metal | ❌ | Cierto: 2D/3D por software y OpenGL 3.3. Bloque 5. |
+
+### Licencia y gobernanza
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Licencia propietaria, prohíbe forks | ✅ resuelto en la 6.26.1 | `LICENSE`: Apache 2.0 con la excepción para el runtime de Swift; GitHub la muestra como Apache-2.0 (`gh api repos/VemorisSoftware/cforge -q .license.spdx_id`). Un fork es legal; solo necesita otro nombre (`MARCA.md`). |
+| Bus factor = 1 | ❌ | Cierto: no hay `GOBERNANZA.md` ni más de un mantenedor. Bloque «Confianza». |
+
+### Hardware, sistema operativo y bajo nivel
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Depende de un sistema operativo; no sirve para kernels ni bare-metal | ❌ | Cierto: los 21 nombres que acepta `--target` (`fijar_destino` en `bootstrap/nativo/cforge_cli.cfv`) son Linux, Android, Windows, macOS, iOS o WebAssembly; el runtime usa syscalls. Bloque 1. |
+| GC mark-sweep, sin tiempo real | ❌ | Cierto. Medido (`benchmarks/10_pausas_recolector.cfv`, `--release`): pausa más larga 4 ms con objetos que mueren pronto, **49 ms** con 1 millón de objetos vivos y **107 ms** con 4 hilos. `destruir`, `mover` y `finalmente` (RAII, 6.24) existen, pero el GC siempre está. Bloque 1 (la 7.0 elimina el GC). |
+| Solo 64 bits | ❌ | Cierto: x86-64, ARM64, RISC-V 64 y WebAssembly. Bloque 1. |
+| Necesita varios MB de RAM | 🟡 | En Linux, «hola» (`--release`, 44 512 bytes) usa **2,0 MiB** de RSS máximo; C 1,6 MiB, Rust 2,1 MiB (medido con `posix_spawn` + `wait4`). No es «varios MB» frente a C o Rust, pero sí impide un microcontrolador de 2–520 KB: cierto en ese sentido. Bloque 1. |
+| Sin acceso a registros físicos (volatile, MMIO) | 🟡 | `inseguro { }` con punteros verificados existe (`docs/SPEC.md`); no hay `volatil`, direcciones físicas ni ensamblador en línea. Bloque 1. |
+| Sin auditorías ni certificaciones | ❌ | Cierto (ver `docs/EXTERNAL-AUDIT-SCOPE.md`). Bloque «Confianza». |
+
+### Diseño del lenguaje
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| El GC le quita identidad de lenguaje de sistemas | 🟡 | Hay RAII con `destruir`/`mover`/`finalmente` (6.24), pero el GC siempre está. **Decisión del 16 de diciembre:** la 7.0 adopta ownership y préstamos obligatorios, como Rust, y elimina el GC (diseño en `docs/PROPIEDAD.md`). |
+| Errores solo con excepciones (`intentar`/`capturar`) | ✅ falso desde la 5.0 | `Ok`/`Error`, `Alguno`/`Ninguno`, el operador `?` y `coincidir` (`docs/SPEC.md` §3.4): `sea q = dividir(a, b)?` retorna el `Error` sin desenrollar la pila. `intentar`/`capturar` es opcional. Bloque 3 los pule (tipos `Resultado<T, E>`). |
+
+### Compilador y herramientas
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| Sin DWARF ni PDB | 🟡 | `cforge build -g` emite DWARF y `cforge depurar` abre gdb/lldb con puntos de parada y variables (`make depurar-check`, en el gate). Falta PDB en Windows y un adaptador DAP para VS Code. Bloque 4. |
+| Sin IR maduro (alias, inlining entre módulos, escape analysis, PGO) | ❌ | Cierto. Bloque 2. |
+| GC stop-the-world | ❌ | Cierto (ver las pausas medidas arriba). Bloque 1: la 7.0 elimina el GC. |
+| LSP básico | 🟡 | `cforge lsp` tiene diagnósticos, autocompletado, ir a la definición, hover y formato. Faltan renombrar, referencias, acciones rápidas, extraer función e inlay hints. Bloque 4. |
+| Sin profiler | 🟡 | `cforge perfilar` mide CPU y memoria por función (solo Linux x86-64, `make perfilar-check`). Falta flamegraph, pausas del GC, contención de hilos y las demás plataformas. Bloque 4. |
+| Sin compilación incremental | 🟡 | El compilador entero (39 434 líneas con el runtime) se compila en **1,16 s** desde cero, así que hoy no se nota. Sin caché por módulo ni función; con 200 000 líneas no está medido. Bloque 4. |
+
+### Interoperabilidad y foco
+
+| Afirmación | Estado | Prueba |
+|---|---|---|
+| 486 módulos propios son deuda técnica | ❌ | Cierto como riesgo: un equipo chico no puede seguir a MySQL, PostgreSQL, TLS, PNG y JPEG a la vez. Bloque 5 propone un núcleo chico y paquetes oficiales aparte. |
+| Interop amplia pero poco profunda | 🟡 | `bindgen` cubre C, C++, Rust, Go, Zig y WebAssembly con pruebas (`make ffi-check`), pero los callbacks de C solo funcionan en x86-64 y no hay pruebas con librerías grandes de Rust o C++, ni puente con el GC de la JVM o .NET. Bloque 5. |
+| Sin casos reales en producción | ❌ | Cierto: Atalaya, VSR y la plataforma de informes son internos y no tienen métricas publicadas. Bloque «Confianza». |
+
+**Resumen de la crítica (31 afirmaciones):** ✅ 3 falsas o ya resueltas ·
+🟡 12 a medias · ❌ 16 ciertas.
+
 ## Plan para el 18 de diciembre (lo difícil del lenguaje)
+
+Este plan quedó reemplazado por [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md): la 7.0 elimina el GC (ownership obligatorio), así que el «modo sin GC» ya no es un modo aparte.
 
 Estos cinco no se empiezan antes del 18. Para cada uno: qué se hace, cómo
 se mide y qué se prueba.

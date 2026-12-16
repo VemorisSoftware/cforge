@@ -87,7 +87,11 @@ Con cuánto aviso:
 4. **La 6 no se abandona ese día:** su última versión menor recibe arreglos
    de seguridad durante 12 meses desde que sale la 7.0.
 
-Hoy no hay una 7.0 planeada.
+**La 7.0 se anunció el 16 de diciembre de 2026:** ownership y préstamos
+obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
+`docs/PROPIEDAD.md`). Con estas reglas no sale antes del 16 de junio de
+2027; la 6.28 y la 6.29 avisan de todo lo que cambia, y la 6.29 recibe
+arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
 ## Seguridad
 
@@ -121,7 +125,11 @@ Hoy no hay una 7.0 planeada.
   releases ahead; the last 6.x minor warns about everything 7.0 changes, so
   a program that compiles there without warnings compiles on 7.0; a full
   migration guide ships with it; the last 6.x minor gets security fixes for
-  12 months after 7.0. No 7.0 is planned today.
+  12 months after 7.0. 7.0 was announced on December 16, 2026: mandatory
+  ownership and borrowing and no garbage collector (`docs/HOJA-DE-RUTA.en.md`,
+  `docs/PROPIEDAD.md`). Under these rules it ships no earlier than June 16,
+  2027; 6.28 and 6.29 warn about everything that changes, and 6.29 gets
+  security fixes for 12 months after 7.0 ships.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

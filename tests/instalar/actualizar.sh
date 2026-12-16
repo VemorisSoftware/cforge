@@ -32,7 +32,7 @@ PUERTO=$((20000 + $$ % 20000))
 python3 -m http.server "$PUERTO" --bind 127.0.0.1 --directory "$T/srv" >/dev/null 2>&1 &
 SERVIDOR=$!
 trap 'kill $SERVIDOR 2>/dev/null; rm -rf "$T"' EXIT
-sleep 2
+i=0; while ! curl -fs "http://127.0.0.1:$PUERTO/" >/dev/null 2>&1; do i=$((i + 1)); [ $i -gt 300 ] && { echo "el servidor local no respondió en 30 s"; exit 1; }; sleep 0.1; done
 # (el paquete de esta prueba se acaba de compilar: no lleva la firma de una
 # versión publicada. La firma se prueba en .github/workflows/ensayo-firma.yml)
 CFORGE_SIN_FIRMA=1 CFORGE_GITHUB_URL="http://127.0.0.1:$PUERTO" CFORGE_VERSION=$VERSION sh "$RAIZ/install.sh"

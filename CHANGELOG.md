@@ -2,6 +2,40 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- **Anuncio de la 7.0:** ownership y préstamos obligatorios, como Rust, y
+  sin recolector de basura, con `cforge migrar` para el código de la 6.x.
+  Según `docs/COMPATIBILIDAD.md`, no sale antes del 16 de junio de 2027, la
+  6.28 y la 6.29 avisan de todo lo que cambia y la 6.29 recibe arreglos de
+  seguridad durante 12 meses. El orden de todo el trabajo está en
+  `docs/HOJA-DE-RUTA.md`.
+- **Crítica externa verificada** en `docs/EXIGENCIAS.md`: de 31
+  afirmaciones, 3 son falsas o ya están resueltas (licencia, errores con
+  `Ok`/`Error` y `?`, carreras de datos detectadas al compilar), 12 son
+  ciertas a medias y 16 son ciertas. El plan para eliminarlas está en
+  `docs/HOJA-DE-RUTA.md` / `docs/HOJA-DE-RUTA.en.md`.
+- **Rendimiento en c-forge.org medido de nuevo con la 6.26.1**, con la
+  mediana de 10 corridas, C y C++ con gcc y con clang (se muestra el más
+  rápido) y Rust. El «73 ms» de primos + fib(30) ahora es 15 ms con el
+  código dentro de funciones, igual que C con clang y que Rust (C con gcc
+  23 ms: gcc no usa la división de 32 bits). Suelto en el nivel superior son
+  37 ms: las variables globales todavía no se optimizan, y la web lo dice.
+  La tabla de Comparar se rehízo con programas que están en el repositorio
+  (`benchmarks/nativo_vs`, `benchmarks/comparativa`, `benchmarks/primos_fib`
+  nuevo); quedan a la vista fib (C++ 11 % más rápido), árboles y textos
+  (Rust 15–25 % más rápido), cierres (1,6×) y objetos (2,8×).
+- `benchmarks/nativo_vs/medir.sh`: también compila con clang/clang++ y usa
+  la mediana de 10 corridas; el C y el C++ llevan barreras para que el
+  compilador no saque el cálculo de la zona medida (clang medía 0 ms).
+- `cforge explicar`: los ejemplos de E0027, E0028 y E0029 usaban
+  `lanzar { }`, que no existe (es `tarea(funcion() { … })`), y varios
+  ejemplos no eran programas completos. Ahora la prueba compila los 32
+  ejemplos: cada uno que «falla» da su código y su arreglo compila.
+- CI: las pruebas que levantan un servidor local esperan a que responda,
+  en vez de una espera fija de 2–3 s (fallaba a veces en macOS ARM64 y en
+  Windows ARM64).
+
 ## 6.26.1 — 2026-12-16
 
 <!-- web

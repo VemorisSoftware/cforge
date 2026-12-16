@@ -14,6 +14,24 @@ BENCH_CPP=../FuzzLab/objetivos/cforge/lenguajes/nativo_vs.cpp sh benchmarks/nati
 
 Lo corre el job `nativo-vs` de `.github/workflows/herramientas.yml`.
 
+## 6.26.1 (Linux x86-64, gcc 13, clang 18, rustc 1.97, mediana de 10 corridas)
+
+Desde la 6.26.1 `medir.sh` también compila con clang/clang++, corre cada
+programa 10 veces y usa la mediana; C y C++ llevan barreras para que el
+compilador no saque el cálculo fuera de la zona medida (clang lo hacía y
+medía 0 ms).
+
+| Prueba | C-Forge | C gcc | C clang | C++ g++ | C++ clang++ | Rust | C-Forge / el más rápido |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fib | 62 | 61.5 | 93 | 56 | 93 | 90 | 1.11× |
+| primos | 110 | 180.5 | 109 | 180 | 109 | 110 | 1.01× |
+| adler | 53 | 59 | 64 | 59 | 64 | 64 | 0.90× |
+| bucle_suma | 340 | 371.5 | 408.5 | 371.5 | 404 | 400 | 0.92× |
+| ordenar | 14 | 117.5 | 111.5 | 62 | 62 | 17 | 0.82× |
+
+En primos, gcc divide siempre con 64 bits; clang, Rust y C-Forge usan la
+división de 32 bits cuando los números caben, por eso gcc queda en 180 ms.
+
 ## 6.21.0 (Linux x86-64, gcc 13, rustc 1.97)
 
 | Prueba | C-Forge | C | C++ | Rust | C-Forge / Rust |

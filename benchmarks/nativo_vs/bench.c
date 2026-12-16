@@ -30,7 +30,10 @@ static int64_t ordenar_lcg(int64_t n) {
   free(l);
   return r;
 }
-#define MEDIR(nombre, expr) do { double mejor = -1; int64_t r = 0; for (int i = 0; i < 3; i++) { double a = ms(); r = (expr); double t = ms() - a; if (mejor < 0 || t < mejor) mejor = t; } printf("BENCH %s %.0f %lld\n", nombre, mejor, (long long)r); } while (0)
+// Barreras para que el compilador no saque el cálculo fuera de la zona medida
+// (clang lo hacía con las funciones sin efectos y medía 0 ms).
+#define BARRERA() __asm__ volatile("" : : : "memory")
+#define MEDIR(nombre, expr) do { double mejor = -1; int64_t r = 0; for (int i = 0; i < 3; i++) { double a = ms(); BARRERA(); r = (expr); __asm__ volatile("" : "+r"(r) : : "memory"); double t = ms() - a; if (mejor < 0 || t < mejor) mejor = t; } printf("BENCH %s %.0f %lld\n", nombre, mejor, (long long)r); } while (0)
 int main(void) {
   ndatos = 16777216; datos = malloc(ndatos);
   for (int64_t k = 0; k < ndatos; k++) datos[k] = (k * 7 + 3) % 256;
