@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.25.0
+VERSION  := 6.26.0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -28,11 +28,11 @@ RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv 
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
 FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
-EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv
+EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
-.PHONY: argumentos-check carreras-check ensamblado ensamblado-check cabecera-check
+.PHONY: argumentos-check carreras-check ordenes-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
 	malformed-check install-check smoke-test release-check bench clean help \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
@@ -383,7 +383,7 @@ wasm-check: build
 	@if ! command -v node >/dev/null 2>&1; then echo "  - wasm: sin Node.js, se omite"; exit 0; fi; \
 	set -e; dir=$$(mktemp -d /tmp/cforge-wasm.XXXXXX); n=0; \
 	for file in tests/cfv/*.cfv; do \
-		case "$$file" in *24_extern_c*|*61_servidor_hilos*|*69_hilos_compartidos*|*63_archivo_estado*) continue ;; esac; \
+		case "$$file" in *24_extern_c*|*61_servidor_hilos*|*69_hilos_compartidos*|*63_archivo_estado*|*76_ejecutar_programa*|*77_procesos*) continue ;; esac; \
 		CFORGE_STDLIB=./stdlib ./$(TARGET) build "$$file" --target wasm --release -o $$dir/p >/dev/null; \
 		node tests/wasm/validar.mjs $$dir/p.wasm || { echo "  ✗ $$file: módulo .wasm inválido"; exit 1; }; \
 		(cd tests/cfv && node $$dir/p.mjs) | grep -q '^\[OK\]' || { echo "  ✗ $$file en WebAssembly"; exit 1; }; \
@@ -473,7 +473,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check ordenes-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
 
 ## Gate completo. Compila una vez y reparte las comprobaciones entre todos
 ## los núcleos; las que ya pasaron con las mismas entradas salen de la caché
@@ -487,7 +487,7 @@ release-check: build cforge-nativo
 ## compilar, la suite del lenguaje, hilos y fronteras, la cabecera de los
 ## bloques y los errores al compilar. No reemplaza al completo.
 release-check-rapido: build cforge-nativo
-	@sh herramientas/gate/gate.sh test cabecera-check carreras-check tipos-check nativo-check ffi-check errores-check
+	@sh herramientas/gate/gate.sh test cabecera-check carreras-check tipos-check nativo-check ffi-check errores-check ordenes-check
 	@echo "  ✓ gate rápido (el completo: make release-check)"
 
 release-check-serie: build $(GATE)
@@ -505,6 +505,18 @@ perfilar-check: build
 
 ## cforge revisar (linter): las 10 reglas en español y en inglés, los
 ## arreglos automáticos y un archivo limpio sin avisos.
+## Órdenes nuevas de cforge (herramientas/ordenes/ y paquetes.cfv).
+ordenes-check: build
+	@sh tests/actualizar/prueba.sh ./$(TARGET)
+	@sh tests/script/prueba.sh ./$(TARGET)
+	@sh tests/vigilar/prueba.sh ./$(TARGET)
+	@sh tests/dependencias/prueba.sh ./$(TARGET)
+	@sh tests/peso/prueba.sh ./$(TARGET)
+	@sh tests/asm/prueba.sh ./$(TARGET)
+	@sh tests/explicar/prueba.sh ./$(TARGET)
+	@sh tests/expandir/prueba.sh ./$(TARGET)
+	@sh tests/auditar/prueba.sh ./$(TARGET)
+
 revisar-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \
 	(cd $$dir && CFORGE_STDLIB=$(CURDIR)/stdlib $(CURDIR)/$(TARGET) revisar malo.cfv > es.txt || true; \
@@ -551,6 +563,7 @@ argumentos-check: build
 carreras-check: build
 	@sh tests/carreras/prueba.sh ./$(TARGET) > /tmp/cforge-carreras.txt || { cat /tmp/cforge-carreras.txt; exit 1; }; \
 	echo "  ✓ $$(tail -1 /tmp/cforge-carreras.txt)"
+	@sh tests/carreras/tiempo.sh ./$(TARGET)
 
 ## Depuración: cforge build -g da DWARF, símbolos y el script de gdb; con
 ## gdb instalado se comprueban puntos de parada, la pila y las variables.

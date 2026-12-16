@@ -12,6 +12,13 @@ on:
 permissions:
   contents: write
 
+# Nunca dos releases a la vez: uno nuevo espera a que termine el que corre
+# (no lo cancela, para no cortar una publicación a medias). Al llegar su
+# turno, "Validar versión" ve que el release ya existe y no publica.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 # C-Forge 100 % C-Forge: la semilla compila cforge en Linux y cforge compila,
 # de forma cruzada y byte por byte reproducible, los binarios de todas las
 # plataformas. macOS y Windows reales verifican los paquetes antes de publicar.
@@ -31,13 +38,28 @@ jobs:
         id: ver
         env:
           GH_TOKEN: ${{ github.token }}
+          ANTES: ${{ github.event.before }}
         run: |
+          leer() { sed -n 's/^VERSION[[:space:]]*:=[[:space:]]*//p' | head -1; }
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             V="${GITHUB_REF_NAME#v}"
           else
-            V=$(grep '^VERSION' Makefile | head -1 | sed 's/VERSION[[:space:]]*:=[[:space:]]*//')
+            V=$(leer < Makefile)
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          # Un push a main solo publica si cambió la línea VERSION del Makefile
+          # (no por otros cambios del Makefile). Tags y ejecución a mano: siempre
+          # se evalúan.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            git fetch -q --depth=1 origin "$ANTES"
+            V_ANTES=$(git show "$ANTES:Makefile" | leer)
+            echo "VERSION antes de este push: $V_ANTES · ahora: $V"
+            if [ "$V_ANTES" = "$V" ]; then
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::VERSION no cambió en este push ($V): no se publica."
+              exit 0
+            fi
+          fi
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "El release v$V ya existe; no se publica de nuevo."
@@ -46,9 +68,11 @@ jobs:
           fi
 
       - name: cforge desde la semilla
+        if: steps.ver.outputs.publish == 'true'
         run: make build
 
       - name: Verificar versión en Makefile y binario
+        if: steps.ver.outputs.publish == 'true'
         run: |
           TAG="${{ steps.ver.outputs.version }}"
           MF=$(grep '^VERSION' Makefile | head -1 | sed 's/VERSION[[:space:]]*:=[[:space:]]*//')
@@ -58,6 +82,7 @@ jobs:
           echo "OK — versión $TAG consistente"
 
       - name: Fuzz Lab de 30 minutos con 0 fallas (docs/fuzz/VERSION.md)
+        if: steps.ver.outputs.publish == 'true'
         run: |
           V="${{ steps.ver.outputs.version }}"
           R="docs/fuzz/$V.md"

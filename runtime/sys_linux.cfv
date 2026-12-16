@@ -71,6 +71,12 @@ funcion sys_proceso_id() { retornar __syscall(39) }
 funcion sys_bifurcar() { retornar __syscall(57) }
 funcion sys_ejecutar(ruta_c, argv, envp) { retornar __syscall(59, ruta_c, argv, envp) }
 funcion sys_borrar(ruta_c) { retornar __syscall(87, ruta_c) }
+// Borra una carpeta vacía (rmdir) y dice si la ruta es un enlace simbólico (readlink).
+funcion sys_borrar_directorio(ruta_c) { retornar __syscall(84, ruta_c) }
+funcion sys_es_enlace(ruta_c) {
+    sea b = mem_reservar(8)
+    retornar __syscall(89, ruta_c, b, 8) >= 0
+}
 
 // Espera al proceso y devuelve su código de salida (128 + señal si murió).
 funcion sys_esperar(pid) {
@@ -82,6 +88,43 @@ funcion sys_esperar(pid) {
     si (__y_bits(s, 127) == 0) { retornar __y_bits(__desplazar_der(s, 8), 255) }
     retornar 128 + __y_bits(s, 127)
 }
+
+// ── Procesos sin esperar (programa_lanzar / programa_estado / programa_detener) ──
+// El hijo sigue en el grupo de la terminal: Ctrl+C lo corta junto con quien
+// lo lanzó (no queda, por ejemplo, un servidor ocupando el puerto).
+funcion sys_proceso_lanzar(ruta, argumentos) {
+    sea n = vec_largo(argumentos)
+    sea argv = mem_reservar((n + 2) * 8)
+    __guardar64(argv, str_c(ruta))
+    sea i = 0
+    mientras (i < n) {
+        __guardar64(argv + 8 + i * 8, str_c(vec_obtener(argumentos, i)))
+        i = i + 1
+    }
+    __guardar64(argv + 8 + n * 8, 0)
+    sea envp = __cargar64(__globales() + 504) + 8 * (sys_argc() + 2)
+    sea pid = sys_bifurcar()
+    si (pid == 0) {
+        sys_ejecutar(str_c(ruta), argv, envp)
+        sys_salir(127)
+    }
+    retornar pid
+}
+
+// -1 si sigue corriendo; si no, su código (128 + señal si lo mató una señal).
+funcion sys_proceso_estado(pid) {
+    sea estado = mem_reservar(8)
+    __guardar64(estado, 0)
+    sea r = __syscall(61, pid, estado, 1, 0)             // WNOHANG
+    sea s = __y_bits(__cargar64(estado), 65535)
+    mem_liberar(estado)
+    si (r == 0) { retornar 0 - 1 }
+    si (r < 0) { retornar 0 - 2 }
+    si (__y_bits(s, 127) == 0) { retornar __y_bits(__desplazar_der(s, 8), 255) }
+    retornar 128 + __y_bits(s, 127)
+}
+
+funcion sys_proceso_senal(pid, senal) { retornar __syscall(62, pid, senal) }
 
 // Estado de un archivo (stat, sigue enlaces): bloque [modo][uid][gid]
 // [tamaño][modificado en s], o 0 si no existe.

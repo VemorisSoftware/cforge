@@ -74,194 +74,40 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge --version                 Mostrar versión")
     mostrar("  cforge --help                    Mostrar esta ayuda")
     mostrar("")
+    mostrar("Mantener cforge (cada orden también en inglés):")
+    mostrar("  cforge actualizar [--version X.Y.Z]  Bajar e instalar la última versión, con la firma comprobada (update)")
+    mostrar("  cforge desinstalar [--si] [--todo]   Quitar cforge del equipo; --todo también la caché (uninstall --yes --all)")
+    mostrar("")
+    mostrar("Scripts y desarrollo:")
+    mostrar("  cforge script archivo.cfv [args]     Archivo suelto con sus dependencias en la cabecera (//! [dependencias])")
+    mostrar("  cforge vigilar archivo.cfv [args]    Recompilar y volver a ejecutar al guardar (watch)")
+    mostrar("")
+    mostrar("Dependencias del proyecto:")
+    mostrar("  cforge desactualizados               Versión en uso, compatible y última de cada dependencia (outdated)")
+    mostrar("  cforge sin-usar [--quitar]           Dependencias que ningún .cfv importa (unused [--remove])")
+    mostrar("  cforge licencias [--permitidas L]    Licencia de cada dependencia; falla si alguna no está en L (licenses [--allowed L])")
+    mostrar("  cforge auditar [--ignorar ID]        Avisos de seguridad de las dependencias, base firmada (audit)")
+    mostrar("  cforge cache [limpiar [qué]]         La caché que comparten todos los proyectos (cache [clean])")
+    mostrar("")
+    mostrar("Dentro del ejecutable:")
+    mostrar("  cforge peso archivo.cfv [--release]  Qué ocupa cada archivo y las funciones más grandes (bloat)")
+    mostrar("  cforge asm archivo.cfv [función…]    El código máquina de una función, desensamblado")
+    mostrar("  cforge explicar E0001 [--lista]      Explica un código de error, con ejemplo (explain)")
+    mostrar("  cforge expandir archivo.cfv          El programa con comptime ya evaluado y en un solo idioma (expand)")
+    mostrar("")
     mostrar("Compilador autoalojado: escrito en C-Forge, sin C++ ni libc.")
     retornar 0
 }
 
-// ── Bienvenida: Forge, la mascota de C-Forge, en la terminal ─────────────────
+// ── Bienvenida ──────────────────────────────────────────────────────────────
 //
-// "cforge" sin argumentos muestra a Forge (el cuadrado naranja de c-forge.org)
-// con los comandos para empezar. Sin color si NO_COLOR o CFORGE_SIMPLE están
-// definidas, si TERM falta o es "dumb", o en Windows.
+// Solo texto: sin mascota, dibujos ni colores, igual en una terminal que en
+// un log o con "| grep". "cforge" sin argumentos y "cforge --help" muestran
+// la ayuda.
 
-funcion bienvenida_con_color() {
-    si (sys_es_windows()) { retornar 0 }
-    si (sys_variable_entorno("NO_COLOR") != 0) { retornar 0 }
-    si (sys_variable_entorno("CFORGE_SIMPLE") != 0) { retornar 0 }
-    sea t = sys_variable_entorno("TERM")
-    si (t == 0) { retornar 0 }
-    si (str_largo(t) == 0 o str_igual(t, "dumb")) { retornar 0 }
-    // Solo en una terminal: con "cforge --help | grep" o en CI sale texto simple.
-    si (sys_es_terminal(1) == 0) { retornar 0 }
-    retornar 1
-}
+funcion cli_bienvenida() { retornar cli_ayuda() }
 
-funcion bv_esc(r, codigo) {
-    str_agregar_byte(r, 27)
-    str_agregar(r, "[")
-    str_agregar(r, codigo)
-    str_agregar(r, "m")
-    retornar r
-}
-
-funcion bv_verdadero_color() {
-    sea c = sys_variable_entorno("COLORTERM")
-    si (c == 0) { retornar 0 }
-    retornar str_igual(c, "truecolor") o str_igual(c, "24bit")
-}
-
-// Color de una celda de Forge: O naranja, W blanco, D oscuro.
-funcion bv_color(c, fondo) {
-    sea tc = bv_verdadero_color()
-    si (c == 79) {
-        si (tc) { si (fondo) { retornar "48;2;255;106;50" } retornar "38;2;255;106;50" }
-        si (fondo) { retornar "48;5;202" }
-        retornar "38;5;202"
-    }
-    si (c == 87) {
-        si (tc) { si (fondo) { retornar "48;2;255;255;255" } retornar "38;2;255;255;255" }
-        si (fondo) { retornar "48;5;231" }
-        retornar "38;5;231"
-    }
-    si (tc) { si (fondo) { retornar "48;2;24;24;24" } retornar "38;2;24;24;24" }
-    si (fondo) { retornar "48;5;234" }
-    retornar "38;5;234"
-}
-
-// Dos filas de la rejilla → una línea de medios bloques (▀ ▄).
-funcion bv_fila(r, a, b) {
-    str_agregar(r, "  ")
-    sea x = 0
-    mientras (x < str_largo(a)) {
-        sea ca = str_byte(a, x)
-        sea cb = str_byte(b, x)
-        si (ca == 46 y cb == 46) {
-            str_agregar(r, " ")
-        } sino {
-            si (ca == 46) {
-                bv_esc(r, bv_color(cb, 0))
-                str_agregar(r, "▄")
-            } sino {
-                si (cb == 46) {
-                    bv_esc(r, bv_color(ca, 0))
-                } sino {
-                    bv_esc(r, str_concatenar(str_concatenar(bv_color(ca, 0), ";"), bv_color(cb, 1)))
-                }
-                str_agregar(r, "▀")
-            }
-            bv_esc(r, "0")
-        }
-        x = x + 1
-    }
-    retornar r
-}
-
-funcion bv_texto(r, estilo, texto) {
-    si (str_largo(estilo) > 0) { bv_esc(r, estilo) }
-    str_agregar(r, texto)
-    si (str_largo(estilo) > 0) { bv_esc(r, "0") }
-    retornar r
-}
-
-funcion bv_naranja() {
-    si (bv_verdadero_color()) { retornar "1;38;2;255;106;50" }
-    retornar "1;38;5;202"
-}
-
-funcion bv_comando(r, comando, relleno, descripcion) {
-    str_agregar(r, "    ")
-    bv_texto(r, bv_naranja(), "❯ ")
-    bv_texto(r, "1", comando)
-    str_agregar(r, relleno)
-    bv_texto(r, "2", descripcion)
-    str_agregar(r, "\n")
-    retornar r
-}
-
-// Forge como en c-forge.org: ojos cuadrados con la pupila arriba a la
-// izquierda. 15 columnas y 16 filas (8 líneas de medios bloques).
-funcion bv_forge_grande() {
-    sea f = vec_nuevo()
-    vec_agregar(f, "..OOOOOOOOOOO..")
-    vec_agregar(f, ".OOOOOOOOOOOOO.")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOWDDWWOWDDWWOO")
-    vec_agregar(f, "OOWDDWWOWDDWWOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOWWWWWOWWWWWOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, "OOOOODOOODOOOOO")
-    vec_agregar(f, "OOOOOODDDOOOOOO")
-    vec_agregar(f, "OOOOOOOOOOOOOOO")
-    vec_agregar(f, ".OOOOOOOOOOOOO.")
-    vec_agregar(f, "..OOOOOOOOOOO..")
-    vec_agregar(f, "...............")
-    retornar f
-}
-
-// Dibuja a Forge con un texto a la derecha de cada línea (textos: vec, "" = nada).
-funcion bv_dibujar(r, filas, textos) {
-    sea k = 0
-    mientras (k + 1 < vec_largo(filas)) {
-        bv_fila(r, vec_obtener(filas, k), vec_obtener(filas, k + 1))
-        sea linea = k / 2
-        si (linea < vec_largo(textos)) {
-            str_agregar(r, "   ")
-            str_agregar(r, vec_obtener(textos, linea))
-        }
-        str_agregar(r, "\n")
-        k = k + 2
-    }
-    retornar r
-}
-
-funcion bv_estilo(estilo, texto) {
-    sea r = str_nuevo(64)
-    bv_texto(r, estilo, texto)
-    retornar r
-}
-
-// Cabecera con Forge: título, subtítulo y sitio.
-funcion bv_cabecera(r, subtitulo) {
-    sea t = vec_nuevo()
-    vec_agregar(t, "")
-    vec_agregar(t, "")
-    vec_agregar(t, str_concatenar(bv_estilo(bv_naranja(), "C-Forge"), bv_estilo("2", str_concatenar(" v", version_cforge()))))
-    vec_agregar(t, subtitulo)
-    vec_agregar(t, bv_estilo("2", "c-forge.org · Vemoris Software"))
-    str_agregar(r, "\n")
-    bv_dibujar(r, bv_forge_grande(), t)
-    retornar r
-}
-
-funcion cli_bienvenida() {
-    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
-    sea r = str_nuevo(8192)
-    bv_cabecera(r, str_concatenar("Compilador nativo · ", sys_nombre_plataforma()))
-    str_agregar(r, "\n")
-    bv_texto(r, "2", "  Empieza:")
-    str_agregar(r, "\n")
-    bv_comando(r, "cforge hola.cfv", "        ", "Ejecutar un programa")
-    bv_comando(r, "cforge init mi_app", "     ", "Crear un proyecto")
-    bv_comando(r, "cforge repl", "            ", "Consola interactiva")
-    bv_comando(r, "cforge doctor", "          ", "Revisar la instalación")
-    bv_comando(r, "cforge --help", "          ", "Todos los comandos")
-    str_agregar(r, "\n")
-    sys_escribir(1, str_datos(r), str_largo(r))
-    retornar 0
-}
-
-// cforge --help: en una terminal con color, Forge encabeza la ayuda.
-funcion cli_ayuda_con_forge() {
-    si (bienvenida_con_color() == 0) { retornar cli_ayuda() }
-    sea r = str_nuevo(8192)
-    bv_cabecera(r, "Ayuda: todos los comandos")
-    str_agregar(r, "\n")
-    sys_escribir(1, str_datos(r), str_largo(r))
-    retornar cli_ayuda_cuerpo()
-}
+funcion cli_ayuda_con_forge() { retornar cli_ayuda() }
 
 // Tamaño para personas: "812 B", "33,8 KB", "1,4 MB", en unidades
 // decimales (1 KB = 1000 bytes, como los gestores de archivos y las
@@ -327,22 +173,9 @@ funcion mensaje_construido(salida, bytes, tipo) {
     retornar m
 }
 
-// Mensaje de cforge build; con color, Forge (el grande) al lado.
+// Mensaje de cforge build: una línea de texto.
 funcion mostrar_construido(mensaje, ejecutar) {
-    si (bienvenida_con_color() == 0) {
-        mostrar(mensaje)
-        retornar 0
-    }
-    sea t = vec_nuevo()
-    vec_agregar(t, "")
-    vec_agregar(t, "")
-    vec_agregar(t, bv_estilo("1;32", mensaje))
-    si (ejecutar != 0) { vec_agregar(t, str_concatenar(bv_estilo("2", "Ejecútalo: "), bv_estilo("1", ejecutar))) } sino { vec_agregar(t, "") }
-    vec_agregar(t, bv_estilo("2", "Forjado con C-Forge"))
-    sea r = str_nuevo(8192)
-    str_agregar(r, "\n")
-    bv_dibujar(r, bv_forge_grande(), t)
-    sys_escribir(1, str_datos(r), str_largo(r))
+    mostrar(mensaje)
     retornar 0
 }
 
@@ -663,6 +496,200 @@ funcion orden_bindgen(cabecera) {
     str_agregar(programa, ")\n")
     archivo_escribir(temporal, programa)
     ejecutar(temporal, rt_argc())
+    retornar 0
+}
+
+// ── Herramientas incrustadas (cforge actualizar, desinstalar…) ──────────────
+// Cada una es un programa en C-Forge dentro de herramientas/ordenes/, incrustado
+// en el binario como pkg.cfv. Recibe: la orden tal como se escribió (para
+// responder en español o en inglés), la ruta del ejecutable, la plataforma,
+// la versión y los argumentos de la línea de órdenes.
+// ── cforge expandir ─────────────────────────────────────────────────────────
+funcion ex_archivo_de(archivos, linea) {
+    sea nombre = 0
+    sea i = 0
+    mientras (archivos != 0 y i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) { nombre = __cargar64(a + 8) }
+        i = i + 1
+    }
+    retornar nombre
+}
+
+funcion ex_del_usuario(nombre) {
+    si (nombre == 0) { retornar 0 }
+    si (empieza_con(nombre, "runtime/")) { retornar 0 }
+    sea stdlib = ruta_stdlib()
+    si (str_largo(stdlib) > 0 y empieza_con(nombre, stdlib)) { retornar 0 }
+    retornar 1
+}
+
+// ¿Va un espacio entre el token anterior y éste?
+funcion ex_espacio(previo, t) {
+    si (previo == 0) { retornar 0 }
+    sea a = __cargar64(previo + 8)
+    sea b = __cargar64(t + 8)
+    // con posición en la fuente: como estaban (pegados o separados)
+    si (__cargar64(previo + 24) > 0 y __cargar64(t + 24) > 0 y __cargar64(previo + 16) == __cargar64(t + 16)) {
+        si (__cargar64(t + 24) == __cargar64(previo + 24) + str_largo(a)) { retornar 0 }
+        retornar 1
+    }
+    si (__cargar64(previo) == 4 y (str_igual(a, "(") o str_igual(a, "[") o str_igual(a, "."))) { retornar 0 }
+    si (__cargar64(t) == 4 y (str_igual(b, ")") o str_igual(b, "]") o str_igual(b, ",") o str_igual(b, ".") o str_igual(b, ":"))) { retornar 0 }
+    si (__cargar64(t) == 4 y (str_igual(b, "(") o str_igual(b, "[")) y (__cargar64(previo) == 1 o str_igual(a, ")") o str_igual(a, "]"))) {
+        // si (…), mientras (…), para (…): con espacio; llamadas e índices: sin
+        si (str_igual(a, "si") o str_igual(a, "mientras") o str_igual(a, "coincidir") o str_igual(a, "retornar") o str_igual(a, "y") o str_igual(a, "o") o str_igual(a, "no") o str_igual(a, "en")) { retornar 1 }
+        retornar 0
+    }
+    retornar 1
+}
+
+funcion expandir_imprimir(tokens, archivos, ingles) {
+    si (tokens == 0 o tokens == 1) { retornar 1 }
+    sea salida = str_nuevo(4096)
+    sea actual = 0
+    sea texto = str_nuevo(1024)
+    sea linea = 0 - 1
+    sea previo = 0
+    sea saltar = 0
+    sea i = 0
+    mientras (i < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        sea l = __cargar64(t + 16)
+        sea nombre = ex_archivo_de(archivos, l)
+        si (saltar > 0) { saltar = saltar - 1 } sino {
+            si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) { saltar = 1 } sino {
+                si (__cargar64(t) != 5 y ex_del_usuario(nombre)) {
+                    si (actual == 0 o str_igual(actual, nombre) == 0) {
+                        si (actual != 0) { str_agregar(salida, formatear(texto)) str_agregar(salida, "\n") }
+                        texto = str_nuevo(1024)
+                        str_agregar(salida, "// ── ")
+                        str_agregar(salida, nombre)
+                        str_agregar(salida, " ──\n")
+                        actual = nombre
+                        linea = l
+                        previo = 0
+                    }
+                    si (l != linea) {
+                        si (previo != 0) { str_agregar(texto, "\n") }
+                        si (l > linea + 1 y previo != 0) { str_agregar(texto, "\n") }
+                        linea = l
+                        previo = 0
+                    }
+                    si (ex_espacio(previo, t)) { str_agregar_byte(texto, 32) }
+                    str_agregar(texto, __cargar64(t + 8))
+                    previo = t
+                }
+            }
+        }
+        i = i + 1
+    }
+    si (actual != 0) { str_agregar(salida, formatear(texto)) }
+    mostrar(salida)
+    retornar 0
+}
+
+funcion herramienta_de(orden) {
+    si (str_igual(orden, "actualizar") o str_igual(orden, "update")) { retornar "herramientas/ordenes/actualizar.cfv" }
+    si (str_igual(orden, "desinstalar") o str_igual(orden, "uninstall")) { retornar "herramientas/ordenes/actualizar.cfv" }
+    si (str_igual(orden, "vigilar") o str_igual(orden, "watch")) { retornar "herramientas/ordenes/vigilar.cfv" }
+    si (str_igual(orden, "explicar") o str_igual(orden, "explain")) { retornar "herramientas/ordenes/explicar.cfv" }
+    si (str_igual(orden, "auditar") o str_igual(orden, "audit")) { retornar "herramientas/ordenes/auditar.cfv" }
+    retornar 0
+}
+
+funcion orden_herramienta_si_es(orden) {
+    // cforge script archivo.cfv [args]: con las dependencias de su cabecera.
+    si (str_igual(orden, "script")) {
+        sea ruta = requerir_archivo(2)
+        orden_script(ruta)
+        ejecutar(ruta, 3)
+        retornar 0
+    }
+    si (str_igual(orden, "desactualizados") o str_igual(orden, "outdated")) { sys_salir(orden_desactualizados(str_igual(orden, "outdated"))) }
+    si (str_igual(orden, "sin-usar") o str_igual(orden, "unused")) {
+        sys_salir(orden_sin_usar(str_igual(orden, "unused"), tiene_argumento("--quitar") o tiene_argumento("--remove")))
+    }
+    si (str_igual(orden, "licencias") o str_igual(orden, "licenses")) {
+        sea permitidas = valor_de_opcion("--permitidas")
+        si (permitidas == 0) { permitidas = valor_de_opcion("--allowed") }
+        sys_salir(orden_licencias(str_igual(orden, "licenses"), permitidas))
+    }
+    // cforge asm archivo.cfv [función…] [--release] [--target T]: compila en
+    // memoria, el compilador vuelca el código de esas funciones y la
+    // herramienta asm lo desensambla (stdlib desarma).
+    si (str_igual(orden, "asm")) {
+        sea archivo = requerir_archivo(2)
+        si (tiene_argumento("--release")) { mem_fijar_global(19, 1) }
+        sea destino_previo = mem_global(33)
+        sea objetivo = valor_de_opcion("--target")
+        si (objetivo != 0) { fijar_destino(objetivo) }
+        si (mem_global(33) == 7) { rt_panico("cforge asm: no disponible para WebAssembly") }
+        sea volcado = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-asm-", str_concatenar(str_desde_entero(sys_proceso_id()), ".txt")))
+        __guardar64(cf_estado() + 48, volcado)
+        compilar_archivo(archivo)
+        __guardar64(cf_estado() + 48, 0)
+        // la herramienta se compila para esta máquina, no para el --target
+        mem_fijar_global(33, destino_previo)
+        mem_fijar_global(19, 0)
+        sea args = vec_nuevo()
+        vec_agregar(args, orden)
+        vec_agregar(args, sys_ruta_ejecutable())
+        vec_agregar(args, sys_nombre_plataforma())
+        vec_agregar(args, version_cforge())
+        vec_agregar(args, volcado)
+        sea k = 3
+        mientras (k < rt_argc()) {
+            sea a = rt_argumento(k)
+            si (str_igual(a, "--target")) { k = k + 1 } sino { si (empieza_con(a, "-") == 0) { vec_agregar(args, a) } }
+            si (str_igual(a, "--en") o str_igual(a, "--english")) { vec_agregar(args, "--en") }
+            k = k + 1
+        }
+        sea codigo = ejecutar_recurso("herramientas/ordenes/asm.cfv", args)
+        sys_borrar(str_c(volcado))
+        sys_salir(codigo)
+    }
+    // cforge expandir / expand archivo.cfv: el programa como lo ve el compilador
+    // después de comptime, la traducción del inglés y los alias de módulos.
+    si (str_igual(orden, "expandir") o str_igual(orden, "expand")) {
+        sea archivo = requerir_archivo(2)
+        __guardar64(cf_estado() + 56, 1)
+        compilar_archivo(archivo)
+        sys_salir(expandir_imprimir(__cargar64(cf_estado() + 56), __cargar64(cf_estado() + 64), str_igual(orden, "expand")))
+    }
+    // cforge peso / bloat archivo.cfv [--release] [--target T] [--todo]: compila
+    // en memoria; el compilador imprime el informe al terminar el código.
+    si (str_igual(orden, "peso") o str_igual(orden, "bloat")) {
+        sea archivo = requerir_archivo(2)
+        si (tiene_argumento("--release")) { mem_fijar_global(19, 1) }
+        sea objetivo = valor_de_opcion("--target")
+        si (objetivo != 0) { fijar_destino(objetivo) }
+        si (mem_global(33) == 7) { rt_panico("cforge peso: no disponible para WebAssembly") }
+        compilar_archivo(archivo)
+        sys_salir(0)
+    }
+    si (str_igual(orden, "cache")) {
+        sea sub = 0
+        sea que = 0
+        si (rt_argc() > 2) { sub = rt_argumento(2) }
+        si (rt_argc() > 3) { que = rt_argumento(3) }
+        sea ingles = 0
+        si (sub != 0) { ingles = str_igual(sub, "clean") o str_igual(sub, "show") }
+        sys_salir(orden_cache(ingles, sub, que))
+    }
+    sea recurso = herramienta_de(orden)
+    si (recurso == 0) { retornar 0 }
+    sea args = vec_nuevo()
+    vec_agregar(args, orden)
+    vec_agregar(args, sys_ruta_ejecutable())
+    vec_agregar(args, sys_nombre_plataforma())
+    vec_agregar(args, version_cforge())
+    sea i = 2
+    mientras (i < rt_argc()) {
+        vec_agregar(args, rt_argumento(i))
+        i = i + 1
+    }
+    sys_salir(ejecutar_recurso(recurso, args))
     retornar 0
 }
 
@@ -1577,6 +1604,7 @@ si (rt_argc() < 2) {
     sys_salir(0)
 }
 sea orden = rt_argumento(1)
+orden_herramienta_si_es(orden)
 si (str_igual(orden, "-o")) {
     cli_bajo_nivel()
 } sino {

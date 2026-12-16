@@ -271,6 +271,7 @@ funcion linea_de_fuente(fuente, l) {
 //         |             ^^^^ ¿quisiste decir «total»?
 // Sin la fuente o sin columna (token sintético): "(cerca de 'x')".
 funcion diagnostico(c, t, mensaje, ayuda) {
+    sea mensaje_es = mensaje
     si (mensajes_en_ingles(c)) {
         mensaje = str_traducir(mensaje, tabla_ingles())
         si (ayuda != 0) { ayuda = str_traducir(ayuda, tabla_ingles()) }
@@ -293,7 +294,7 @@ funcion diagnostico(c, t, mensaje, ayuda) {
             str_agregar(m, "\n  ")
             str_agregar(m, ayuda)
         }
-        rt_panico(m)
+        panico_con_codigo(c, m, mensaje_es)
     }
     // Para el editor y el repl (cforge check --diagnosticos): una sola línea
     si (mem_global(37) != 0) {
@@ -350,6 +351,55 @@ funcion diagnostico(c, t, mensaje, ayuda) {
     si (ayuda != 0) {
         str_agregar_byte(m, 32)
         str_agregar(m, ayuda)
+    }
+    panico_con_codigo(c, m, mensaje_es)
+    retornar 0
+}
+
+// ── Códigos de error (cforge explicar / explain) ─────────────────────────────
+// Cada error frecuente del compilador lleva un código estable; la
+// explicación larga (español e inglés) está en herramientas/ordenes/explicar.cfv.
+// Formato: texto que contiene el mensaje (en español) \t otro texto que
+// también debe contener (o vacío) \t código. Gana la primera que calce.
+funcion tabla_codigos_error() {
+    retornar "la variable \tespera\tE0001\nel valor de retorno espera\t\tE0002\nel argumento \tespera\tE0003\nel parámetro \tvalor por defecto\tE0004\nnecesita números\t\tE0005\nla condición espera\t\tE0006\nespera booleano y recibe\t\tE0006\npuede ser nulo\t\tE0007\nno se puede comparar\t\tE0008\nfaltan argumentos\t\tE0009\nsobran argumentos\t\tE0009\ncantidad de argumentos incorrecta\t\tE0009\ntipo desconocido\t\tE0010\ninterfaz desconocida\t\tE0011\nle falta el método\t\tE0012\npero la interfaz\t\tE0012\nclase abstracta\t\tE0013\nes privado de la clase\t\tE0014\nherencia en círculo\t\tE0015\nno cabe en \t\tE0016\nse usa antes de su declaración\t\tE0017\nno tiene ningún retornar\t\tE0018\ntexto sin cerrar\t\tE0019\nescape desconocido\t\tE0020\nclave repetida en el mapa\t\tE0021\nfaltan casos\t\tE0022\ncaso repetido\t\tE0023\nvariante repetida\t\tE0024\nno tiene la variante\t\tE0024\nvariante en varios enum\t\tE0024\nmezcla variantes\t\tE0024\nfaltan datos\t\tE0025\nsobran datos\t\tE0025\n dato\tlleva \tE0025\nya no tiene su objeto\t\tE0026\ncarrera de datos\t\tE0027\npuntero de C entre hilos\t\tE0028\nes una tarea (\t\tE0029\nse lee por bytes con byte_en\t\tE0030\nenvolver: \t\tE0031\ncomptime: \t\tE0032\nvariable desconocida\t\tE0033\nfunción desconocida\t\tE0034\nse esperaba \t\tE0035"
+}
+
+funcion codigo_de_error(mensaje) {
+    sea tabla = tabla_codigos_error()
+    sea lineas = vec_nuevo()
+    sea desde = 0
+    sea j = 0
+    mientras (j <= str_largo(tabla)) {
+        si (j == str_largo(tabla) o str_byte(tabla, j) == 10) {
+            vec_agregar(lineas, str_rebanar(tabla, desde, j))
+            desde = j + 1
+        }
+        j = j + 1
+    }
+    sea i = 0
+    mientras (i < vec_largo(lineas)) {
+        sea l = vec_obtener(lineas, i)
+        sea a = str_buscar_en(l, "\t")
+        sea resto = str_rebanar(l, a + 1, str_largo(l))
+        sea b = str_buscar_en(resto, "\t")
+        sea uno = str_rebanar(l, 0, a)
+        sea dos = str_rebanar(resto, 0, b)
+        si (str_buscar_en(mensaje, uno) >= 0 y (str_largo(dos) == 0 o str_buscar_en(mensaje, dos) >= 0)) {
+            retornar str_rebanar(resto, b + 1, str_largo(resto))
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Agrega "= más información: cforge explicar E00NN" (si el error tiene código)
+// y termina. En el modo de una línea (editor) no se agrega nada.
+funcion panico_con_codigo(c, m, mensaje_es) {
+    sea codigo = codigo_de_error(mensaje_es)
+    si (codigo != 0 y mem_global(37) == 0) {
+        si (c != 0 y mensajes_en_ingles(c)) { str_agregar(m, "\n      = more info: cforge explain ") } sino { str_agregar(m, "\n      = más información: cforge explicar ") }
+        str_agregar(m, codigo)
     }
     rt_panico(m)
     retornar 0
@@ -1482,7 +1532,7 @@ funcion error_enum(c, tokens, j, mensaje) {
     sea m = ubicacion(c, __cargar64(vec_obtener(tokens, j) + 16))
     str_agregar(m, ": ")
     str_agregar(m, mensaje)
-    rt_panico(m)
+    panico_con_codigo(c, m, mensaje)
     retornar 0
 }
 
@@ -2631,7 +2681,7 @@ funcion registrar_clase(c, i) {
                     str_agregar(circulo, " extiende ")
                     str_agregar(circulo, __cargar64(k + 8))
                     str_agregar(circulo, ")")
-                    rt_panico(circulo)
+                    panico_con_codigo(c, circulo, circulo)
                 }
                 sea ka = buscar_clase(c, ancestro)
                 si (ka == 0) { ancestro = 0 } sino { ancestro = __cargar64(ka + 8) }
@@ -8740,8 +8790,194 @@ funcion definicion_clase(c) {
     retornar 0
 }
 
+// ── cforge peso / bloat ─────────────────────────────────────────────────────
+// Qué ocupa cada función y cada archivo dentro del código del ejecutable. Se
+// calcula al terminar de generar el código, con la posición de cada función.
+
+funcion peso_pedido() {
+    retornar rt_argc() > 1 y (str_igual(rt_argumento(1), "peso") o str_igual(rt_argumento(1), "bloat"))
+}
+
+funcion peso_t(es, en) {
+    si (str_igual(rt_argumento(1), "bloat")) { retornar en }
+    retornar es
+}
+
+// Archivo de una función: "runtime" para el del lenguaje; si no, el archivo
+// de su línea (los de la stdlib como stdlib/x.cfv).
+funcion peso_archivo(c, f) {
+    si (__cargar64(f + 24) != 2) { retornar peso_t("runtime de C-Forge", "C-Forge runtime") }
+    sea linea = __cargar64(f + 64)
+    sea archivos = __cargar64(c + 208)
+    sea nombre = 0
+    sea i = 0
+    mientras (archivos != 0 y i < vec_largo(archivos)) {
+        sea a = vec_obtener(archivos, i)
+        si (__cargar64(a) <= linea) { nombre = __cargar64(a + 8) }
+        i = i + 1
+    }
+    si (nombre == 0) { retornar peso_t("(sin archivo)", "(no file)") }
+    si (cf_empieza_con(nombre, "runtime/")) { retornar peso_t("runtime de C-Forge", "C-Forge runtime") }
+    sea stdlib = ruta_stdlib()
+    si (str_largo(nombre) > str_largo(stdlib) y cf_empieza_con(nombre, stdlib)) {
+        sea r = str_rebanar(nombre, str_largo(stdlib), str_largo(nombre))
+        mientras (str_largo(r) > 0 y (str_byte(r, 0) == 47 o str_byte(r, 0) == 92)) { r = str_rebanar(r, 1, str_largo(r)) }
+        retornar str_concatenar("stdlib/", r)
+    }
+    retornar nombre
+}
+
+// "12,3 KB  ··· " con el porcentaje del total.
+funcion peso_cifra(bytes, total) {
+    sea r = tamano_legible(bytes)
+    mientras (str_largo(r) < 10) { r = str_concatenar(" ", r) }
+    sea pm = 0
+    si (total > 0) { pm = (bytes * 1000 + total / 2) / total }
+    sea por = str_desde_entero(pm / 10)
+    str_agregar(por, ",")
+    str_agregar(por, str_desde_entero(pm % 10))
+    str_agregar(por, " %")
+    mientras (str_largo(por) < 7) { por = str_concatenar(" ", por) }
+    retornar str_concatenar(str_concatenar(r, "  "), por)
+}
+
+funcion peso_informe(c) {
+    sea fin = posicion_codigo(c)
+    sea etiquetas = __cargar64(c + 40)
+    sea fs = __cargar64(c + 144)
+    sea pos = vec_nuevo()
+    sea cuales = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(fs)) {
+        sea f = vec_obtener(fs, i)
+        sea p = vec_obtener(etiquetas, __cargar64(f + 8))
+        si (p >= 0) {
+            // inserción ordenada (casi siempre ya viene en orden)
+            vec_agregar(pos, p)
+            vec_agregar(cuales, f)
+            sea j = vec_largo(pos) - 1
+            mientras (j > 0 y vec_obtener(pos, j - 1) > vec_obtener(pos, j)) {
+                sea tp = vec_obtener(pos, j)
+                vec_fijar(pos, j, vec_obtener(pos, j - 1))
+                vec_fijar(pos, j - 1, tp)
+                sea tf = vec_obtener(cuales, j)
+                vec_fijar(cuales, j, vec_obtener(cuales, j - 1))
+                vec_fijar(cuales, j - 1, tf)
+                j = j - 1
+            }
+        }
+        i = i + 1
+    }
+    sea n = vec_largo(pos)
+    si (n == 0) { retornar 0 }
+    // tamaño de cada función y totales por archivo
+    sea tam = vec_nuevo()
+    sea arch_nombre = vec_nuevo()
+    sea arch_bytes = vec_nuevo()
+    sea arch_cuantas = vec_nuevo()
+    i = 0
+    mientras (i < n) {
+        sea fin_i = fin
+        si (i + 1 < n) { fin_i = vec_obtener(pos, i + 1) }
+        sea t = fin_i - vec_obtener(pos, i)
+        vec_agregar(tam, t)
+        sea a = peso_archivo(c, vec_obtener(cuales, i))
+        sea k = 0
+        sea hallado = 0 - 1
+        mientras (k < vec_largo(arch_nombre) y hallado < 0) {
+            si (str_igual(vec_obtener(arch_nombre, k), a)) { hallado = k }
+            k = k + 1
+        }
+        si (hallado < 0) {
+            vec_agregar(arch_nombre, a)
+            vec_agregar(arch_bytes, 0)
+            vec_agregar(arch_cuantas, 0)
+            hallado = vec_largo(arch_nombre) - 1
+        }
+        vec_fijar(arch_bytes, hallado, vec_obtener(arch_bytes, hallado) + t)
+        vec_fijar(arch_cuantas, hallado, vec_obtener(arch_cuantas, hallado) + 1)
+        i = i + 1
+    }
+    sea arranque = vec_obtener(pos, 0)
+    sea total = fin
+    sea m = str_concatenar(peso_t("[C-Forge] código del ejecutable: ", "[C-Forge] executable code: "), tamano_legible(total))
+    str_agregar(m, peso_t(" en ", " in "))
+    str_agregar(m, str_desde_entero(n))
+    str_agregar(m, peso_t(" funciones", " functions"))
+    si (mem_global(19) == 0) { str_agregar(m, peso_t(" (sin --release: con todo el runtime)", " (without --release: the whole runtime)")) }
+    mostrar(m)
+    mostrar("")
+    mostrar(peso_t("  Por archivo:", "  By file:"))
+    // archivos de mayor a menor (selección: son pocos)
+    sea usados = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(arch_nombre)) {
+        sea mejor = 0 - 1
+        sea k = 0
+        mientras (k < vec_largo(arch_nombre)) {
+            si (contiene_numero(usados, k) == 0 y (mejor < 0 o vec_obtener(arch_bytes, k) > vec_obtener(arch_bytes, mejor))) { mejor = k }
+            k = k + 1
+        }
+        vec_agregar(usados, mejor)
+        sea l = str_concatenar("    ", peso_cifra(vec_obtener(arch_bytes, mejor), total))
+        str_agregar(l, "  ")
+        str_agregar(l, vec_obtener(arch_nombre, mejor))
+        str_agregar(l, "  (")
+        str_agregar(l, str_desde_entero(vec_obtener(arch_cuantas, mejor)))
+        str_agregar(l, ")")
+        mostrar(l)
+        i = i + 1
+    }
+    si (arranque > 0) { mostrar(str_concatenar(str_concatenar("    ", peso_cifra(arranque, total)), peso_t("  arranque", "  startup"))) }
+    // las funciones más grandes
+    sea tope = 20
+    si (tiene_argumento_cf("--todo") o tiene_argumento_cf("--all")) { tope = n }
+    mostrar("")
+    mostrar(peso_t("  Funciones más grandes:", "  Largest functions:"))
+    usados = vec_nuevo()
+    i = 0
+    mientras (i < tope y i < n) {
+        sea mejor = 0 - 1
+        sea k = 0
+        mientras (k < n) {
+            si ((mejor < 0 o vec_obtener(tam, k) > vec_obtener(tam, mejor)) y contiene_numero(usados, k) == 0) { mejor = k }
+            k = k + 1
+        }
+        vec_agregar(usados, mejor)
+        sea f = vec_obtener(cuales, mejor)
+        sea l = str_concatenar("    ", peso_cifra(vec_obtener(tam, mejor), total))
+        str_agregar(l, "  ")
+        str_agregar(l, __cargar64(f))
+        str_agregar(l, "  ")
+        str_agregar(l, peso_archivo(c, f))
+        mostrar(l)
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion contiene_numero(v, x) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (vec_obtener(v, i) == x) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion tiene_argumento_cf(a) {
+    sea i = 2
+    mientras (i < rt_argc()) {
+        si (str_igual(rt_argumento(i), a)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
 // Tabla de todas las clases: [n][registro]*  (al final de los datos).
 funcion emitir_tabla_clases(c) {
+    // con --release, solo en la pasada final (la primera solo mide qué se usa)
+    si (peso_pedido() y es_wasm(c) == 0 y (mem_global(19) == 0 o __cargar64(c + 416) != 0)) { peso_informe(c) }
     sea traza = tr_emitir(c)
     sea datos = ctx_datos(c)
     mientras (str_largo(datos) % 8 != 0) { str_agregar_byte(datos, 0) }
@@ -10759,6 +10995,12 @@ funcion contiene_texto(lista, texto) {
 // sola vez, en profundidad), así las globales de un módulo existen antes de
 // que el archivo que lo importa empiece a ejecutarse.
 funcion agregar_con_importaciones(fuente, stdlib, texto, nombre, vistas, archivos) {
+    // "#!" en la primera línea (#!/usr/bin/env -S cforge script) es un
+    // comentario: así un .cfv se ejecuta directo en Linux y macOS. Mismo
+    // largo, mismas líneas y columnas en los errores.
+    si (str_largo(texto) >= 2 y str_byte(texto, 0) == 35 y str_byte(texto, 1) == 33) {
+        texto = str_concatenar("//", str_rebanar(texto, 2, str_largo(texto)))
+    }
     sea tokens = tokenizar(texto)
     sea i = 0
     mientras (i + 1 < vec_largo(tokens)) {
@@ -10909,6 +11151,12 @@ funcion alias_de_modulos(tokens, archivos) {
 // Compila la fuente concatenada y devuelve el ejecutable ELF.
 funcion compilar_programa(fuente, archivos, puntaje) {
     sea tokens = expandir_comptime(alias_de_modulos(traducir_ingles(tokenizar(fuente)), archivos), archivos)
+    // cforge expandir: basta con los tokens ya expandidos (los imprime la CLI)
+    si (__cargar64(cf_estado() + 56) == 1) {
+        __guardar64(cf_estado() + 56, tokens)
+        __guardar64(cf_estado() + 64, archivos)
+        retornar 0
+    }
     sea alcanzables = 0
     // --release (global 19): primera pasada para saber qué funciones se usan.
     si (mem_global(19) != 0 y mem_global(40) == 0) {
@@ -10949,7 +11197,98 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     dbg_preparar(contexto)
     si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(contexto) }
     compilar(contexto)
-    retornar empaquetar(contexto)
+    sea programa = empaquetar(contexto)
+    si (__cargar64(cf_estado() + 48) != 0 y es_wasm(contexto) == 0) { asm_volcar(contexto) }
+    retornar programa
+}
+
+// ── cforge asm ──────────────────────────────────────────────────────────────
+// Después de enlazar (con los saltos y llamadas ya resueltos) escribe para la
+// herramienta asm: la arquitectura, dónde empieza y termina cada función y el
+// código de las pedidas (por nombre, o las del programa si no se nombra
+// ninguna). La herramienta lo desensambla con la stdlib desarma.
+funcion asm_volcar(c) {
+    sea ruta = __cargar64(cf_estado() + 48)
+    __guardar64(cf_estado() + 48, 0)                           // solo la primera compilación
+    sea codigo = ctx_codigo(c)
+    sea fin = posicion_codigo(c)
+    sea etiquetas = __cargar64(c + 40)
+    sea fs = __cargar64(c + 144)
+    sea pedidas = vec_nuevo()
+    sea k = 3
+    mientras (k < rt_argc()) {
+        sea a = rt_argumento(k)
+        si (empieza_con(a, "-")) {
+            si (str_igual(a, "--target") o str_igual(a, "-o")) { k = k + 1 }
+        } sino { vec_agregar(pedidas, a) }
+        k = k + 1
+    }
+    // inicios ordenados
+    sea pos = vec_nuevo()
+    sea cuales = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(fs)) {
+        sea f = vec_obtener(fs, i)
+        sea p = vec_obtener(etiquetas, __cargar64(f + 8))
+        si (p >= 0) {
+            vec_agregar(pos, p)
+            vec_agregar(cuales, f)
+            sea j = vec_largo(pos) - 1
+            mientras (j > 0 y vec_obtener(pos, j - 1) > vec_obtener(pos, j)) {
+                sea tp = vec_obtener(pos, j)
+                vec_fijar(pos, j, vec_obtener(pos, j - 1))
+                vec_fijar(pos, j - 1, tp)
+                sea tf = vec_obtener(cuales, j)
+                vec_fijar(cuales, j, vec_obtener(cuales, j - 1))
+                vec_fijar(cuales, j - 1, tf)
+                j = j - 1
+            }
+        }
+        i = i + 1
+    }
+    sea s = str_nuevo(4096)
+    si (es_arm64(c)) { str_agregar(s, "A\tarm64\n") } sino { si (es_riscv(c)) { str_agregar(s, "A\triscv64\n") } sino { str_agregar(s, "A\tx86_64\n") } }
+    sea hex = "0123456789abcdef"
+    i = 0
+    mientras (i < vec_largo(pos)) {
+        sea f = vec_obtener(cuales, i)
+        sea ini = vec_obtener(pos, i)
+        sea fin_i = fin
+        si (i + 1 < vec_largo(pos)) { fin_i = vec_obtener(pos, i + 1) }
+        sea archivo = peso_archivo(c, f)
+        sea elegida = 0
+        si (vec_largo(pedidas) > 0) {
+            sea q = 0
+            mientras (q < vec_largo(pedidas)) {
+                si (str_igual(vec_obtener(pedidas, q), __cargar64(f))) { elegida = 1 }
+                q = q + 1
+            }
+        } sino {
+            elegida = __cargar64(f + 24) == 2 y cf_empieza_con(archivo, "stdlib/") == 0 y cf_empieza_con(archivo, "runtime") == 0 y cf_empieza_con(archivo, "C-Forge") == 0 y cf_empieza_con(archivo, "(") == 0
+        }
+        str_agregar(s, "F\t")
+        str_agregar(s, str_desde_entero(ini))
+        str_agregar(s, "\t")
+        str_agregar(s, str_desde_entero(fin_i))
+        str_agregar(s, "\t")
+        str_agregar(s, __cargar64(f))
+        str_agregar(s, "\t")
+        str_agregar(s, archivo)
+        str_agregar(s, "\t")
+        si (elegida) {
+            sea b = ini
+            mientras (b < fin_i) {
+                sea v = str_byte(codigo, b)
+                str_agregar_byte(s, str_byte(hex, v / 16))
+                str_agregar_byte(s, str_byte(hex, v % 16))
+                b = b + 1
+            }
+        }
+        str_agregar(s, "\n")
+        i = i + 1
+    }
+    archivo_escribir(ruta, s)
+    retornar 0
 }
 
 // ── comptime ──────────────────────────────────────────────────────────────
@@ -11160,9 +11499,16 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(16)
+        e = mem_reservar(72)
+        __guardar64(e + 48, 0)                                 // cforge asm: archivo del volcado
+        __guardar64(e + 56, 0)                                 // cforge expandir: 1 = pedido; después, los tokens
+        __guardar64(e + 64, 0)                                 //   y los archivos
         __guardar64(e, 0)
         __guardar64(e + 8, 0)
+        __guardar64(e + 16, 0)                                 // proyecto de cforge script
+        __guardar64(e + 24, 0)                                 // carreras: tokens de la caché
+        __guardar64(e + 32, 0)                                 //   extern que devuelven puntero
+        __guardar64(e + 40, 0)                                 //   primer token del usuario + 1
         mem_fijar_global(29, e)
     }
     retornar e
@@ -11328,7 +11674,7 @@ funcion modo_de_opcion(argumento) {
 // un programa podía corromper memoria. Una función nueva del runtime es
 // privada hasta que se agrega aquí (seguro por defecto).
 funcion runtime_publicas() {
-    retornar " dyn_lib_paralela c_compartido bytes longitud_bytes longitud_caracteres subtexto_bytes subtexto_caracteres subcadena_bytes texto_subcadena_bytes texto_indice_bytes texto_indice_caracteres texto_buscar_bytes texto_indice_desde_bytes texto_invertir_bytes dyn_indice_bytes dyn_iter_largo_bytes dyn_iter_obtener_bytes bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
+    retornar " dyn_lib_paralela c_compartido bytes longitud_bytes longitud_caracteres subtexto_bytes subtexto_caracteres subcadena_bytes texto_subcadena_bytes texto_indice_bytes texto_indice_caracteres texto_buscar_bytes texto_indice_desde_bytes texto_invertir_bytes dyn_indice_bytes dyn_iter_largo_bytes dyn_iter_obtener_bytes bytes_copia congelar congelado copiar fijar_protegido dyn_funcion_para_hilo dyn_compartir dyn_compartido_fijar dyn_linea_de_llamada dyn_protegido_nuevo dyn_protegido_entrar dyn_protegido_valor dyn_protegido_fijar dyn_protegido_salir dyn_exigir_cruzable dyn_protegido_simple simd simd_copiar simd_de simd_lista simd_lleno simd_max simd_min simd_mezclar simd_punto simd_raiz simd_suma Alguno Error Ninguno Ok a_numero a_texto absoluto adler32 aes_bloque aes_cifrar aes_descifrar aes_gcm_cifrar aes_gcm_descifrar afirmar agregar archivo_estado aleatorio aleatorio_entero aleatorio_uniforme arccoseno arcoseno arcotangente argon2id argumentos argumentos_programa bits_o bits_xo bits_y blake2b blake3 blake3_derivar bmp_decodificar borrar_texto byte_en bytes_aleatorios bytes_bufer bytes_buscar bytes_ceros bytes_copiar_en bytes_crecer bytes_de_hex bytes_desenmascarar bytes_direccion bytes_entero bytes_escribir_entero bytes_fijar bytes_leer_entero bytes_llenar bytes_xor c_biblioteca c_bytes c_cadena c_desde_bytes c_escribir32 c_escribir64 c_escribir_f32 c_f32 c_i32 c_leer32 c_leer64 c_leer8 c_liberar c_llamar c_reservar c_simbolo c_texto caja_abrir caja_cerrar canal_cerrar canal_enviar canal_nuevo canal_recibir canal_tam caracter cfv_aleatorio_uniforme cfv_base64_codificar cfv_base64_decodificar cfv_codigo_char cfv_fecha_ahora cfv_fecha_ahora_ms cfv_json_bonito cfv_json_parsear cfv_json_serializar cfv_md5 cfv_regex_buscar cfv_regex_buscar_todos cfv_regex_coincidir cfv_regex_dividir cfv_regex_reemplazar cfv_sha1 cfv_sha256 cfv_url_codificar cfv_url_decodificar chacha20_poly1305_cifrar chacha20_poly1305_descifrar chacha20_xor char_de claves cobertura_iniciar cobertura_marcar cobertura_volcar cociente comparar_seguro comptime_escribir comptime_literal contiene cos coseno crc32 crear_carpeta crypto_rand_bytes deflar dormir dotnet_funcion dotnet_iniciar dotnet_llamar dotnet_llamar_firma dotnet_llamar_texto ed25519_firmar ed25519_publica ed25519_verificar ejecutar_capturar ejecutar_programa programa_lanzar programa_estado programa_detener eliminar eliminar_archivo eliminar_clave es_carpeta es_mismo escribir escribir_archivo esperar existe_archivo exponencial f32 filtrar gl3d_atributo gl3d_cerrar gl3d_dibujar gl3d_error gl3d_iniciar gl3d_intercambiar gl3d_leer_pixel gl3d_leer_pixeles gl3d_limpiar gl3d_profundidad gl3d_programa gl3d_shader gl3d_tamanio_dibujable gl3d_textura gl3d_uniforme_f gl3d_uniforme_i gl3d_uniforme_mat4 gl3d_uniforme_mat4_filas gl3d_uniforme_vec3 gl3d_usar_programa gl3d_usar_textura gl3d_vbo gl3d_ventana gl3d_viewport gzip_comprimir gzip_descomprimir hex_de_bytes hilo hilo_dormir hkdf_sha256 hkdf_sha512 hmac_sha256 hmac_sha256_bytes hmac_sha512 hmac_sha512_bytes http_get http_solicitud inflar insertar java_estatico java_iniciar java_metodo java_nuevo java_soltar jpeg_decodificar json_texto leer leer_archivo lib_error_hilo lienzo_copiar lienzo_fijar_pixel lienzo_llenar lienzo_nuevo_buffer lienzo_poligono lienzo_rect lienzo_triangulo lienzo_triangulos lienzo_zbuffer lienzo_zlimpiar lista_aplanar lista_contiene lista_direccion lista_filtrar lista_invertir lista_mapear lista_rango lista_repetir lista_unir listar_carpeta logaritmo longitud mapa_claves mapear maximo memoria_asignar memoria_estadisticas memoria_liberar minimo mostrar mutex_bloquear mutex_crear mutex_desbloquear mutex_liberar net_cerrar net_conectar net_enviar net_enviar_recibir net_espera net_recibir net_recibir_en net_recibir_exacto net_recibir_todo numero_a_texto numero_preciso ordenar para_cada paralelo pbkdf2_sha256 pcm_de_lista pcm_mezclar pcm_muestra pcm_silencio pi piso png_codificar png_decodificar poly1305 potencia puente_js_arg puente_js_error puente_js_resultado quitar_clave quitar_ultimo raiz rango red_resolver redondear reducir recolector_ahora recolector_pausar recolector_reanudar reloj_ms repl_preparar repl_valor rsa_oaep_cifrar ruta_extension ruta_nombre salir sdl_cargar_fuente sdl_cerrar sdl_color sdl_delay sdl_dibujar_textura sdl_esperar sdl_eventos sdl_init sdl_limpiar sdl_linea sdl_presentar sdl_rect sdl_renderer sdl_texto sdl_ticks sdl_ventana sen seno separar servidor_http_cerrar servidor_http_compartir servidor_http_escuchar servidor_http_escuchar_en servidor_http_limites servidor_http_responder servidor_http_responder_con servidor_http_solicitud servidor_http_tomar_conexion sha1_bytes sha256_bytes sha384 sha512 sha512_bytes subarray subcadena subtexto sys_info tan tangente tarea techo texto_a_numero texto_buscar texto_codigos texto_contiene texto_dividir texto_empieza_con texto_indice texto_indice_desde texto_invertir texto_mayusculas texto_minusculas texto_recortar texto_reemplazar texto_repetir texto_subcadena texto_termina_con texto_unir tiempo_actual tiempo_ms tiempo_segundos tiene_clave tipo tipo_de tls_abrir tls_cerrar tls_enviar tls_recibir_todo tls_version u32 udp_cerrar udp_crear udp_enviar udp_recibir unir variable_entorno wav_codificar wav_decodificar x25519 x25519_base zlib_comprimir zlib_descomprimir "
 }
 
 // ¿nombre está en la lista (palabras separadas por espacios)?
@@ -20665,7 +21011,7 @@ funcion cr_error(c, tokens, k, mensaje) {
     sea m = ubicacion(c, __cargar64(vec_obtener(tokens, k) + 16))
     str_agregar(m, ": ")
     str_agregar(m, mensaje)
-    rt_panico(m)
+    panico_con_codigo(c, m, mensaje)
     retornar 0
 }
 
@@ -21229,17 +21575,49 @@ funcion cr_revisar_paralelo(c, tokens, sitio) {
 // una tarea, envío por un canal) sin la marca c_compartido(p): muchas
 // bibliotecas de C no aceptan el mismo recurso desde dos hilos. Es una
 // comprobación al compilar; al ejecutar un puntero es un número más.
-funcion cr_devuelve_puntero(tokens, nombre) {
+// Caché de la revisión de punteros, por lista de tokens: se calcula una vez
+// por programa, no por cada identificador (antes era cuadrático en el largo
+// del runtime: 6,5 s para revisar tests/cfv/69_hilos_compartidos.cfv).
+funcion cr_cache(tokens) {
+    sea e = cf_estado()
+    si (__cargar64(e + 24) != tokens) {
+        __guardar64(e + 24, tokens)
+        __guardar64(e + 32, 0)
+        __guardar64(e + 40, 0)
+    }
+    retornar e
+}
+
+// Funciones extern que devuelven un puntero (y c_reservar).
+funcion cr_externs_puntero(tokens) {
+    sea e = cr_cache(tokens)
+    si (__cargar64(e + 32) != 0) { retornar __cargar64(e + 32) }
+    sea lista = vec_nuevo()
+    vec_agregar(lista, "c_reservar")
     sea n = vec_largo(tokens)
     sea k = 0
     mientras (k + 4 < n) {
-        si (cr_id(tokens, k, "extern") y cr_id(tokens, k + 2, "funcion") y cr_id(tokens, k + 3, nombre) y cr_sim(tokens, k + 4, "(")) {
+        si (cr_id(tokens, k, "extern") y cr_id(tokens, k + 2, "funcion") y cr_tipo(tokens, k + 3) == 1 y cr_sim(tokens, k + 4, "(")) {
             sea p = cr_cierre(tokens, k + 4, "(", ")")
-            retornar cr_sim(tokens, p + 1, ":") y (cr_id(tokens, p + 2, "puntero") o cr_id(tokens, p + 2, "pointer"))
+            si (cr_sim(tokens, p + 1, ":") y (cr_id(tokens, p + 2, "puntero") o cr_id(tokens, p + 2, "pointer"))) { vec_agregar(lista, cr_lex(tokens, k + 3)) }
         }
         k = k + 1
     }
-    retornar str_igual(nombre, "c_reservar")
+    __guardar64(e + 32, lista)
+    retornar lista
+}
+
+funcion cr_devuelve_puntero(tokens, nombre) { retornar cr_contiene(cr_externs_puntero(tokens), nombre) }
+
+// Primer token del código del usuario (antes van el runtime y la stdlib).
+funcion cr_primer_usuario(c, tokens) {
+    sea e = cr_cache(tokens)
+    si (__cargar64(e + 40) != 0) { retornar __cargar64(e + 40) - 1 }
+    sea n = vec_largo(tokens)
+    sea k = 0
+    mientras (k < n y linea_de_usuario(c, __cargar64(vec_obtener(tokens, k) + 16)) == 0) { k = k + 1 }
+    __guardar64(e + 40, k + 1)
+    retornar k
 }
 
 // De dónde viene el puntero «nombre» según su última declaración o
@@ -21306,15 +21684,20 @@ funcion cr_error_puntero(c, tokens, k, origen, como) {
 // antes del sitio (en su función, o en el nivel superior).
 funcion cr_revisar_punteros(c, tokens, sitio, a, b, como) {
     sea inicio = cr_inicio_funcion(tokens, sitio)
+    // Los punteros que importan son variables del usuario: no se busca en
+    // el runtime ni en la stdlib, que van antes.
+    sea primero = cr_primer_usuario(c, tokens)
+    sea desde = inicio
+    si (desde < primero) { desde = primero }
     sea k = a
     mientras (k < b) {
         si (cr_tipo(tokens, k) == 1 y tras_punto(tokens, k) == 0 y cr_sim(tokens, k + 1, "(") == 0 y cr_sim(tokens, k + 1, ":") == 0) {
             sea marcado = cr_sim(tokens, k - 1, "(") y (cr_id(tokens, k - 2, "c_compartido") o cr_id(tokens, k - 2, "c_shared"))
             si (marcado == 0) {
                 sea nombre = cr_lex(tokens, k)
-                sea origen = cr_puntero_declarado(tokens, nombre, inicio, sitio)
-                si (origen == 0 y inicio > 0 y indice_global(c, nombre) >= 0) {
-                    origen = cr_puntero_declarado(tokens, nombre, 0, inicio)
+                sea origen = cr_puntero_declarado(tokens, nombre, desde, sitio)
+                si (origen == 0 y inicio > primero y indice_global(c, nombre) >= 0) {
+                    origen = cr_puntero_declarado(tokens, nombre, primero, inicio)
                 }
                 si (origen != 0) { cr_error_puntero(c, tokens, k, origen, como) }
             }
@@ -21342,7 +21725,7 @@ funcion cr_revisar_punteros_funcion(c, tokens, nombre, sitio) {
                     sea v = cr_lex(tokens, j)
                     sea marcado = cr_sim(tokens, j - 1, "(") y (cr_id(tokens, j - 2, "c_compartido") o cr_id(tokens, j - 2, "c_shared"))
                     si (marcado == 0 y cr_contiene(locales, v) == 0 y indice_global(c, v) >= 0) {
-                        sea origen = cr_puntero_declarado(tokens, v, 0, k)
+                        sea origen = cr_puntero_declarado(tokens, v, cr_primer_usuario(c, tokens), k)
                         si (origen == 0) { origen = cr_puntero_declarado(tokens, v, e, n) }
                         si (origen != 0) {
                             cr_error_puntero(c, tokens, j, origen, str_concatenar(str_concatenar("se usa en ", nombre), "(), que corre en otro hilo,"))

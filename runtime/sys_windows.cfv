@@ -135,7 +135,24 @@ funcion sys_nombre_plataforma() {
 }
 funcion sys_borrar(ruta_c) {
     ruta_c = sys_ruta_nativa(ruta_c)
+    sea r = __y_bits(__winapi("kernel32.dll", "DeleteFileA", ruta_c), 4294967295)
+    si (r != 0) { retornar r }
+    // de solo lectura (como los .pack de git): se le quita el atributo, igual
+    // que rm en Unix borra un archivo de solo lectura de una carpeta propia
+    __winapi("kernel32.dll", "SetFileAttributesA", ruta_c, 128)
     retornar __y_bits(__winapi("kernel32.dll", "DeleteFileA", ruta_c), 4294967295)
+}
+// Borra una carpeta vacía (0 si pudo, como en Linux) y dice si la ruta es un
+// enlace (punto de reanálisis: enlace simbólico o unión), que no se recorre.
+funcion sys_borrar_directorio(ruta_c) {
+    ruta_c = sys_ruta_nativa(ruta_c)
+    si (__y_bits(__winapi("kernel32.dll", "RemoveDirectoryA", ruta_c), 4294967295) != 0) { retornar 0 }
+    retornar 0 - 1
+}
+funcion sys_es_enlace(ruta_c) {
+    ruta_c = sys_ruta_nativa(ruta_c)
+    sea a = __y_bits(__winapi("kernel32.dll", "GetFileAttributesA", ruta_c), 4294967295)
+    retornar a != 4294967295 y __y_bits(a, 1024) != 0
 }
 funcion sys_ceder() { __winapi("kernel32.dll", "SwitchToThread") retornar 0 }
 funcion sys_es_windows() { retornar 1 }
@@ -195,13 +212,52 @@ funcion sys_variable_entorno(nombre) {
 }
 
 // Argumento citado para la línea de órdenes de Windows.
+// Un argumento de la línea de órdenes con las reglas de CommandLineToArgvW:
+// sin comillas si no hacen falta (así cmd /c reconoce "exit", "dir"…); si
+// tiene espacios, tabuladores o comillas, entre comillas, con las barras
+// invertidas dobladas antes de una comilla y al final.
 funcion sys_citar(r, arg) {
-    str_agregar_byte(r, 34)
+    sea hace_falta = str_largo(arg) == 0
     sea i = 0
     mientras (i < str_largo(arg)) {
-        si (str_byte(arg, i) == 34) { str_agregar_byte(r, 92) }
-        str_agregar_byte(r, str_byte(arg, i))
+        sea b = str_byte(arg, i)
+        si (b == 32 o b == 9 o b == 10 o b == 11 o b == 34) { hace_falta = 1 }
         i = i + 1
+    }
+    si (hace_falta == 0) {
+        str_agregar(r, arg)
+        retornar 0
+    }
+    str_agregar_byte(r, 34)
+    sea barras = 0
+    i = 0
+    mientras (i < str_largo(arg)) {
+        sea b = str_byte(arg, i)
+        si (b == 92) {
+            barras = barras + 1
+        } sino {
+            si (b == 34) {
+                sea k1 = 0
+                mientras (k1 < barras * 2 + 1) {
+                    str_agregar_byte(r, 92)
+                    k1 = k1 + 1
+                }
+            } sino {
+                sea k2 = 0
+                mientras (k2 < barras) {
+                    str_agregar_byte(r, 92)
+                    k2 = k2 + 1
+                }
+            }
+            barras = 0
+            str_agregar_byte(r, b)
+        }
+        i = i + 1
+    }
+    sea k3 = 0
+    mientras (k3 < barras * 2) {
+        str_agregar_byte(r, 92)
+        k3 = k3 + 1
     }
     str_agregar_byte(r, 34)
     retornar 0
@@ -233,6 +289,42 @@ funcion sys_ejecutar_programa(ruta, argumentos) {
     __winapi("kernel32.dll", "CloseHandle", proceso)
     __winapi("kernel32.dll", "CloseHandle", __cargar64(info + 8))
     retornar __y_bits(__cargar64(codigo), 4294967295)
+}
+
+// ── Procesos sin esperar (programa_lanzar / programa_estado / programa_detener) ──
+// El "id" es el HANDLE del proceso.
+funcion sys_proceso_lanzar(ruta, argumentos) {
+    sea linea = str_nuevo(256)
+    sys_citar(linea, ruta)
+    sea i = 0
+    mientras (i < vec_largo(argumentos)) {
+        str_agregar_byte(linea, 32)
+        sys_citar(linea, vec_obtener(argumentos, i))
+        i = i + 1
+    }
+    sea inicio = mem_reservar(104)                             // STARTUPINFOA
+    mem_llenar(inicio, 0, 104)
+    __guardar8(inicio, 104)
+    sea info = mem_reservar(24)                                // PROCESS_INFORMATION
+    mem_llenar(info, 0, 24)
+    si (__y_bits(__winapi("kernel32.dll", "CreateProcessA", str_c(ruta), str_c(linea), 0, 0, 1, 0, 0, 0, inicio, info), 4294967295) == 0) {
+        retornar 0 - 1
+    }
+    __winapi("kernel32.dll", "CloseHandle", __cargar64(info + 8))
+    retornar __cargar64(info)
+}
+
+funcion sys_proceso_estado(h) {
+    si (__y_bits(__winapi("kernel32.dll", "WaitForSingleObject", h, 0), 4294967295) == 258) { retornar 0 - 1 }   // WAIT_TIMEOUT
+    sea codigo = sys_casilla()
+    __winapi("kernel32.dll", "GetExitCodeProcess", h, codigo)
+    retornar __y_bits(__cargar64(codigo), 4294967295)
+}
+
+// Windows no tiene señales: cualquier señal termina el proceso.
+funcion sys_proceso_senal(h, senal) {
+    __winapi("kernel32.dll", "TerminateProcess", h, 1)
+    retornar 0
 }
 
 // Crea un directorio; 0 si se creó o ya existía (ERROR_ALREADY_EXISTS).

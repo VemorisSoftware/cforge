@@ -1,0 +1,193 @@
+// herramientas/ordenes/explicar.cfv — cforge explicar / explain E0001 [--lista]
+//
+// Explica un código de error del compilador (los que aparecen como
+// "= más información: cforge explicar E00NN"), con un ejemplo que falla y su
+// arreglo. `--lista` / `--list` muestra todos los códigos.
+//
+// La CLI lo ejecuta con: <orden> <ejecutable> <plataforma> <versión> [código | --lista]
+// La tabla de qué mensaje lleva qué código está en tabla_codigos_error()
+// (bootstrap/nativo/cforge_self.cfv); tests/explicar/prueba.sh comprueba que
+// los dos lados tengan los mismos códigos.
+
+sea args = argumentos()
+sea INGLES = args[0] == "explain"
+
+// código: [título es, título en, explicación es, explicación en, falla, arreglo]
+sea E = {
+    "E0001": ["El valor no es del tipo de la variable", "The value does not match the variable's type",
+        "La variable se declaró con un tipo (sea x: texto = …) y el valor que recibe es de otro. C-Forge no convierte solo: convierte tú el valor o cambia el tipo.",
+        "The variable was declared with a type (let x: text = …) and the value it gets has another one. C-Forge does not convert on its own: convert the value or change the type.",
+        "sea edad: entero = \"30\"", "sea edad: entero = texto_a_numero(\"30\")"],
+    "E0002": ["La función retorna un tipo distinto del declarado", "The function returns a different type than declared",
+        "La función declara qué retorna (funcion f(): texto) y algún retornar entrega otro tipo. Cambia el valor retornado o el tipo declarado.",
+        "The function declares its return type (function f(): text) and some return gives another type. Change the returned value or the declared type.",
+        "funcion nombre(): texto { retornar 42 }", "funcion nombre(): texto { retornar \"42\" }"],
+    "E0003": ["Un argumento no es del tipo del parámetro", "An argument does not match the parameter's type",
+        "El parámetro tiene tipo y el argumento que pasas es de otro. El mensaje dice cuál de los argumentos (contando desde 1).",
+        "The parameter has a type and the argument you pass has another one. The message says which argument (counting from 1).",
+        "funcion doble(x: numero) { retornar x * 2 }\ndoble(\"3\")", "doble(3)"],
+    "E0004": ["El valor por defecto no es del tipo del parámetro", "The default value does not match the parameter's type",
+        "Un parámetro con tipo no puede tener un valor por defecto de otro tipo. Para permitir nulo, usa un tipo opcional (?texto).",
+        "A typed parameter cannot have a default value of another type. To allow null, use an optional type (?text).",
+        "funcion saludar(x: texto = nulo) { … }", "funcion saludar(x: ?texto = nulo) { … }"],
+    "E0005": ["Operación entre tipos que no se combinan", "Operation between types that do not combine",
+        "Los operadores aritméticos necesitan números en los dos lados. Para unir texto y número, convierte el número a texto.",
+        "Arithmetic operators need numbers on both sides. To join text and a number, convert the number to text.",
+        "sea r = 5 - \"2\"", "sea r = 5 - texto_a_numero(\"2\")"],
+    "E0006": ["Se esperaba un booleano", "A boolean was expected",
+        "Las condiciones (si, mientras) y los operadores lógicos (y, o, no) necesitan verdadero o falso. Compara de forma explícita.",
+        "Conditions (if, while) and logical operators (and, or, not) need true or false. Compare explicitly.",
+        "sea nombre: texto = \"Ana\"\nsi (nombre) { … }", "si (nombre != \"\") { … }"],
+    "E0007": ["El valor puede ser nulo", "The value may be null",
+        "Un valor de tipo opcional (?T) puede ser nulo. Antes de usarlo como T, compruébalo: dentro del bloque ya no es opcional.",
+        "An optional value (?T) may be null. Check it before using it as T: inside the block it is no longer optional.",
+        "funcion largo(q: ?texto) { retornar longitud(q) }", "funcion largo(q: ?texto) { si (q) |v| { retornar longitud(v) } retornar 0 }"],
+    "E0008": ["Comparación entre tipos distintos", "Comparison between different types",
+        "Solo se comparan valores del mismo tipo (o números entre sí). Una lista y un entero nunca son iguales: compara lo que de verdad quieres medir.",
+        "Only values of the same type (or numbers with each other) are compared. A list and an integer are never equal: compare what you really mean.",
+        "sea l = [1, 2]\nsi (l == 2) { … }", "si (longitud(l) == 2) { … }"],
+    "E0009": ["Cantidad de argumentos incorrecta", "Wrong number of arguments",
+        "La llamada pasa más o menos argumentos que los parámetros obligatorios de la función.",
+        "The call passes more or fewer arguments than the function's required parameters.",
+        "funcion saludar(nombre, saludo) { … }\nsaludar(\"Ana\")", "saludar(\"Ana\", \"hola\")  // o: funcion saludar(nombre, saludo = \"hola\")"],
+    "E0010": ["Tipo desconocido", "Unknown type",
+        "El tipo escrito no existe: revisa cómo se escribe o importa el módulo que lo define. Los tipos del lenguaje son entero, numero, texto, booleano, lista, mapa, i8…i64, u8…u64, f32, f64 y las clases.",
+        "The type does not exist: check the spelling or import the module that defines it. Built-in types are int, number, text, bool, list, map, i8…i64, u8…u64, f32, f64 and classes.",
+        "sea n: entro = 1", "sea n: entero = 1"],
+    "E0011": ["Interfaz desconocida", "Unknown interface",
+        "La clase dice que implementa una interfaz que no está declarada (o no está importada).",
+        "The class says it implements an interface that is not declared (or not imported).",
+        "clase Punto implementa Nada { }", "interfaz Forma { funcion area() }\nclase Punto implementa Forma { funcion area() { retornar 0 } }"],
+    "E0012": ["La clase no cumple su interfaz", "The class does not satisfy its interface",
+        "Cada método de la interfaz debe estar en la clase con la misma cantidad de parámetros.",
+        "Every method of the interface must be in the class with the same number of parameters.",
+        "interfaz Forma { funcion area() }\nclase Punto implementa Forma { }", "clase Punto implementa Forma { funcion area() { retornar 0 } }"],
+    "E0013": ["Objeto de una clase abstracta", "Object of an abstract class",
+        "Una clase abstracta solo sirve de base: crea objetos de una clase que la extienda.",
+        "An abstract class is only a base: create objects of a class that extends it.",
+        "abstracta clase Base { }\nsea b = Base()", "clase Hija extiende Base { }\nsea b = Hija()"],
+    "E0014": ["Miembro privado", "Private member",
+        "Lo marcado como privado solo se usa dentro de su clase. Agrega un método público que haga lo que necesitas.",
+        "What is marked private is only used inside its class. Add a public method that does what you need.",
+        "clase Caja { privado valor }\nCaja().valor", "clase Caja { privado valor\n  funcion obtener() { retornar este.valor } }"],
+    "E0015": ["Herencia en círculo", "Circular inheritance",
+        "Una clase termina extendiéndose a sí misma a través de otras. La herencia tiene que formar un árbol.",
+        "A class ends up extending itself through others. Inheritance must form a tree.",
+        "clase A extiende B { }\nclase B extiende A { }", "clase A { }\nclase B extiende A { }"],
+    "E0016": ["El número no cabe en el tipo", "The number does not fit the type",
+        "Los enteros de tamaño fijo tienen un rango (u8: 0 a 255, i8: -128 a 127…). Usa un tipo más grande o envolver(…) si quieres que dé la vuelta.",
+        "Fixed-size integers have a range (u8: 0 to 255, i8: -128 to 127…). Use a bigger type or wrap(…) if you want it to wrap around.",
+        "sea b: u8 = 300", "sea b: u16 = 300"],
+    "E0017": ["Uso antes de la declaración", "Used before its declaration",
+        "La variable se usa en una línea anterior a su sea. Mueve la declaración arriba.",
+        "The variable is used on a line before its let. Move the declaration up.",
+        "mostrar(total)\nsea total = 3", "sea total = 3\nmostrar(total)"],
+    "E0018": ["La función no retorna nada", "The function returns nothing",
+        "Declara un tipo de retorno pero ningún camino tiene retornar.",
+        "It declares a return type but no path has a return.",
+        "funcion nombre(): texto { mostrar(\"x\") }", "funcion nombre(): texto { retornar \"x\" }"],
+    "E0019": ["Texto sin cerrar", "Unterminated text",
+        "Falta la comilla de cierre. Para un salto de línea dentro del texto usa \\n o un texto de varias líneas.",
+        "The closing quote is missing. For a line break inside the text use \\n or a multi-line text.",
+        "mostrar(\"hola)", "mostrar(\"hola\")"],
+    "E0020": ["Escape desconocido", "Unknown escape",
+        "Dentro de un texto, \\ empieza un escape: \\n, \\t, \\\\, \\\", \\u{…}. Para una barra invertida escribe \\\\.",
+        "Inside text, \\ starts an escape: \\n, \\t, \\\\, \\\", \\u{…}. For a backslash write \\\\.",
+        "sea ruta = \"C:\\datos\"", "sea ruta = \"C:\\\\datos\""],
+    "E0021": ["Clave repetida en el mapa", "Repeated key in the map",
+        "Un mapa literal tiene la misma clave dos veces; la segunda taparía a la primera.",
+        "A map literal has the same key twice; the second would hide the first.",
+        "sea m = {\"a\": 1, \"a\": 2}", "sea m = {\"a\": 1, \"b\": 2}"],
+    "E0022": ["coincidir no cubre todos los casos", "match does not cover every case",
+        "Con un enum, coincidir debe tener un caso por variante o un caso _ al final.",
+        "With an enum, match must have a case per variant or a final _ case.",
+        "enum E { A, B }\ncoincidir (e) { E.A => 1 }", "coincidir (e) { E.A => 1, E.B => 2 }"],
+    "E0023": ["Caso repetido", "Repeated case",
+        "El mismo caso aparece dos veces en coincidir; el segundo nunca se usaría.",
+        "The same case appears twice in match; the second would never run.",
+        "coincidir (e) { E.A => 1, E.A => 2 }", "coincidir (e) { E.A => 1, E.B => 2 }"],
+    "E0024": ["Variante de enum incorrecta", "Wrong enum variant",
+        "La variante no existe, está repetida, aparece en varios enum (escribe Enum.Variante) o coincidir mezcla variantes de enums distintos.",
+        "The variant does not exist, is repeated, belongs to several enums (write Enum.Variant) or match mixes variants of different enums.",
+        "enum E { A, B }\nsea x = E.C", "sea x = E.A"],
+    "E0025": ["Cantidad de datos de la variante", "Number of variant fields",
+        "Una variante con datos (B(entero)) se crea y se desarma con exactamente esa cantidad de datos.",
+        "A variant with fields (B(int)) is built and destructured with exactly that many fields.",
+        "enum E { A, B(entero) }\nsea x = E.B", "sea x = E.B(5)"],
+    "E0026": ["Uso después de mover", "Use after move",
+        "Después de mover(a), el objeto es de otra variable y a ya no lo tiene. Usa la nueva variable o pasa una copia.",
+        "After move(a), the object belongs to another variable and a no longer has it. Use the new variable or pass a copy.",
+        "sea b = mover(a)\nmostrar(a)", "sea b = mover(a)\nmostrar(b)"],
+    "E0027": ["Carrera de datos", "Data race",
+        "Una tarea (lanzar, paralelo, hilo) modifica o lee algo que otro hilo también usa. A otro hilo solo cruzan datos congelados, copias o protegido(…). Usa con_bloqueo(…), un canal, o pasa una copia.",
+        "A task (spawn, parallel, thread) modifies or reads something another thread also uses. Only frozen data, copies or protected(…) cross to another thread. Use with_lock(…), a channel, or pass a copy.",
+        "sea total = 0\nlanzar { total = total + 1 }", "sea total = protegido(0)\nlanzar { con_bloqueo(total, funcion(v) { retornar v + 1 }) }"],
+    "E0028": ["Puntero de C entre hilos", "C pointer across threads",
+        "Un puntero que viene de C (malloc, una biblioteca) no se comparte entre hilos: nadie lo protege. Cópialo a datos de C-Forge o úsalo en un solo hilo.",
+        "A pointer that comes from C (malloc, a library) is not shared between threads: nothing protects it. Copy it into C-Forge data or use it on one thread.",
+        "sea p = malloc(64)\nlanzar { usar(p) }", "sea datos = copiar_bytes(p, 64)\nlanzar { usar(datos) }"],
+    "E0029": ["Una tarea no se modifica", "A task is not modified",
+        "La variable guarda una tarea en marcha; para su resultado usa esperar(tarea). No se reasigna mientras corre.",
+        "The variable holds a running task; for its result use await(task). It is not reassigned while it runs.",
+        "sea t = lanzar { 1 }\nt = 2", "sea t = lanzar { 1 }\nsea r = esperar(t)"],
+    "E0030": ["Bytes y texto mezclados entre hilos", "Bytes and text mixed across threads",
+        "Un valor se lee por bytes (byte_en) en un lugar y como texto en otro, desde hilos distintos. Decide un solo uso o pasa una copia.",
+        "A value is read as bytes (byte_at) in one place and as text in another, from different threads. Pick one use or pass a copy.",
+        "", ""],
+    "E0031": ["envolver necesita un tipo entero fijo", "wrap needs a fixed-size integer type",
+        "envolver(T, valor) da la vuelta dentro del rango de T: el primer argumento es i8…i64 o u8…u64.",
+        "wrap(T, value) wraps around inside T's range: the first argument is i8…i64 or u8…u64.",
+        "envolver(numero, 300)", "envolver(u8, 300)   // 44"],
+    "E0032": ["comptime necesita un valor conocido al compilar", "comptime needs a value known at compile time",
+        "Lo que va dentro de comptime se ejecuta al compilar: solo puede usar constantes, tipos y funciones del programa.",
+        "What goes inside comptime runs at compile time: it can only use constants, types and the program's functions.",
+        "", ""],
+    "E0033": ["Variable desconocida", "Unknown variable",
+        "El nombre no está declarado en este lugar: falta un sea, está mal escrito o se declaró dentro de otro bloque.",
+        "The name is not declared here: a let is missing, it is misspelled or it was declared inside another block.",
+        "mostrar(totl)", "sea total = 3\nmostrar(total)"],
+    "E0034": ["Función desconocida", "Unknown function",
+        "No hay ninguna función con ese nombre: revisa cómo se escribe o importa el módulo que la define (importar \"json\").",
+        "There is no function with that name: check the spelling or import the module that defines it (import \"json\").",
+        "mostrar(json_serializar([1]))", "importar \"json\"\nmostrar(json_serializar([1]))"],
+    "E0035": ["Error de sintaxis", "Syntax error",
+        "Falta o sobra un símbolo: el mensaje dice cuál se esperaba y la marca ^ muestra dónde. Suele ser un paréntesis o una llave sin cerrar en la línea anterior.",
+        "A symbol is missing or extra: the message says which was expected and the ^ mark shows where. It is usually an unclosed parenthesis or brace on the previous line.",
+        "si (x > 1 { … }", "si (x > 1) { … }"]
+}
+
+funcion t(es, en) {
+    si (INGLES) { retornar en }
+    retornar es
+}
+
+sea pedido = nulo
+si (longitud(args) > 4) { pedido = texto_mayusculas(args[4]) }
+
+si (pedido == nulo o pedido == "--LISTA" o pedido == "--LIST") {
+    si (pedido == nulo) { mostrar(t("uso: cforge explicar E0001   (o --lista)", "usage: cforge explain E0001   (or --list)")) }
+    para codigo en ordenar(claves(E)) {
+        sea e = E[codigo]
+        mostrar("  " + codigo + "  " + t(e[0], e[1]))
+    }
+    salir(si(pedido == nulo, 2, 0))
+}
+
+si (texto_empieza_con(pedido, "E") == falso) { pedido = "E" + pedido }
+mientras (longitud(pedido) < 5) { pedido = "E0" + subtexto(pedido, 1, longitud(pedido)) }
+si (tiene_clave(E, pedido) == falso) {
+    mostrar("[error] " + t("no hay ningún error con el código ", "there is no error with code ") + args[4] + t(" (cforge explicar --lista)", " (cforge explain --list)"))
+    salir(1)
+}
+sea e = E[pedido]
+mostrar(pedido + ": " + t(e[0], e[1]))
+mostrar("")
+mostrar(t(e[2], e[3]))
+si (e[4] != "") {
+    mostrar("")
+    mostrar(t("Falla:", "Fails:"))
+    para l en texto_dividir(e[4], "\n") { mostrar("    " + l) }
+    mostrar("")
+    mostrar(t("Así sí:", "Works:"))
+    para l en texto_dividir(e[5], "\n") { mostrar("    " + l) }
+}

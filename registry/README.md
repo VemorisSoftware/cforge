@@ -78,3 +78,18 @@ Prueba de punta a punta: `tests/paquetes/firmados.sh` (HTTPS real con una CA
 de prueba, 10 rechazos: firma, hash, clave no autorizada, publicador
 inactivo, revocación, http, campos faltantes, el índice antiguo y rutas
 inseguras).
+
+## Avisos de seguridad (`avisos.json`)
+
+`cforge auditar` usa `registry/avisos.json`, firmado por
+`.github/workflows/avisos.yml` con la llave de los releases y publicado en el
+release preliminar `avisos`. Cada aviso:
+
+```json
+{"id": "CFSA-2026-0001", "paquete": "usuario/repo", "vulnerables": ">=1.0.0, <1.2.0",
+ "corregida": "1.2.0", "gravedad": "baja|media|alta|crítica",
+ "titulo": "…", "titulo_en": "…", "url": "https://…"}
+```
+
+`vulnerables` es una lista de condiciones separadas por comas (`<`, `<=`,
+`>`, `>=`, `=`) o `*` para todas las versiones.

@@ -1,0 +1,484 @@
+// herramientas/ordenes/actualizar.cfv — cforge actualizar / update y
+// cforge desinstalar / uninstall. La CLI lo lleva incrustado y lo ejecuta con:
+//
+//   <orden> <ruta del ejecutable> <plataforma> <versión actual> [argumentos…]
+//
+// actualizar: descarga la versión (la última, o --version X.Y.Z) con curl,
+// comprueba la firma de SHA256SUMS con la llave pública de C-Forge (la misma
+// de install.sh e install.ps1, RSA-4096 con SHA-256) y el SHA-256 del paquete,
+// lo extrae y reemplaza el binario y la biblioteca estándar con los mismos
+// pasos que el instalador. El binario nuevo se prueba antes de reemplazar.
+// Sin firma válida no se instala nada (CFORGE_SIN_FIRMA=1 lo salta, con una
+// advertencia, igual que los instaladores).
+//
+// desinstalar: muestra qué va a borrar y solo lo borra con --si / --yes.
+// --todo / --all borra también la caché de paquetes (~/.cforge).
+//
+// CFORGE_GITHUB_URL cambia el servidor (solo para probar con uno local).
+// usar textos_por_bytes
+
+importar "json"
+importar "archivador"
+importar "federa"
+
+// Llave pública de C-Forge (la misma de install.sh): módulo RSA-4096 y
+// exponente. herramientas/firma/poner-llave.sh la cambia en los tres lugares.
+// >>> llave pública
+sea LLAVE_N = "8bfd820e151eaa13e4ae25351522982aa243a9355339dd4e917408a7f38d1d91db4959c7d1f27cbe133efdbf863e9f50cda8a1218b8f17eebfdbec497ca9e3232bebc6a656257ad7dc837925c7d66fb17d499cc649067fe911bf4fd841bee54db908d850b5e6d46ae724159dc8d34c665287b84b566f9178f65df245af27286ea8d70cabba035eef94a8ef2be5cae43895ff3ae60f863ed4917e1ed055f366e92f073fdc8e94b12a9ac06f426b124f1ad67d1e0253873f971d1636d5a979de8b4d7321d43ece561edad4f86c4067e433305cd896431cb9c921117bcb050e61c479473c62c1747daa32c4ece22ef044f7360635d3c8924cf4248e5490c980e7d88f3148800f5844c9b23e838b2ff24330a558c2e4d173263510e9ae26d33ae0d5e2d3e6925cda4bdc81beb44e1162889e394d9d588812cdf7089d1dbe9f76a2c4921ba3890065dc4b360081fdfcd566445da9f434afbe536803b6c9fa6a3dcd1f024608dfabb80e9f8ee46ef871cfb0ee19d77e31ed3d38506fb441ab685f06b684dc6f0b4c9829385d99a72b60ddd7ace09521aaa8e92780f1a618ad89bec14874ea3a7641b51a64e968744e58e1010a8f40661fa5e4855245ddc13af76c19f119c6e7bb1ef4e204a5bcc0131deab0d25e1212ac9d58b8adaf04e52d9fab9c054789bdd2fe9be0144c627d3956e9c6e382244498397989edfc69594d6bd57f81"
+sea LLAVE_E = "010001"
+// <<< llave pública
+
+sea REPO = "https://github.com/VemorisSoftware/cforge"
+sea MAX_EXTRAIDO = 268435456      // 256 MiB
+
+sea ES = {
+    "ya": "ya tienes la última versión: %",
+    "mas-nueva": "tienes la % y la última publicada es la %: no se cambia (para volver a ella: cforge actualizar --version %)",
+    "buscando": "buscando la última versión…",
+    "instalando": "actualizando de % a %",
+    "descargando": "descargando %",
+    "firma": "firma verificada (llave de C-Forge, RSA-4096)",
+    "sha": "SHA-256 verificado",
+    "listo": "listo: %",
+    "sin-firma": "ADVERTENCIA: CFORGE_SIN_FIRMA=1. La firma NO se comprobó: nada garantiza que estos archivos sean los que publicó C-Forge.",
+    "firma-mal": "la firma de SHA256SUMS no corresponde a la llave de C-Forge: no se instala nada",
+    "sha-mal": "el SHA-256 de % no coincide con SHA256SUMS: no se instala nada",
+    "sha-falta": "SHA256SUMS no trae la línea de %",
+    "antigua": "la % es anterior a las firmas (6.25.0): cforge actualizar no la instala. Para eso usa el instalador con CFORGE_VERSION=%",
+    "curl": "falta curl: cforge actualizar lo usa para descargar (en Windows 10+ y macOS viene incluido)",
+    "descarga-mal": "no se pudo descargar %",
+    "no-instalado": "este cforge (%) no está instalado con install.sh o install.ps1; actualízalo con el instalador o con git",
+    "deb": "este cforge viene del paquete .deb: actualízalo con apt (sudo apt install ./cforge_X.Y.Z_amd64.deb) o desinstálalo con apt primero",
+    "permiso": "sin permiso para escribir en %. Prueba: sudo cforge actualizar",
+    "probar-mal": "el binario nuevo no arranca: no se reemplazó nada",
+    "fallo-instalar": "no se pudo reemplazar la instalación (código %)",
+    "version-mala": "versión inválida: % (ejemplo: --version 6.25.0)",
+    "borrara": "cforge desinstalar borrará:",
+    "confirmar": "Para confirmar: cforge desinstalar --si (agrega --todo para borrar también la caché de paquetes ~/.cforge)",
+    "borrado": "C-Forge se desinstaló. Gracias por usarlo.",
+    "nada": "no hay nada que borrar en %",
+    "cache": "caché de paquetes: %",
+    "windows-fin": "cforge.exe se termina de borrar en unos segundos, al cerrarse este proceso."
+}
+sea EN = {
+    "ya": "you already have the latest version: %",
+    "mas-nueva": "you have % and the latest published version is %: nothing changed (to go back to it: cforge update --version %)",
+    "buscando": "looking for the latest version…",
+    "instalando": "updating from % to %",
+    "descargando": "downloading %",
+    "firma": "signature verified (C-Forge key, RSA-4096)",
+    "sha": "SHA-256 verified",
+    "listo": "done: %",
+    "sin-firma": "WARNING: CFORGE_SIN_FIRMA=1. The signature was NOT checked: nothing guarantees these files are the ones C-Forge published.",
+    "firma-mal": "the signature of SHA256SUMS does not match the C-Forge key: nothing was installed",
+    "sha-mal": "the SHA-256 of % does not match SHA256SUMS: nothing was installed",
+    "sha-falta": "SHA256SUMS has no line for %",
+    "antigua": "% predates signatures (6.25.0): cforge update does not install it. Use the installer with CFORGE_VERSION=%",
+    "curl": "curl is missing: cforge update uses it to download (it ships with Windows 10+ and macOS)",
+    "descarga-mal": "could not download %",
+    "no-instalado": "this cforge (%) was not installed with install.sh or install.ps1; update it with the installer or with git",
+    "deb": "this cforge comes from the .deb package: update it with apt (sudo apt install ./cforge_X.Y.Z_amd64.deb) or remove it with apt first",
+    "permiso": "no permission to write to %. Try: sudo cforge update",
+    "probar-mal": "the new binary does not start: nothing was replaced",
+    "fallo-instalar": "could not replace the installation (exit code %)",
+    "version-mala": "invalid version: % (example: --version 6.25.0)",
+    "borrara": "cforge uninstall will delete:",
+    "confirmar": "To confirm: cforge uninstall --yes (add --all to also delete the package cache ~/.cforge)",
+    "borrado": "C-Forge was uninstalled. Thanks for using it.",
+    "nada": "nothing to delete in %",
+    "cache": "package cache: %",
+    "windows-fin": "cforge.exe finishes being deleted in a few seconds, once this process exits."
+}
+
+sea args = argumentos()
+sea ORDEN = args[0]
+sea INGLES = ORDEN == "update" o ORDEN == "uninstall"
+sea M = ES
+si (INGLES) { M = EN }
+
+funcion msg(clave, a = nulo, b = nulo, c = nulo) {
+    sea t = M[clave]
+    para v en [a, b, c] {
+        si (v != nulo) {
+            sea i = texto_indice(t, "%")
+            t = subtexto(t, 0, i) + v + subtexto(t, i + 1, longitud(t))
+        }
+    }
+    retornar t
+}
+funcion decir(t) { mostrar("[C-Forge] " + t) }
+sea TMP = nulo
+funcion fallar(t) {
+    mostrar("[error] " + t)
+    si (TMP != nulo) { borrar_todo(TMP) }
+    salir(1)
+}
+funcion opcion(nombre_es, nombre_en) {
+    sea i = 4
+    mientras (i < longitud(args)) {
+        si ((args[i] == nombre_es o args[i] == nombre_en) y i + 1 < longitud(args)) { retornar args[i + 1] }
+        i = i + 1
+    }
+    retornar nulo
+}
+funcion bandera(nombre_es, nombre_en) {
+    sea i = 4
+    mientras (i < longitud(args)) {
+        si (args[i] == nombre_es o args[i] == nombre_en) { retornar verdadero }
+        i = i + 1
+    }
+    retornar falso
+}
+funcion entorno(n, d) {
+    sea v = variable_entorno(n)
+    si (v == nulo o v == "") { retornar d }
+    retornar v
+}
+
+// ── Rutas ──────────────────────────────────────────────────────────────────
+sea EXE = args[1]
+sea PLATAFORMA = args[2]
+sea ACTUAL = args[3]
+sea WINDOWS = texto_empieza_con(PLATAFORMA, "Windows")
+sea MACOS = texto_empieza_con(PLATAFORMA, "macOS")
+
+funcion barras(r) { retornar texto_reemplazar(r, "\\", "/") }
+funcion padre(r) {
+    sea s = barras(r)
+    mientras (longitud(s) > 1 y texto_termina_con(s, "/")) { s = subtexto(s, 0, longitud(s) - 1) }
+    sea i = longitud(s) - 1
+    mientras (i >= 0 y subtexto(s, i, i + 1) != "/") { i = i - 1 }
+    si (i <= 0) { retornar "/" }
+    retornar subtexto(s, 0, i)
+}
+funcion nombre_de(r) {
+    sea s = barras(r)
+    sea i = longitud(s) - 1
+    mientras (i >= 0 y subtexto(s, i, i + 1) != "/") { i = i - 1 }
+    retornar subtexto(s, i + 1, longitud(s))
+}
+funcion existe(r) { retornar existe_archivo(r) o es_carpeta(r) }
+
+// Dónde está instalado: {"tipo": "unix"|"windows", "bin", "lib"} o falla.
+funcion instalacion() {
+    sea dir = padre(EXE)
+    si (WINDOWS) {
+        si (es_carpeta(dir + "/stdlib") == falso) { fallar(msg("no-instalado", EXE)) }
+        retornar {"tipo": "windows", "dir": dir}
+    }
+    si (nombre_de(dir) != "bin" o es_carpeta(padre(dir) + "/lib/cforge/stdlib") == falso) { fallar(msg("no-instalado", EXE)) }
+    si (texto_empieza_con(barras(EXE), "/usr/bin/")) {
+        sea dpkg = nulo
+        intentar { dpkg = ejecutar_programa("dpkg", ["-S", EXE]) } capturar (e) { dpkg = 1 }
+        si (dpkg == 0) { fallar(msg("deb")) }
+    }
+    retornar {"tipo": "unix", "bin": dir, "lib": padre(dir) + "/lib/cforge"}
+}
+
+funcion temporal() {
+    sea base = entorno("TMPDIR", entorno("TEMP", "/tmp"))
+    sea d = barras(base) + "/cforge-actualizar-" + tiempo_ms()
+    crear_carpeta(d)
+    TMP = d
+    retornar d
+}
+
+// ── Versiones ──────────────────────────────────────────────────────────────
+funcion partes(v) {
+    sea r = []
+    para p en texto_dividir(v, ".") { r.agregar(a_numero(p)) }
+    retornar r
+}
+funcion valida(v) {
+    si (v == nulo o v == "") { retornar falso }
+    para p en texto_dividir(v, ".") {
+        si (p == "") { retornar falso }
+        sea i = 0
+        mientras (i < longitud(p)) {
+            sea c = subtexto(p, i, i + 1)
+            si (texto_indice("0123456789", c) < 0) { retornar falso }
+            i = i + 1
+        }
+    }
+    retornar longitud(texto_dividir(v, ".")) == 3
+}
+funcion comparar(a, b) {
+    sea x = partes(a)
+    sea y = partes(b)
+    sea i = 0
+    mientras (i < 3) {
+        si (x[i] < y[i]) { retornar 0 - 1 }
+        si (x[i] > y[i]) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// ── Descargas ──────────────────────────────────────────────────────────────
+funcion descargar(url, destino) {
+    sea codigo = 1
+    intentar { codigo = ejecutar_programa("curl", ["-fsSL", "--retry", "3", "-o", destino, url]) } capturar (e) { fallar(msg("curl")) }
+    si (codigo != 0) { fallar(msg("descarga-mal", url)) }
+}
+
+funcion paquete_de(v) {
+    sea p = PLATAFORMA
+    si (p == "Linux x86-64") { retornar "cforge-" + v + "-linux-x64.tar.gz" }
+    si (p == "Linux ARM64") { retornar "cforge-" + v + "-linux-arm64.tar.gz" }
+    si (p == "Linux RISC-V") { retornar "cforge-" + v + "-linux-riscv64.tar.gz" }
+    si (p == "macOS x86-64") { retornar "cforge-" + v + "-macos-x64.tar.gz" }
+    si (p == "macOS ARM64") { retornar "cforge-" + v + "-macos-arm64.tar.gz" }
+    si (p == "Windows x86-64") { retornar "cforge-" + v + "-windows-x64.zip" }
+    si (p == "Windows ARM64") { retornar "cforge-" + v + "-windows-arm64.zip" }
+    fallar("plataforma sin paquete: " + p)
+}
+
+// Comprueba la firma de SHA256SUMS y el SHA-256 del paquete.
+funcion verificar(dir, archivo) {
+    sea sumas = leer_archivo(dir + "/SHA256SUMS")
+    si (entorno("CFORGE_SIN_FIRMA", "0") == "1") {
+        decir(msg("sin-firma"))
+    } sino {
+        sea firma = leer_archivo(dir + "/SHA256SUMS.sig")
+        si (federa_rsa_verificar(bytes_de_hex(LLAVE_N), bytes_de_hex(LLAVE_E), sumas, firma) == falso) { fallar(msg("firma-mal")) }
+        decir(msg("firma"))
+    }
+    sea esperado = nulo
+    para linea en texto_dividir(sumas, "\n") {
+        sea l = texto_reemplazar(linea, "\r", "")
+        si (texto_termina_con(l, " " + archivo) o texto_termina_con(l, "*" + archivo)) { esperado = subtexto(l, 0, 64) }
+    }
+    si (esperado == nulo) { fallar(msg("sha-falta", archivo)) }
+    si (hex_de_bytes(sha256_bytes(leer_archivo(dir + "/" + archivo))) != esperado) { fallar(msg("sha-mal", archivo)) }
+    decir(msg("sha"))
+}
+
+// Crea la carpeta y sus padres.
+funcion crear_ruta(r) {
+    sea acumulado = ""
+    para p en texto_dividir(barras(r), "/") {
+        si (acumulado == "" y p == "") { acumulado = "/" } sino {
+            si (acumulado == "" o acumulado == "/") { acumulado = acumulado + p } sino { acumulado = acumulado + "/" + p }
+            si (p != "" y es_carpeta(acumulado) == falso) { crear_carpeta(acumulado) }
+        }
+    }
+}
+
+// Extrae el .tar.gz o el .zip en dir/extraido (rutas seguras: archivador).
+funcion extraer(dir, archivo) {
+    sea datos = leer_archivo(dir + "/" + archivo)
+    sea entradas = nulo
+    si (texto_termina_con(archivo, ".zip")) {
+        entradas = archivador_leer_zip(datos, {"max_total": MAX_EXTRAIDO})
+    } sino {
+        entradas = archivador_leer_tar(gzip_descomprimir(datos, MAX_EXTRAIDO), {"max_total": MAX_EXTRAIDO})
+    }
+    sea destino = dir + "/extraido"
+    crear_ruta(destino)
+    para e en entradas {
+        sea r = destino + "/" + e["nombre"]
+        si (e["es_carpeta"] ?? falso) { crear_ruta(r) } sino {
+            crear_ruta(padre(r))
+            escribir_archivo(r, e["datos"])
+        }
+    }
+    // El paquete trae una carpeta con su nombre (cforge-X.Y.Z-plataforma/).
+    sea raiz = destino + "/" + texto_reemplazar(texto_reemplazar(archivo, ".tar.gz", ""), ".zip", "")
+    si (es_carpeta(raiz) == falso) { fallar("el paquete no tiene la carpeta " + nombre_de(raiz)) }
+    retornar raiz
+}
+
+// ── Reemplazo (mismos pasos que install.sh e install.ps1) ─────────────────
+sea SCRIPT_UNIX = "set -e
+ORIGEN=$1; BIN=$2; LIB=$3; OS=$4; ARCH=$5
+NUEVO=\"$BIN/.cforge.nuevo.$$\"
+rm -f \"$NUEVO\"
+cp \"$ORIGEN/cforge\" \"$NUEVO\"
+chmod 755 \"$NUEVO\"
+if [ \"$OS\" = macos ]; then
+  # Cuarentena de Gatekeeper: puede no estar; no es un error.
+  xattr -d com.apple.quarantine \"$NUEVO\" 2>/dev/null || true
+  # Apple Silicon exige firma (al menos ad-hoc); el binario x86-64 no se firma.
+  if [ \"$ARCH\" = arm64 ] && command -v codesign >/dev/null && ! codesign -v \"$NUEVO\" 2>/dev/null; then
+    codesign --force --sign - \"$NUEVO\"
+  fi
+fi
+\"$NUEVO\" --version >/dev/null || { rm -f \"$NUEVO\"; exit 3; }
+rm -rf \"$LIB/stdlib.nuevo\" \"$LIB/stdlib.viejo\"
+cp -R \"$ORIGEN/stdlib\" \"$LIB/stdlib.nuevo\"
+mv \"$LIB/stdlib\" \"$LIB/stdlib.viejo\"
+mv \"$LIB/stdlib.nuevo\" \"$LIB/stdlib\"
+mv -f \"$NUEVO\" \"$BIN/cforge\"
+ln -sf cforge \"$BIN/c-forge\"
+rm -rf \"$LIB/stdlib.viejo\"
+"
+
+sea SCRIPT_WINDOWS = "$ErrorActionPreference = 'Stop'
+$o = $args[0]; $d = $args[1]
+& (Join-Path $o 'cforge.exe') --version | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 3 }
+# El .exe en uso no se puede borrar, pero sí renombrar.
+$viejo = Join-Path $d 'cforge.viejo.exe'
+if (Test-Path $viejo) { Remove-Item $viejo -Force -ErrorAction SilentlyContinue }
+Move-Item (Join-Path $d 'cforge.exe') $viejo -Force
+if (Test-Path (Join-Path $d 'stdlib.viejo')) { Remove-Item (Join-Path $d 'stdlib.viejo') -Recurse -Force }
+Move-Item (Join-Path $d 'stdlib') (Join-Path $d 'stdlib.viejo')
+Copy-Item (Join-Path $o '*') $d -Recurse -Force
+Copy-Item (Join-Path $d 'cforge.exe') (Join-Path $d 'c-forge.exe') -Force
+Remove-Item (Join-Path $d 'stdlib.viejo') -Recurse -Force
+"
+
+funcion puede_escribir(dir) {
+    sea prueba = dir + "/.cforge-prueba-escritura"
+    sea ok = verdadero
+    intentar { escribir_archivo(prueba, "x") } capturar (e) { ok = falso }
+    si (ok) { eliminar_archivo(prueba) }
+    retornar ok
+}
+
+funcion reemplazar(inst, raiz, tmp) {
+    sea codigo = 0
+    si (inst["tipo"] == "windows") {
+        escribir_archivo(tmp + "/reemplazar.ps1", SCRIPT_WINDOWS)
+        codigo = ejecutar_programa("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", tmp + "/reemplazar.ps1", raiz, inst["dir"]])
+    } sino {
+        escribir_archivo(tmp + "/reemplazar.sh", SCRIPT_UNIX)
+        sea os = "linux"
+        si (MACOS) { os = "macos" }
+        sea arq = "x86_64"
+        si (texto_termina_con(PLATAFORMA, "ARM64")) { arq = "arm64" }
+        codigo = ejecutar_programa("sh", [tmp + "/reemplazar.sh", raiz, inst["bin"], inst["lib"], os, arq])
+    }
+    si (codigo == 3) { fallar(msg("probar-mal")) }
+    si (codigo != 0) { fallar(msg("fallo-instalar", "" + codigo)) }
+}
+
+// Borra un archivo o una carpeta entera.
+funcion borrar_todo(r) {
+    si (es_carpeta(r) == falso) {
+        // También un enlace roto (c-forge → cforge ya borrado).
+        intentar { eliminar_archivo(r) } capturar (e) { }
+        retornar nulo
+    }
+    si (WINDOWS) {
+        sea w = texto_reemplazar(texto_reemplazar(r, "/", "\\"), "'", "''")
+        ejecutar_programa("powershell", ["-NoProfile", "-Command", "Remove-Item -LiteralPath '" + w + "' -Recurse -Force"])
+    } sino {
+        ejecutar_programa("rm", ["-rf", r])
+    }
+}
+
+funcion actualizar() {
+    sea inst = instalacion()
+    sea destino_escritura = inst["dir"] ?? inst["bin"]
+    si (puede_escribir(destino_escritura) == falso) { fallar(msg("permiso", destino_escritura)) }
+    si (inst["tipo"] == "unix" y puede_escribir(inst["lib"]) == falso) { fallar(msg("permiso", inst["lib"])) }
+    sea base = entorno("CFORGE_GITHUB_URL", REPO)
+    sea tmp = temporal()
+    sea pedida = opcion("--version", "--version")
+    sea version = pedida
+    si (version == nulo) {
+        decir(msg("buscando"))
+        descargar(base + "/releases/latest/download/latest.json", tmp + "/latest.json")
+        version = json_parsear(leer_archivo(tmp + "/latest.json"))["version"]
+    }
+    version = texto_reemplazar(version, "v", "")
+    si (valida(version) == falso) { fallar(msg("version-mala", version)) }
+    si (comparar(version, "6.25.0") < 0) { fallar(msg("antigua", version, version)) }
+    // la instalada es más nueva que la última publicada: no se baja de versión sin pedirlo
+    si (pedida == nulo y valida(ACTUAL) y comparar(version, ACTUAL) < 0 y bandera("--forzar", "--force") == falso) {
+        decir(msg("mas-nueva", ACTUAL, version, version))
+        borrar_todo(tmp)
+        retornar 0
+    }
+    si (version == ACTUAL y bandera("--forzar", "--force") == falso) {
+        decir(msg("ya", version))
+        borrar_todo(tmp)
+        retornar 0
+    }
+    decir(msg("instalando", ACTUAL, version))
+    sea archivo = paquete_de(version)
+    sea url = base + "/releases/download/v" + version + "/"
+    decir(msg("descargando", archivo))
+    descargar(url + "SHA256SUMS", tmp + "/SHA256SUMS")
+    si (entorno("CFORGE_SIN_FIRMA", "0") != "1") { descargar(url + "SHA256SUMS.sig", tmp + "/SHA256SUMS.sig") }
+    descargar(url + archivo, tmp + "/" + archivo)
+    verificar(tmp, archivo)
+    sea raiz = extraer(tmp, archivo)
+    reemplazar(inst, raiz, tmp)
+    borrar_todo(tmp)
+    sea nuevo = inst["bin"] ?? inst["dir"]
+    si (WINDOWS) { nuevo = nuevo + "/cforge.exe" } sino { nuevo = nuevo + "/cforge" }
+    ejecutar_programa(nuevo, ["--version"])
+    decir(msg("listo", version))
+    retornar 0
+}
+
+// ── Desinstalar ────────────────────────────────────────────────────────────
+funcion a_borrar(inst) {
+    sea l = []
+    si (inst["tipo"] == "windows") {
+        l.agregar(inst["dir"])
+    } sino {
+        l.agregar(inst["bin"] + "/c-forge")
+        l.agregar(inst["bin"] + "/cforge")
+        l.agregar(inst["lib"])
+        sea casa = entorno("HOME", "")
+        si (MACOS y casa != "") { l.agregar(casa + "/Applications/C-Forge.app") }
+        si (MACOS == falso y casa != "") {
+            sea d = entorno("XDG_DATA_HOME", casa + "/.local/share")
+            l.agregar(d + "/mime/packages/cforge.xml")
+            para s en ["16", "32", "48", "64", "128", "256"] { l.agregar(d + "/icons/hicolor/" + s + "x" + s + "/mimetypes/text-x-cforge.png") }
+            l.agregar(d + "/icons/hicolor/scalable/mimetypes/text-x-cforge.svg")
+        }
+    }
+    sea r = []
+    para x en l { si (existe(x)) { r.agregar(x) } }
+    retornar r
+}
+
+sea SCRIPT_WINDOWS_BORRAR = "$d = $args[0]
+$c = 'HKCU:\\Software\\Classes'
+if ((Get-ItemProperty \"$c\\.cfv\" -ErrorAction SilentlyContinue).'(default)' -eq 'CForge.Fuente') { Remove-Item \"$c\\.cfv\" -Recurse -Force }
+if (Test-Path \"$c\\CForge.Fuente\") { Remove-Item \"$c\\CForge.Fuente\" -Recurse -Force }
+$p = [Environment]::GetEnvironmentVariable('Path', 'User')
+$nuevo = (($p -split ';') | Where-Object { $_ -and ($_.TrimEnd('\\') -ne $d.TrimEnd('\\')) }) -join ';'
+[Environment]::SetEnvironmentVariable('Path', $nuevo, 'User')
+# cforge.exe está en uso: se borra la carpeta cuando este proceso termina.
+Start-Process -WindowStyle Hidden powershell -ArgumentList '-NoProfile', '-Command', \"Start-Sleep 3; Remove-Item -LiteralPath '$d' -Recurse -Force\"
+"
+
+funcion desinstalar() {
+    sea inst = instalacion()
+    sea lista = a_borrar(inst)
+    sea todo = bandera("--todo", "--all")
+    sea cache = barras(entorno("CFORGE_HOME", entorno("HOME", entorno("USERPROFILE", "")) + "/.cforge"))
+    si (todo y es_carpeta(cache)) { lista.agregar(cache) }
+    si (longitud(lista) == 0) {
+        decir(msg("nada", inst["dir"] ?? inst["bin"]))
+        retornar 0
+    }
+    si (bandera("--si", "--yes") == falso) {
+        decir(msg("borrara"))
+        para x en lista { mostrar("  " + x) }
+        si (todo == falso y es_carpeta(cache)) { decir(msg("cache", cache)) }
+        decir(msg("confirmar"))
+        retornar 2
+    }
+    si (inst["tipo"] == "unix" y puede_escribir(inst["bin"]) == falso) { fallar(msg("permiso", inst["bin"])) }
+    si (inst["tipo"] == "windows") {
+        sea tmp = temporal()
+        escribir_archivo(tmp + "/desinstalar.ps1", SCRIPT_WINDOWS_BORRAR)
+        para x en lista { si (x != inst["dir"]) { borrar_todo(x) } }
+        sea codigo = ejecutar_programa("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", tmp + "/desinstalar.ps1", texto_reemplazar(inst["dir"], "/", "\\")])
+        si (codigo != 0) { fallar(msg("fallo-instalar", "" + codigo)) }
+        decir(msg("windows-fin"))
+    } sino {
+        para x en lista { borrar_todo(x) }
+    }
+    decir(msg("borrado"))
+    retornar 0
+}
+
+si (ORDEN == "actualizar" o ORDEN == "update") { salir(actualizar()) }
+salir(desinstalar())

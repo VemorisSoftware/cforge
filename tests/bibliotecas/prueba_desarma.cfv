@@ -29,4 +29,21 @@ eq(desarma_x86(bytes_de_hex("06"), 0)[0]["texto"], ".byte 6", "byte desconocido"
 sea fallo = ""
 intentar { ensambla_x86("vfmadd231pd ymm0, ymm1, ymm2", 0) } capturar (e) { fallo = e }
 afirmar(texto_contiene(fallo, "desarma:"), "instrucción no soportada")
+// solo desensamblar (las que el compilador emite y desarma no ensambla)
+para v en [["480fbae53e", "bt rbp, 0x3e"], ["0faef0", "mfence"], ["0faee8", "lfence"], ["660f14d2", "unpcklpd xmm2, xmm2"],
+           ["f348ab", "rep stosq qword ptr [rdi], rax"], ["f3a4", "rep movsb byte ptr [rdi], byte ptr [rsi]"]] {
+    sea d = desarma_x86(bytes_de_hex(v[0]), 0)
+    eq([longitud(d), d[0]["texto"]], [1, v[1]], "desensamblar " + v[1])
+}
+para v en [["bf3f03d5", "dmb sy"], ["bf3b03d5", "dmb ish"], ["9f3f03d5", "dsb sy"], ["df3f03d5", "isb"],
+           ["0000c0da", "rbit x0, x0"], ["0010c0da", "clz x0, x0"], ["2010c05a", "clz w0, w1"], ["200cc0da", "rev x0, x1"]] {
+    sea d = desarma_arm64(bytes_de_hex(v[0]), 0)
+    eq([longitud(d), d[0]["texto"]], [1, v[1]], "desensamblar " + v[1])
+}
+// bt/bts/btr/btc con registro (los usa el compilador en sus bitmaps)
+para v en [["480fa3d7", "bt rdi, rdx"], ["480fabd7", "bts rdi, rdx"], ["480fb3c8", "btr rax, rcx"],
+           ["480fbb08", "btc qword ptr [rax], rcx"], ["4d0fa3c8", "bt r8, r9"]] {
+    eq(desarma_x86(bytes_de_hex(v[0]), 0)[0]["texto"], v[1], "desensamblar " + v[1])
+    eq(hex_de_bytes(ensambla_x86(v[1], 0)), v[0], "ensamblar " + v[1])
+}
 mostrar("[OK] desarma")

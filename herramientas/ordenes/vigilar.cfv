@@ -1,0 +1,148 @@
+// herramientas/ordenes/vigilar.cfv — cforge vigilar / watch archivo.cfv [args]
+//
+// Compila y ejecuta el programa; cuando cambia un .cfv de su carpeta (o de
+// sus subcarpetas) o el cforge.toml, detiene el programa si sigue corriendo,
+// recompila y lo vuelve a ejecutar. Un error al compilar se muestra y se
+// espera el próximo cambio. Ctrl+C termina todo.
+//
+// La CLI lo ejecuta con: <orden> <ejecutable> <plataforma> <versión> archivo [args…]
+// CFORGE_VIGILAR_CICLOS=n termina después de n compilaciones (para pruebas).
+// usar textos_por_bytes
+
+sea args = argumentos()
+sea INGLES = args[0] == "watch"
+sea EXE = args[1]
+sea WINDOWS = texto_empieza_con(args[2], "Windows")
+
+sea ES = {
+    "uso": "uso: cforge vigilar archivo.cfv [argumentos del programa]",
+    "no-existe": "no existe el archivo: %",
+    "vigilando": "vigilando % (%) — Ctrl+C para salir",
+    "compilando": "compilando…",
+    "ejecutando": "ejecutando %",
+    "termino": "el programa terminó con código %; esperando cambios…",
+    "error": "error al compilar; esperando cambios…",
+    "cambio": "cambió %: recompilando"
+}
+sea EN = {
+    "uso": "usage: cforge watch file.cfv [program arguments]",
+    "no-existe": "file not found: %",
+    "vigilando": "watching % (%) — Ctrl+C to quit",
+    "compilando": "compiling…",
+    "ejecutando": "running %",
+    "termino": "the program exited with code %; waiting for changes…",
+    "error": "build failed; waiting for changes…",
+    "cambio": "% changed: rebuilding"
+}
+sea M = ES
+si (INGLES) { M = EN }
+funcion msg(clave, a = nulo, b = nulo) {
+    sea t = M[clave]
+    para v en [a, b] {
+        si (v != nulo) {
+            sea i = texto_indice(t, "%")
+            t = subtexto(t, 0, i) + v + subtexto(t, i + 1, longitud(t))
+        }
+    }
+    retornar t
+}
+funcion decir(t) { mostrar("[C-Forge] " + t) }
+
+si (longitud(args) < 5) {
+    decir(msg("uso"))
+    salir(2)
+}
+sea ARCHIVO = texto_reemplazar(args[4], "\\", "/")
+si (existe_archivo(ARCHIVO) == falso) {
+    decir(msg("no-existe", ARCHIVO))
+    salir(2)
+}
+sea ARGS_PROGRAMA = []
+sea k = 5
+mientras (k < longitud(args)) {
+    ARGS_PROGRAMA.agregar(args[k])
+    k = k + 1
+}
+
+funcion carpeta_de(r) {
+    sea i = longitud(r) - 1
+    mientras (i >= 0 y subtexto(r, i, i + 1) != "/") { i = i - 1 }
+    si (i < 0) { retornar "." }
+    si (i == 0) { retornar "/" }
+    retornar subtexto(r, 0, i)
+}
+sea CARPETA = carpeta_de(ARCHIVO)
+
+// Archivos vigilados: los .cfv de la carpeta y subcarpetas (sin las que
+// empiezan con "."), y el cforge.toml.
+funcion reunir(dir, lista, nivel) {
+    si (nivel > 8) { retornar nulo }
+    para n en listar_carpeta(dir) {
+        si (texto_empieza_con(n, ".") == falso) {
+            sea r = dir + "/" + n
+            si (dir == ".") { r = n }
+            si (es_carpeta(r)) { reunir(r, lista, nivel + 1) } sino {
+                si (texto_termina_con(n, ".cfv") o n == "cforge.toml") { lista.agregar(r) }
+            }
+        }
+    }
+}
+funcion foto() {
+    sea lista = []
+    reunir(CARPETA, lista, 0)
+    sea f = {}
+    para r en lista {
+        intentar { f[r] = leer_archivo(r) } capturar (e) { f[r] = "" }
+    }
+    retornar f
+}
+funcion cambio(antes, ahora) {
+    para r en claves(ahora) {
+        si (tiene_clave(antes, r) == falso o antes[r] != ahora[r]) { retornar r }
+    }
+    para r en claves(antes) {
+        si (tiene_clave(ahora, r) == falso) { retornar r }
+    }
+    retornar nulo
+}
+
+sea base = variable_entorno("TMPDIR") ?? variable_entorno("TEMP") ?? "/tmp"
+si (base == "") { base = "/tmp" }
+sea BIN = texto_reemplazar(base, "\\", "/") + "/cforge-vigilar-" + tiempo_ms()
+si (WINDOWS) { BIN = BIN + ".exe" }
+sea CICLOS = a_numero(variable_entorno("CFORGE_VIGILAR_CICLOS") ?? "0")
+si (CICLOS == nulo) { CICLOS = 0 }
+
+decir(msg("vigilando", ARCHIVO, CARPETA))
+sea vuelta = 0
+sea antes = foto()
+mientras (verdadero) {
+    vuelta = vuelta + 1
+    decir(msg("compilando"))
+    sea proceso = nulo
+    si (ejecutar_programa(EXE, ["build", ARCHIVO, "-o", BIN]) == 0) {
+        decir(msg("ejecutando", ARCHIVO))
+        proceso = programa_lanzar(BIN, ARGS_PROGRAMA)
+    } sino {
+        decir(msg("error"))
+    }
+    sea avisado = falso
+    sea cambiado = nulo
+    mientras (cambiado == nulo) {
+        si (proceso != nulo y avisado == falso y programa_estado(proceso) != nulo) {
+            decir(msg("termino", "" + programa_estado(proceso)))
+            avisado = verdadero
+            si (CICLOS > 0 y vuelta >= CICLOS) {
+                intentar { eliminar_archivo(BIN) } capturar (e) { }
+                salir(0)
+            }
+        }
+        si (proceso == nulo y CICLOS > 0 y vuelta >= CICLOS) { salir(1) }
+        dormir(300)
+        sea ahora = foto()
+        cambiado = cambio(antes, ahora)
+        antes = ahora
+    }
+    si (proceso != nulo) { programa_detener(proceso) }
+    decir(msg("cambio", cambiado))
+}
