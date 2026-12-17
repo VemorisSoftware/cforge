@@ -9,7 +9,9 @@
 
 La 7.0 sale el 16 de junio de 2027. Antes, la propiedad se publica como
 vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
-su código empieza el 18 de diciembre de 2026.
+su código empieza el 18 de diciembre de 2026. Decisión del 16 de diciembre
+de 2026: la 7.0 adopta propiedad y préstamos obligatorios y elimina el
+recolector de basura (ver [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md)).
 
 **Objetivo:**
 

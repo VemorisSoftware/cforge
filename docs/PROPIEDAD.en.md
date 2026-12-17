@@ -9,8 +9,8 @@
 
 7.0 ships on June 16, 2027. Before that, ownership ships as an opt-in
 preview (`--propiedad`), without changing the default mode; its code
-starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts mandatory ownership and
-borrowing and removes the garbage collector (see
+starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts
+mandatory ownership and borrowing and removes the garbage collector (see
 [`HOJA-DE-RUTA.en.md`](HOJA-DE-RUTA.en.md)).
 
 **Goal:**
