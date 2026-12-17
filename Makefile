@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.26.1
+VERSION  := 6.26.2
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -34,7 +34,7 @@ SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 .PHONY: argumentos-check carreras-check ordenes-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
-	malformed-check install-check smoke-test release-check bench clean help \
+	malformed-check install-check smoke-test release-check bench clean help tiempo-compilacion-check \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
 	autoalojado-check windows-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado linux-arm64-check linux-riscv64-check
 
@@ -473,7 +473,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check ordenes-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check smoke-test
+GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check ordenes-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check tiempo-compilacion-check smoke-test
 
 ## Gate completo. Compila una vez y reparte las comprobaciones entre todos
 ## los núcleos; las que ya pasaron con las mismas entradas salen de la caché
@@ -492,6 +492,11 @@ release-check-rapido: build cforge-nativo
 
 release-check-serie: build $(GATE)
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## Compilar no puede ser más lento que en la 6.24.2 (instrucciones contadas
+## con valgrind; ver tests/tiempo_compilacion).
+tiempo-compilacion-check: build
+	@sh tests/tiempo_compilacion/prueba.sh ./$(TARGET)   # (lee ejemplos)
 
 ## cforge perfilar (muestreo de la CPU, Linux x86-64): la función que más
 ## gasta sale primera y el informe trae memoria y muestras.

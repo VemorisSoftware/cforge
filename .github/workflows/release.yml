@@ -115,7 +115,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Dependencias de las pruebas y del empaquetado
-        run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-2.0-0 libsqlite3-0 curl qemu-user dpkg-dev zip
+        run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-2.0-0 libsqlite3-0 curl valgrind qemu-user dpkg-dev zip
 
       - name: Gate completo (release-check)
         run: make release-check
@@ -211,6 +211,9 @@ jobs:
             arq: x64
           - runner: ubuntu-24.04-arm
             arq: arm64
+          # RISC-V: en x86-64, con qemu (binfmt) ejecutando sus binarios
+          - runner: ubuntu-latest
+            arq: riscv64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
@@ -221,6 +224,12 @@ jobs:
         with:
           name: paquetes
           path: paquetes
+      - name: qemu que ejecuta los binarios RISC-V
+        if: matrix.arq == 'riscv64'
+        run: |
+          sudo apt-get update -qq && { sudo apt-get install -y -qq qemu-user-binfmt >/dev/null || sudo apt-get install -y -qq qemu-user-static >/dev/null; }
+          ls /proc/sys/fs/binfmt_misc/ | grep -q riscv64 || { echo "::error::no quedó registrado qemu para RISC-V"; exit 1; }
+          echo "CFORGE_ARCH=riscv64" >> "$GITHUB_ENV"
       - name: install.sh encima de la versión publicada
         run: sh tests/instalar/actualizar.sh "paquetes/pkg/cforge-${VERSION}-linux-${{ matrix.arq }}.tar.gz" "$VERSION"
 

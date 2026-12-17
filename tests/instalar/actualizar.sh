@@ -4,7 +4,9 @@
 # con install.sh en /usr/local, la ejecuta y después instala encima el
 # PAQUETE nuevo con el mismo install.sh (servidor local). Comprueba que el
 # binario nuevo arranque, tenga la versión esperada y, en macOS, una firma
-# válida. Linux y macOS.
+# válida. Linux y macOS. Con CFORGE_ARCH=riscv64 (en el CI, en una máquina
+# x86-64 con qemu registrado en binfmt, que ejecuta los binarios RISC-V) instala los
+# paquetes de RISC-V y comprueba que lo instalado sea RISC-V de verdad.
 set -eu
 PAQUETE=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 VERSION=$2
@@ -38,7 +40,12 @@ i=0; while ! curl -fs "http://127.0.0.1:$PUERTO/" >/dev/null 2>&1; do i=$((i + 1
 CFORGE_SIN_FIRMA=1 CFORGE_GITHUB_URL="http://127.0.0.1:$PUERTO" CFORGE_VERSION=$VERSION sh "$RAIZ/install.sh"
 "$BIN" --version
 "$BIN" --version | grep -q "^C-Forge $VERSION " || { echo "el binario nuevo no es la $VERSION"; exit 1; }
+# ELF de RISC-V (e_machine 0xF3 = 243) si se pidió esa arquitectura
+if [ "${CFORGE_ARCH:-}" = riscv64 ]; then
+  m=$(od -An -tu2 -j18 -N2 "$BIN" | tr -d ' ')
+  [ "$m" = 243 ] || { echo "el binario instalado no es RISC-V (e_machine $m)"; exit 1; }
+fi
 # Apple Silicon: firma válida (en Intel el binario va sin firma)
 if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ]; then codesign -v "$BIN"; fi
 if ls /usr/local/bin/.cforge.nuevo.* >/dev/null 2>&1; then echo "quedó un archivo temporal del instalador"; exit 1; fi
-echo "✓ $(uname -s) $(uname -m): actualizar de $ANTERIOR a $VERSION con install.sh — el binario nuevo arranca"
+echo "✓ $(uname -s) ${CFORGE_ARCH:-$(uname -m)}: actualizar de $ANTERIOR a $VERSION con install.sh — el binario nuevo arranca"
