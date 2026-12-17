@@ -3,7 +3,10 @@
 (English: [PROPIEDAD.en.md](PROPIEDAD.en.md).)
 
 **Estado: borrador para aprobar.** No se escribe código hasta que Vemoris lo
-apruebe. Decisión del 16 de diciembre de 2026: la 7.0 adopta propiedad y
+apruebe. Aprobado el 17 de diciembre de 2026: la pregunta 1 (parámetros
+prestados para leer por defecto); las otras cuatro, pendientes. La 7.0 sale
+el 16 de junio de 2027; antes, la propiedad se publica como vista previa
+opcional, sin cambiar el modo por defecto. Decisión del 16 de diciembre de 2026: la 7.0 adopta propiedad y
 préstamos obligatorios y elimina el recolector de basura (ver
 [`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md)).
 
@@ -287,7 +290,8 @@ archivos.
 ## 14. Preguntas para aprobar
 
 1. **Parámetros sin anotación:** que se tomen prestados para leer por
-   defecto (propuesta), o exigir `&` como Rust.
+   defecto (propuesta), o exigir `&` como Rust. **Aprobada (17 de diciembre
+   de 2026): prestados para leer por defecto.**
 2. **La marca en la llamada:** exigir `&mut x` y `mover x` en la llamada
    (propuesta), o solo en la definición.
 3. **Lifetimes:** sin sintaxis en la 7.0 y sin referencias guardadas en

@@ -34,7 +34,10 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 
 1. **Anuncio al menos 6 meses antes**, con dos versiones menores de por
    medio. El anuncio es esta hoja de ruta (16 de diciembre de 2026), así que
-   la 7.0 no sale antes del **16 de junio de 2027**.
+   la 7.0 no sale antes del **16 de junio de 2027**, y esa es su fecha
+   (decisión del 17 de diciembre de 2026). El ownership se programa desde el
+   18 de diciembre y se publica antes como **vista previa opcional**, sin
+   cambiar el modo por defecto hasta la 7.0.
 2. **La última 6.x avisa de todo lo que cambia.** La 6.28 y la 6.29 corren
    la revisión de préstamos de la 7.0 como **avisos**, con `cforge migrar
    --revisar`: un programa que compila sin avisos en la 6.29 compila en la

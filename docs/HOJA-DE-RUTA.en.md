@@ -34,7 +34,10 @@ measured honestly.
 
 1. **Announced at least 6 months ahead**, with two minor releases in
    between. This roadmap is the announcement (December 16, 2026), so 7.0
-   ships no earlier than **June 16, 2027**.
+   ships no earlier than **June 16, 2027**, and that is its date (decision
+   of December 17, 2026). Ownership work starts on December 18 and ships
+   earlier as an **opt-in preview**, without changing the default mode until
+   7.0.
 2. **The last 6.x warns about everything that changes.** 6.28 and 6.29 run
    the 7.0 borrow checker as **warnings**, with `cforge migrar --revisar`: a
    program that compiles without warnings on 6.29 compiles on 7.0.

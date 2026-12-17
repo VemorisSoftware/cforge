@@ -3,7 +3,10 @@
 (Español: [PROPIEDAD.md](PROPIEDAD.md).)
 
 **Status: draft for approval.** No code is written until Vemoris approves
-it. Decision of December 16, 2026: 7.0 adopts mandatory ownership and
+it. Approved on December 17, 2026: question 1 (parameters borrowed for
+reading by default); the other four are pending. 7.0 ships on June 16, 2027;
+before that, ownership ships as an opt-in preview, without changing the
+default mode. Decision of December 16, 2026: 7.0 adopts mandatory ownership and
 borrowing and removes the garbage collector (see
 [`HOJA-DE-RUTA.en.md`](HOJA-DE-RUTA.en.md)).
 
@@ -284,7 +287,8 @@ files.
 ## 14. Questions to approve
 
 1. **Unannotated parameters:** borrowed for reading by default (proposal),
-   or require `&` like Rust.
+   or require `&` like Rust. **Approved (December 17, 2026): borrowed for
+   reading by default.**
 2. **The call-site mark:** require `&mut x` and `mover x` at the call
    (proposal), or only in the definition.
 3. **Lifetimes:** no syntax in 7.0 and no references stored in structs
