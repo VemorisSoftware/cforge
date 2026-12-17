@@ -245,6 +245,10 @@ Mensaje de ejemplo:
 En la 6.28 y la 6.29, `cforge migrar --revisar` solo avisa, sin cambiar
 archivos.
 
+Diseño detallado: [`MIGRAR-DISENO.md`](MIGRAR-DISENO.md). Pruebas del
+revisor: [`tests/propiedad`](../tests/propiedad). Inventario de la stdlib:
+[`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md).
+
 ## 12. Comparación honesta con Rust
 
 | | Rust | C-Forge 7.0 |

@@ -244,6 +244,10 @@ Example message:
 On 6.28 and 6.29, `cforge migrar --revisar` only warns, without changing
 files.
 
+Detailed design: [`MIGRAR-DISENO.md`](MIGRAR-DISENO.md) (English summary at
+the end). Borrow-checker tests: [`tests/propiedad`](../tests/propiedad).
+Stdlib inventory: [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md).
+
 ## 12. An honest comparison with Rust
 
 | | Rust | C-Forge 7.0 |
