@@ -2,6 +2,14 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## Sin publicar
+
+- CI: la prueba de instalar encima en Windows (`tests/instalar/actualizar.ps1`)
+  saca la última versión de la redirección de `github.com/…/releases/latest`,
+  como la de Linux y macOS, y no de la API de GitHub: sin autenticar, la API
+  limita las consultas por IP y en el release de la 6.26.2 un runner
+  compartido ya las había gastado.
+
 ## 6.26.2 — 2026-12-17
 
 <!-- web

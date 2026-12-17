@@ -7,8 +7,13 @@ param([string]$Paquete, [string]$Version, [string]$Anterior = '')
 $ErrorActionPreference = 'Stop'
 $Raiz = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $env:CFORGE_SIN_ICONOS = '1'
+# La Latest se saca de la redirección de github.com/…/releases/latest (como
+# tests/instalar/actualizar.sh), no de api.github.com: sin autenticar, la API
+# limita las consultas por IP y un runner compartido a veces ya las gastó.
 if (-not $Anterior) {
-  $Anterior = (Invoke-RestMethod 'https://api.github.com/repos/VemorisSoftware/cforge/releases/latest').tag_name -replace '^v', ''
+  $r = Invoke-WebRequest 'https://github.com/VemorisSoftware/cforge/releases/latest' -UseBasicParsing
+  if ($r.BaseResponse.ResponseUri) { $u = $r.BaseResponse.ResponseUri.AbsoluteUri } else { $u = $r.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }
+  if ($u -match '/tag/v?([0-9][0-9.]*)$') { $Anterior = $Matches[1] }
 }
 if (-not $Anterior) { throw 'no se pudo saber la versión anterior' }
 $Bin = Join-Path $env:LOCALAPPDATA 'Programs\cforge\cforge.exe'
