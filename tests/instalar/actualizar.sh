@@ -5,7 +5,7 @@
 # PAQUETE nuevo con el mismo install.sh (servidor local). Comprueba que el
 # binario nuevo arranque, tenga la versión esperada y, en macOS, una firma
 # válida. Linux y macOS. Con CFORGE_ARCH=riscv64 (en el CI, en una máquina
-# x86-64 con qemu-user-static, que ejecuta los binarios RISC-V) instala los
+# x86-64 con qemu registrado en binfmt, que ejecuta los binarios RISC-V) instala los
 # paquetes de RISC-V y comprueba que lo instalado sea RISC-V de verdad.
 set -eu
 PAQUETE=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

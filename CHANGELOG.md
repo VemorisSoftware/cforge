@@ -45,7 +45,7 @@ is announced.*
   y la verificación de cada release instalan la versión publicada con
   `install.sh` y después la nueva encima, como ya se hacía en x64, ARM64 y
   macOS. GitHub no tiene máquinas RISC-V: corre en x86-64 con
-  `qemu-user-static`, que ejecuta los binarios RISC-V, y la prueba
+  qemu registrado en binfmt, que ejecuta los binarios RISC-V, y la prueba
   comprueba que lo instalado sea un ELF de RISC-V. / *Installing over the
   previous version is now also tested on RISC-V 64 (with qemu on x86-64).*
 - **Prueba nueva en el gate:** `make tiempo-compilacion-check` falla si
