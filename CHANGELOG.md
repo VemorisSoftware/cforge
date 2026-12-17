@@ -24,6 +24,12 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   instrucciones. Sobre las 67 489 palabras distintas del código ARM64 de
   ejemplos, pruebas y benchmarks, solo cambian esas 25 formas; lo que queda
   sin decodificar son datos y relleno.
+- **Instalar encima de la versión anterior, también en RISC-V 64.** El CI
+  y la verificación de cada release instalan la versión publicada con
+  `install.sh` y después la nueva encima, como ya se hacía en x64, ARM64 y
+  macOS. GitHub no tiene máquinas RISC-V: corre en x86-64 con
+  `qemu-user-static`, que ejecuta los binarios RISC-V, y la prueba
+  comprueba que lo instalado sea un ELF de RISC-V.
 - **Prueba nueva en el gate:** `make tiempo-compilacion-check` falla si
   compilar ejecuta más instrucciones que la 6.24.2 en los mismos archivos
   (`tests/tiempo_compilacion`). Se cuentan instrucciones y no milisegundos

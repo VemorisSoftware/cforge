@@ -153,6 +153,27 @@ jobs:
           export CFORGE_STDLIB="$PWD/stdlib"
           sh tests/errores/prueba.sh ./dist-linux-arm64/cforge
 
+  linux-riscv64-actualizar:
+    if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'riscv'
+    name: Linux RISC-V 64 (qemu) — install.sh encima de la versión publicada
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: qemu que ejecuta los binarios RISC-V
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static >/dev/null
+          ls /proc/sys/fs/binfmt_misc/ | grep -q riscv64 || { echo "::error::no quedó registrado qemu para RISC-V"; exit 1; }
+      - name: cforge para Linux RISC-V 64 desde la semilla
+        run: make cforge-desde-semilla && make linux-riscv64-cruzado
+      - name: install.sh encima de la versión publicada
+        run: |
+          ./dist-linux-riscv64/cforge --version
+          v=$(sed -n 's/^VERSION *:= *//p' Makefile); n="cforge-$v-linux-riscv64"
+          mkdir -p "act/$n" && cp dist-linux-riscv64/cforge "act/$n/" && cp -R stdlib "act/$n/"
+          (cd act && tar czf "$n.tar.gz" "$n")
+          CFORGE_ARCH=riscv64 sh tests/instalar/actualizar.sh "act/$n.tar.gz" "$v"
+
   ffi-riscv:
     if: github.event_name != 'workflow_dispatch' || inputs.plataforma == 'todas' || inputs.plataforma == 'riscv'
     name: RISC-V 64 y ARM64 (qemu) — extern con structs de C por valor
