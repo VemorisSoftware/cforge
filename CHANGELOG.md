@@ -14,6 +14,16 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   identificador, las funciones se buscan por nombre con una tabla hash en
   vez de una lista, y una variable global se busca solo en el código del
   programa, no en el runtime entero.
+- **`cforge asm` desensambla todo el código ARM64 que genera el compilador.**
+  Faltaban 56 instrucciones NEON (25 formas: `fadd`/`fsub`/`fmul`/`fdiv`/
+  `fmax`/`fmin`/`fsqrt` vectoriales, `faddp`, `dup`, `mov` y `movi`
+  vectoriales y `fmaxnm` escalar), que salían como `.word`. La stdlib
+  `desarma` ahora conoce esa familia (tres y dos registros de punto
+  flotante, pares escalares, `dup`/`ins`/`umov`, `movi`/`mvni`,
+  `and`/`orr`/`eor`/`bic`), comprobada contra `llvm-mc` en 76
+  instrucciones. Sobre las 67 489 palabras distintas del código ARM64 de
+  ejemplos, pruebas y benchmarks, solo cambian esas 25 formas; lo que queda
+  sin decodificar son datos y relleno.
 - **Prueba nueva en el gate:** `make tiempo-compilacion-check` falla si
   compilar ejecuta más instrucciones que la 6.24.2 en los mismos archivos
   (`tests/tiempo_compilacion`). Se cuentan instrucciones y no milisegundos

@@ -15,7 +15,9 @@
 //     (lsl/lsr/asr/ror, ubfx/sxtw/uxtb…), cargas y guardados (offset,
 //     pre/post-índice, registro, literal, pares), saltos (b, bl, b.cond,
 //     cbz/cbnz, tbz/tbnz, br/blr/ret), csel/csinc/cset/cneg, adr/adrp, svc
-//     y punto flotante escalar (fadd…, fmov, scvtf, fcvtzs, fcmp).
+//     punto flotante escalar (fadd…, fmov, scvtf, fcvtzs, fcmp) y NEON
+//     (fadd/fmul/fsqrt… sobre .2d/.4s/.2s, faddp, dup, ins, umov, movi,
+//     and/orr/eor; solo desensamblar).
 //
 // En inglés: importar "capstone".
 //
@@ -1334,6 +1336,149 @@ funcion _dsm_a64_una(w, dir) {
     retornar _dsm_a64_memoria_fp(w, dir, b)
 }
 
+// ---------- ARM64: NEON (Advanced SIMD) ----------
+// Lo que genera el compilador para el tipo simd y más de la misma familia:
+// tres registros (punto flotante, y and/orr/eor/bic), dos registros (fsqrt,
+// fneg, fabs, conversiones), pares escalares (faddp, fmaxp, addp…), dup, ins
+// y umov, y movi/mvni.
+
+funcion _dsm_vreg(n, t) { retornar "v" + n + "." + t }
+
+// Arreglo de punto flotante: sz 0 → 2s/4s, sz 1 → 2d (Q = 1).
+funcion _dsm_arreglo_f(q, sz) {
+    si (sz == 1) { retornar "2d" }
+    retornar si(q == 1, "4s", "2s")
+}
+
+// Inmediato de 64 bits de movi: cada bit de abcdefgh es un byte 0xff.
+funcion _dsm_movi64(abcdefgh) {
+    sea r = ""
+    sea i = 7
+    mientras (i >= 0) {
+        si (_dsm_bits(abcdefgh, i, 1) == 1) { r = r + "ff" } sino { si (r != "") { r = r + "00" } }
+        i = i - 1
+    }
+    si (r == "") { retornar "#0x0" }
+    retornar "#0x" + r
+}
+
+funcion _dsm_a64_neon(w) {
+    sea b = funcion(de, n) { retornar _dsm_bits(w, de, n) }
+    sea res = funcion(mn, ops) { retornar ["", mn, ops] }
+    sea q = b(30, 1)
+    sea u = b(29, 1)
+    sea rd = b(0, 5)
+    sea rn = b(5, 5)
+    sea rm = b(16, 5)
+    // Pares escalares: 01 U 11110 a sz 11000 opcode 10 Rn Rd.
+    si (b(30, 2) == 1 y b(24, 5) == 30 y b(17, 5) == 24 y b(10, 2) == 2) {
+        sea op = b(12, 5)
+        sea a = b(23, 1)
+        sea sz = b(22, 1)
+        si (u == 0 y op == 27 y b(22, 2) == 3) { retornar res("addp", "d" + rd + ", " + _dsm_vreg(rn, "2d")) }
+        si (u == 1) {
+            sea nombres = {"0-13": "faddp", "0-15": "fmaxp", "1-15": "fminp", "0-12": "fmaxnmp", "1-12": "fminnmp"}
+            sea mn = nombres["" + a + "-" + op] ?? nulo
+            si (mn != nulo) {
+                sea pre = si(sz == 1, "d", "s")
+                retornar res(mn, pre + rd + ", " + _dsm_vreg(rn, si(sz == 1, "2d", "2s")))
+            }
+        }
+        retornar nulo
+    }
+    si (b(31, 1) != 0) { retornar nulo }
+    // movi / mvni: 0 Q op 0111100000 abc cmode o2 1 defgh Rd.
+    si (b(19, 10) == 480 y b(10, 1) == 1 y b(11, 1) == 0) {
+        sea cmode = b(12, 4)
+        sea imm8 = b(16, 3) * 32 + b(5, 5)
+        si (cmode == 14) {
+            si (u == 1) {
+                si (q == 1) { retornar res("movi", _dsm_vreg(rd, "2d") + ", " + _dsm_movi64(imm8)) }
+                retornar res("movi", "d" + rd + ", " + _dsm_movi64(imm8))
+            }
+            retornar res("movi", _dsm_vreg(rd, si(q == 1, "16b", "8b")) + ", " + _dsm_imm_a64(imm8))
+        }
+        sea mn = si(u == 1, "mvni", "movi")
+        si (_dsm_bits(cmode, 0, 1) == 0 y cmode < 8) {
+            sea despl = _dsm_bits(cmode, 1, 2) * 8
+            sea ops = _dsm_vreg(rd, si(q == 1, "4s", "2s")) + ", " + _dsm_imm_a64(imm8)
+            si (despl > 0) { ops = ops + ", lsl #" + despl }
+            retornar res(mn, ops)
+        }
+        si (cmode == 8 o cmode == 10) {
+            sea ops = _dsm_vreg(rd, si(q == 1, "8h", "4h")) + ", " + _dsm_imm_a64(imm8)
+            si (cmode == 10) { ops = ops + ", lsl #8" }
+            retornar res(mn, ops)
+        }
+        retornar nulo
+    }
+    // dup / ins / umov: 0 Q op 01110000 imm5 0 imm4 1 Rn Rd.
+    si (b(21, 8) == 112 y b(15, 1) == 0 y b(10, 1) == 1) {
+        sea imm5 = b(16, 5)
+        sea tam = 0
+        mientras (tam < 4 y _dsm_bits(imm5, tam, 1) == 0) { tam = tam + 1 }
+        si (tam == 4) { retornar nulo }
+        sea letra = ["b", "h", "s", "d"][tam]
+        sea indice = piso(imm5 / potencia(2, tam + 1))
+        sea imm4 = b(11, 4)
+        sea arreglo = [si(q == 1, "16b", "8b"), si(q == 1, "8h", "4h"), si(q == 1, "4s", "2s"), "2d"][tam]
+        si (u == 0 y imm4 == 1) {
+            si (tam == 3 y q == 0) { retornar nulo }
+            retornar res("dup", _dsm_vreg(rd, arreglo) + ", " + _dsm_xr(rn, tam == 3, falso))
+        }
+        si (u == 0 y imm4 == 0) {
+            si (tam == 3 y q == 0) { retornar nulo }
+            retornar res("dup", _dsm_vreg(rd, arreglo) + ", " + _dsm_vreg(rn, letra) + "[" + indice + "]")
+        }
+        si (u == 0 y imm4 == 3 y q == 1) { retornar res("mov", _dsm_vreg(rd, letra) + "[" + indice + "], " + _dsm_xr(rn, tam == 3, falso)) }
+        si (u == 0 y imm4 == 7) {
+            si (tam == 3 y q == 1) { retornar res("mov", _dsm_xr(rd, verdadero, falso) + ", " + _dsm_vreg(rn, "d") + "[" + indice + "]") }
+            si (tam == 2 y q == 0) { retornar res("mov", _dsm_xr(rd, falso, falso) + ", " + _dsm_vreg(rn, "s") + "[" + indice + "]") }
+            retornar res("umov", _dsm_xr(rd, falso, falso) + ", " + _dsm_vreg(rn, letra) + "[" + indice + "]")
+        }
+        retornar nulo
+    }
+    si (b(24, 5) != 14) { retornar nulo }
+    // Tres registros del mismo tipo: 0 Q U 01110 a sz 1 Rm opcode 1 Rn Rd.
+    si (b(21, 1) == 1 y b(10, 1) == 1) {
+        sea op = b(11, 5)
+        sea tam = b(22, 2)
+        si (op >= 24) {
+            sea a = b(23, 1)
+            sea sz = b(22, 1)
+            si (sz == 1 y q == 0) { retornar nulo }
+            sea nombres = {"00-26": "fadd", "00-27": "fmulx", "00-30": "fmax", "00-24": "fmaxnm", "00-25": "fmla", "00-28": "fcmeq", "00-31": "frecps",
+                           "01-26": "fsub", "01-30": "fmin", "01-24": "fminnm", "01-25": "fmls", "01-31": "frsqrts",
+                           "10-27": "fmul", "10-31": "fdiv", "10-26": "faddp", "10-30": "fmaxp", "10-24": "fmaxnmp", "10-28": "fcmge", "10-29": "facge",
+                           "11-26": "fabd", "11-30": "fminp", "11-24": "fminnmp", "11-28": "fcmgt", "11-29": "facgt"}
+            sea mn = nombres["" + u + a + "-" + op] ?? nulo
+            si (mn == nulo) { retornar nulo }
+            sea t = _dsm_arreglo_f(q, sz)
+            retornar res(mn, _dsm_vreg(rd, t) + ", " + _dsm_vreg(rn, t) + ", " + _dsm_vreg(rm, t))
+        }
+        si (op == 3) {
+            sea t = si(q == 1, "16b", "8b")
+            sea mn = [["and", "bic", "orr", "orn"], ["eor", "bsl", "bit", "bif"]][u][tam]
+            si (mn == "orr" y rm == rn) { retornar res("mov", _dsm_vreg(rd, t) + ", " + _dsm_vreg(rn, t)) }
+            retornar res(mn, _dsm_vreg(rd, t) + ", " + _dsm_vreg(rn, t) + ", " + _dsm_vreg(rm, t))
+        }
+        retornar nulo
+    }
+    // Dos registros: 0 Q U 01110 a sz 10000 opcode 10 Rn Rd.
+    si (b(17, 5) == 16 y b(10, 2) == 2) {
+        sea op = b(12, 5)
+        sea a = b(23, 1)
+        sea sz = b(22, 1)
+        si (sz == 1 y q == 0) { retornar nulo }
+        sea nombres = {"11-31": "fsqrt", "11-15": "fneg", "01-15": "fabs", "00-29": "scvtf", "10-29": "ucvtf", "01-27": "fcvtzs", "11-27": "fcvtzu"}
+        sea mn = nombres["" + u + a + "-" + op] ?? nulo
+        si (mn == nulo) { retornar nulo }
+        sea t = _dsm_arreglo_f(q, sz)
+        retornar res(mn, _dsm_vreg(rd, t) + ", " + _dsm_vreg(rn, t))
+    }
+    retornar nulo
+}
+
 funcion _dsm_a64_reg_mem(tam, v, fp, n) {
     si (v) { retornar ["b", "h", "s", "d", "q"][fp] + n }
     retornar _dsm_xr(n, tam == 3, falso)
@@ -1435,6 +1580,9 @@ funcion _dsm_a64_memoria_fp(w, dir, b) {
         si (modo == 3) { retornar res(nombre, reg + ", [" + base + ", " + _dsm_imm_a64(imm9) + "]!") }
         retornar nulo
     }
+    // NEON (Advanced SIMD).
+    sea neon = _dsm_a64_neon(w)
+    si (neon != nulo) { retornar neon }
     // Punto flotante escalar.
     si (b(24, 7) == 30 y b(21, 1) == 1) {
         sea tipo_f = b(22, 2)
@@ -1442,7 +1590,7 @@ funcion _dsm_a64_memoria_fp(w, dir, b) {
         sea rm = b(16, 5)
         si (b(10, 2) == 2) {
             sea op = b(12, 4)
-            sea nombres = {"0": "fmul", "1": "fdiv", "2": "fadd", "3": "fsub", "4": "fmax", "5": "fmin", "8": "fnmul"}
+            sea nombres = {"0": "fmul", "1": "fdiv", "2": "fadd", "3": "fsub", "4": "fmax", "5": "fmin", "6": "fmaxnm", "7": "fminnm", "8": "fnmul"}
             sea mn = nombres["" + op] ?? nulo
             si (mn == nulo) { retornar nulo }
             retornar res(mn, pre + rd + ", " + pre + rn + ", " + pre + rm)
