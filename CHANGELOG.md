@@ -4,6 +4,21 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 ## Sin publicar
 
+- **Compilar es ~40 % más rápido que en la 6.24.2** (la 6.26.1 era un 21 %
+  más lenta: el runtime creció un 18 %). Contado en instrucciones con
+  valgrind al compilar `ejemplos/01_hola.cfv --release`: 6.24.2 2 729
+  millones, 6.26.1 3 291 millones, ahora 1 670 millones. Tres arreglos en
+  el compilador, sin cambiar lo que genera (216 binarios de ejemplos,
+  pruebas y benchmarks idénticos byte por byte): las palabras clave en
+  inglés se buscan con un filtro en vez de recorrer la tabla con cada
+  identificador, las funciones se buscan por nombre con una tabla hash en
+  vez de una lista, y una variable global se busca solo en el código del
+  programa, no en el runtime entero.
+- **Prueba nueva en el gate:** `make tiempo-compilacion-check` falla si
+  compilar ejecuta más instrucciones que la 6.24.2 en los mismos archivos
+  (`tests/tiempo_compilacion`). Se cuentan instrucciones y no milisegundos
+  porque no dependen de la carga de la máquina. El CI de Linux instala
+  valgrind.
 - **Anuncio de la 7.0:** ownership y préstamos obligatorios, como Rust, y
   sin recolector de basura, con `cforge migrar` para el código de la 6.x.
   Según `docs/COMPATIBILIDAD.md`, no sale antes del 16 de junio de 2027, la

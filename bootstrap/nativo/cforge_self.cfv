@@ -58,8 +58,8 @@
 funcion ctx_nuevo(tokens) {
     mem_fijar_global(44, 0)                                    // nivel de anidamiento
     mem_fijar_global(51, 0 - 1)                                // mirilla: sin guardado previo
-    sea c = mem_reservar(832)                                   // 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
-    mem_llenar(c, 0, 832)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
+    sea c = mem_reservar(848)                                   // 832: índice de funciones por nombre · 840: tramos del programa · 704: interfaces · 712: fuente · 720: traza · 728..: ver usos
+    mem_llenar(c, 0, 848)                                       // 672: structs de C · 680: resultado struct · 688: variádica desde                                       // 512..560: mirilla · 568/576: condición con saltos
     __guardar64(c + 568, 0 - 1)                                       // c + 480/488: tabla turbo                                       // c + 456: funciones abiertas
     __guardar64(c + 400, 0 - 1)
     __guardar64(c + 800, 0 - 1)                                 // 800/808/816: último archivo consultado por por_bytes_linea
@@ -868,6 +868,34 @@ funcion anotar_tipo_variable(c, nombre, tipo) {
 
 // ¿Se vuelve a asignar "nombre" desde la posición desde hasta el final del
 // bloque (o de todo el programa)? nombre =, nombre += …, para nombre en …
+// Tramos [desde, hasta) de tokens del programa (dialecto 2), en orden: una
+// global se busca solo ahí, sin recorrer el runtime entero por cada una.
+// Se calculan una vez por contexto (c + 840: [tokens][tramos]).
+funcion tramos_programa(c) {
+    sea tokens = __cargar64(c)
+    sea g = __cargar64(c + 840)
+    si (g != 0 y __cargar64(g) == tokens) { retornar __cargar64(g + 8) }
+    sea tramos = vec_nuevo()
+    sea modo = 0
+    sea i = 0
+    mientras (i + 1 < vec_largo(tokens)) {
+        sea t = vec_obtener(tokens, i)
+        si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) {
+            sea nuevo = numero_literal(lexema_en(tokens, i + 1))
+            si (modo == 2 y nuevo != 2) { vec_agregar(tramos, i) }
+            si (modo != 2 y nuevo == 2) { vec_agregar(tramos, i) }
+            modo = nuevo
+        }
+        i = i + 1
+    }
+    si (modo == 2) { vec_agregar(tramos, i) }
+    g = mem_reservar(16)
+    __guardar64(g, tokens)
+    __guardar64(g + 8, tramos)
+    __guardar64(c + 840, g)
+    retornar tramos
+}
+
 funcion reasignada(c, nombre, desde, todo) {
     sea tokens = __cargar64(c)
     sea i = desde
@@ -878,7 +906,17 @@ funcion reasignada(c, nombre, desde, todo) {
         modo = 0
     }
     sea nivel = 0
+    sea tramos = 0
+    sea k = 0
+    si (todo) { tramos = tramos_programa(c) }
     mientras (i + 1 < vec_largo(tokens)) {
+        // una global: solo el código del programa (en el runtime, modo != 2)
+        si (todo) {
+            mientras (k + 1 < vec_largo(tramos) y i >= vec_obtener(tramos, k + 1)) { k = k + 2 }
+            si (k + 1 >= vec_largo(tramos)) { romper }
+            si (i < vec_obtener(tramos, k)) { i = vec_obtener(tramos, k) }
+            si (i + 1 >= vec_largo(tokens)) { romper }
+        }
         sea t = vec_obtener(tokens, i)
         si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) { modo = numero_literal(lexema_en(tokens, i + 1)) }
         si (__cargar64(t) == 4) {
@@ -912,7 +950,17 @@ funcion reasignaciones_enteras(c, nombre, desde, todo) {
         modo = 0
     }
     sea nivel = 0
+    sea tramos = 0
+    sea k = 0
+    si (todo) { tramos = tramos_programa(c) }
     mientras (i + 1 < vec_largo(tokens)) {
+        // una global: solo el código del programa (en el runtime, modo != 2)
+        si (todo) {
+            mientras (k + 1 < vec_largo(tramos) y i >= vec_obtener(tramos, k + 1)) { k = k + 2 }
+            si (k + 1 >= vec_largo(tramos)) { romper }
+            si (i < vec_obtener(tramos, k)) { i = vec_obtener(tramos, k) }
+            si (i + 1 >= vec_largo(tokens)) { romper }
+        }
         sea t = vec_obtener(tokens, i)
         si (__cargar64(t) == 1 y str_igual(__cargar64(t + 8), "__dialecto")) { modo = numero_literal(lexema_en(tokens, i + 1)) }
         si (__cargar64(t) == 4) {
@@ -1158,7 +1206,10 @@ funcion tabla_numero(tabla, lex) {
     retornar v
 }
 
-funcion alias_ingles(lex) { retornar tabla_valor(vocab_alias_ingles(), lex) }
+funcion alias_ingles(lex) {
+    si (alias_posible(alias_filtro(), lex) == 0) { retornar 0 }
+    retornar tabla_valor(vocab_alias_ingles(), lex)
+}
 
 funcion es_clave_espanol(lex) {
     retornar str_igual(lex, "sea") o str_igual(lex, "funcion") o str_igual(lex, "retornar") o str_igual(lex, "si") o str_igual(lex, "sino") o str_igual(lex, "mientras") o str_igual(lex, "para") o str_igual(lex, "intentar") o str_igual(lex, "capturar") o str_igual(lex, "lanzar") o str_igual(lex, "clase") o str_igual(lex, "esto") o str_igual(lex, "importar") o str_igual(lex, "romper") o str_igual(lex, "continuar") o str_igual(lex, "verdadero") o str_igual(lex, "falso") o str_igual(lex, "nulo") o str_igual(lex, "mostrar") o str_igual(lex, "afirmar")
@@ -1170,16 +1221,57 @@ funcion tras_punto(tokens, i) {
     retornar __cargar64(p) == 4 y str_igual(__cargar64(p + 8), ".")
 }
 
+// Huella de una palabra (0 a 255), o -1 si no puede ser una palabra clave en
+// inglés. Con el filtro de abajo, casi ningún identificador recorre la tabla:
+// antes, cada uno la recorría entera, y con el runtime de la 6.26 eso eran
+// ~80 ms de cada compilación.
+funcion alias_huella(lex) {
+    sea m = str_largo(lex)
+    si (m < 2 o m > 12) { retornar 0 - 1 }
+    retornar (m * 37 + str_byte(lex, 0) * 13 + str_byte(lex, 1) * 7 + str_byte(lex, m - 1)) % 256
+}
+
+// 256 bytes: 1 en la huella de cada palabra de vocab_alias_ingles(). Se arma
+// una vez por proceso (cf_estado + 72).
+funcion alias_filtro() {
+    sea guardado = __cargar64(cf_estado() + 72)
+    si (guardado != 0) { retornar guardado }
+    sea f = str_nuevo(256)
+    sea k = 0
+    mientras (k < 256) { str_agregar_byte(f, 0) k = k + 1 }
+    sea tabla = vocab_alias_ingles()
+    sea n = str_largo(tabla)
+    sea i = 0
+    mientras (i < n) {
+        sea j = i
+        mientras (j < n y str_byte(tabla, j) != 61) { j = j + 1 }
+        sea h = alias_huella(str_rebanar(tabla, i, j))
+        si (h >= 0) { __guardar8(str_datos(f) + h, 1) }
+        mientras (j < n y str_byte(tabla, j) != 32) { j = j + 1 }
+        i = j + 1
+    }
+    __guardar64(cf_estado() + 72, f)
+    retornar f
+}
+
+funcion alias_posible(filtro, lex) {
+    sea h = alias_huella(lex)
+    retornar h >= 0 y __cargar8(str_datos(filtro) + h) != 0
+}
+
 // Traduce las palabras clave en inglés de la lista de tokens.
 funcion traducir_ingles(tokens) {
+    sea filtro = alias_filtro()
     sea i = 0
     mientras (i < vec_largo(tokens)) {
         sea t = vec_obtener(tokens, i)
         si (__cargar64(t) == 1 y tras_punto(tokens, i) == 0) {
-            sea a = alias_ingles(__cargar64(t + 8))
-            si (a != 0) { __guardar64(t + 8, a) }
+            si (alias_posible(filtro, __cargar64(t + 8))) {
+                sea a = alias_ingles(__cargar64(t + 8))
+                si (a != 0) { __guardar64(t + 8, a) }
+            }
             // fn / func solo como "fn nombre(": pueden ser nombres de variables.
-            si ((str_igual(__cargar64(t + 8), "fn") o str_igual(__cargar64(t + 8), "func")) y i + 1 < vec_largo(tokens)) {
+            si (str_byte(__cargar64(t + 8), 0) == 102 y (str_igual(__cargar64(t + 8), "fn") o str_igual(__cargar64(t + 8), "func")) y i + 1 < vec_largo(tokens)) {
                 si (__cargar64(vec_obtener(tokens, i + 1)) == 1) { __guardar64(t + 8, "funcion") }
             }
         }
@@ -1190,12 +1282,13 @@ funcion traducir_ingles(tokens) {
 
 // Palabras clave en inglés menos palabras clave en español.
 funcion puntaje_ingles(tokens) {
+    sea filtro = alias_filtro()
     sea puntaje = 0
     sea i = 0
     mientras (i < vec_largo(tokens)) {
         sea t = vec_obtener(tokens, i)
         si (__cargar64(t) == 1 y tras_punto(tokens, i) == 0) {
-            si (alias_ingles(__cargar64(t + 8)) != 0) { puntaje = puntaje + 1 }
+            si (alias_posible(filtro, __cargar64(t + 8)) y alias_ingles(__cargar64(t + 8)) != 0) { puntaje = puntaje + 1 }
             si (es_clave_espanol(__cargar64(t + 8))) { puntaje = puntaje - 1 }
         }
         i = i + 1
@@ -1335,12 +1428,73 @@ funcion ref_global(c, desplazamiento) { retornar nuevo_arreglo(c, 2, desplazamie
 // ── Funciones y variables ─────────────────────────────────────────────────
 
 // Registro de función: [nombre][etiqueta][parámetros][modo]
+// Índice de funciones por nombre (c + 832): bloque [indexadas][capacidad]
+// [celdas][lista indexada], cada celda la posición + 1 de la primera función con ese nombre
+// (0 = vacía), con sondeo lineal. La lista c + 48 solo crece y vec_fijar
+// cambia una función por otra del mismo nombre en el mismo lugar, así que
+// basta con indexar las que se agregaron desde la última consulta. Antes
+// era una búsqueda lineal: con el runtime de la 6.26, un cuarto del tiempo
+// de compilar.
+funcion fn_hash(nombre) {
+    sea h = 2166136261
+    sea i = 0
+    sea m = str_largo(nombre)
+    mientras (i < m) {
+        h = __y_bits((__xo_bits(h, str_byte(nombre, i))) * 16777619, 4294967295)
+        i = i + 1
+    }
+    retornar h
+}
+
+funcion fn_indice_insertar(ix, funciones, i) {
+    sea cap = __cargar64(ix + 8)
+    sea celdas = __cargar64(ix + 16)
+    sea nombre = __cargar64(vec_obtener(funciones, i))
+    sea k = __y_bits(fn_hash(nombre), cap - 1)
+    mientras (__cargar64(celdas + k * 8) != 0) {
+        si (str_igual(__cargar64(vec_obtener(funciones, __cargar64(celdas + k * 8) - 1)), nombre)) { retornar 0 }
+        k = __y_bits(k + 1, cap - 1)
+    }
+    __guardar64(celdas + k * 8, i + 1)
+    retornar 0
+}
+
+funcion fn_indice(c) {
+    sea funciones = __cargar64(c + 48)
+    sea n = vec_largo(funciones)
+    sea ix = __cargar64(c + 832)
+    si (ix != 0 y __cargar64(ix) == n y __cargar64(ix + 24) == funciones) { retornar ix }
+    si (ix == 0 o n * 2 > __cargar64(ix + 8) o __cargar64(ix + 24) != funciones) {
+        sea cap = 1024
+        mientras (cap < n * 4) { cap = cap * 2 }
+        ix = mem_reservar(32)
+        sea celdas = mem_reservar(cap * 8)
+        mem_llenar(celdas, 0, cap * 8)
+        __guardar64(ix, 0)
+        __guardar64(ix + 8, cap)
+        __guardar64(ix + 16, celdas)
+        __guardar64(ix + 24, funciones)
+        __guardar64(c + 832, ix)
+    }
+    sea i = __cargar64(ix)
+    mientras (i < n) {
+        fn_indice_insertar(ix, funciones, i)
+        i = i + 1
+    }
+    __guardar64(ix, n)
+    retornar ix
+}
+
 funcion indice_funcion(c, nombre) {
     sea funciones = __cargar64(c + 48)
-    sea i = 0
-    mientras (i < vec_largo(funciones)) {
+    sea ix = fn_indice(c)
+    sea cap = __cargar64(ix + 8)
+    sea celdas = __cargar64(ix + 16)
+    sea k = __y_bits(fn_hash(nombre), cap - 1)
+    mientras (__cargar64(celdas + k * 8) != 0) {
+        sea i = __cargar64(celdas + k * 8) - 1
         si (str_igual(__cargar64(vec_obtener(funciones, i)), nombre)) { retornar i }
-        i = i + 1
+        k = __y_bits(k + 1, cap - 1)
     }
     retornar 0 - 1
 }
@@ -11500,7 +11654,8 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(72)
+        e = mem_reservar(80)
+        __guardar64(e + 72, 0)                                 // filtro de palabras clave en inglés (alias_filtro)
         __guardar64(e + 48, 0)                                 // cforge asm: archivo del volcado
         __guardar64(e + 56, 0)                                 // cforge expandir: 1 = pedido; después, los tokens
         __guardar64(e + 64, 0)                                 //   y los archivos
