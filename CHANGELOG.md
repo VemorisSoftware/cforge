@@ -2,7 +2,19 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.26.2 — 2026-12-17
+
+<!-- web
+change | Compilar es ~40 % más rápido | Compilar ejecuta un 39 % menos de instrucciones que la 6.24.2, y el gate falla si vuelve a ser más lento. | Compiling is ~40% faster | Compiling runs 39% fewer instructions than 6.24.2, and the gate fails if it ever gets slower again.
+change | cforge asm completo en ARM64 | cforge asm desensambla todo el código ARM64 que genera el compilador, NEON incluido. | Complete cforge asm on ARM64 | cforge asm disassembles all the ARM64 code the compiler generates, NEON included.
+change | Anuncio de la 7.0 | Ownership y préstamos obligatorios, sin recolector de basura, no antes del 16 de junio de 2027. | 7.0 announced | Mandatory ownership and borrowing, no garbage collector, not before June 16, 2027.
+-->
+
+**Compilar es ~40 % más rápido, `cforge asm` desensambla todo el ARM64 y se
+anuncia la 7.0.**
+
+*Compiling is ~40% faster, `cforge asm` disassembles all ARM64 code, and 7.0
+is announced.*
 
 - **Compilar es ~40 % más rápido que en la 6.24.2** (la 6.26.1 era un 21 %
   más lenta: el runtime creció un 18 %). Contado en instrucciones con
@@ -13,7 +25,10 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   inglés se buscan con un filtro en vez de recorrer la tabla con cada
   identificador, las funciones se buscan por nombre con una tabla hash en
   vez de una lista, y una variable global se busca solo en el código del
-  programa, no en el runtime entero.
+  programa, no en el runtime entero. / *Compiling is ~40% faster than
+  6.24.2 (6.26.1 was 21% slower), with byte-identical output: an English
+  keyword filter, a hash table for function lookup, and globals searched only
+  in the program, not the whole runtime.*
 - **`cforge asm` desensambla todo el código ARM64 que genera el compilador.**
   Faltaban 56 instrucciones NEON (25 formas: `fadd`/`fsub`/`fmul`/`fdiv`/
   `fmax`/`fmin`/`fsqrt` vectoriales, `faddp`, `dup`, `mov` y `movi`
@@ -23,24 +38,30 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   `and`/`orr`/`eor`/`bic`), comprobada contra `llvm-mc` en 76
   instrucciones. Sobre las 67 489 palabras distintas del código ARM64 de
   ejemplos, pruebas y benchmarks, solo cambian esas 25 formas; lo que queda
-  sin decodificar son datos y relleno.
+  sin decodificar son datos y relleno. / *`cforge asm` now disassembles
+  the 56 NEON instructions it used to show as `.word`, checked against
+  `llvm-mc`.*
 - **Instalar encima de la versión anterior, también en RISC-V 64.** El CI
   y la verificación de cada release instalan la versión publicada con
   `install.sh` y después la nueva encima, como ya se hacía en x64, ARM64 y
   macOS. GitHub no tiene máquinas RISC-V: corre en x86-64 con
   `qemu-user-static`, que ejecuta los binarios RISC-V, y la prueba
-  comprueba que lo instalado sea un ELF de RISC-V.
+  comprueba que lo instalado sea un ELF de RISC-V. / *Installing over the
+  previous version is now also tested on RISC-V 64 (with qemu on x86-64).*
 - **Prueba nueva en el gate:** `make tiempo-compilacion-check` falla si
   compilar ejecuta más instrucciones que la 6.24.2 en los mismos archivos
   (`tests/tiempo_compilacion`). Se cuentan instrucciones y no milisegundos
   porque no dependen de la carga de la máquina. El CI de Linux instala
-  valgrind.
+  valgrind. / *New gate check: compiling may not execute more instructions
+  than 6.24.2 on the same files.*
 - **Anuncio de la 7.0:** ownership y préstamos obligatorios, como Rust, y
   sin recolector de basura, con `cforge migrar` para el código de la 6.x.
   Según `docs/COMPATIBILIDAD.md`, no sale antes del 16 de junio de 2027, la
   6.28 y la 6.29 avisan de todo lo que cambia y la 6.29 recibe arreglos de
   seguridad durante 12 meses. El orden de todo el trabajo está en
-  `docs/HOJA-DE-RUTA.md`.
+  `docs/HOJA-DE-RUTA.md`. / *7.0 announced: mandatory ownership and
+  borrowing like Rust, no garbage collector, `cforge migrar` for 6.x code;
+  not before June 16, 2027, and 6.29 gets 12 months of security fixes.*
 - **Crítica externa verificada** en `docs/EXIGENCIAS.md`: de 31
   afirmaciones, 3 son falsas o ya están resueltas (licencia, errores con
   `Ok`/`Error` y `?`, carreras de datos detectadas al compilar), 12 son
@@ -55,7 +76,9 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   La tabla de Comparar se rehízo con programas que están en el repositorio
   (`benchmarks/nativo_vs`, `benchmarks/comparativa`, `benchmarks/primos_fib`
   nuevo); quedan a la vista fib (C++ 11 % más rápido), árboles y textos
-  (Rust 15–25 % más rápido), cierres (1,6×) y objetos (2,8×).
+  (Rust 15–25 % más rápido), cierres (1,6×) y objetos (2,8×). / *The
+  performance table on c-forge.org was re-measured (median of 10, gcc and
+  clang, Rust) with programs in the repository, losses included.*
 - `benchmarks/nativo_vs/medir.sh`: también compila con clang/clang++ y usa
   la mediana de 10 corridas; el C y el C++ llevan barreras para que el
   compilador no saque el cálculo de la zona medida (clang medía 0 ms).
