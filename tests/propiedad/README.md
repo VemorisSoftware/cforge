@@ -12,8 +12,9 @@ Casos de [`docs/PROPIEDAD.md`](../../docs/PROPIEDAD.md). Corren con
   la cabecera, en español (`// es:`) y en inglés (`// en:`, con
   `CFORGE_IDIOMA=en`). El mensaje es el principio del error; el «arreglo»
   y la flecha no se comparan.
-- `pendientes/`: dependen de una decisión de §14 (`// decisión:`). Cuando
-  esté tomada, cada uno pasa a `compila/` o a `falla/`.
+- Las decisiones de §14 se tomaron el 17 de diciembre de 2026 (2A, 3A, 4A,
+  5B y E0043); los casos que dependían de ellas ya están en `compila/` o en
+  `falla/`.
 
 Cabecera de cada caso (la línea del error cuenta desde la primera línea
 después de `// ---`):
@@ -32,6 +33,5 @@ después de `// ---`):
 
 Borrow-checker cases for C-Forge 7.0. `compila/` must compile (and print
 `// salida:` if given), `falla/` must fail with the code, line and message
-in Spanish and English, and `pendientes/` wait for a decision in
-`PROPIEDAD.md` §14. Run `sh tests/propiedad/prueba.sh`; until the compiler
+in Spanish and English. Run `sh tests/propiedad/prueba.sh`; until the compiler
 has `--propiedad`, it only counts the cases.

@@ -2,13 +2,14 @@
 
 (English: [PROPIEDAD.en.md](PROPIEDAD.en.md).)
 
-**Estado: borrador para aprobar.** No se escribe código hasta que Vemoris lo
-apruebe. Aprobado el 17 de diciembre de 2026: la pregunta 1 (parámetros
-prestados para leer por defecto); las otras cuatro, pendientes. La 7.0 sale
-el 16 de junio de 2027; antes, la propiedad se publica como vista previa
-opcional, sin cambiar el modo por defecto. Decisión del 16 de diciembre de 2026: la 7.0 adopta propiedad y
-préstamos obligatorios y elimina el recolector de basura (ver
-[`HOJA-DE-RUTA.md`](HOJA-DE-RUTA.md)).
+**Estado: aprobado el 17 de diciembre de 2026.** Las cinco decisiones de
+§14 (1, 2A, 3A, 4A y 5B) y el código E0043, con dos condiciones de Vemoris:
+- vistas e iteradores sin copiar, con lifetimes deducidos por dentro (§4.1);
+- un constructor de textos mutable, `ConstructorTexto` (§2.1).
+
+La 7.0 sale el 16 de junio de 2027. Antes, la propiedad se publica como
+vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
+su código empieza el 18 de diciembre de 2026.
 
 **Objetivo:**
 
@@ -36,7 +37,8 @@ préstamos obligatorios y elimina el recolector de basura (ver
 | Tipo | `sea b = a` | Después, `a`… |
 |---|---|---|
 | `entero`, `numero`, `booleano`, `nulo`, `i8`…`u64`, `f32`/`f64`, enums sin datos | **copia** (son baratos) | sigue usable |
-| `texto`, `lista`, `mapa`, `bytes`, objetos, closures, tareas | **mueve** | ya no se puede usar (error E0026, que ya existe) |
+| `texto` | **comparte** (inmutable; ver §2.1) | sigue usable |
+| `lista`, `mapa`, `bytes`, objetos, closures, tareas | **mueve** | ya no se puede usar (error E0026, que ya existe) |
 
 ```cfv
 sea a = [1, 2, 3]
@@ -50,6 +52,35 @@ mostrar(a)           // error: «a» ya no tiene su valor: se movió a «b» en 
 - Los textos literales (`"hola"`) viven en el ejecutable: usarlos no mueve
   nada.
 - `mover(x)`, que existe desde la 6.24, se queda como forma explícita.
+
+### 2.1 Textos: inmutables y compartidos (decisión 5B)
+
+- **Asignar comparte.** `sea b = a` con un texto no copia ni mueve: los dos
+  siguen usables.
+  - Un contador oculto libera el texto cuando se va el último dueño.
+  - El contador es atómico solo si el texto cruza de hilo (la misma regla
+    de `compartido`, §5).
+- **El código de hoy no cambia:** en la 6.x los textos ya son inmutables
+  (`t[0] = "z"` es un error y `s + "!"` da un texto nuevo).
+- **`s = s + x` no copia** cuando `s` tiene un solo dueño: agrega al final,
+  como hoy.
+- **`ConstructorTexto`** (en inglés, `TextBuilder`) arma un texto por
+  partes, sin copiar en cada paso:
+
+```cfv
+sea c = ConstructorTexto()          // o ConstructorTexto(capacidad)
+c.agregar("n", 1, ";")              // varios valores; lo que no es texto se convierte
+mostrar(c.longitud())               // caracteres hasta ahora
+sea t = c.terminar()                // entrega el texto sin copiarlo
+```
+
+  - Es dueño de su memoria y se modifica, así que sigue las reglas normales:
+    - no cruza de hilo sin `protegido`;
+    - `terminar()` lo consume, y usarlo después es E0026.
+  - `c.vista()` presta lo armado hasta ahora, sin terminarlo.
+- **Medición:** la prueba «Textos» de la web, contra Rust, antes y después
+  (§13). Si después es más lenta que hoy, se para y se avisa a Vemoris antes
+  de seguir.
 
 ## 3. Préstamos: `&` y `&mut`
 
@@ -75,8 +106,8 @@ Para no exigir `&` en todas partes:
   (`&`). Es el caso común: la llamada `f(x)` no mueve `x`.
 - Si la función **modifica** el parámetro, el compilador pide marcarlo:
   `funcion f(&mut l)` en la definición y `f(&mut datos)` en la llamada. La
-  marca en la llamada se exige para que se vea quién puede cambiar tus
-  datos.
+  marca en la llamada se exige (decisión 2A) para que se vea quién puede
+  cambiar tus datos.
 - Si la función **guarda** el parámetro (en un campo, una lista o una
   tarea), tiene que tomarlo como dueño: `funcion f(mover x)`, y la llamada
   es `f(mover datos)`.
@@ -104,14 +135,71 @@ dura cada préstamo con tres reglas:
    prestado. Si hay un solo parámetro prestado, el resultado depende de él;
    en un método, depende de `esto`. Son las mismas reglas de elisión de
    Rust, sin escribirlas.
-3. **Los préstamos no se guardan:** un campo de una clase, un elemento de
-   una lista o una captura de una tarea no pueden guardar un `&`. Se guarda
-   el valor (dueño) o un `compartido`.
+3. **Los préstamos no se guardan donde pueden durar más que su dueño:** un
+   campo de una clase o una tarea no pueden guardar un `&` ni una vista. Se
+   guarda el valor (`mover` o `copiar`) o un `compartido`.
+   - Una **lista o un mapa local** sí puede guardar préstamos, mientras no
+     salga de la función. Puede salir solo en el resultado, y solo si los
+     préstamos vienen de un parámetro (regla 2).
+   - Igual que Rust dentro de una función: allí los lifetimes también se
+     deducen y no se escriben.
 
 **Costo honesto:** Rust permite guardar referencias en estructuras con
-`'a`; C-Forge 7.0 no. Los casos que lo necesitan (vistas de un buffer,
-parsers que no copian) se escriben con índices o con `compartido`. Si
-hiciera falta, una 7.x puede agregar lifetimes explícitos sin romper nada.
+`'a`; C-Forge 7.0 no (decisión 3A).
+- **Un tokenizador o un parser que no copia** sí se puede: usa vistas
+  (§4.1) y devuelve sus partes como iterador o en una lista local.
+- **Lo que no se puede es una clase que guarde vistas** (como
+  `struct Token<'a>`): esa clase guarda índices, una copia o un
+  `compartido`.
+- **Si hiciera falta,** una 7.x puede agregar lifetimes explícitos sin
+  romper nada.
+
+### 4.1 Vistas e iteradores (sin copiar)
+
+Una **vista** es un préstamo de una parte de un texto, una lista o unos
+bytes. Por dentro es el original, un inicio y un largo (24 bytes), sin
+reservar memoria.
+
+```cfv
+sea v = [1, 2, 3, 4, 5]
+mostrar(suma(v[1..4]))           // 2, 3 y 4, sin copiar
+duplicar(&mut v[0..2])           // vista para modificar
+sea t = "año nuevo"
+mostrar(t[0..3])                 // «año»: cuenta caracteres, como subtexto
+para linea en lineas(csv) {      // cada línea es una vista de csv
+    sea c = partes(linea, ",")   // iterador de vistas
+    mostrar(c.siguiente())
+}
+```
+
+- **Sintaxis:** `x[a..b]` (desde `a` hasta antes de `b`), `x[a..]` y `x[..b]`.
+  - `&mut x[a..b]` presta para modificar: listas y bytes, porque los textos
+    son inmutables.
+  - Fuera de rango es un pánico con el índice, como `x[i]`.
+- **Textos, por caracteres:** `t[a..b]` cuenta caracteres, como `subtexto`.
+  - En un texto ASCII cuesta O(1).
+  - Con caracteres de varios bytes, el runtime recorre el texto hasta `a`
+    (O(n)).
+  - `bytes(t)[a..b]` es siempre O(1).
+- **Una vista sirve donde sirve el original.** Los parámetros sin marca se
+  prestan (decisión 1), así que toda función que recibe un texto o una lista
+  acepta una vista, sin cambiar la stdlib.
+- **Iteradores:** `para x en l` presta cada elemento. Estos son perezosos y
+  dan vistas:
+  - `lineas(t)`, `partes(t, sep)` y `caracteres(t)`;
+  - `ventanas(l, k)` y `trozos(l, k)`.
+
+  `.siguiente()` da la próxima vista, o `nulo`. `mapear` y `filtrar` sobre
+  un iterador también son perezosos, y `.juntar()` arma una lista dueña.
+- **Lifetimes deducidos por dentro.** Una vista es un préstamo y sigue las
+  reglas de §4:
+  1. No dura más que el original (E0038).
+  2. Mientras vive, el original no se modifica (E0036).
+  3. Puede ir en variables, en parámetros y en listas o mapas locales, y en
+     el resultado si viene de un parámetro.
+  4. No puede ir en un campo ni en una tarea (E0039): ahí se guarda
+     `copiar(vista)`.
+- **Medición:** `benchmarks/vistas` contra Rust (§13).
 
 ## 5. `compartido`: grafos, árboles y más de un dueño
 
@@ -139,9 +227,14 @@ raiz.hijos.agregar(hoja)        // hoja tiene ahora dos dueños: la variable y l
     Rust.
   - `cforge revisar` avisa de los ciclos que puede ver, y las pruebas de
     Fuzz Lab miden las fugas con el contador de asignaciones.
-- **Atómico o no, lo decide el compilador:** si un `compartido` nunca
-  cruza a otro hilo, el contador es normal (rápido); si cruza, es atómico.
-  En Rust hay que elegir entre `Rc` y `Arc` a mano.
+- **Atómico o no, lo decide el compilador** (decisión 4A):
+  - Si un `compartido` nunca cruza a otro hilo, el contador es normal
+    (rápido).
+  - Si cruza, o si el compilador **no puede probar** que no cruza (código
+    dinámico, bibliotecas), es atómico. Nunca queda inseguro: como mucho, un
+    poco más lento.
+  - `cforge perfil` mostrará cuáles quedaron atómicos.
+  - En Rust hay que elegir entre `Rc` y `Arc` a mano.
 
 ## 6. Hilos, closures, `congelar`, `protegido` y canales
 
@@ -168,7 +261,7 @@ de la clase, y el error dice qué campo lo impide.
   `mover funcion cerrar()`.
 - `l[i]` presta el elemento:
   - `sea x = l[i]` copia si es un escalar.
-  - Si no lo es, da error y propone `&l[i]`, `copiar(l[i])` o
+  - Si no lo es, da el error E0043 y propone `&l[i]`, `copiar(l[i])` o
     `l.quitar(i)`.
 - `para x en l` presta cada elemento; `para x en mover l` los consume.
 - `destruir()` se llama una sola vez y en orden inverso al de creación.
@@ -217,6 +310,7 @@ automático en el LSP. Los códigos nuevos van a continuación de los de hoy:
 | E0040 | un valor que no puede cruzar de hilo | `mover`, `congelar`, `protegido` o un `compartido` atómico |
 | E0041 | un valor movido dentro de un bucle | `copiar`, o sacarlo del bucle |
 | E0042 | usar algo que no es fijo sin un asignador (freestanding) | pasar un asignador o usar un tipo fijo |
+| E0043 | tomar de una lista un elemento que no es escalar sin decir cómo | `&l[i]`, `copiar(l[i])` o `l.quitar(i)` |
 
 Mensaje de ejemplo:
 
@@ -259,6 +353,9 @@ revisor: [`tests/propiedad`](../tests/propiedad). Inventario de la stdlib:
 | Marcas en la llamada | `&x` y `&mut x` siempre | Solo `&mut x` y `mover x`; leer no se marca |
 | Lifetimes explícitos (`'a`) | Sí | No en la 7.0 (se deducen) |
 | Referencias guardadas en estructuras | Sí, con `'a` | No: se guarda el dueño o un `compartido` |
+| Listas locales de referencias | Sí (lifetimes deducidos) | Sí (lifetimes deducidos) |
+| Vistas sin copiar (`&str`, `&[T]`) | Sí | Sí: `x[a..b]`, `lineas`, `partes` (§4.1) |
+| Textos | `String` se mueve; `&str` se presta | Inmutables y compartidos; `ConstructorTexto` para armarlos |
 | Conteo de referencias | `Rc` o `Arc`, a mano | `compartido`; atómico solo si cruza de hilo |
 | Mutabilidad interior | `RefCell`, `Mutex` | `celda`, `protegido` |
 | `Send` / `Sync` | Traits que se pueden implementar a mano | Se deducen; no se escriben |
@@ -278,6 +375,17 @@ revisor: [`tests/propiedad`](../tests/propiedad). Inventario de la stdlib:
 
 ## 13. Cómo se mide que funciona (antes de la 7.0)
 
+**Puntos de partida** (17 de diciembre de 2026, C-Forge 6.26.2, esta
+máquina de 2 núcleos; tiempo de CPU con el arranque, mediana de 3 corridas
+de la mediana de 10):
+
+| Prueba | Orden | C-Forge hoy | Rust | Meta |
+|---|---|---:|---:|---|
+| «Textos» de la web | `bash benchmarks/comparativa/medir.sh textos` | 52 ms | 48 ms | **No más de 52 ms** con 5B y `ConstructorTexto`. Si pasa, se para y se avisa a Vemoris antes de seguir. |
+| Vistas: CSV de 200 000 líneas y ventanas de 16 sobre un millón de enteros | `bash benchmarks/vistas/medir.sh` | 239 ms (copiando: 6,1× Rust) | 39 ms | A menos de 1,2× de Rust (≤ 47 ms), sin reservar memoria dentro de los bucles |
+
+Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «antes» y «después» se miden en la misma tanda.
+
 - **Pausas:** 0 en `benchmarks/10_pausas_recolector.cfv` reescrito.
 - **Seguridad:**
   - Fuzz Lab no encuentra usos después de liberar, dobles liberaciones ni
@@ -291,17 +399,22 @@ revisor: [`tests/propiedad`](../tests/propiedad). Inventario de la stdlib:
   Atalaya, VSR y la plataforma de informes, y cada programa da la misma
   salida.
 
-## 14. Preguntas para aprobar
+## 14. Decisiones (aprobadas el 17 de diciembre de 2026)
 
-1. **Parámetros sin anotación:** que se tomen prestados para leer por
-   defecto (propuesta), o exigir `&` como Rust. **Aprobada (17 de diciembre
-   de 2026): prestados para leer por defecto.**
-2. **La marca en la llamada:** exigir `&mut x` y `mover x` en la llamada
-   (propuesta), o solo en la definición.
-3. **Lifetimes:** sin sintaxis en la 7.0 y sin referencias guardadas en
-   estructuras (propuesta), o con sintaxis desde el principio.
-4. **`compartido`:** que el compilador decida si es atómico (propuesta), o
-   dos nombres como en Rust.
-5. **Textos:** que se muevan como en Rust (propuesta), o que sean
-   inmutables y se copien sin costo (más simple, pero con un contador
-   oculto).
+1. **Parámetros sin anotación:** se toman prestados para leer por defecto.
+2. **La marca en la llamada (2A):** se exigen `&mut x` y `mover x` en la
+   llamada; leer no se marca.
+3. **Lifetimes (3A):** sin sintaxis en la 7.0. Los préstamos no se guardan
+   en campos ni en tareas; las listas y los mapas locales sí pueden
+   guardarlos.
+   - Condición de Vemoris: vistas e iteradores sin copiar, con lifetimes
+     deducidos por dentro (§4.1).
+   - Se mide con pruebas y con un benchmark contra Rust.
+4. **`compartido` (4A):** un solo nombre. El compilador elige el contador
+   atómico si el valor cruza de hilo o si no lo puede descartar.
+5. **Textos (5B):** inmutables y compartidos con un contador oculto.
+   - Condición de Vemoris: `ConstructorTexto` / `TextBuilder` (§2.1).
+   - Se mide la prueba «Textos» contra Rust antes y después; si queda más
+     lenta que hoy, se avisa antes de seguir.
+6. **E0043:** código para tomar de una lista un elemento que no es escalar
+   (§7).

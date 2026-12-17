@@ -6,7 +6,7 @@
 #   sh tests/propiedad/prueba.sh [./cforge]
 #
 # Hasta que el compilador tenga --propiedad (vista previa), dice cuántos casos
-# hay y termina sin fallar. Los de pendientes/ esperan una decisión de §14.
+# hay y termina sin fallar.
 set -u
 RAIZ=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$RAIZ"
@@ -19,10 +19,10 @@ trap 'rm -rf "$SAL"' EXIT
 campo() { sed -n "s|^// $2: ||p" "$1"; }
 desfase() { awk '/^\/\/ ---$/ { print NR; exit }' "$1"; }
 
-n_c=$(ls $D/compila/*.cfv | wc -l); n_f=$(ls $D/falla/*.cfv | wc -l); n_p=$(ls $D/pendientes/*.cfv | wc -l)
+n_c=$(ls $D/compila/*.cfv | wc -l); n_f=$(ls $D/falla/*.cfv | wc -l)
 printf 'sea x = 1\nmostrar(x)\n' > "$SAL/t.cfv"
 if ! timeout 60 "$CF" check --propiedad "$SAL/t.cfv" >/dev/null 2>&1; then
-    echo "  - propiedad: el compilador todavía no tiene --propiedad ($n_c deben compilar, $n_f deben fallar, $n_p esperan una decisión)"
+    echo "  - propiedad: el compilador todavía no tiene --propiedad ($n_c deben compilar, $n_f deben fallar)"
     exit 0
 fi
 
@@ -50,4 +50,4 @@ for f in $D/falla/*.cfv; do
     done
 done
 [ "$fallas" -eq 0 ] || exit 1
-echo "  ✓ propiedad: $n_c compilan, $n_f fallan con su mensaje en español e inglés ($n_p esperan una decisión)"
+echo "  ✓ propiedad: $n_c compilan y $n_f fallan con su mensaje en español e inglés"

@@ -2,8 +2,9 @@
 
 (English summary at the end.)
 
-**Estado:** diseño, sin código. Depende de [`PROPIEDAD.md`](PROPIEDAD.md);
-lo que cambia según sus decisiones pendientes (§14) está marcado. La guía
+**Estado:** diseño, sin código. Depende de [`PROPIEDAD.md`](PROPIEDAD.md),
+con las decisiones de §14 aprobadas el 17 de diciembre de 2026 (2A, 3A, 4A,
+5B y E0043). La guía
 para usuarios (`docs/MIGRAR-A-7.md`) se escribe cuando salga la 7.0.
 
 ## 1. Qué promete
@@ -73,18 +74,20 @@ fuentes 6.x ──► compilador con --propiedad --diagnosticos (JSON con arregl
 
 | Situación | Error | Arreglo de `migrar` | Automático |
 |---|---|---|---|
-| Función que modifica un parámetro | E0037 | `&mut` en el parámetro y en cada llamada *(decisión 2: con 2B, solo en el parámetro)* | sí |
-| Función que guarda un parámetro | E0039 | `mover` en el parámetro y en cada llamada *(decisión 2)* | sí |
+| Función que modifica un parámetro | E0037 | `&mut` en el parámetro y en cada llamada (2A) | sí |
+| Función que guarda un parámetro | E0039 | `mover` en el parámetro y en cada llamada (2A) | sí |
 | Tarea que usa variables de afuera | E0039 | `tarea(funcion…)` → `tarea(mover funcion…)` | sí |
 | Uso después de mover | E0026 | `copiar(…)` en el primer uso + `// migrar: copia agregada; revisa si se puede evitar` | sí |
 | Mover dentro de un bucle | E0041 | `copiar(…)` + el mismo comentario | sí |
-| Texto que se usa después de pasarlo | E0026 | con 5B no hace falta nada; con 5A, `copiar(…)` como arriba *(decisión 5)* | sí |
+| Texto que se usa después de pasarlo | — | nada: con 5B los textos se comparten | — |
+| Texto armado con `s = s + x` en un bucle | — | nada: con un solo dueño agrega sin copiar; `ConstructorTexto` queda como sugerencia de `revisar` | — |
 | Retornar un préstamo de una variable local | E0038 | quitar el `&`: retorna el valor | sí |
-| `sea x = l[i]` con un elemento que no es escalar | *(código por asignar)* | `copiar(l[i])` + comentario | sí |
+| `sea x = l[i]` con un elemento que no es escalar | E0043 | `copiar(l[i])` + comentario | sí |
 | Padre ↔ hijo (campo o clave `padre`, `anterior`, `dueno`…) | E0039 | `compartido(…)` para el hijo y `debil(…)` para el padre, con comentario | parcial: propone el cambio y pide revisarlo |
 | Préstamos que chocan (E0036) | E0036 | ninguno seguro: explica cuál préstamo termina tarde | no |
 | Global que se modifica desde una tarea | E0040 | propone `protegido(…)` | no |
-| Guardar un préstamo en un campo o una lista | E0039 | propone `mover` o `compartido` *(decisión 3)* | no |
+| Guardar un préstamo en un campo o en una tarea | E0039 | propone `mover`, `copiar` o `compartido` (3A; en una lista local sí se puede) | no |
+| `subtexto`/`texto_dividir` en un bucle que solo lee | — | propone vistas (`t[a..b]`, `partes`) en el informe; no cambia el código | no |
 | Código en `inseguro` / C | — | no se toca; avisa si hay que agregar `destruir()` | no |
 
 **Cambios de API:** si migrar un paquete cambia la firma de una función
@@ -134,14 +137,14 @@ los demás mensajes.
 
 ## English
 
-**`cforge migrar` design (6.x → 7.0), no code yet.** It must never change
+**`cforge migrar` design (6.x → 7.0), no code yet; decisions 2A, 3A, 4A, 5B and E0043 approved on December 17, 2026.** It must never change
 behavior: before writing, it runs the original on 6.29 and the migrated code
 on 7.0 and compares output. It won't overwrite uncommitted files and is
 idempotent. The fixes come from the compiler, in one `TextEdit`-like format
 shared with the LSP quick fixes and `cforge revisar --arreglar`, so each rule
 is written once. `migrar` applies them in rounds (up to 8) until no errors
 remain, preserving formatting and comments. Automatic:
-- `&mut` and `mover` marks (call sites depend on decision 2);
+- `&mut` and `mover` marks, at the definition and at each call (2A);
 - `mover funcion` for tasks;
 - `copiar()` with a comment for use-after-move;
 - returning values instead of local borrows.
@@ -150,7 +153,7 @@ Manual, with a proposal:
 - parent ↔ child links (`compartido` + `debil`);
 - conflicting borrows;
 - globals mutated from tasks;
-- storing borrows (decision 3).
+- storing borrows in fields or tasks (3A).
 
 `--revisar` ships in 6.28 and the full tool in 6.29. Exit codes: 0 nothing
 to do, 1 automatic changes, 2 manual work.

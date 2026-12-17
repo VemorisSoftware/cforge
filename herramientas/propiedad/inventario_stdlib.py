@@ -128,8 +128,8 @@ w('(English summary at the end.)\n\n')
 w('Generado por `herramientas/propiedad/inventario_stdlib.py` sobre `stdlib/` (%d módulos, %d líneas de código sin comentarios). '
   'Cuenta patrones de texto: es una **estimación para ordenar el trabajo**, no un análisis del compilador. Cuando exista, '
   '`cforge migrar --revisar` da los números exactos.\n\n' % (len(mods), tot['lineas']))
-w('**Supuestos:** las decisiones de `PROPIEDAD.md` §14 como las recomendé el 17 de diciembre (1 aprobada; 2A, 3A, 4A y 5B; falta que Vemoris apruebe 2 a 5). '
-  'Con 5A (textos que se mueven) habría que agregar `copiar()` donde un texto se usa después de pasarlo, y eso no se cuenta aquí. '
+w('**Supuestos:** las decisiones de `PROPIEDAD.md` §14 aprobadas el 17 de diciembre de 2026 (1, 2A, 3A, 4A y 5B). '
+  'Con 5B los textos se comparten, así que no hacen falta `copiar()` para ellos. '
   'Tampoco se cuenta el runtime (`runtime/`), donde vive el recolector: eso es el punto 3 de la hoja de ruta, aparte.\n\n')
 w('## Qué depende del recolector\n\n')
 w('**Todos los módulos:** en la 6.x cada texto, lista, mapa, objeto y closure se libera con el recolector. '
