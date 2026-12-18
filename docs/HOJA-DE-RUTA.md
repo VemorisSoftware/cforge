@@ -47,6 +47,26 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 4. **La 6.29 recibe arreglos de seguridad durante 12 meses** desde que sale
    la 7.0.
 
+## Plan vigente (18 de diciembre de 2026)
+
+Vemoris reordenó el plan el 18 de diciembre de 2026: cada bloque es su
+propia versión 6.x, todo llega como vista previa opcional y la 7.0 (16 de
+junio de 2027) hace obligatoria la propiedad y quita el recolector. Esta
+tabla reemplaza los números de versión del resumen de abajo; el detalle de
+cada bloque sigue valiendo.
+
+| Bloque | Versión | Qué trae | Estado |
+|---|---|---|---|
+| 1 | 6.27 | Propiedad y préstamos, vista previa (`--propiedad`): revisor, vistas, iteradores, `ConstructorTexto` | En curso: ver `PROPIEDAD.md` §15 |
+| 2 | 6.28 | Stdlib al modelo nuevo; `cforge migrar --revisar`; avisos de la 7.0; guía de migración | Pendiente |
+| 2 | 6.29 | `cforge migrar` completo | Pendiente |
+| 3 | 6.29 – 6.30 | Sin sistema operativo: freestanding, `nucleo`, 32 bits, `.bin`/`.hex`/`.uf2`, QEMU en el CI; después, licencia MIT OR Apache-2.0 | Pendiente |
+| 4 | 6.31+ | Rendimiento: IR SSA, nivel superior, WASM, callbacks en ARM64 y RISC-V | Pendiente |
+| 5 | — | Concurrencia: tareas M:N, concurrencia estructurada | Pendiente |
+| 6 | — | Herramientas: DWARF/PDB y DAP, `cforge perfil`, incremental, LSP, pila entre lenguajes | Pendiente |
+| 7 | — | Ecosistema: núcleo chico, registro firmado, bindgen, SDKs, web, móvil, GPU | Pendiente |
+| — | 7.0 (16 de junio de 2027) | Propiedad obligatoria y sin recolector | Anunciada |
+
 ## Resumen
 
 | Bloque | Versión | Qué elimina | Hecho cuando… |
