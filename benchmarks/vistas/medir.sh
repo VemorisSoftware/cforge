@@ -3,8 +3,10 @@
 # Vistas: C-Forge contra Rust (-O). Mediana de 10 corridas, tiempo de CPU con
 # el arranque incluido, como benchmarks/comparativa/medir.sh.
 #   bash benchmarks/vistas/medir.sh
-# Con un compilador que tenga --propiedad, mide también vistas_propiedad.cfv.
+#   bash benchmarks/vistas/medir.sh es    (texto en español, con tildes y ñ)
+# Con un compilador que tenga --propiedad, mide también *_propiedad.cfv.
 set -e
+V=vistas; [ "${1:-}" = es ] && V=vistas_es
 DIR=$(cd "$(dirname "$0")" && pwd); RAIZ="$DIR/../.."; OUT="${TMPDIR:-/tmp}/cforge-vistas"; mkdir -p "$OUT"
 ms() {
   ts=""
@@ -13,12 +15,12 @@ ms() {
     ts="$ts $(echo "$t" | awk '{printf "%d", ($1 + $2) * 1000}')"
   done
   echo $ts | tr ' ' '\n' | sort -n | awk '{v[NR] = $1} END {print (NR % 2 ? v[(NR + 1) / 2] : int((v[NR / 2] + v[NR / 2 + 1]) / 2))}'; }
-CFORGE_STDLIB="$RAIZ/stdlib" "$RAIZ/cforge" build --release "$DIR/vistas.cfv" -o "$OUT/hoy" > /dev/null
-rustc -O -o "$OUT/rs" "$DIR/vistas.rs"
+CFORGE_STDLIB="$RAIZ/stdlib" "$RAIZ/cforge" build --release "$DIR/$V.cfv" -o "$OUT/hoy" > /dev/null
+rustc -O -o "$OUT/rs" "$DIR/$V.rs"
 a=$(ms "$OUT/hoy"); ra=$(cat "$OUT/salida")
 c=$(ms "$OUT/rs"); rc=$(cat "$OUT/salida")
 p="sin --propiedad"; rp="—"
-if CFORGE_STDLIB="$RAIZ/stdlib" "$RAIZ/cforge" build --release --propiedad "$DIR/vistas_propiedad.cfv" -o "$OUT/vistas" > /dev/null 2>&1; then
+if CFORGE_STDLIB="$RAIZ/stdlib" "$RAIZ/cforge" build --release --propiedad "$DIR/${V}_propiedad.cfv" -o "$OUT/vistas" > /dev/null 2>&1; then
   p=$(ms "$OUT/vistas"); rp=$(cat "$OUT/salida")
 fi
 case "$p" in *[!0-9]*) ;; *) p="$p ms" ;; esac

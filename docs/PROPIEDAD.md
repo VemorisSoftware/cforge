@@ -178,10 +178,18 @@ para linea en lineas(csv) {      // cada línea es una vista de csv
   - `&mut x[a..b]` presta para modificar: listas y bytes, porque los textos
     son inmutables.
   - Fuera de rango es un pánico con el índice, como `x[i]`.
-- **Textos, por caracteres:** `t[a..b]` cuenta caracteres, como `subtexto`.
-  - En un texto ASCII cuesta O(1).
-  - Con caracteres de varios bytes, el runtime recorre el texto hasta `a`
-    (O(n)).
+- **Textos, por caracteres y sin O(n) en la práctica** (decisión del 18 de
+  diciembre de 2026: los usuarios escriben en español, con tildes y ñ):
+  - `t[a..b]` cuenta caracteres, como `subtexto`.
+  - **La vista guarda por dentro la posición en bytes.** Las vistas que dan
+    los iteradores (`lineas`, `partes`, `caracteres`, `ventanas`, `trozos`)
+    y las vistas de vistas son O(1): nunca vuelven a contar desde el
+    principio.
+  - **`t[a..b]` directo:** camino rápido si el texto es ASCII (se sabe con
+    una marca que se calcula una vez), y para textos largos con tildes un
+    **índice de caracteres** (la posición en bytes de cada 64 caracteres,
+    armado la primera vez que se pide): O(1) más un paso corto.
+  - `longitud(t)` se guarda con el texto: O(1) también con tildes.
   - `bytes(t)[a..b]` es siempre O(1).
 - **Una vista sirve donde sirve el original.** Los parámetros sin marca se
   prestan (decisión 1), así que toda función que recibe un texto o una lista
@@ -385,6 +393,8 @@ de la mediana de 10):
 |---|---|---:|---:|---|
 | «Textos» de la web | `bash benchmarks/comparativa/medir.sh textos` | 52 ms | 48 ms | **No más de 52 ms** con 5B y `ConstructorTexto`. Si pasa, se para y se avisa a Vemoris antes de seguir. |
 | Vistas: CSV de 200 000 líneas y ventanas de 16 sobre un millón de enteros | `bash benchmarks/vistas/medir.sh` | 239 ms (copiando: 6,1× Rust) | 39 ms | A menos de 1,2× de Rust (≤ 47 ms), sin reservar memoria dentro de los bucles |
+| «Textos» en español (tildes y ñ; todos cuentan caracteres) | `bash benchmarks/comparativa/medir.sh textos_es` | 84 ms (18 de diciembre) | 50 ms | No más lenta que hoy, y acercarse a Rust: hoy contar caracteres recorre el texto |
+| Vistas en español | `bash benchmarks/vistas/medir.sh es` | 288 ms (copiando) | 29 ms | A menos de 1,2× de Rust |
 
 Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «antes» y «después» se miden en la misma tanda.
 
@@ -406,7 +416,8 @@ Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «ante
 1. **Parámetros sin anotación:** se toman prestados para leer por defecto.
 2. **La marca en la llamada (2A):** se exigen `&mut x` y `mover x` en la
    llamada; leer no se marca.
-3. **Lifetimes (3A):** sin sintaxis en la 7.0. Los préstamos no se guardan
+3. **Lifetimes (3A ampliada):** sin sintaxis en la 7.0; los explícitos
+   quedan para una 7.x si hacen falta. Los préstamos no se guardan
    en campos ni en tareas; las listas y los mapas locales sí pueden
    guardarlos.
    - Condición de Vemoris: vistas e iteradores sin copiar, con lifetimes
@@ -420,3 +431,7 @@ Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «ante
      lenta que hoy, se avisa antes de seguir.
 6. **E0043:** código para tomar de una lista un elemento que no es escalar
    (§7).
+7. **Vistas de texto (18 de diciembre de 2026):** cuentan por caracteres,
+   con la posición en bytes guardada por dentro, camino rápido para ASCII e
+   índice de caracteres para textos largos (§4.1). «Textos» y «Vistas» se
+   miden también con texto en español.

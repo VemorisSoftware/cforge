@@ -176,10 +176,17 @@ para linea en lineas(csv) {      // each line is a view of csv
   - `&mut x[a..b]` borrows for modifying: lists and bytes, since texts are
     immutable.
   - Out of range is a panic with the index, like `x[i]`.
-- **Texts, by character:** `t[a..b]` counts characters, like `subtexto`.
-  - On an ASCII text it costs O(1).
-  - With multi-byte characters, the runtime walks the text up to `a`
-    (O(n)).
+- **Texts, by character and without O(n) in practice** (decision of
+  December 18, 2026: users write in Spanish, with accents and ñ):
+  - `t[a..b]` counts characters, like `subtexto`.
+  - **A view stores its byte position internally.** Views produced by
+    iterators (`lineas`, `partes`, `caracteres`, `ventanas`, `trozos`) and
+    views of views are O(1): they never count from the start again.
+  - **Direct `t[a..b]`:** a fast path if the text is ASCII (known from a
+    flag computed once), and for long accented texts a **character index**
+    (the byte position of every 64th character, built the first time it is
+    needed): O(1) plus a short step.
+  - `longitud(t)` is stored with the text: O(1) with accents too.
   - `bytes(t)[a..b]` is always O(1).
 - **A view works wherever the original does.** Unannotated parameters are
   borrowed (decision 1), so every function that takes a text or a list
@@ -380,6 +387,8 @@ time including startup, median of 3 runs of the median of 10):
 |---|---|---:|---:|---|
 | Website "Textos" | `bash benchmarks/comparativa/medir.sh textos` | 52 ms | 48 ms | **No more than 52 ms** with 5B and `ConstructorTexto`. If it is slower, work stops and Vemoris is told before going on. |
 | Views: a 200,000-line CSV and windows of 16 over a million integers | `bash benchmarks/vistas/medir.sh` | 239 ms (copying: 6.1× Rust) | 39 ms | Within 1.2× of Rust (≤ 47 ms), with no allocation inside the loops |
+| "Textos" in Spanish (accents and ñ; all count characters) | `bash benchmarks/comparativa/medir.sh textos_es` | 84 ms (December 18) | 50 ms | No slower than today, and closer to Rust: today counting characters walks the text |
+| Views in Spanish | `bash benchmarks/vistas/medir.sh es` | 288 ms (copying) | 29 ms | Within 1.2× of Rust |
 
 This machine's timings vary by up to 20% between batches, so "before" and "after" are measured in the same batch.
 
@@ -400,7 +409,8 @@ This machine's timings vary by up to 20% between batches, so "before" and "after
 1. **Unannotated parameters:** borrowed for reading by default.
 2. **The call-site mark (2A):** `&mut x` and `mover x` are required at the
    call; reading isn't marked.
-3. **Lifetimes (3A):** no syntax in 7.0. Borrows aren't stored in fields or
+3. **Lifetimes (3A, extended):** no syntax in 7.0; explicit ones are left
+   for a 7.x release if needed. Borrows aren't stored in fields or
    tasks; local lists and maps can hold them.
    - Vemoris's condition: zero-copy views and iterators with lifetimes
      inferred internally (§4.1).
@@ -413,3 +423,7 @@ This machine's timings vary by up to 20% between batches, so "before" and "after
      ends up slower than today, Vemoris is told before going on.
 6. **E0043:** the error code for taking a non-scalar element out of a list
    (§7).
+7. **Text views (December 18, 2026):** counted by character, with the byte
+   position stored internally, a fast path for ASCII and a character index
+   for long texts (§4.1). "Textos" and "Vistas" are also measured with
+   Spanish text.
