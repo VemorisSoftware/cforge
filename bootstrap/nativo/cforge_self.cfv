@@ -280,7 +280,7 @@ funcion linea_de_fuente(fuente, l) {
 funcion diagnostico(c, t, mensaje, ayuda) {
     sea mensaje_es = mensaje
     si (mensajes_en_ingles(c)) {
-        si (mem_global(62) != 0) {
+        si (__cargar64(cf_estado() + 104) != 0) {
             mensaje = str_traducir(mensaje, tabla_propiedad_ingles())
             si (ayuda != 0) { ayuda = str_traducir(ayuda, tabla_propiedad_ingles()) }
         } sino {
@@ -9341,9 +9341,9 @@ funcion compilar(c) {
     registrar_funciones(c)
     si (__cargar64(c + 416) == 0 o mem_global(19) != 0) {
         si (modo_propiedad()) { revisar_propiedad(c) } sino {
-            si (mem_global(61) != 0) { si (linea_de_usuario(c, __cargar64(mem_global(61) + 16))) {
-                mem_fijar_global(62, 1)
-                diagnostico(c, mem_global(61), "&mut necesita el revisor de préstamos: sin él no se puede prestar para modificar", "compila con --propiedad, o pon memoria = \"propiedad\" en cforge.toml")
+            si (__cargar64(cf_estado() + 96) != 0) { si (linea_de_usuario(c, __cargar64(__cargar64(cf_estado() + 96) + 16))) {
+                __guardar64(cf_estado() + 104, 1)
+                diagnostico(c, __cargar64(cf_estado() + 96), "&mut necesita el revisor de préstamos: sin él no se puede prestar para modificar", "compila con --propiedad, o pon memoria = \"propiedad\" en cforge.toml")
             } }
         }
         revisar_carreras(c)
@@ -11689,8 +11689,11 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(88)
+        e = mem_reservar(112)
         __guardar64(e + 80, 0)                                 // --propiedad: tokens con las marcas (&, mut, mover)
+        __guardar64(e + 88, 0)                                 // --propiedad: 0 sin mirar · 1 sí · 2 no
+        __guardar64(e + 96, 0)                                 // el primer «&mut» del programa
+        __guardar64(e + 104, 0)                                // el mensaje es del revisor (tabla_propiedad_ingles)
         __guardar64(e + 72, 0)                                 // filtro de palabras clave en inglés (alias_filtro)
         __guardar64(e + 48, 0)                                 // cforge asm: archivo del volcado
         __guardar64(e + 56, 0)                                 // cforge expandir: 1 = pedido; después, los tokens
@@ -19993,7 +19996,7 @@ funcion tb_emitir_cruda(c, e, p, fl, params, n, cuerpo, especial, etiqueta, puro
 }
 
 // ── Información de depuración (cforge build -g) ───────────────────────────
-// Global 60 del compilador: 1 con -g (sin modo turbo, para que cada línea
+// Global 25 del compilador: 1 con -g (sin modo turbo, para que cada línea
 // sea código propio). Global 61: texto del script de gdb (o 0).
 // c + 600: [posiciones][líneas][funciones][abiertas][nombre pendiente][n].
 // Función: [nombre][inicio][fin][variables][padre][usuario][línea].
@@ -23884,9 +23887,10 @@ funcion escribir_error_tc(nombre) {
 // ── Propiedad y préstamos (vista previa, 6.27; docs/PROPIEDAD.md) ──────────
 // --propiedad (o memoria = "propiedad" en cforge.toml, que la CLI pasa con
 // CFORGE_PROPIEDAD=1): el revisor de préstamos corre antes de generar código.
-// Global 60 del compilador: 0 sin mirar · 1 sí · 2 no.
+// cf_estado + 88: 0 sin mirar · 1 sí · 2 no (no en una casilla global: las
+// altas guardan argc, argv y el entorno en macOS, ARM64 y RISC-V).
 funcion modo_propiedad() {
-    sea m = mem_global(60)
+    sea m = __cargar64(cf_estado() + 88)
     si (m == 0) {
         m = 2
         sea i = 1
@@ -23896,12 +23900,18 @@ funcion modo_propiedad() {
         }
         sea e = sys_variable_entorno("CFORGE_PROPIEDAD")
         si (e != 0) { si (str_igual(e, "1")) { m = 1 } }
-        mem_fijar_global(60, m)
+        __guardar64(cf_estado() + 88, m)
     }
     retornar m == 1
 }
 
 // Sin --propiedad, estos iteradores recorren una copia de la lista.
+// La CLI la llama si cforge.toml dice memoria = "propiedad".
+funcion prop_activar() {
+    __guardar64(cf_estado() + 88, 1)
+    retornar 0
+}
+
 funcion prop_con_copia(nombre) {
     sea b = str_byte(nombre, 0)
     si (b != 116 y b != 118) { retornar 0 }
@@ -23956,14 +23966,14 @@ funcion prop_quitar_marcas(tokens) {
         i = i + 1
     }
     __guardar64(cf_estado() + 80, tokens)
-    mem_fijar_global(61, 0)
+    __guardar64(cf_estado() + 96, 0)
     si (primera < 0) { retornar tokens }
     sea limpio = vec_nuevo()
     i = 0
     mientras (i < n) {
         si (prop_es_marca(tokens, i, n) == 0) { vec_agregar(limpio, vec_obtener(tokens, i)) } sino {
-            // el primer «&mut» (global 61): sin --propiedad es un error (ver compilar)
-            si (mem_global(61) == 0 y i + 1 < n) { si (str_byte(__cargar64(vec_obtener(tokens, i) + 8), 0) == 38 y str_igual(__cargar64(vec_obtener(tokens, i + 1) + 8), "mut")) { mem_fijar_global(61, vec_obtener(tokens, i)) } }
+            // el primer «&mut» (cf_estado + 96): sin --propiedad es un error (ver compilar)
+            si (__cargar64(cf_estado() + 96) == 0 y i + 1 < n) { si (str_byte(__cargar64(vec_obtener(tokens, i) + 8), 0) == 38 y str_igual(__cargar64(vec_obtener(tokens, i + 1) + 8), "mut")) { __guardar64(cf_estado() + 96, vec_obtener(tokens, i)) } }
         }
         i = i + 1
     }
@@ -24051,7 +24061,7 @@ funcion p_cat3(a, b, c) {
     retornar m
 }
 funcion p_error(S, k, mensaje, ayuda) {
-    mem_fijar_global(62, 1)
+    __guardar64(cf_estado() + 104, 1)
     retornar diagnostico(__cargar64(S), vec_obtener(__cargar64(S + 8), k), mensaje, ayuda)
 }
 
