@@ -6166,3 +6166,352 @@ funcion dyn_struct_desde_c(buf, desc) {
 // float (bits en los 32 bits bajos) ↔ valor del lenguaje, para extern
 funcion dyn_f32_c(v) { retornar f32_bits(dyn_a_f64(v)) }
 funcion dyn_desde_f32_c(x) { retornar dyn_desde_f64(f64_desde_f32_bits(__y_bits(x, 4294967295))) }
+
+// ── Vistas e iteradores sin copiar (6.27, docs/PROPIEDAD.md §4.1) ──────────
+// Una vista es un préstamo de una parte de un texto o de una lista: apunta
+// a los bytes o a los elementos del original, que guarda en "padre" para
+// que siga vivo. Con --propiedad, el compilador revisa que el original no
+// cambie mientras la vista vive.
+
+// Vista de texto: caja y texto en un bloque, [1][c+16][n][n][ptr][4][padre].
+// propio = 4: los bytes son de otro texto y no terminan en 0 (ver str_c).
+funcion dyn_vista_texto(padre, ptr, n) {
+    sea c = __reservar_lleno_rapido(56)
+    si (c == 0) { c = mem_reservar_lleno(56) }
+    __guardar64(c, 1)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, n)
+    __guardar64(c + 24, n)
+    __guardar64(c + 32, ptr)
+    __guardar64(c + 40, 4)
+    __guardar64(c + 48, padre)
+    retornar c
+}
+
+// El texto dueño de los bytes: el padre de una vista, o el mismo texto.
+funcion dyn_vista_raiz(t) {
+    sea s = dyn_dato(t)
+    si (__cargar64(s + 16) != s + 24) { si (__cargar64(s + 24) == 4) { retornar __cargar64(s + 32) } }
+    retornar t
+}
+
+// Vista de lista: [2][c+16][n][n][datos][marca][padre][0]. La marca (que no
+// puede ser un valor del lenguaje) le dice a vec_agregar que no crezca.
+funcion dyn_vista_lista(padre, datos, n) {
+    sea c = __reservar_lleno_rapido(64)
+    si (c == 0) { c = mem_reservar_lleno(64) }
+    __guardar64(c, 2)
+    __guardar64(c + 8, c + 16)
+    __guardar64(c + 16, n)
+    __guardar64(c + 24, n)
+    __guardar64(c + 32, datos)
+    __guardar64(c + 40, 0x4444444444444442)
+    __guardar64(c + 48, padre)
+    __guardar64(c + 56, 0)
+    retornar c
+}
+
+funcion dyn_vista_error(a, b, largo) {
+    sea m = str_concatenar("vista fuera de rango: [", str_desde_entero(a))
+    str_agregar(m, "..")
+    str_agregar(m, str_desde_entero(b))
+    str_agregar(m, "] con longitud ")
+    str_agregar(m, str_desde_entero(largo))
+    dyn_error(m)
+    retornar 0
+}
+
+// x[a..b] con --propiedad: sin copiar. a o b nulos: desde el principio o
+// hasta el final. Los textos cuentan caracteres, como subtexto.
+funcion dyn_vista(x, a, b) {
+    sea t = dyn_tipo(x)
+    si (t == 1) {
+        sea s = dyn_dato(x)
+        sea largo = txt_largo(s)
+        sea ia = 0
+        si (a != 0) { ia = dyn_entero_arg(a) }
+        sea ib = largo
+        si (b != 0) { ib = dyn_entero_arg(b) }
+        si (ia < 0 o ib > largo o ia > ib) { dyn_vista_error(ia, ib, largo) }
+        sea ba = txt_byte_de(s, ia)
+        sea bb = txt_byte_de(s, ib)
+        retornar dyn_vista_texto(dyn_vista_raiz(x), __cargar64(s + 16) + ba, bb - ba)
+    }
+    si (t == 2) {
+        sea v = dyn_dato(x)
+        sea largo = __cargar64(v)
+        sea ia = 0
+        si (a != 0) { ia = dyn_entero_arg(a) }
+        sea ib = largo
+        si (b != 0) { ib = dyn_entero_arg(b) }
+        si (ia < 0 o ib > largo o ia > ib) { dyn_vista_error(ia, ib, largo) }
+        sea padre = x
+        si (__cargar64(v - 8) == v) { si (__cargar64(v + 24) == 0x4444444444444442) { padre = __cargar64(v + 32) } }
+        retornar dyn_vista_lista(padre, __cargar64(v + 16) + ia * 8, ib - ia)
+    }
+    dyn_error_tipo("x[a..b]", x)
+    retornar 0
+}
+
+// x[a..b] sin --propiedad: una copia (nadie revisa que el original no cambie).
+funcion dyn_rebanada(x, a, b) {
+    sea t = dyn_tipo(x)
+    si (t == 1) {
+        sea s = dyn_dato(x)
+        sea largo = txt_largo(s)
+        sea ia = 0
+        si (a != 0) { ia = dyn_entero_arg(a) }
+        sea ib = largo
+        si (b != 0) { ib = dyn_entero_arg(b) }
+        si (ia < 0 o ib > largo o ia > ib) { dyn_vista_error(ia, ib, largo) }
+        retornar dyn_texto(str_rebanar(s, txt_byte_de(s, ia), txt_byte_de(s, ib)))
+    }
+    si (t == 2) {
+        sea v = dyn_dato(x)
+        sea largo = __cargar64(v)
+        sea ia = 0
+        si (a != 0) { ia = dyn_entero_arg(a) }
+        sea ib = largo
+        si (b != 0) { ib = dyn_entero_arg(b) }
+        si (ia < 0 o ib > largo o ia > ib) { dyn_vista_error(ia, ib, largo) }
+        sea r = vec_nuevo()
+        sea i = ia
+        mientras (i < ib) {
+            vec_agregar(r, __cargar64(__cargar64(v + 16) + i * 8))
+            i = i + 1
+        }
+        retornar dyn_caja(2, r)
+    }
+    dyn_error_tipo("x[a..b]", x)
+    retornar 0
+}
+
+// Una copia dueña de una vista (o el mismo valor si no es una vista).
+funcion dyn_vista_copiar(x) {
+    si (dyn_tipo(x) == 1) {
+        sea s = dyn_dato(x)
+        si (__cargar64(s + 16) != s + 24) { si (__cargar64(s + 24) == 4) { retornar dyn_texto(str_rebanar(s, 0, __cargar64(s))) } }
+    }
+    retornar x
+}
+
+// Iterador perezoso (tipo 14): caja(14, e), e = [clase][padre][ptr][resto]
+// [k][sep][fin][0]. clase: 1 lineas · 2 partes · 3 caracteres · 4 ventanas ·
+// 5 trozos. ptr y resto: lo que falta (bytes o elementos).
+funcion dyn_iter_nuevo(clase, padre, ptr, resto, k, sep) {
+    sea e = __reservar_lleno_rapido(64)
+    si (e == 0) { e = mem_reservar_lleno(64) }
+    __guardar64(e, clase * 2 + 1)
+    __guardar64(e + 8, padre)
+    __guardar64(e + 16, ptr)
+    __guardar64(e + 24, resto * 2 + 1)
+    __guardar64(e + 32, k * 2 + 1)
+    __guardar64(e + 40, sep)
+    __guardar64(e + 48, 1)
+    __guardar64(e + 56, 0)
+    retornar dyn_caja(14, e)
+}
+
+funcion dyn_iter_lineas(t) {
+    sea s = dyn_texto_de(t, "lineas")
+    sea it = dyn_iter_nuevo(1, dyn_vista_raiz(t), __cargar64(s + 16), __cargar64(s), 0, 0)
+    si (__cargar64(s) == 0) { __guardar64(dyn_dato(it) + 48, 3) }
+    retornar it
+}
+
+funcion dyn_iter_partes(t, separador) {
+    sea s = dyn_texto_de(t, "partes")
+    sea sep = dyn_texto_de(separador, "partes")
+    si (__cargar64(sep) == 0) { dyn_error("partes: el separador no puede ser vacío; usa caracteres(t)") }
+    retornar dyn_iter_nuevo(2, dyn_vista_raiz(t), __cargar64(s + 16), __cargar64(s), __cargar64(sep), separador)
+}
+
+funcion dyn_iter_caracteres(t) {
+    sea s = dyn_texto_de(t, "caracteres")
+    retornar dyn_iter_nuevo(3, dyn_vista_raiz(t), __cargar64(s + 16), __cargar64(s), 0, 0)
+}
+
+funcion dyn_iter_de_lista(clase, l, k, nombre) {
+    si (dyn_tipo(l) != 2) { dyn_error_tipo(nombre, l) }
+    sea n = dyn_entero_arg(k)
+    si (n <= 0) { dyn_error(str_concatenar(nombre, ": el tamaño tiene que ser mayor que 0")) }
+    sea v = dyn_dato(l)
+    sea padre = l
+    si (__cargar64(v - 8) == v) { si (__cargar64(v + 24) == 0x4444444444444442) { padre = __cargar64(v + 32) } }
+    retornar dyn_iter_nuevo(clase, padre, __cargar64(v + 16), __cargar64(v), n, 0)
+}
+funcion dyn_iter_ventanas(l, k) { retornar dyn_iter_de_lista(4, l, k, "ventanas") }
+funcion dyn_iter_trozos(l, k) { retornar dyn_iter_de_lista(5, l, k, "trozos") }
+
+// Posición del separador (sep, de k bytes) en [p, p + n), o -1.
+funcion dyn_iter_buscar(p, n, sep, k) {
+    sea b = __cargar8(__cargar64(sep + 16))
+    sea i = 0
+    si (k == 1) {
+        mientras (i < n) {
+            si (__cargar8(p + i) == b) { retornar i }
+            i = i + 1
+        }
+        retornar 0 - 1
+    }
+    sea q = __cargar64(sep + 16)
+    mientras (i + k <= n) {
+        si (__cargar8(p + i) == b) {
+            sea j = 1
+            mientras (j < k y __cargar8(p + i + j) == __cargar8(q + j)) { j = j + 1 }
+            si (j == k) { retornar i }
+        }
+        i = i + 1
+    }
+    retornar 0 - 1
+}
+
+// El próximo elemento (una vista), o nulo si no quedan.
+funcion dyn_iter_siguiente(it) {
+    si (dyn_tipo(it) != 14) { dyn_error_tipo("siguiente", it) }
+    sea e = dyn_dato(it)
+    sea clase = __cargar64(e) / 2
+    sea p = __cargar64(e + 16)
+    sea n = __cargar64(e + 24) / 2
+    si (__cargar64(e + 48) == 3) { retornar 0 }
+    si (clase == 1) {
+        sea i = 0
+        mientras (i < n y __cargar8(p + i) != 10) { i = i + 1 }
+        sea largo = i
+        si (largo > 0) { si (__cargar8(p + largo - 1) == 13) { largo = largo - 1 } }
+        si (i >= n - 1) { __guardar64(e + 48, 3) }                 // sin más líneas
+        si (i < n) { i = i + 1 }
+        __guardar64(e + 16, p + i)
+        __guardar64(e + 24, (n - i) * 2 + 1)
+        retornar dyn_vista_texto(__cargar64(e + 8), p, largo)
+    }
+    si (clase == 2) {
+        sea k = __cargar64(e + 32) / 2
+        sea i = dyn_iter_buscar(p, n, dyn_dato(__cargar64(e + 40)), k)
+        si (i < 0) {
+            __guardar64(e + 48, 3)
+            retornar dyn_vista_texto(__cargar64(e + 8), p, n)
+        }
+        __guardar64(e + 16, p + i + k)
+        __guardar64(e + 24, (n - i - k) * 2 + 1)
+        retornar dyn_vista_texto(__cargar64(e + 8), p, i)
+    }
+    si (clase == 3) {
+        si (n <= 0) { retornar 0 }
+        sea paso = txt_paso(p, 0)
+        si (paso > n) { paso = n }
+        __guardar64(e + 16, p + paso)
+        __guardar64(e + 24, (n - paso) * 2 + 1)
+        retornar dyn_vista_texto(__cargar64(e + 8), p, paso)
+    }
+    sea k = __cargar64(e + 32) / 2
+    si (clase == 4) {
+        si (n < k) { retornar 0 }
+        __guardar64(e + 16, p + 8)
+        __guardar64(e + 24, (n - 1) * 2 + 1)
+        retornar dyn_vista_lista(__cargar64(e + 8), p, k)
+    }
+    si (n <= 0) { retornar 0 }
+    si (k > n) { k = n }
+    __guardar64(e + 16, p + k * 8)
+    __guardar64(e + 24, (n - k) * 2 + 1)
+    retornar dyn_vista_lista(__cargar64(e + 8), p, k)
+}
+
+// Cuántos elementos le quedan (para «para x en iterador»).
+funcion dyn_iter_quedan(it) {
+    sea e = dyn_dato(it)
+    sea clase = __cargar64(e) / 2
+    sea p = __cargar64(e + 16)
+    sea n = __cargar64(e + 24) / 2
+    si (__cargar64(e + 48) == 3) { retornar 0 }
+    si (clase == 1) {
+        sea c = 0
+        sea i = 0
+        mientras (i < n) {
+            si (__cargar8(p + i) == 10) { c = c + 1 }
+            i = i + 1
+        }
+        si (n > 0) { si (__cargar8(p + n - 1) != 10) { c = c + 1 } }
+        retornar c
+    }
+    si (clase == 2) {
+        sea k = __cargar64(e + 32) / 2
+        sea sep = dyn_dato(__cargar64(e + 40))
+        sea c = 1
+        sea seguir = 1
+        mientras (seguir) {
+            sea i = dyn_iter_buscar(p, n, sep, k)
+            si (i < 0) { seguir = 0 } sino {
+                c = c + 1
+                p = p + i + k
+                n = n - i - k
+            }
+        }
+        retornar c
+    }
+    si (clase == 3) {
+        sea c = txt_contar(p, n)
+        si (c < 0) { retornar n }
+        retornar c
+    }
+    sea k = __cargar64(e + 32) / 2
+    si (clase == 4) {
+        si (n < k) { retornar 0 }
+        retornar n - k + 1
+    }
+    retornar (n + k - 1) / k
+}
+
+// Las vueltas de «para x en iterador»: lo que quedaba la primera vez que se
+// preguntó (se guarda en e + 56: el ciclo pregunta en cada vuelta).
+funcion dyn_iter_total(it) {
+    sea e = dyn_dato(it)
+    si (__cargar64(e + 56) == 0) { __guardar64(e + 56, dyn_iter_quedan(it) * 2 + 1) }
+    retornar __cargar64(e + 56) / 2
+}
+
+// Lo que queda de un iterador, en una lista dueña (las vistas, copiadas).
+funcion dyn_iter_juntar(it) {
+    si (dyn_tipo(it) != 14) { dyn_error_tipo("juntar", it) }
+    sea r = vec_nuevo()
+    sea x = dyn_iter_siguiente(it)
+    mientras (x != 0) {
+        si (dyn_tipo(x) == 1) { vec_agregar(r, dyn_vista_copiar(x)) } sino { vec_agregar(r, dyn_rebanada(x, 0, 0)) }
+        x = dyn_iter_siguiente(it)
+    }
+    retornar dyn_caja(2, r)
+}
+
+// ConstructorTexto: agrega un valor al búfer (un texto propio que crece).
+funcion dyn_ct_nuevo(capacidad) {
+    sea n = dyn_entero_arg(capacidad)
+    si (n < 15) { n = 15 }
+    retornar dyn_texto(str_nuevo(n))
+}
+funcion dyn_ct_agregar(bufer, v) {
+    sea s = dyn_dato(bufer)
+    si (__y_bits(v, 1) == 1) {
+        str_agregar_entero(s, dyn_valor_entero(v))
+        retornar 0
+    }
+    si (dyn_tipo(v) != 1) { v = a_texto(v) }
+    sea o = dyn_dato(v)
+    sea n = __cargar64(o)
+    sea largo = __cargar64(s)
+    str_asegurar(s, largo + n)
+    mem_copiar(__cargar64(s + 16) + largo, __cargar64(o + 16), n)
+    __guardar64(s, largo + n)
+    __guardar8(__cargar64(s + 16) + largo + n, 0)
+    retornar 0
+}
+funcion dyn_ct_longitud(bufer) {
+    sea s = dyn_dato(bufer)
+    sea c = txt_contar(__cargar64(s + 16), __cargar64(s))
+    si (c < 0) { c = __cargar64(s) }
+    retornar dyn_entero(c)
+}
+funcion dyn_ct_vista(bufer) {
+    sea s = dyn_dato(bufer)
+    retornar dyn_vista_texto(bufer, __cargar64(s + 16), __cargar64(s))
+}

@@ -28,13 +28,13 @@ RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv 
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
 FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
-EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv
+EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv runtime/propiedad.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
 .PHONY: argumentos-check carreras-check ordenes-check ensamblado ensamblado-check cabecera-check
 .PHONY: all build install uninstall check test stdlib-load-check cli-check \
-	malformed-check install-check smoke-test release-check bench clean help tiempo-compilacion-check \
+	malformed-check install-check smoke-test release-check bench clean help tiempo-compilacion-check propiedad-check \
 	cforge-nativo embebido semilla semilla-check cforge-desde-semilla nativo-check \
 	autoalojado-check windows-cruzado macos-cruzado macos-arm64-cruzado linux-arm64-cruzado linux-arm64-check linux-riscv64-check
 
@@ -473,7 +473,7 @@ smoke-test: build
 	@CFORGE_STDLIB=$(PWD)/stdlib bash tests/install-smoke/run_smoke.sh $(PWD)/$(TARGET)
 
 ## Gate único exigido antes de publicar una versión.
-GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check ordenes-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check tiempo-compilacion-check smoke-test
+GATE = ensamblado-check cabecera-check argumentos-check carreras-check nativo-check autoalojado-check semilla-check check test stdlib-load-check stdlib-check repl-check errores-check gc-check tipos-check perfilar-check revisar-check ordenes-check paquetes-ejemplo-check release-modo-check wasm-check cli-check malformed-check install-check depurar-check ffi-check tiempo-compilacion-check propiedad-check smoke-test
 
 ## Gate completo. Compila una vez y reparte las comprobaciones entre todos
 ## los núcleos; las que ya pasaron con las mismas entradas salen de la caché
@@ -492,6 +492,11 @@ release-check-rapido: build cforge-nativo
 
 release-check-serie: build $(GATE)
 	@echo "  ✓ GATE DE ESTABILIDAD C-FORGE COMPLETO (100 % C-Forge)"
+
+## El revisor de préstamos (--propiedad, vista previa): casos que deben
+## compilar y casos que deben fallar con su mensaje en español e inglés.
+propiedad-check: build
+	@sh tests/propiedad/prueba.sh ./$(TARGET)   # (lee ejemplos)
 
 ## Compilar no puede ser más lento que en la 6.24.2 (instrucciones contadas
 ## con valgrind; ver tests/tiempo_compilacion).

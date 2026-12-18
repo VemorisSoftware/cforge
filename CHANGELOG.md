@@ -10,6 +10,42 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
   limita las consultas por IP y en el release de la 6.26.2 un runner
   compartido ya las había gastado.
 
+## Sin publicar
+
+- **Vista previa de la propiedad y los préstamos (`--propiedad`, o
+  `memoria = "propiedad"` en `cforge.toml`).** Opcional: sin la bandera, el
+  lenguaje sigue igual. Diseño, límites y mediciones en
+  `docs/PROPIEDAD.md` (§15).
+  - **Revisor de préstamos:** uso después de mover (E0026), prestado y
+    modificado a la vez (E0036), parámetros prestados para leer (E0037),
+    préstamos que duran más que su dueño (E0038, E0039), lo que no cruza de
+    hilo (E0040), mover dentro de un bucle (E0041) y elementos que no son
+    escalares (E0043). Cada uno con mensaje y arreglo en español e inglés
+    y su página en `cforge explicar`.
+  - **Sintaxis nueva:** `&x`, `&mut x`, `mover x`, `mover funcion`,
+    `mut funcion` y las vistas `x[a..b]`, `x[a..]` y `x[..b]`.
+  - **Vistas e iteradores sin copiar:** `lineas`, `partes`, `caracteres`,
+    `ventanas`, `trozos`, `siguiente` y `juntar`. Las vistas de texto
+    cuentan caracteres y guardan su posición en bytes.
+  - **`ConstructorTexto` / `TextBuilder`**, `compartido`, `celda`, `debil` y
+    `ambito`.
+  - **Sin `--propiedad`:** `x[a..b]` de una lista y `ventanas`/`trozos`
+    copian, y `&mut` es un error.
+  - **Lo que falta:** la memoria la sigue liberando el recolector, y los
+    valores de tipo desconocido no se siguen (lista completa en §15).
+  - **Pruebas:** 33 casos que compilan, 25 que fallan y 2 sin la bandera
+    (`make propiedad-check`, en el gate).
+- **Mediciones:** «Textos» 47 ms (Rust 46). «Vistas» pasa de 237 ms copiando
+  a 95 ms con vistas (Rust 38: 2,5×; la meta de 1,2× no se cumple todavía).
+  Nuevas: `textos_es` y `benchmarks/vistas` (también con texto en español).
+
+*Ownership and borrowing preview (`--propiedad`, opt-in): borrow checker
+(E0026, E0036–E0041, E0043) with messages in Spanish and English, the new
+`&`/`&mut`/`mover` marks, zero-copy views `x[a..b]` and iterators,
+`ConstructorTexto`/`TextBuilder`, `compartido`, `celda`, `debil` and
+`ambito`. Memory is still freed by the garbage collector, and values of
+unknown type are not tracked; see `docs/PROPIEDAD.en.md` §15.*
+
 ## 6.26.2 — 2026-12-17
 
 <!-- web

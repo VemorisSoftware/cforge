@@ -20,6 +20,16 @@ funcion tarea(f) {
     retornar t
 }
 
+// Con --propiedad (el compilador llama a esta en vez de tarea): lo que la
+// tarea usa ya lo revisó el revisor de préstamos (se le movió, o se le
+// prestó dentro de un ambito), así que cruza sin copiar ni congelar.
+funcion tarea_propiedad(f) {
+    sea t = {"__tarea": verdadero, "f": f, "resultado": nulo, "error": nulo, "fallo": falso, "hilo": nulo, "linea": dyn_linea_de_llamada(), "propiedad": verdadero}
+    dyn_compartir(t)
+    dyn_compartido_fijar(t, "hilo", dyn_hilo_lanzar(t))
+    retornar t
+}
+
 funcion tarea_ejecutar(t) {
     intentar {
         dyn_compartido_fijar(t, "resultado", t["f"]())
@@ -906,3 +916,26 @@ funcion fijar_protegido(p, v) {
     dyn_protegido_salir(p, anterior, nulo)
     retornar nulo
 }
+
+// ── Vistas, iteradores y ConstructorTexto (6.27, docs/PROPIEDAD.md) ────────
+
+// Iteradores perezosos: cada elemento es una vista del original, sin copiar.
+funcion lineas(t) { retornar dyn_iter_lineas(t) }
+funcion partes(t, separador) { retornar dyn_iter_partes(t, separador) }
+funcion caracteres(t) { retornar dyn_iter_caracteres(t) }
+funcion ventanas(l, k) { retornar dyn_iter_ventanas(l, k) }
+funcion trozos(l, k) { retornar dyn_iter_trozos(l, k) }
+// Sin --propiedad nadie revisa que la lista no cambie mientras se recorre:
+// se recorre una copia (el compilador elige estas).
+funcion ventanas_copia(l, k) { retornar dyn_iter_ventanas(dyn_rebanada(l, nulo, nulo), k) }
+funcion trozos_copia(l, k) { retornar dyn_iter_trozos(dyn_rebanada(l, nulo, nulo), k) }
+funcion siguiente(it) { retornar dyn_iter_siguiente(it) }
+funcion juntar(it) { retornar dyn_iter_juntar(it) }
+
+// compartido, celda y debil (vista previa): con --propiedad el compilador
+// los trata como más de un dueño; la memoria la sigue liberando el
+// recolector hasta la 7.0, así que aquí no hay contador.
+funcion compartido(v) { retornar v }
+funcion celda(v) { retornar v }
+// debil, ambito y ConstructorTexto usan clases: están en runtime/propiedad.cfv,
+// que solo entra en los programas que los usan.

@@ -80,6 +80,7 @@ sea t = c.terminar()                // hands over the text without copying it
     - it doesn't cross threads without `protegido`;
     - `terminar()` consumes it, and using it afterwards is E0026.
   - `c.vista()` borrows what has been built so far, without finishing.
+  - `agregar` takes up to 8 values per call; a `nulo` appends nothing.
 - **Measured** with the website's "Textos" test against Rust, before and
   after (§13). If after is slower than today, work stops and Vemoris is told
   before going on.
@@ -427,3 +428,70 @@ This machine's timings vary by up to 20% between batches, so "before" and "after
    position stored internally, a fast path for ASCII and a character index
    for long texts (§4.1). "Textos" and "Vistas" are also measured with
    Spanish text.
+
+## 15. The preview (6.27): what it does and what is missing
+
+Enable it with `--propiedad` (`--ownership` in English) or with
+`memoria = "propiedad"` under `[paquete]` in `cforge.toml`. Without it, the
+language behaves as in 6.26.
+
+**What it does:**
+
+- **Borrow checker** on the program's code: E0026 (use after move), E0036
+  to E0041 and E0043, with message and fix in Spanish and English and a
+  page in `cforge explicar`.
+- **Syntax:** `&x`, `&mut x`, `mover x`, `mover funcion`, `mut funcion`,
+  `x[a..b]`, `x[a..]` and `x[..b]`.
+- **Zero-copy views and iterators:** `lineas`, `partes`, `caracteres`,
+  `ventanas`, `trozos`, `.siguiente()` and `juntar`.
+- **`ConstructorTexto` / `TextBuilder`:** `agregar` (up to 8 values),
+  `longitud`, `vista` and `terminar`, which hands over the text without
+  copying it.
+- **`compartido`, `celda`, `debil` and `ambito`.**
+- **`destruir()`** on leaving the block, in reverse order (since 6.24).
+
+**Without `--propiedad`:**
+
+- `x[a..b]` on a list and `ventanas`/`trozos` **copy**, because nothing
+  checks that the original stays unchanged.
+- `&mut` is an error (E0037).
+- Text views never copy: texts are immutable.
+
+**What is missing** (each item is a real limitation of 6.27):
+
+1. **Memory is still freed by the garbage collector.** Freeing at block
+   exit without a collector needs the whole stdlib to follow the rules
+   (block 2): today a stdlib function may keep a value the program thinks
+   it owns. So there are still pauses, and `compartido` has no count.
+2. **Unknown types are not tracked.** The result of a function or method
+   whose type the compiler does not know is not marked as moved (§9 says it
+   moves). Tracked: list and map literals, objects created with `Clase(…)`,
+   copies and anonymous functions.
+3. **`mut funcion` is not enforced:** a method can modify `esto` unmarked.
+4. **Storing a parameter in a field** (`esto.x = p`) does not require
+   `mover` yet, because the type of `p` is unknown.
+5. **The body of a function passed to `tarea(…)`** is checked only for
+   what it takes from outside.
+6. **The stdlib is not checked** (it is ported in 6.28).
+7. **Missing:**
+   - views of `bytes`;
+   - lazy `mapear` and `filtrar`;
+   - `celda` with a run-time check;
+   - `debil` that does not keep the value alive;
+   - the automatic fix in the editor (today the fix is in the message).
+8. **A `&mut` borrow into a task of an `ambito`** is not supported yet.
+
+**6.27 measurements** (December 18, 2026, median of 3 batches of the median
+of 10, this machine):
+
+| Test | Before (6.26.2) | 6.27 | Rust | Target | Met? |
+|---|---:|---:|---:|---|---|
+| "Textos" | 52 ms | 47 ms | 46 ms | ≤ 52 ms | yes |
+| "Textos" in Spanish | 84 ms | 80 ms | 50 ms | no slower than before | yes, but 1.6× Rust |
+| Views | 237 ms (copying) | 95 ms | 38 ms | ≤ 1.2× Rust | **no: 2.5×** |
+| Views in Spanish | 242 ms (copying) | 107 ms | 28 ms | ≤ 1.2× Rust | **no: 3.8×** |
+
+Views no longer copy (2.5× faster than before), but the loop that sums each
+window and the creation of each view still go through dynamic values.
+Reaching 1.2× of Rust needs the block 4 optimizer and views that do not
+allocate.

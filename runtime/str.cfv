@@ -3,7 +3,8 @@
 //
 // Un texto es un puntero a [largo][capacidad][datos][propio]. "propio" vale
 // 1 si los datos son del montículo, 0 si son estáticos (los literales del
-// programa) y 2 si son un búfer compartido. Los textos "juntos" (cabecera y
+// programa), 2 si son un búfer compartido y 4 si es una vista de otro texto
+// (dyn_vista_texto: los bytes son del otro y no terminan en 0). Los textos "juntos" (cabecera y
 // bytes en un solo bloque, los más comunes) no tienen la cuarta palabra:
 // sus bytes empiezan en s + 24, y eso mismo indica propio = 3 (ver
 // str_propio). Los datos siempre terminan en un byte 0 extra para pasarlos
@@ -43,7 +44,7 @@ funcion str_asegurar(s, minimo) {
     si (minimo <= capacidad y (propio == 1 o propio == 3)) { retornar 0 }
     sea nueva = capacidad * 2
     // un búfer compartido se copia al tamaño justo (su capacidad es de otro)
-    si (str_propio(s) == 2) { nueva = minimo }
+    si (propio == 2 o propio == 4) { nueva = minimo }
     si (nueva < minimo) { nueva = minimo }
     si (nueva < 15) { nueva = 15 }
     sea datos = mem_reservar_datos(nueva + 1)
@@ -263,11 +264,10 @@ funcion str_desde_c(puntero) {
 
 // Puntero a bytes terminados en 0, válido mientras el texto no cambie.
 funcion str_c(s) {
-    si (str_propio(s) == 0) {
-        // Los literales ya terminan en 0.
-        retornar __cargar64(s + 16)
-    }
-    si (str_propio(s) == 2 y __cargar8(__cargar64(s + 16) + __cargar64(s)) != 0) {
+    sea propio = str_propio(s)
+    // Los literales (0) ya terminan en 0.
+    // (4: vista de otro texto, 6.27: como un búfer compartido)
+    si ((propio == 2 o propio == 4) y __cargar8(__cargar64(s + 16) + __cargar64(s)) != 0) {
         // Búfer compartido con bytes de otro texto después de este: copia
         // propia (str_asegurar copia siempre los compartidos).
         str_asegurar(s, __cargar64(s))

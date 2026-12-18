@@ -251,6 +251,12 @@ funcion prefijo_modulo(nombre) {
     retornar str_concatenar(base, "_")
 }
 
+// runtime/propiedad.cfv entra si el programa nombra lo que define.
+funcion modulo_propiedad_usado(nombre, programa) {
+    si (termina_en(nombre, "propiedad.cfv") == 0) { retornar 0 }
+    retornar contiene_prefijo(programa, "ConstructorTexto") o contiene_prefijo(programa, "TextBuilder") o contiene_prefijo(programa, "ambito(") o contiene_prefijo(programa, "debil(") o contiene_prefijo(programa, "scope(") o contiene_prefijo(programa, "weak(")
+}
+
 funcion contiene_prefijo(s, prefijo) {
     sea i = 0
     mientras (i + str_largo(prefijo) <= str_largo(s)) {
@@ -299,7 +305,7 @@ funcion compilar_archivo(ruta) {
     sea programa = str_rebanar(fuente, inicio_programa, str_largo(fuente))
     i = 0
     mientras (i < runtime_cantidad()) {
-        si (runtime_modo(i) == 4 y contiene_prefijo(programa, prefijo_modulo(runtime_nombre(i)))) {
+        si (runtime_modo(i) == 4 y (contiene_prefijo(programa, prefijo_modulo(runtime_nombre(i))) o modulo_propiedad_usado(runtime_nombre(i), programa))) {
             agregar_fuente(fuente, 3, runtime_fuente(i), runtime_nombre(i), archivos)
         }
         i = i + 1
@@ -1605,6 +1611,18 @@ si (rt_argc() < 2) {
     sys_salir(0)
 }
 sea orden = rt_argumento(1)
+// memoria = "propiedad" en [paquete] de cforge.toml: como --propiedad (6.27)
+funcion propiedad_del_proyecto() {
+    sea dir = buscar_proyecto(".")
+    si (dir == 0) { retornar 0 }
+    sea toml = toml_leer(unir_ruta(dir, "cforge.toml"))
+    sea m = toml_valor(toml, "paquete", "memoria")
+    si (m == 0) { m = toml_valor(toml, "package", "memory") }
+    si (m == 0) { retornar 0 }
+    si (str_igual(m, "propiedad") o str_igual(m, "ownership")) { mem_fijar_global(60, 1) }
+    retornar 0
+}
+propiedad_del_proyecto()
 orden_herramienta_si_es(orden)
 si (str_igual(orden, "-o")) {
     cli_bajo_nivel()
@@ -1729,8 +1747,14 @@ si (str_igual(orden, "-o")) {
                 } sino {
                     si (str_igual(orden, "check")) {
                         // cforge check archivo [--contenido texto.cfv] [--diagnosticos salida]
-                        sea revisado = requerir_archivo(2)
-                        sea q = 3
+                        sea revisado = 0
+                        sea qr = 2
+                        mientras (qr < rt_argc() y revisado == 0) {
+                            si (empieza_con(rt_argumento(qr), "-") == 0) { revisado = rt_argumento(qr) } sino { si (str_igual(rt_argumento(qr), "--contenido") o str_igual(rt_argumento(qr), "--diagnosticos")) { qr = qr + 1 } }
+                            qr = qr + 1
+                        }
+                        si (revisado == 0) { revisado = requerir_archivo(2) }
+                        sea q = 2
                         mientras (q + 1 < rt_argc()) {
                             si (str_igual(rt_argumento(q), "--contenido")) { mem_fijar_global(38, rt_argumento(q + 1)) }
                             si (str_igual(rt_argumento(q), "--diagnosticos")) {
@@ -1750,8 +1774,12 @@ si (str_igual(orden, "-o")) {
                     } sino {
                         si (termina_en(orden, ".cfv") o existe_ruta(orden)) {
                             ejecutar(orden, 2)
+                        } sino { si ((str_igual(orden, "--propiedad") o str_igual(orden, "--ownership")) y rt_argc() > 2) {
+                            // cforge --propiedad archivo.cfv [argumentos]
+                            ejecutar(rt_argumento(2), 3)
                         } sino {
                             rt_panico(str_concatenar("orden desconocida: ", str_concatenar(orden, " (usa cforge --help)")))
+                        }
                         }
                     }
                 }
