@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// runtime/propiedad.cfv — ConstructorTexto, debil y ambito (6.27,
+// docs/PROPIEDAD.md). Módulo opcional: entra solo en los programas que los
+// nombran, porque una clase del runtime no se puede quitar con --release.
+
+// Arma un texto por partes sin copiarlo en cada paso. terminar() entrega el
+// texto sin copiar y deja el constructor sin uso.
+clase ConstructorTexto {
+    sea bufer_ = nulo
+    funcion constructor(capacidad = 64) { esto.bufer_ = dyn_ct_nuevo(capacidad) }
+    funcion agregar(a, b = nulo, c = nulo, d = nulo, e = nulo, f = nulo, g = nulo, h = nulo) {
+        sea bufer = esto.bufer_
+        si (bufer == nulo) { lanzar "ConstructorTexto: ya se llamó a terminar()" }
+        dyn_ct_agregar(bufer, a)
+        si (b != nulo) { dyn_ct_agregar(bufer, b) }
+        si (c != nulo) { dyn_ct_agregar(bufer, c) }
+        si (d != nulo) { dyn_ct_agregar(bufer, d) }
+        si (e != nulo) { dyn_ct_agregar(bufer, e) }
+        si (f != nulo) { dyn_ct_agregar(bufer, f) }
+        si (g != nulo) { dyn_ct_agregar(bufer, g) }
+        si (h != nulo) { dyn_ct_agregar(bufer, h) }
+        retornar esto
+    }
+    funcion longitud() { retornar dyn_ct_longitud(esto.bufer_) }
+    funcion vista() { retornar dyn_ct_vista(esto.bufer_) }
+    funcion terminar() {
+        sea t = esto.bufer_
+        si (t == nulo) { lanzar "ConstructorTexto: ya se llamó a terminar()" }
+        esto.bufer_ = nulo
+        retornar t
+    }
+    // En inglés
+    funcion add(a, b = nulo, c = nulo, d = nulo, e = nulo, f = nulo, g = nulo, h = nulo) { retornar esto.agregar(a, b, c, d, e, f, g, h) }
+    funcion length() { retornar esto.longitud() }
+    funcion view() { retornar esto.vista() }
+    funcion finish() { retornar esto.terminar() }
+}
+funcion TextBuilder(capacidad = 64) { retornar ConstructorTexto(capacidad) }
+
+clase ReferenciaDebil {
+    sea valor = nulo
+    funcion constructor(v) { esto.valor = v }
+    funcion obtener() { retornar esto.valor }
+}
+funcion debil(v) { retornar ReferenciaDebil(v) }
+
+// ambito(funcion(a) { a.tarea(…) }): las tareas lanzadas con a.tarea(f)
+// terminan antes de que ambito retorne (concurrencia estructurada).
+clase AmbitoDeTareas {
+    sea pendientes = []
+    funcion tarea(f) {
+        sea t = tarea(f)
+        agregar(esto.pendientes, t)
+        retornar t
+    }
+}
+funcion ambito(f) {
+    sea a = AmbitoDeTareas()
+    sea r = nulo
+    intentar {
+        r = f(a)
+    } finalmente {
+        para t en a.pendientes { esperar(t) }
+    }
+    retornar r
+}

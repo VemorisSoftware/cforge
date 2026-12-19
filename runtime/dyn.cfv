@@ -2291,6 +2291,7 @@ funcion dyn_iter_largo(c) {
     si (t == 2) { retornar vec_largo(dyn_dato(c)) }
     si (t == 1) { retornar txt_largo(dyn_dato(c)) }
     si (t == 13) { retornar __cargar64(dyn_dato(c)) }
+    si (t == 14) { retornar dyn_iter_total(c) }                    // iterador perezoso (6.27)
     dyn_error_tipo("no se puede recorrer", c)
     retornar 0
 }
@@ -2298,6 +2299,7 @@ funcion dyn_iter_largo(c) {
 funcion dyn_iter_obtener(c, i) {
     si (dyn_tipo(c) == 2) { retornar vec_obtener(dyn_dato(c), i) }
     si (dyn_tipo(c) == 13) { retornar dyn_desde_f64(__cargar64(__cargar64(dyn_dato(c) + 8) + i * 8)) }
+    si (dyn_tipo(c) == 14) { retornar dyn_iter_siguiente(c) }
     retornar dyn_texto(txt_caracter(dyn_dato(c), i))
 }
 
@@ -4853,7 +4855,7 @@ funcion dyn_copia_vacia(x, vistos, pendientes) {
 
 // copiar(v): copia en profundidad, modificable, de un dato (también de uno congelado).
 funcion copiar(v) {
-    si (dyn_es_contenedor(v) == 0) { retornar v }
+    si (dyn_es_contenedor(v) == 0) { retornar dyn_vista_copiar(v) }
     retornar dyn_copiar_profundo(v, 1)
 }
 
@@ -5055,6 +5057,8 @@ funcion dyn_global_en_hilo(valor, info) {
 funcion dyn_global_en_hilo_lento(info, valor) {
     sea t = dyn_tarea_actual()
     si (t == 0) { retornar valor }
+    // tarea_propiedad: el revisor de préstamos ya comprobó quién la usa
+    si (dyn_tipo(t) == 3) { si (map_obtener_o(dyn_dato(t), "propiedad", 0) != 0) { retornar valor } }
     sea m = dyn_texto_tarea(t)
     str_agregar(m, " usa la variable global «")
     sea nombre = str_desde_c(info + 16)

@@ -5,8 +5,6 @@
 #
 #   sh tests/propiedad/prueba.sh [./cforge]
 #
-# Hasta que el compilador tenga --propiedad (vista previa), dice cuántos casos
-# hay y termina sin fallar.
 set -u
 RAIZ=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$RAIZ"
@@ -17,15 +15,8 @@ SAL=$(mktemp -d /tmp/cforge-propiedad.XXXXXX)
 trap 'rm -rf "$SAL"' EXIT
 
 campo() { sed -n "s|^// $2: ||p" "$1"; }
-desfase() { awk '/^\/\/ ---$/ { print NR; exit }' "$1"; }
 
 n_c=$(ls $D/compila/*.cfv | wc -l); n_f=$(ls $D/falla/*.cfv | wc -l)
-printf 'sea x = 1\nmostrar(x)\n' > "$SAL/t.cfv"
-if ! timeout 60 "$CF" check --propiedad "$SAL/t.cfv" >/dev/null 2>&1; then
-    echo "  - propiedad: el compilador todavía no tiene --propiedad ($n_c deben compilar, $n_f deben fallar)"
-    exit 0
-fi
-
 fallas=0
 for f in $D/compila/*.cfv; do
     if ! timeout 60 "$CF" check --propiedad "$f" > "$SAL/o" 2>&1; then
@@ -38,7 +29,7 @@ for f in $D/compila/*.cfv; do
     fi
 done
 for f in $D/falla/*.cfv; do
-    codigo=$(campo "$f" espera); linea=$(( $(campo "$f" línea) + $(desfase "$f") ))
+    codigo=$(campo "$f" espera); linea=$(campo "$f" línea)
     for idioma in es en; do
         esperado=$(campo "$f" $idioma)
         if CFORGE_IDIOMA=$idioma timeout 60 "$CF" check --propiedad "$f" > "$SAL/o" 2>&1; then
@@ -49,5 +40,23 @@ for f in $D/falla/*.cfv; do
         fi
     done
 done
+# Sin --propiedad: la sintaxis nueva que vale igual (copiando) y la que no.
+for f in $D/sin_propiedad/*.cfv; do
+    codigo=$(campo "$f" espera)
+    if [ "$codigo" = compila ]; then
+        campo "$f" salida > "$SAL/esperada"
+        timeout 60 "$CF" "$f" > "$SAL/real" 2>&1
+        diff -u "$SAL/esperada" "$SAL/real" > "$SAL/d" || { echo "  ✗ $f: salida distinta"; sed -n 1,12p "$SAL/d"; fallas=$((fallas + 1)); }
+        continue
+    fi
+    linea=$(campo "$f" línea)
+    for idioma in es en; do
+        esperado=$(campo "$f" $idioma)
+        CFORGE_IDIOMA=$idioma timeout 60 "$CF" check "$f" > "$SAL/o" 2>&1
+        if ! grep -qF -- "$esperado" "$SAL/o" || ! grep -q -- ":$linea:" "$SAL/o" || ! grep -qF -- "$codigo" "$SAL/o"; then
+            echo "  ✗ $f ($idioma): se esperaba «$esperado» ($codigo, línea $linea)"; sed -n 1,6p "$SAL/o"; fallas=$((fallas + 1))
+        fi
+    done
+done
 [ "$fallas" -eq 0 ] || exit 1
-echo "  ✓ propiedad: $n_c compilan y $n_f fallan con su mensaje en español e inglés"
+echo "  ✓ propiedad: $n_c compilan y $n_f fallan con su mensaje en español e inglés; $(ls $D/sin_propiedad/*.cfv | wc -l) casos sin --propiedad"

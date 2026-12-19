@@ -45,6 +45,26 @@ measured honestly.
    on the day 7.0 ships.
 4. **6.29 gets security fixes for 12 months** after 7.0 ships.
 
+## Current plan (December 18, 2026)
+
+Vemoris reordered the plan on December 18, 2026: each block is its own 6.x
+release, everything ships as an opt-in preview, and 7.0 (June 16, 2027)
+makes ownership mandatory and removes the garbage collector. This table
+replaces the version numbers in the summary below; the detail of each block
+still holds.
+
+| Block | Version | What it brings | Status |
+|---|---|---|---|
+| 1 | 6.27 | Ownership and borrowing preview (`--propiedad`): checker, views, iterators, `ConstructorTexto` | In progress: see `PROPIEDAD.en.md` §15 |
+| 2 | 6.28 | Stdlib on the new model; `cforge migrar --revisar`; 7.0 warnings; migration guide | Pending |
+| 2 | 6.29 | Full `cforge migrar` | Pending |
+| 3 | 6.29 – 6.30 | No operating system: freestanding, `nucleo`, 32-bit, `.bin`/`.hex`/`.uf2`, QEMU in CI; then the MIT OR Apache-2.0 license | Pending |
+| 4 | 6.31+ | Performance: SSA IR, top level, WASM, callbacks on ARM64 and RISC-V | Pending |
+| 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |
+| 6 | — | Tooling: DWARF/PDB and DAP, `cforge profile`, incremental builds, LSP, cross-language stacks | Pending |
+| 7 | — | Ecosystem: small core, signed registry, bindgen, SDKs, web, mobile, GPU | Pending |
+| — | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector | Announced |
+
 ## Summary
 
 | Block | Version | What it removes | Done when… |

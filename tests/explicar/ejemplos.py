@@ -19,7 +19,9 @@ for m in re.finditer(r'"(E\d{4})": \[(.*?)\]\s*,?\s*(?="E\d{4}"|\})', cuerpo, re
     for nombre, programa, espera in (("falla", falla, codigo), ("arreglo", arreglo, None)):
         ruta = os.path.join(d, "ejemplo.cfv")
         open(ruta, "w", encoding="utf-8").write(programa + "\n")
-        r = subprocess.run([C, "check", ruta], capture_output=True, text=True, timeout=60,
+        # E0036 a E0043 son del revisor de préstamos: con --propiedad
+        modo = ["--propiedad"] if "E0036" <= codigo <= "E0043" else []
+        r = subprocess.run([C, "check"] + modo + [ruta], capture_output=True, text=True, timeout=60,
                            env=dict(os.environ, CFORGE_STDLIB=os.path.join(raiz, "stdlib")))
         salida = r.stdout + r.stderr
         h = re.search(r"explicar (E\d{4})", salida)

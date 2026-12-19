@@ -80,6 +80,7 @@ sea t = c.terminar()                // entrega el texto sin copiarlo
     - no cruza de hilo sin `protegido`;
     - `terminar()` lo consume, y usarlo después es E0026.
   - `c.vista()` presta lo armado hasta ahora, sin terminarlo.
+  - `agregar` acepta hasta 8 valores por llamada; un `nulo` no agrega nada.
 - **Medición:** la prueba «Textos» de la web, contra Rust, antes y después
   (§13). Si después es más lenta que hoy, se para y se avisa a Vemoris antes
   de seguir.
@@ -435,3 +436,76 @@ Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «ante
    con la posición en bytes guardada por dentro, camino rápido para ASCII e
    índice de caracteres para textos largos (§4.1). «Textos» y «Vistas» se
    miden también con texto en español.
+
+## 15. La vista previa (6.27): qué hace y qué falta
+
+Se activa con `--propiedad` (en inglés, `--ownership`) o con
+`memoria = "propiedad"` en `[paquete]` de `cforge.toml`. Sin eso, el
+lenguaje sigue igual que en la 6.26.
+
+**Qué hace:**
+
+- **Revisor de préstamos** en el código del programa: E0026 (uso después de
+  mover), E0036 a E0041 y E0043, con mensaje y arreglo en español e inglés
+  y su página en `cforge explicar`.
+- **Sintaxis:** `&x`, `&mut x`, `mover x`, `mover funcion`, `mut funcion`,
+  `x[a..b]`, `x[a..]` y `x[..b]`.
+- **Vistas e iteradores sin copiar:** `lineas`, `partes`, `caracteres`,
+  `ventanas`, `trozos`, `.siguiente()` y `juntar`.
+- **`ConstructorTexto` / `TextBuilder`:** `agregar` (hasta 8 valores),
+  `longitud`, `vista` y `terminar`, que entrega el texto sin copiarlo.
+- **`compartido`, `celda`, `debil` y `ambito`.**
+- **`destruir()`** al salir del bloque, en orden inverso (existe desde la
+  6.24).
+
+**Sin `--propiedad`:**
+
+- `x[a..b]` de una lista y `ventanas`/`trozos` **copian**, porque nadie
+  revisa que el original no cambie.
+- `&mut` es un error (E0037).
+- Las vistas de texto no copian nunca: los textos son inmutables.
+
+**Qué falta** (cada punto es una limitación real de la 6.27):
+
+1. **La memoria la sigue liberando el recolector.** Liberar al salir del
+   bloque sin recolector necesita que la stdlib entera cumpla las reglas
+   (bloque 2): hoy una función de la stdlib puede guardar un valor que el
+   programa cree suyo. Por eso todavía hay pausas, y `compartido` no lleva
+   contador.
+2. **Los tipos desconocidos no se siguen** (decisión del 18 de diciembre
+   de 2026, para no dar errores falsos). **Pendiente obligatorio antes de
+   la 7.0; se resuelve en el bloque 2.** El resultado de una función o
+   de un método cuyo tipo el compilador no conoce no se marca como movido
+   (§9 dice que se mueve). Se siguen las listas y los mapas literales, los
+   objetos creados con `Clase(…)`, las copias y las funciones anónimas.
+3. **No se revisa `mut funcion`:** un método puede modificar `esto` sin
+   marcarlo.
+4. **Guardar un parámetro en un campo** (`esto.x = p`) no exige `mover`
+   todavía, porque el tipo de `p` no se conoce.
+5. **El cuerpo de una función que se pasa a `tarea(…)`** se revisa solo
+   por lo que toma de afuera.
+6. **La stdlib no se revisa** (se porta en la 6.28).
+7. **Faltan:**
+   - vistas de `bytes`;
+   - `mapear` y `filtrar` perezosos;
+   - `celda` con comprobación al ejecutar;
+   - `debil` sin mantener vivo el valor;
+   - el arreglo automático en el editor (hoy el arreglo va en el mensaje).
+8. **Un préstamo `&mut` a una tarea de un `ambito`** no se admite todavía.
+
+**Mediciones de la 6.27** (18 de diciembre de 2026, mediana de 3 tandas de
+la mediana de 10, esta máquina):
+
+| Prueba | Antes (6.26.2) | 6.27 | Rust | Meta | ¿Cumple? |
+|---|---:|---:|---:|---|---|
+| «Textos» | 52 ms | 47 ms | 46 ms | ≤ 52 ms | sí |
+| «Textos» en español | 84 ms | 80 ms | 50 ms | no más lenta que antes | sí, pero 1,6× Rust |
+| Vistas | 237 ms (copiando) | 95 ms | 38 ms | ≤ 1,2× Rust | **no: 2,5×** |
+| Vistas en español | 242 ms (copiando) | 107 ms | 28 ms | ≤ 1,2× Rust | **no: 3,8×** |
+
+Las vistas ya no copian (2,5× más rápido que antes), pero el bucle que
+suma cada ventana y la creación de cada vista siguen pasando por valores
+dinámicos. Llegar a 1,2× de Rust necesita el optimizador del bloque 4 y
+vistas que no reserven memoria: **la meta de 1,2× pasa al bloque 4**
+(decisión del 18 de diciembre de 2026), y la 6.27 se publica con estos
+números.
