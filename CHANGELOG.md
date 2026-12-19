@@ -2,15 +2,55 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## Sin publicar
+## 6.27.0 — 2026-12-18
 
-- CI: la prueba de instalar encima en Windows (`tests/instalar/actualizar.ps1`)
-  saca la última versión de la redirección de `github.com/…/releases/latest`,
-  como la de Linux y macOS, y no de la API de GitHub: sin autenticar, la API
-  limita las consultas por IP y en el release de la 6.26.2 un runner
-  compartido ya las había gastado.
+<!-- web
+change | Propiedad y préstamos, vista previa | Con --propiedad, el compilador revisa dueños y préstamos como Rust. Es opcional y todavía usa el recolector. | Ownership and borrowing preview | With --propiedad, the compiler checks owners and borrows like Rust. Opt-in, and it still uses the garbage collector.
+change | Vistas e iteradores sin copiar | x[a..b], lineas, partes y ConstructorTexto: 2,5× más rápido que copiando (todavía 2,5× de Rust). | Zero-copy views and iterators | x[a..b], lineas, partes and ConstructorTexto: 2.5× faster than copying (still 2.5× Rust).
+-->
 
-## Sin publicar
+**Vista previa de la propiedad y los préstamos (`--propiedad`): revisor de
+préstamos, vistas e iteradores sin copiar y `ConstructorTexto`. Opcional:
+sin la bandera, el lenguaje sigue igual.**
+
+*Ownership and borrowing preview (`--propiedad`): borrow checker, zero-copy
+views and iterators, and `ConstructorTexto`. Opt-in: without the flag the
+language is unchanged.*
+
+**Lo que la vista previa todavía no hace** (lista completa en
+`docs/PROPIEDAD.md` §15):
+
+- **Todavía usa el recolector de basura, así que sigue habiendo pausas.**
+  Las pausas se van cuando termine el bloque 2 (la stdlib portada al modelo
+  nuevo); la 7.0, el 16 de junio de 2027, sale sin recolector.
+- **Los valores de tipo desconocido no se siguen** (el resultado de una
+  función cualquiera no se marca como movido). Es obligatorio antes de la
+  7.0 y se resuelve en el bloque 2.
+- No revisa `mut funcion`, ni la stdlib, ni exige `mover` al guardar un
+  parámetro en un campo. Faltan el arreglo automático en el editor, las
+  vistas de `bytes` y `mapear`/`filtrar` perezosos.
+
+*What the preview does not do yet (full list in `docs/PROPIEDAD.en.md`
+§15): it still uses the garbage collector, so there are still pauses; they
+go away when block 2 (the stdlib on the new model) is done, and 7.0 (June
+16, 2027) ships without a collector. Values of unknown type are not tracked
+(mandatory before 7.0). `mut funcion` and the stdlib are not checked, and
+editor quick fixes, `bytes` views and lazy `mapear`/`filtrar` are missing.*
+
+**Números medidos** (mediana de 3 tandas de la mediana de 10; se repiten con
+`benchmarks/comparativa/medir.sh` y `benchmarks/vistas/medir.sh`):
+
+| Prueba | 6.26.2 | 6.27.0 | Rust | Contra Rust |
+|---|---:|---:|---:|---:|
+| «Textos» | 52 ms | 47 ms | 46 ms | 1,0× |
+| «Textos» en español | 84 ms | 80 ms | 50 ms | 1,6× |
+| «Vistas» | 237 ms (copiando) | 95 ms | 38 ms | 2,5× |
+| «Vistas» en español | 242 ms (copiando) | 107 ms | 28 ms | 3,8× |
+
+La meta de «Vistas» (1,2× de Rust) **no se cumple** y pasa al bloque 4
+(optimizador). / *The "Vistas" target (1.2× Rust) is **not met** and moves
+to block 4 (optimizer): views are 2.5× Rust (3.8× with Spanish text) and
+"Textos" in Spanish is 1.6×.*
 
 - **Vista previa de la propiedad y los préstamos (`--propiedad`, o
   `memoria = "propiedad"` en `cforge.toml`).** Opcional: sin la bandera, el
@@ -35,16 +75,11 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
     valores de tipo desconocido no se siguen (lista completa en §15).
   - **Pruebas:** 33 casos que compilan, 25 que fallan y 2 sin la bandera
     (`make propiedad-check`, en el gate).
-- **Mediciones:** «Textos» 47 ms (Rust 46). «Vistas» pasa de 237 ms copiando
-  a 95 ms con vistas (Rust 38: 2,5×; la meta de 1,2× no se cumple todavía).
-  Nuevas: `textos_es` y `benchmarks/vistas` (también con texto en español).
-
-*Ownership and borrowing preview (`--propiedad`, opt-in): borrow checker
-(E0026, E0036–E0041, E0043) with messages in Spanish and English, the new
-`&`/`&mut`/`mover` marks, zero-copy views `x[a..b]` and iterators,
-`ConstructorTexto`/`TextBuilder`, `compartido`, `celda`, `debil` and
-`ambito`. Memory is still freed by the garbage collector, and values of
-unknown type are not tracked; see `docs/PROPIEDAD.en.md` §15.*
+- CI: la prueba de instalar encima en Windows (`tests/instalar/actualizar.ps1`)
+  saca la última versión de la redirección de `github.com/…/releases/latest`,
+  como la de Linux y macOS, y no de la API de GitHub: sin autenticar, la API
+  limita las consultas por IP y en el release de la 6.26.2 un runner
+  compartido ya las había gastado.
 
 ## 6.26.2 — 2026-12-17
 

@@ -472,7 +472,9 @@ lenguaje sigue igual que en la 6.26.
    (bloque 2): hoy una función de la stdlib puede guardar un valor que el
    programa cree suyo. Por eso todavía hay pausas, y `compartido` no lleva
    contador.
-2. **Los tipos desconocidos no se siguen.** El resultado de una función o
+2. **Los tipos desconocidos no se siguen** (decisión del 18 de diciembre
+   de 2026, para no dar errores falsos). **Pendiente obligatorio antes de
+   la 7.0; se resuelve en el bloque 2.** El resultado de una función o
    de un método cuyo tipo el compilador no conoce no se marca como movido
    (§9 dice que se mueve). Se siguen las listas y los mapas literales, los
    objetos creados con `Clase(…)`, las copias y las funciones anónimas.
@@ -504,4 +506,6 @@ la mediana de 10, esta máquina):
 Las vistas ya no copian (2,5× más rápido que antes), pero el bucle que
 suma cada ventana y la creación de cada vista siguen pasando por valores
 dinámicos. Llegar a 1,2× de Rust necesita el optimizador del bloque 4 y
-vistas que no reserven memoria.
+vistas que no reserven memoria: **la meta de 1,2× pasa al bloque 4**
+(decisión del 18 de diciembre de 2026), y la 6.27 se publica con estos
+números.

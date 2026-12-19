@@ -463,9 +463,10 @@ language behaves as in 6.26.
    exit without a collector needs the whole stdlib to follow the rules
    (block 2): today a stdlib function may keep a value the program thinks
    it owns. So there are still pauses, and `compartido` has no count.
-2. **Unknown types are not tracked.** The result of a function or method
-   whose type the compiler does not know is not marked as moved (§9 says it
-   moves). Tracked: list and map literals, objects created with `Clase(…)`,
+2. **Unknown types are not tracked** (decision of December 18, 2026, to
+   avoid false errors). **Mandatory before 7.0; to be solved in block 2.**
+   The result of a function or method whose type the compiler does not know
+   is not marked as moved (§9 says it moves). Tracked: list and map literals, objects created with `Clase(…)`,
    copies and anonymous functions.
 3. **`mut funcion` is not enforced:** a method can modify `esto` unmarked.
 4. **Storing a parameter in a field** (`esto.x = p`) does not require
@@ -494,4 +495,5 @@ of 10, this machine):
 Views no longer copy (2.5× faster than before), but the loop that sums each
 window and the creation of each view still go through dynamic values.
 Reaching 1.2× of Rust needs the block 4 optimizer and views that do not
-allocate.
+allocate: **the 1.2× target moves to block 4** (decision of December 18,
+2026), and 6.27 ships with these numbers.
