@@ -1,0 +1,429 @@
+# Ownership and borrowing in C-Forge 7.0 (design)
+
+(Español: [PROPIEDAD.md](PROPIEDAD.md).)
+
+**Status: approved on December 17, 2026.** All five decisions in §14 (1,
+2A, 3A, 4A and 5B) and error code E0043, with two conditions from Vemoris:
+- zero-copy views and iterators, with lifetimes inferred internally (§4.1);
+- a mutable text builder, `ConstructorTexto` / `TextBuilder` (§2.1).
+
+7.0 ships on June 16, 2027. Before that, ownership ships as an opt-in
+preview (`--propiedad`), without changing the default mode; its code
+starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts
+mandatory ownership and borrowing and removes the garbage collector (see
+[`HOJA-DE-RUTA.en.md`](HOJA-DE-RUTA.en.md)).
+
+**Goal:**
+
+- Memory safety **without a collector**: no pauses, deterministic freeing
+  and no over-reserved RAM, so C-Forge works for kernels, microcontrollers
+  and real time.
+- Without losing what makes C-Forge easy: unannotated code in the common
+  cases and errors that teach, in Spanish and English.
+
+## 1. The three rules
+
+1. **Every value has exactly one owner:** the variable, field, list element
+   or parameter that holds it.
+2. **When the owner ends** (leaves its block, is reassigned, or the object
+   that contains it is destroyed), the value is freed right then: its
+   `destruir()` runs if it has one, and the memory goes back to the
+   allocator.
+3. **Lending is not giving:** while there is a `&mut` borrow, nobody else
+   reads or writes the value; while there are `&` borrows, nobody modifies
+   it. A borrow ends at its last use, not at the end of the block (like
+   Rust's "NLL").
+
+## 2. Move and copy
+
+| Type | `sea b = a` | Afterwards, `a`… |
+|---|---|---|
+| `entero`, `numero`, `booleano`, `nulo`, `i8`…`u64`, `f32`/`f64`, data-less enums | **copy** (they are cheap) | is still usable |
+| `texto` | **shared** (immutable; see §2.1) | is still usable |
+| `lista`, `mapa`, `bytes`, objects, closures, tasks | **move** | can no longer be used (error E0026, which already exists) |
+
+```cfv
+sea a = [1, 2, 3]
+sea b = a            // the list moves to b
+mostrar(a)           // error: "a" no longer has its value: it was moved to "b" on line 2
+                     //   fix: sea b = copiar(a)   or   mostrar(b)
+```
+
+- `copiar(x)` makes an explicit deep copy (like `.clone()` in Rust). The
+  cost is visible in the code.
+- Text literals (`"hola"`) live in the executable: using them moves
+  nothing.
+- `mover(x)`, which exists since 6.24, stays as the explicit form.
+
+### 2.1 Texts: immutable and shared (decision 5B)
+
+- **Assigning shares.** `sea b = a` with a text neither copies nor moves:
+  both stay usable.
+  - A hidden count frees the text when its last owner goes away.
+  - The count is atomic only if the text crosses threads (same rule as
+    `compartido`, §5).
+- **Today's code doesn't change:** in 6.x texts are already immutable
+  (`t[0] = "z"` is an error and `s + "!"` makes a new text).
+- **`s = s + x` doesn't copy** when `s` has a single owner: it appends in
+  place, as today.
+- **`ConstructorTexto`** (`TextBuilder` in English) builds a text piece by
+  piece without copying at each step:
+
+```cfv
+sea c = ConstructorTexto()          // or ConstructorTexto(capacity)
+c.agregar("n", 1, ";")              // several values; non-texts are converted
+mostrar(c.longitud())               // characters so far
+sea t = c.terminar()                // hands over the text without copying it
+```
+
+  - It owns its memory and is mutable, so the normal rules apply:
+    - it doesn't cross threads without `protegido`;
+    - `terminar()` consumes it, and using it afterwards is E0026.
+  - `c.vista()` borrows what has been built so far, without finishing.
+- **Measured** with the website's "Textos" test against Rust, before and
+  after (§13). If after is slower than today, work stops and Vemoris is told
+  before going on.
+
+## 3. Borrows: `&` and `&mut`
+
+```cfv
+funcion total(l: &lista): entero {        // borrow to read
+    sea s = 0
+    para x en l { s = s + x }
+    retornar s
+}
+funcion duplicar(l: &mut lista) {          // borrow to modify
+    para i en rango(0, longitud(l)) { l[i] = l[i] * 2 }
+}
+sea datos = [1, 2, 3]
+mostrar(total(&datos))       // 6, datos still belongs to whoever owned it
+duplicar(&mut datos)
+mostrar(datos)               // [2, 4, 6]
+```
+
+**Unannotated parameters:** most C-Forge code doesn't annotate types. To
+avoid demanding `&` everywhere:
+
+- **A parameter without `&`, `&mut` or `mover` is borrowed for reading**
+  (`&`). This is the common case: the call `f(x)` doesn't move `x`.
+- If the function **modifies** the parameter, the compiler asks you to mark
+  it: `funcion f(&mut l)` in the definition and `f(&mut datos)` at the call.
+  The call-site mark is required (decision 2A) so you can see who may change your data.
+- If the function **stores** the parameter (in a field, a list or a task),
+  it must take ownership: `funcion f(mover x)`, and the call is
+  `f(mover datos)`.
+
+The compiler infers which of the three is needed and, if the mark is
+missing, the error comes with the exact fix (an LSP quick fix).
+
+**What you can't do (like in Rust):**
+
+```cfv
+sea l = [1, 2, 3]
+sea p = &l[0]          // borrow of an element
+l.agregar(4)           // error: "l" is borrowed (line 2) and agregar may move it in memory
+mostrar(p)
+```
+
+## 4. Lifetimes: inferred, no annotations
+
+In 7.0 **there is no lifetime syntax**. The compiler infers how long each
+borrow lasts with three rules:
+
+1. **A borrow doesn't outlive its owner.** Returning `&x` of a local
+   variable is an error, and the proposed fix is to return the value.
+2. **Returning a borrow** is allowed only if it comes from a borrowed
+   parameter. If there is a single borrowed parameter, the result depends
+   on it; in a method, it depends on `esto`. These are Rust's elision rules,
+   without writing them.
+3. **Borrows are not stored where they could outlive their owner:** a class
+   field or a task can't hold a `&` or a view. Store the value (`mover` or
+   `copiar`) or a `compartido`.
+   - A **local list or map** can hold borrows as long as it doesn't leave
+     the function. It may leave only as the result, and only if the borrows
+     come from a parameter (rule 2).
+   - This is what Rust does inside a function: lifetimes there are inferred
+     and not written either.
+
+**The honest cost:** Rust lets you store references in structs with `'a`;
+C-Forge 7.0 doesn't (decision 3A).
+- **A zero-copy tokenizer or parser is possible:** it uses views (§4.1) and
+  returns its pieces as an iterator or in a local list.
+- **What isn't possible is a class that stores views** (like
+  `struct Token<'a>`): such a class stores indices, a copy or a
+  `compartido`.
+- **If needed,** a 7.x release can add explicit lifetimes without breaking
+  anything.
+
+### 4.1 Views and iterators (zero-copy)
+
+A **view** borrows part of a text, a list or bytes. Internally it is the
+original, a start and a length (24 bytes), with no allocation.
+
+```cfv
+sea v = [1, 2, 3, 4, 5]
+mostrar(suma(v[1..4]))           // 2, 3 and 4, without copying
+duplicar(&mut v[0..2])           // a view for modifying
+sea t = "año nuevo"
+mostrar(t[0..3])                 // "año": counts characters, like subtexto
+para linea en lineas(csv) {      // each line is a view of csv
+    sea c = partes(linea, ",")   // an iterator of views
+    mostrar(c.siguiente())
+}
+```
+
+- **Syntax:** `x[a..b]` (from `a` up to before `b`), `x[a..]` and `x[..b]`.
+  - `&mut x[a..b]` borrows for modifying: lists and bytes, since texts are
+    immutable.
+  - Out of range is a panic with the index, like `x[i]`.
+- **Texts, by character and without O(n) in practice** (decision of
+  December 18, 2026: users write in Spanish, with accents and ñ):
+  - `t[a..b]` counts characters, like `subtexto`.
+  - **A view stores its byte position internally.** Views produced by
+    iterators (`lineas`, `partes`, `caracteres`, `ventanas`, `trozos`) and
+    views of views are O(1): they never count from the start again.
+  - **Direct `t[a..b]`:** a fast path if the text is ASCII (known from a
+    flag computed once), and for long accented texts a **character index**
+    (the byte position of every 64th character, built the first time it is
+    needed): O(1) plus a short step.
+  - `longitud(t)` is stored with the text: O(1) with accents too.
+  - `bytes(t)[a..b]` is always O(1).
+- **A view works wherever the original does.** Unannotated parameters are
+  borrowed (decision 1), so every function that takes a text or a list
+  accepts a view, with no stdlib changes.
+- **Iterators:** `para x en l` borrows each element. These are lazy and
+  yield views:
+  - `lineas(t)`, `partes(t, sep)` and `caracteres(t)`;
+  - `ventanas(l, k)` and `trozos(l, k)`.
+
+  `.siguiente()` gives the next view, or `nulo`. `mapear` and `filtrar` on
+  an iterator are lazy too, and `.juntar()` builds an owned list.
+- **Lifetimes inferred internally.** A view is a borrow and follows §4:
+  1. It doesn't outlive the original (E0038).
+  2. While it lives, the original isn't modified (E0036).
+  3. It can go in variables, in parameters, in local lists or maps, and in
+     the result if it comes from a parameter.
+  4. It can't go in a field or a task (E0039): store `copiar(view)` there.
+- **Measured** with `benchmarks/vistas` against Rust (§13).
+
+## 5. `compartido`: graphs, trees and multiple owners
+
+```cfv
+clase Nodo {
+    sea valor = 0
+    sea hijos = []              // list of compartido(Nodo)
+    sea padre = nulo            // debil(Nodo): doesn't keep the parent alive
+}
+sea raiz = compartido(Nodo())
+sea hoja = compartido(Nodo())
+hoja.padre = debil(raiz)
+raiz.hijos.agregar(hoja)        // hoja now has two owners: the variable and the list
+```
+
+- `compartido(x)` is reference counting: the value is freed when the last
+  owner goes away. Copying a `compartido` adds 1 to the count (it doesn't
+  copy the value).
+- **It is read-only by default.** To modify it on one thread use
+  `compartido(celda(x))`, which checks at run time that there are never two
+  `&mut` at once (like `Rc<RefCell<T>>`). Across threads, use
+  `compartido(protegido(x))`.
+- `debil(c)` doesn't keep the value alive and is used to break cycles
+  (parent ↔ child).
+  - A cycle made only of `compartido` **is not freed**, just like in Rust.
+  - `cforge revisar` warns about the cycles it can see, and Fuzz Lab tests
+    measure leaks with the allocation counter.
+- **Atomic or not is up to the compiler** (decision 4A):
+  - If a `compartido` never crosses to another thread, its count is plain
+    (fast).
+  - If it crosses, or if the compiler **can't prove** it doesn't (dynamic
+    code, libraries), the count is atomic. It is never unsafe; at worst, a
+    bit slower.
+  - `cforge perfil` will show which ones ended up atomic.
+  - In Rust you choose between `Rc` and `Arc` by hand.
+
+## 6. Threads, closures, `congelar`, `protegido` and channels
+
+| Today (6.x) | 7.0 |
+|---|---|
+| Only frozen data, copies or `protegido(…)` cross to another thread, checked at compile time (E0027, E0028) | The same, but now through types too: what crosses must be a **moved owner**, `congelado`, `protegido` or an atomic `compartido` |
+| A closure captures outer variables | Captures by **borrow** by default; `mover funcion() { … }` captures by move |
+| `tarea(funcion() { … })` | `tarea(mover funcion() { … })`: a task may outlive the block, so it takes what it uses |
+| — | `ambito(funcion(a) { a.tarea(…) })`: tasks with borrows that finish before the scope ends (like Rust's `thread::scope`). This is the basis of block 3's structured concurrency |
+| `congelar(x)` makes a read-only value | `congelar(x)` **consumes** `x` and gives an immutable value that is shared across threads at no cost (like an immutable `Arc<T>`) |
+| `protegido(x)` + `con_bloqueo(p, f)` | The same: `protegido` owns `x`; inside `con_bloqueo` the function receives `&mut` |
+| A channel sends a copy | A channel **moves** the value: the sender no longer has it and nothing is copied |
+| C pointer across threads: `c_compartido(p)` | The same, inside `inseguro`, and the mark stays in the type |
+
+The internal markers that decide what may cross to another thread (the
+equivalent of `Send` and `Sync`) **are not written**: the compiler infers
+them from the class, and the error says which field prevents it.
+
+## 7. Classes, lists, maps and `destruir`
+
+- Fields own their values.
+- Methods receive `esto` borrowed for reading (`&esto`). A method that
+  modifies is declared `mut funcion agregar(x)`, and one that consumes the
+  object, `mover funcion cerrar()`.
+- `l[i]` borrows the element:
+  - `sea x = l[i]` copies if it is a scalar.
+  - If it isn't, it is error E0043, which proposes `&l[i]`, `copiar(l[i])`
+    or `l.quitar(i)`.
+- `para x en l` borrows each element; `para x en mover l` consumes them.
+- `destruir()` runs exactly once, in reverse creation order. `finalmente`
+  stays the same.
+
+## 8. No collector: what happens to memory
+
+- **Every owned value lives in an allocator block** (by default, C-Forge's
+  own size-class allocator, with no pauses) and is freed when its owner
+  ends.
+- **Arenas:** `arena(funcion(a) { … })` allocates everything in the block
+  from one region that is released at once. Useful for servers (one arena
+  per request) and compilers.
+- **Custom allocators:** the `Asignador` interface (`reservar`, `soltar`,
+  `cambiar_tamano`) is passed to `lista_nueva(asig)`, `mapa_nuevo(asig)`,
+  etc.
+- **On `--target freestanding` there is no default allocator:** without one,
+  only fixed values (stack and statics) can be used, and the compiler checks
+  it. That is how it runs in 2 KB of RAM.
+- `memoria_estadisticas()` counts allocations and live bytes, so tests can
+  measure leaks.
+
+## 9. Dynamic code
+
+C-Forge lets you skip types. Ownership works per variable, not per type, so
+it still works:
+
+- If the compiler knows the value is a scalar (a literal, arithmetic,
+  `longitud(…)`), it copies it.
+- If it doesn't know (for example, what `json_parsear` returns), it treats
+  it as a value that is **moved**.
+- **The honest cost:** very dynamic code needs more `&` or `copiar()` than
+  typed code. `cforge migrar` adds them on its own.
+
+## 10. Errors that teach
+
+Every rule has its code in `cforge explain`, an example and an automatic fix
+in the LSP. The new codes come after today's:
+
+| Code | Error | Automatic fix |
+|---|---|---|
+| E0026 | use after move (already exists) | `copiar(x)`, or use the new owner |
+| E0036 | `&mut` borrow while another borrow is alive | end the first one earlier, or copy |
+| E0037 | modifying something borrowed for reading | change the parameter to `&mut` (and the call) |
+| E0038 | a borrow outlives its owner | return the value instead of the borrow |
+| E0039 | storing a borrow in a field, list or task | `mover`, or `compartido(…)` |
+| E0040 | a value that can't cross threads | `mover`, `congelar`, `protegido` or an atomic `compartido` |
+| E0041 | a value moved inside a loop | `copiar`, or move it out of the loop |
+| E0042 | using something non-fixed without an allocator (freestanding) | pass an allocator or use a fixed type |
+| E0043 | taking a non-scalar element out of a list without saying how | `&l[i]`, `copiar(l[i])` or `l.quitar(i)` |
+
+Example message:
+
+```text
+[C-Forge] app.cfv:4:11: "datos" is borrowed for reading on line 3 and modified here
+    3 | sea primero = &datos[0]
+    4 | datos.agregar(5)
+      |       ^^^^^^^ agregar may move the list in memory; "primero" would point at nothing
+      = fix: use "primero" before agregar, or keep a copy: sea primero = copiar(datos[0])
+      = more info: cforge explain E0036
+```
+
+## 11. `cforge migrar` (from 6.x to 7.0)
+
+1. **Adds the missing marks**, without changing behavior:
+   - `&mut` on parameters and calls that modify.
+   - `mover` where a value is stored.
+   - `mover funcion` on tasks.
+2. **Wherever there is a use after move,** it adds `copiar(…)` with a
+   `// migrar: copia agregada; revisa si se puede evitar` comment.
+3. **Structures with cycles** (a child pointing to its parent) move to
+   `compartido` + `debil`, with a comment.
+4. **Test:** it builds and runs the program on 6.29 and on 7.0 and compares
+   the output. If it differs, it writes nothing and explains why.
+
+On 6.28 and 6.29, `cforge migrar --revisar` only warns, without changing
+files.
+
+Detailed design: [`MIGRAR-DISENO.md`](MIGRAR-DISENO.md) (English summary at
+the end). Borrow-checker tests: [`tests/propiedad`](../tests/propiedad).
+Stdlib inventory: [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md).
+
+## 12. An honest comparison with Rust
+
+| | Rust | C-Forge 7.0 |
+|---|---|---|
+| One owner, moves, freed at end of block | Yes | Yes |
+| `&` / `&mut`, never both at once | Yes | Yes |
+| A borrow ends at its last use (NLL) | Yes | Yes |
+| Marks at the call site | `&x` and `&mut x` always | Only `&mut x` and `mover x`; reading is unmarked |
+| Explicit lifetimes (`'a`) | Yes | Not in 7.0 (inferred) |
+| References stored in structs | Yes, with `'a` | No: store the owner or a `compartido` |
+| Local lists of references | Yes (inferred lifetimes) | Yes (inferred lifetimes) |
+| Zero-copy views (`&str`, `&[T]`) | Yes | Yes: `x[a..b]`, `lineas`, `partes` (§4.1) |
+| Texts | `String` moves; `&str` borrows | Immutable and shared; `ConstructorTexto` to build them |
+| Reference counting | `Rc` or `Arc`, by hand | `compartido`; atomic only if it crosses threads |
+| Interior mutability | `RefCell`, `Mutex` | `celda`, `protegido` |
+| `Send` / `Sync` | Traits that can be implemented by hand | Inferred; never written |
+| Threads with borrows | `thread::scope` | `ambito` |
+| Untyped code | Doesn't exist | Yes; moved by default when the type is unknown |
+| Messages | English | Spanish and English, with an automatic fix |
+| `unsafe` | Yes | `inseguro` |
+| Maturity | Over 10 years, Polonius on the way | New: must be proven with Fuzz Lab and real code |
+
+**In short:**
+
+- C-Forge 7.0 is **simpler to write** than Rust: fewer marks, no lifetimes
+  and optional types.
+- **It is less expressive:** you can't store references in structs.
+- **It is new:** its borrow checker doesn't have Rust's years of use yet.
+
+## 13. How we measure that it works (before 7.0)
+
+**Baselines** (December 17, 2026, C-Forge 6.26.2, this 2-core machine; CPU
+time including startup, median of 3 runs of the median of 10):
+
+| Test | Command | C-Forge today | Rust | Target |
+|---|---|---:|---:|---|
+| Website "Textos" | `bash benchmarks/comparativa/medir.sh textos` | 52 ms | 48 ms | **No more than 52 ms** with 5B and `ConstructorTexto`. If it is slower, work stops and Vemoris is told before going on. |
+| Views: a 200,000-line CSV and windows of 16 over a million integers | `bash benchmarks/vistas/medir.sh` | 239 ms (copying: 6.1× Rust) | 39 ms | Within 1.2× of Rust (≤ 47 ms), with no allocation inside the loops |
+| "Textos" in Spanish (accents and ñ; all count characters) | `bash benchmarks/comparativa/medir.sh textos_es` | 84 ms (December 18) | 50 ms | No slower than today, and closer to Rust: today counting characters walks the text |
+| Views in Spanish | `bash benchmarks/vistas/medir.sh es` | 288 ms (copying) | 29 ms | Within 1.2× of Rust |
+
+This machine's timings vary by up to 20% between batches, so "before" and "after" are measured in the same batch.
+
+- **Pauses:** 0 in a rewritten `benchmarks/10_pausas_recolector.cfv`.
+- **Safety:**
+  - Fuzz Lab finds no use-after-free, double free or leak in programs
+    without `compartido` cycles.
+  - This is checked with AddressSanitizer on the runtime, in CI.
+- **Memory:** "hello" on freestanding with 2 KB of RAM; the RSS of "hello"
+  on Linux equal to or lower than today (2.0 MiB).
+- **Performance:** no benchmark in the website table slower than on 6.29.
+- **Migration:** `cforge migrar` converts `tests/`, `ejemplos/`, `site/`,
+  Atalaya, VSR and the reporting platform, and every program gives the same
+  output.
+
+## 14. Decisions (approved on December 17, 2026)
+
+1. **Unannotated parameters:** borrowed for reading by default.
+2. **The call-site mark (2A):** `&mut x` and `mover x` are required at the
+   call; reading isn't marked.
+3. **Lifetimes (3A, extended):** no syntax in 7.0; explicit ones are left
+   for a 7.x release if needed. Borrows aren't stored in fields or
+   tasks; local lists and maps can hold them.
+   - Vemoris's condition: zero-copy views and iterators with lifetimes
+     inferred internally (§4.1).
+   - Measured with tests and a benchmark against Rust.
+4. **`compartido` (4A):** one name. The compiler picks the atomic count if
+   the value crosses threads or if it can't rule that out.
+5. **Texts (5B):** immutable and shared with a hidden count.
+   - Vemoris's condition: `ConstructorTexto` / `TextBuilder` (§2.1).
+   - The "Textos" test is measured against Rust before and after; if it
+     ends up slower than today, Vemoris is told before going on.
+6. **E0043:** the error code for taking a non-scalar element out of a list
+   (§7).
+7. **Text views (December 18, 2026):** counted by character, with the byte
+   position stored internally, a fast path for ASCII and a character index
+   for long texts (§4.1). "Textos" and "Vistas" are also measured with
+   Spanish text.
