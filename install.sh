@@ -50,6 +50,13 @@ ok()   { printf '[C-Forge] %s\n' "$1"; }
 warn() { printf '[C-Forge] %s\n' "$1"; }
 fail() { printf '[error] %s\n' "$1" >&2; exit 1; }
 tiene() { command -v "$1" >/dev/null 2>&1; }
+# ¿La salida de «gh attestation verify» dice que el archivo no corresponde?
+# Solo cuenta una verificación que se hizo y falló; un error de red, del
+# servicio o de sesión no.
+sigstore_no_corresponde() {
+  if grep -qi "timeout\|timed out\|dial tcp\|connection\|no such host\|handshake\|HTTP 5[0-9][0-9]\|HTTP 429\|HTTP 40[134]\|rate limit\|TUF\|temporar\|gh auth login\|authentication\|GH_TOKEN" "$1"; then return 1; fi
+  grep -qi "verification failed\|failed to verify\|verifying with issuer\|does not match\|mismatch\|invalid signature" "$1"
+}
 
 # Ejecuta un paso; si falla, muestra lo que escribió.
 paso() {  # paso "Mensaje" "Mensaje al terminar" comando…
@@ -162,11 +169,19 @@ if [ -n "$PAQUETE" ]; then
       fail "la firma no corresponde: estos archivos no son los que publicó C-Forge. No se instala. Vuelve a descargar desde https://c-forge.org; si se repite, avisa en https://github.com/${REPO}/security"
     fi
     # Comprobación extra: procedencia de Sigstore, si hay GitHub CLI con sesión.
+    # El archivo ya pasó el SHA-256 y la firma RSA: aquí solo se detiene la
+    # instalación si Sigstore respondió y dice que el archivo no corresponde.
+    # Si no responde (sin red, sin sesión, límite de la API, caída del
+    # servicio), se avisa y se sigue.
     if [ "${CFORGE_PRUEBA_SIN_GH:-0}" != "1" ] && tiene gh; then
-      if gh attestation verify "$TMP/${PAQUETE}.tar.gz" --repo "$REPO" > "$TMP/sigstore.log" 2>&1; then
+      LIMITE=""
+      if tiene timeout; then LIMITE="timeout 60"; fi
+      if $LIMITE gh attestation verify "$TMP/${PAQUETE}.tar.gz" --repo "$REPO" > "$TMP/sigstore.log" 2>&1; then
         ok "Procedencia verificada también con Sigstore (${REPO})"
-      elif ! grep -qi "gh auth login\|authentication\|GH_TOKEN\|HTTP 401\|HTTP 403" "$TMP/sigstore.log"; then
+      elif sigstore_no_corresponde "$TMP/sigstore.log"; then
         fail "la procedencia de Sigstore no corresponde a este archivo: no se instala ($(tail -1 "$TMP/sigstore.log"))"
+      elif ! grep -qi "gh auth login\|authentication\|GH_TOKEN\|HTTP 401\|HTTP 403" "$TMP/sigstore.log"; then
+        warn "Sigstore no respondió: se sigue con el SHA-256 y la firma RSA, ya verificados"
       fi
     fi
   fi

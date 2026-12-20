@@ -42,6 +42,7 @@ Marcado como obsoleto hoy:
 | Qué | Desde | Se quita | Reemplazo |
 |---|---|---|---|
 | `aes_cifrar`, `aes_descifrar` (AES-CBC sin autenticar) | 6.28.2 | 7.0 | `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (mismos argumentos), o `aes_gcm_cifrar` y `aes_gcm_descifrar` |
+| `crypto_descifrar_heredado` (el formato anterior a `cf2:`; solo para migrar datos) | 6.28.2 | 7.0 | Descifrar una vez y volver a cifrar con `crypto_cifrar` |
 
 El aviso sale en `cforge build` y `cforge check`, con archivo y línea, y se
 apaga con `CFORGE_AVISOS_OBSOLETAS=0`.

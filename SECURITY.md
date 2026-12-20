@@ -75,9 +75,10 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 | GHASH, ChaCha20-Poly1305, X25519, Ed25519 | sí | 4.x |
 | P-256, P-384 y secp256k1: k·P, ECDH, firma ECDSA y Schnorr | sí; ECDSA con número de un solo uso determinista (RFC 6979) | 6.28.2 |
 | RSA con clave privada (`rsa_potencia_segura`, DKIM) | sí, con cegado y comprobación del resultado | 6.28.2 |
+| HMAC-SHA256, SHA-256, HKDF, PBKDF2 y pasar a hexadecimal | sí | 6.28.2 |
 | Comparación de códigos y firmas (`comparar_seguro`) | sí | 4.x |
 
-- **Cómo se comprueba:** vectores oficiales (NIST, RFC), 5 162 vectores de
+- **Cómo se comprueba:** vectores oficiales (NIST, RFC), 5 740 vectores de
   Wycheproof en el gate (`tests/wycheproof`) y una medición estadística del
   tiempo al estilo dudect (`make dudect`), que se corre antes de cada versión
   que toca criptografía. La medición no es una demostración.
@@ -86,8 +87,8 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
   diseño de esos algoritmos; el inverso del factor de cegado de RSA no es
   de tiempo constante (el factor es al azar y de un solo uso); el largo de
   un texto y el de una clave no se ocultan.
-- **Obsoletas:** `aes_cifrar` y `aes_descifrar` (AES-CBC sin autenticar) dan
-  un aviso al compilar y se quitan en la 7.0. Usa `aes_cifrar_autenticado`,
+- **Obsoletas:** `aes_cifrar`, `aes_descifrar` y `crypto_descifrar_heredado`
+  (AES-CBC sin autenticar) dan un aviso al compilar y se quitan en la 7.0. Usa `aes_cifrar_autenticado`,
   `aes_gcm_cifrar` o `crypto_cifrar`.
 - No hay todavía una auditoría independiente de la criptografía.
 

@@ -1,12 +1,12 @@
 # Vectores de Wycheproof
 
-`vectores.tsv` son 5 162 vectores de prueba de
+`vectores.tsv` son 5 740 vectores de prueba de
 [Wycheproof](https://github.com/C2SP/wycheproof) (commit
 `cb2308fa39a7451e03405ef4796d62dc9924d82d`, 14 de diciembre de 2026),
 convertidos con `herramientas/seguridad/wycheproof.py`. Wycheproof se
 distribuye con la licencia Apache 2.0 (ver `THIRD_PARTY_NOTICES.md`).
 
-*`vectores.tsv` holds 5,162 test vectors from Wycheproof (Apache 2.0),
+*`vectores.tsv` holds 5,740 test vectors from Wycheproof (Apache 2.0),
 converted with `herramientas/seguridad/wycheproof.py`.*
 
 ```sh
@@ -30,13 +30,13 @@ cd tests/wycheproof && cforge prueba.cfv ecdsa_k1   # un algoritmo
 | `xchacha` | lo mismo con nonce de 24 bytes | 306 | 9 |
 | `rsa_pkcs1` | `federa_rsa_verificar` (RSA-2048, SHA-256) | 259 | 0 |
 | `rsa_pss` | verificación RSA-PSS de `blindaje` | 108 | 0 |
-| `hmac_sha256` | `hmac_sha256_bytes` | 87 | 87 |
-| `hkdf_sha256` | `hkdf_sha256` | 86 | 0 |
+| `hmac_sha256`, `hmac_sha384`, `hmac_sha512` | `hmac_sha256_bytes`, `hmac_sha384_bytes`, `hmac_sha512_bytes` (también códigos recortados) | 174 cada uno | 0 |
+| `hkdf_sha256`, `hkdf_sha512` | `hkdf_sha256`, `hkdf_sha512` | 86 y 83 | 0 |
+| `pbkdf2_sha256` | `pbkdf2_sha256` | 60 | 0 |
 
 **Sin copiar** son los vectores que la biblioteca no puede expresar, no
 vectores que fallen: claves AES de 192 bits y nonces o etiquetas de otro
-largo (`aes_gcm`, `chacha`, `xchacha`), códigos HMAC recortados
-(`hmac_sha256`) y claves públicas de secp256k1 en codificaciones distintas
+largo (`aes_gcm`, `chacha`, `xchacha`) y claves públicas de secp256k1 en codificaciones distintas
 de la estándar sin comprimir (`ecdh_k1`).
 
 Qué significa pasar: un vector **válido** tiene que dar el resultado

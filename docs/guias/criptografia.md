@@ -71,13 +71,14 @@ aprende nada de la clave.
 | GHASH, ChaCha20-Poly1305, X25519, Ed25519 | sí | 4.x |
 | P-256, P-384, secp256k1: k·P, ECDH, ECDSA, Schnorr | sí | 6.28.2 |
 | RSA con clave privada | sí, con cegado | 6.28.2 |
+| HMAC-SHA256, SHA-256, HKDF, PBKDF2, hexadecimal | sí | 6.28.2 |
 | `comparar_seguro` | sí | 4.x |
 
 No lo son, y no hace falta: verificar firmas (solo datos públicos). Tampoco
 bcrypt ni Argon2, por diseño. El largo de los textos y de las claves no se
 oculta.
 
-**Cómo se comprueba.** `tests/wycheproof` (5 162 vectores, en el gate),
+**Cómo se comprueba.** `tests/wycheproof` (5 740 vectores, en el gate),
 los vectores de las RFC y `make dudect`, una medición estadística: compara
 el tiempo con un secreto fijo contra secretos al azar con la prueba t de
 Welch; con |t| < 4,5 no hay evidencia de fuga. Es una medición en una
@@ -91,6 +92,7 @@ máquina, no una demostración. Números de la 6.28.2 (Linux x86-64):
 | RSA-1024, clave privada | 50,3 / 60,9 · 106 | 5,6 / 5,6 · 0,09 |
 | X25519 | 5,0 / 5,0 · 1,2 | 4,8 / 4,8 · 0,45 |
 | Ed25519, firmar | 20,5 / 20,5 · 0,1 | 19,0 / 19,0 · 1,5 |
+| HMAC-SHA256 (60 000 muestras) | 0,022 / 0,023 · 125 | 0,016 / 0,016 · 1,2 |
 
 "Antes" es la 6.28.1 con 300 muestras; "ahora", 2 000 muestras.
 
@@ -109,3 +111,19 @@ igual: el formato no cambió.
 Para pasar datos viejos: descífralos con `aes_descifrar` y vuelve a
 cifrarlos con `aes_cifrar_autenticado`. `CFORGE_AVISOS_OBSOLETAS=0` apaga
 el aviso mientras tanto.
+
+## `crypto_descifrar` solo acepta `cf2:` (6.28.2)
+
+`crypto_cifrar` (módulo `crypto`) devuelve `cf2:…`, cifrado y autenticado
+con XChaCha20-Poly1305. `crypto_descifrar` descifraba también el formato
+anterior (`iv:datos`, AES-CBC sin autenticar); desde la 6.28.2 solo `cf2:`.
+Si guardaste datos en el formato anterior, migra una vez:
+
+```cfv
+importar "crypto"
+sea claro = crypto_descifrar_heredado(clave, viejo)   // obsoleta: solo para migrar
+sea nuevo = crypto_cifrar(clave, claro)               // cf2:…
+```
+
+No uses `crypto_descifrar_heredado` con datos que llegan de fuera: lo
+alterado no se detecta. Se quita en la 7.0.

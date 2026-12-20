@@ -4,7 +4,9 @@
 // · 18 productos k·G, 18 secretos ECDH, 18 firmas y 4 potencias RSA
 //   comparados con OpenSSL (biblioteca «cryptography» de Python, semilla 7).
 // · Cifrado autenticado (aes_cifrar_autenticado) y relleno de AES-CBC.
-// Los 5 162 vectores de Wycheproof van aparte: tests/wycheproof.
+// · crypto_descifrar solo acepta "cf2:"; el formato anterior, con
+//   crypto_descifrar_heredado.
+// Los 5 740 vectores de Wycheproof van aparte: tests/wycheproof.
 importar "crypto"
 sea x = bytes_de_hex
 sea n = 0
@@ -135,5 +137,25 @@ para i en rango(0, 40) {
     intentar { aes_descifrar("clave", subtexto(cbc, 0, pos) + nuevo + subtexto(cbc, pos + 1, longitud(cbc))) } capturar (e) { errores[e] = verdadero }
 }
 afirmar(longitud(claves(errores)) <= 1, "AES-CBC: un solo error para todo lo que no descifra")
+n = n + 1
+// crypto_descifrar: solo "cf2:". El formato anterior (AES-CBC) no entra por ahí.
+sea nuevo_cf2 = crypto_cifrar("frase", "dato")
+afirmar(texto_empieza_con(nuevo_cf2, "cf2:") y crypto_descifrar("frase", nuevo_cf2) == "dato", "crypto_cifrar ida y vuelta")
+sea viejo = aes_cifrar("frase", "dato viejo")
+sea rechazado = falso
+intentar { crypto_descifrar("frase", viejo) } capturar (e) { rechazado = texto_contiene("" + e, "crypto_descifrar_heredado") }
+afirmar(rechazado, "crypto_descifrar no acepta el formato anterior y dice cómo migrar")
+afirmar(crypto_descifrar_heredado("frase", viejo) == "dato viejo", "crypto_descifrar_heredado descifra el formato anterior")
+afirmar(crypto_descifrar("frase", crypto_cifrar("frase", crypto_descifrar_heredado("frase", viejo))) == "dato viejo", "migrar: descifrar una vez y volver a cifrar")
+rechazado = falso
+intentar { crypto_descifrar_heredado("frase", nuevo_cf2) } capturar (e) { rechazado = verdadero }
+afirmar(rechazado, "crypto_descifrar_heredado no acepta cf2:")
+n = n + 1
+// HMAC-SHA256 y SHA-256 en bytes y en hexadecimal dan lo mismo (RFC 4231, caso 2)
+afirmar(hmac_sha256("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "HMAC-SHA256 RFC 4231")
+afirmar(hex_de_bytes(hmac_sha256_bytes("Jefe", "what do ya want for nothing?")) == hmac_sha256("Jefe", "what do ya want for nothing?"), "HMAC-SHA256 en bytes")
+afirmar(hex_de_bytes(sha256_bytes("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 en bytes")
+afirmar(hex_de_bytes(sha384_bytes("abc")) == sha384("abc"), "SHA-384 en bytes")
+afirmar(hex_de_bytes(bytes_de_hex("00ff7f80aAbBcCdDeEfF0123456789")) == "00ff7f80aabbccddeeff0123456789", "hexadecimal ida y vuelta")
 n = n + 1
 mostrar("[OK] curvas, ECDSA y RSA de tiempo constante: " + n + " grupos de vectores")

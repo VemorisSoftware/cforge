@@ -1562,16 +1562,18 @@ funcion cfv_base64_decodificar(t) {
     retornar dyn_texto(r)
 }
 
+// Sin ramas: lo que se pasa a hexadecimal puede ser secreto (claves,
+// resúmenes de claves).
 funcion hex_digito(n) {
-    si (n < 10) { retornar 48 + n }
-    retornar 55 + n
+    retornar 48 + n + __y_bits(7, 0 - __y_bits(__desplazar_der(9 - n, 63), 1))
 }
 
+// Sin ramas, por lo mismo. -1 si no es un dígito hexadecimal.
 funcion valor_hex(b) {
-    si (b >= 48 y b <= 57) { retornar b - 48 }
-    si (b >= 65 y b <= 70) { retornar b - 55 }
-    si (b >= 97 y b <= 102) { retornar b - 87 }
-    retornar 0 - 1
+    sea digito = 0 - __y_bits(__desplazar_der(__y_bits(47 - b, b - 58), 63), 1)
+    sea mayus = 0 - __y_bits(__desplazar_der(__y_bits(64 - b, b - 71), 63), 1)
+    sea minus = 0 - __y_bits(__desplazar_der(__y_bits(96 - b, b - 103), 63), 1)
+    retornar __y_bits(digito, b - 47) + __y_bits(mayus, b - 54) + __y_bits(minus, b - 86) - 1
 }
 
 funcion url_reservado(b) {
@@ -1673,53 +1675,53 @@ funcion sha256_k() {
     retornar k
 }
 
-funcion cfv_sha256(t) {
-    sea m = hash_relleno(dyn_a_str(t), 0)
+// SHA-256 de un texto nativo, en bytes: sin pasar por hexadecimal.
+funcion sha256_nativo(s) {
+    sea m = hash_relleno(s, 0)
     sea k = sha256_k()
-    sea h = vec_nuevo()
-    vec_agregar(h, 1779033703)
-    vec_agregar(h, 3144134277)
-    vec_agregar(h, 1013904242)
-    vec_agregar(h, 2773480762)
-    vec_agregar(h, 1359893119)
-    vec_agregar(h, 2600822924)
-    vec_agregar(h, 528734635)
-    vec_agregar(h, 1541459225)
-    sea w = vec_nuevo()
+    // El estado y las palabras del mensaje van en memoria cruda: guardarlos
+    // en una lista pasaría cada valor (que depende de los datos) por la
+    // barrera del recolector, que decide con ramas según el valor.
+    sea h = mem_reservar(64)
+    __guardar64(h, 1779033703)
+    __guardar64(h + 8, 3144134277)
+    __guardar64(h + 16, 1013904242)
+    __guardar64(h + 24, 2773480762)
+    __guardar64(h + 32, 1359893119)
+    __guardar64(h + 40, 2600822924)
+    __guardar64(h + 48, 528734635)
+    __guardar64(h + 56, 1541459225)
+    sea w = mem_reservar(512)
     sea i = 0
-    mientras (i < 64) {
-        vec_agregar(w, 0)
-        i = i + 1
-    }
     sea bloque = 0
     mientras (bloque < str_largo(m)) {
         i = 0
         mientras (i < 16) {
             sea p = bloque + i * 4
-            vec_fijar(w, i, str_byte(m, p) * 16777216 + str_byte(m, p + 1) * 65536 + str_byte(m, p + 2) * 256 + str_byte(m, p + 3))
+            __guardar64(w + (i) * 8, str_byte(m, p) * 16777216 + str_byte(m, p + 1) * 65536 + str_byte(m, p + 2) * 256 + str_byte(m, p + 3))
             i = i + 1
         }
         mientras (i < 64) {
-            sea w15 = vec_obtener(w, i - 15)
-            sea w2 = vec_obtener(w, i - 2)
+            sea w15 = __cargar64(w + (i - 15) * 8)
+            sea w2 = __cargar64(w + (i - 2) * 8)
             sea s0 = __xo_bits(__xo_bits(rotd32(w15, 7), rotd32(w15, 18)), __desplazar_der(w15, 3))
             sea s1 = __xo_bits(__xo_bits(rotd32(w2, 17), rotd32(w2, 19)), __desplazar_der(w2, 10))
-            vec_fijar(w, i, u32(vec_obtener(w, i - 16) + s0 + vec_obtener(w, i - 7) + s1))
+            __guardar64(w + (i) * 8, u32(__cargar64(w + (i - 16) * 8) + s0 + __cargar64(w + (i - 7) * 8) + s1))
             i = i + 1
         }
-        sea a = vec_obtener(h, 0)
-        sea b = vec_obtener(h, 1)
-        sea c = vec_obtener(h, 2)
-        sea d = vec_obtener(h, 3)
-        sea e = vec_obtener(h, 4)
-        sea f = vec_obtener(h, 5)
-        sea g = vec_obtener(h, 6)
-        sea hh = vec_obtener(h, 7)
+        sea a = __cargar64(h + (0) * 8)
+        sea b = __cargar64(h + (1) * 8)
+        sea c = __cargar64(h + (2) * 8)
+        sea d = __cargar64(h + (3) * 8)
+        sea e = __cargar64(h + (4) * 8)
+        sea f = __cargar64(h + (5) * 8)
+        sea g = __cargar64(h + (6) * 8)
+        sea hh = __cargar64(h + (7) * 8)
         i = 0
         mientras (i < 64) {
             sea S1 = __xo_bits(__xo_bits(rotd32(e, 6), rotd32(e, 11)), rotd32(e, 25))
             sea ch = __xo_bits(__y_bits(e, f), __y_bits(__xo_bits(e, 4294967295), g))
-            sea t1 = u32(hh + S1 + ch + vec_obtener(k, i) + vec_obtener(w, i))
+            sea t1 = u32(hh + S1 + ch + vec_obtener(k, i) + __cargar64(w + (i) * 8))
             sea S0 = __xo_bits(__xo_bits(rotd32(a, 2), rotd32(a, 13)), rotd32(a, 22))
             sea mayoria = __xo_bits(__xo_bits(__y_bits(a, b), __y_bits(a, c)), __y_bits(b, c))
             sea t2 = u32(S0 + mayoria)
@@ -1733,22 +1735,36 @@ funcion cfv_sha256(t) {
             a = u32(t1 + t2)
             i = i + 1
         }
-        vec_fijar(h, 0, u32(vec_obtener(h, 0) + a))
-        vec_fijar(h, 1, u32(vec_obtener(h, 1) + b))
-        vec_fijar(h, 2, u32(vec_obtener(h, 2) + c))
-        vec_fijar(h, 3, u32(vec_obtener(h, 3) + d))
-        vec_fijar(h, 4, u32(vec_obtener(h, 4) + e))
-        vec_fijar(h, 5, u32(vec_obtener(h, 5) + f))
-        vec_fijar(h, 6, u32(vec_obtener(h, 6) + g))
-        vec_fijar(h, 7, u32(vec_obtener(h, 7) + hh))
+        __guardar64(h + (0) * 8, u32(__cargar64(h + (0) * 8) + a))
+        __guardar64(h + (1) * 8, u32(__cargar64(h + (1) * 8) + b))
+        __guardar64(h + (2) * 8, u32(__cargar64(h + (2) * 8) + c))
+        __guardar64(h + (3) * 8, u32(__cargar64(h + (3) * 8) + d))
+        __guardar64(h + (4) * 8, u32(__cargar64(h + (4) * 8) + e))
+        __guardar64(h + (5) * 8, u32(__cargar64(h + (5) * 8) + f))
+        __guardar64(h + (6) * 8, u32(__cargar64(h + (6) * 8) + g))
+        __guardar64(h + (7) * 8, u32(__cargar64(h + (7) * 8) + hh))
         bloque = bloque + 64
     }
-    sea r = str_nuevo(64)
+    sea r = str_nuevo(32)
     i = 0
     mientras (i < 8) {
-        hex_agregar(r, vec_obtener(h, i), 4, 0)
+        sea v = __cargar64(h + (i) * 8)
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 24), 255))
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 16), 255))
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 8), 255))
+        str_agregar_byte(r, __y_bits(v, 255))
         i = i + 1
     }
+    mem_borrar_seguro(w, 512)
+    mem_borrar_seguro(h, 64)
+    mem_liberar(w)
+    mem_liberar(h)
+    retornar r
+}
+funcion cfv_sha256(t) {
+    sea b = sha256_nativo(dyn_a_str(t))
+    sea r = str_nuevo(64)
+    hex_de_memoria(r, str_datos(b), 32)
     retornar dyn_texto(r)
 }
 
@@ -2647,21 +2663,10 @@ funcion hex_a_bytes(h) {
 
 // HMAC-SHA256 (RFC 2104) en hexadecimal, igual que en 3.x.
 funcion hmac_sha256(clave, mensaje) {
-    sea k = dyn_a_str(clave)
-    si (str_largo(k) > 64) { k = hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(k)), "hmac_sha256")) }
-    sea interno = str_nuevo(64 + str_largo(dyn_a_str(mensaje)))
-    sea externo = str_nuevo(96)
-    sea i = 0
-    mientras (i < 64) {
-        sea b = 0
-        si (i < str_largo(k)) { b = str_byte(k, i) }
-        str_agregar_byte(interno, __xo_bits(b, 54))
-        str_agregar_byte(externo, __xo_bits(b, 92))
-        i = i + 1
-    }
-    str_agregar(interno, dyn_a_str(mensaje))
-    str_agregar(externo, hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(interno)), "hmac_sha256")))
-    retornar cfv_sha256(dyn_texto(externo))
+    sea b = hmac_crudo(256, dyn_a_str(clave), dyn_a_str(mensaje))
+    sea r = str_nuevo(64)
+    hex_de_memoria(r, str_datos(b), 32)
+    retornar dyn_texto(r)
 }
 
 // n bytes aleatorios criptográficos del sistema, en hexadecimal.
@@ -2920,7 +2925,7 @@ funcion aes_bloque_descifrar(e, w) {
 }
 
 funcion aes_clave_de(clave) {
-    sea k = hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(dyn_a_str(clave))), "aes"))
+    sea k = sha256_nativo(dyn_a_str(clave))
     retornar aes_expandir(str_datos(k))
 }
 
@@ -4856,8 +4861,8 @@ funcion sha1_crudo(s) {
 // SHA-1 en hexadecimal (WebSocket, mysql_native_password).
 funcion cfv_sha1(t) { retornar dyn_texto(sha1_crudo(dyn_a_str(t))) }
 funcion sha1_bytes(t) { retornar dyn_texto(hex_a_bytes(sha1_crudo(dyn_a_str(t)))) }
-funcion sha256_bytes(t) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(cfv_sha256(t), "sha256_bytes"))) }
-funcion hmac_sha256_bytes(clave, mensaje) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(hmac_sha256(clave, mensaje), "hmac_sha256_bytes"))) }
+funcion sha256_bytes(t) { retornar dyn_texto(sha256_nativo(dyn_a_str(t))) }
+funcion hmac_sha256_bytes(clave, mensaje) { retornar dyn_texto(hmac_crudo(256, dyn_a_str(clave), dyn_a_str(mensaje))) }
 
 // PBKDF2-HMAC-SHA256 (RFC 8018): "largo" bytes (SCRAM-SHA-256 usa 32).
 funcion pbkdf2_sha256(clave, sal, iteraciones, largo) {

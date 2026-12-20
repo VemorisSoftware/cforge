@@ -533,6 +533,7 @@ ordenes-check: build
 	@sh tests/auditar/prueba.sh ./$(TARGET)
 	@sh tests/migrar/prueba.sh ./$(TARGET)
 	@sh tests/obsoletas/prueba.sh ./$(TARGET)
+	@sh tests/instalar/sigstore.sh
 
 revisar-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \
@@ -645,3 +646,4 @@ dudect: $(TARGET)
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 60000
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 4000 gcm
 	@for q in p256 p384 secp256k1 rsa x25519 ed25519; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 2000 || exit 1; done
+	@for q in hmac cbc; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 60000 || exit 1; done

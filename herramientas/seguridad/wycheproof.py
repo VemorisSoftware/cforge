@@ -52,12 +52,18 @@ for alg, archivo, iv in (('aes_gcm', 'aes_gcm', 96), ('chacha', 'chacha20_poly13
 for alg, archivo in (('rsa_pkcs1', 'rsa_signature_2048_sha256'), ('rsa_pss', 'rsa_pss_2048_sha256_mgf1_32')):
     for g in leer(archivo)['testGroups']:
         for t in g['tests']: poner(alg, t, g['publicKey']['modulus'], g['publicKey']['publicExponent'], t['msg'], t['sig'])
-for g in leer('hmac_sha256')['testGroups']:
+# HMAC: también los códigos recortados (se compara el principio)
+for alg in ('hmac_sha256', 'hmac_sha384', 'hmac_sha512'):
+    for g in leer(alg)['testGroups']:
+        for t in g['tests']: poner(alg, t, t['key'], t['msg'], t['tag'])
+for alg in ('hkdf_sha256', 'hkdf_sha512'):
+    for g in leer(alg)['testGroups']:
+        for t in g['tests']: poner(alg, t, t['ikm'], t['salt'], t['info'], '%x' % t['size'], t['okm'])
+for g in leer('pbkdf2_hmacsha256')['testGroups']:
     for t in g['tests']:
-        if g['tagSize'] != 256: fuera['hmac_sha256'] += 1; continue
-        poner('hmac_sha256', t, t['key'], t['msg'], t['tag'])
-for g in leer('hkdf_sha256')['testGroups']:
-    for t in g['tests']: poner('hkdf_sha256', t, t['ikm'], t['salt'], t['info'], '%x' % t['size'], t['okm'])
+        # los de millones de iteraciones tardarían minutos
+        if t['iterationCount'] > 100000: fuera['pbkdf2_sha256'] += 1; continue
+        poner('pbkdf2_sha256', t, t['password'], t['salt'], '%x' % t['iterationCount'], '%x' % t['dkLen'], t['dk'])
 
 open(os.path.join(aqui, 'vectores.tsv'), 'w').write('\n'.join(lineas) + '\n')
 commit = subprocess.run(['git', '-C', raiz, 'log', '-1', '--format=%H %cd', '--date=short'], capture_output=True, text=True).stdout.strip()

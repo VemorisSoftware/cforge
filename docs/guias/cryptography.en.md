@@ -71,13 +71,14 @@ learns nothing about the key.
 | GHASH, ChaCha20-Poly1305, X25519, Ed25519 | yes | 4.x |
 | P-256, P-384, secp256k1: k·P, ECDH, ECDSA, Schnorr | yes | 6.28.2 |
 | RSA with the private key | yes, with blinding | 6.28.2 |
+| HMAC-SHA256, SHA-256, HKDF, PBKDF2, hexadecimal | yes | 6.28.2 |
 | `comparar_seguro` | yes | 4.x |
 
 Not constant-time, and not needed: signature verification (public data
 only). Neither are bcrypt and Argon2, by design. The length of texts and
 keys is not hidden.
 
-**How it is checked.** `tests/wycheproof` (5,162 vectors, in the gate), the
+**How it is checked.** `tests/wycheproof` (5,740 vectors, in the gate), the
 RFC vectors and `make dudect`, a statistical measurement: it compares the
 time with a fixed secret against random secrets using Welch's t-test; with
 |t| < 4.5 there is no evidence of a leak. It is a measurement on one
@@ -91,6 +92,7 @@ machine, not a proof. Numbers for 6.28.2 (Linux x86-64):
 | RSA-1024, private key | 50.3 / 60.9 · 106 | 5.6 / 5.6 · 0.09 |
 | X25519 | 5.0 / 5.0 · 1.2 | 4.8 / 4.8 · 0.45 |
 | Ed25519, signing | 20.5 / 20.5 · 0.1 | 19.0 / 19.0 · 1.5 |
+| HMAC-SHA256 (60,000 samples) | 0.022 / 0.023 · 125 | 0.016 / 0.016 · 1.2 |
 
 "Before" is 6.28.1 with 300 samples; "now", 2,000 samples.
 
@@ -109,3 +111,19 @@ Existing ciphertexts still decrypt: the format did not change.
 To migrate old data: decrypt it with `aes_descifrar` and encrypt it again
 with `aes_cifrar_autenticado`. `CFORGE_AVISOS_OBSOLETAS=0` silences the
 warning in the meantime.
+
+## `crypto_descifrar` only accepts `cf2:` (6.28.2)
+
+`crypto_cifrar` (`crypto` module) returns `cf2:…`, encrypted and
+authenticated with XChaCha20-Poly1305. `crypto_descifrar` used to decrypt
+the old format too (`iv:datos`, unauthenticated AES-CBC); since 6.28.2 only
+`cf2:`. If you stored data in the old format, migrate once:
+
+```cfv
+importar "crypto"
+sea claro = crypto_descifrar_heredado(clave, viejo)   // deprecated: migration only
+sea nuevo = crypto_cifrar(clave, claro)               // cf2:…
+```
+
+Do not use `crypto_descifrar_heredado` on data that comes from outside:
+tampering goes undetected. It is removed in 7.0.
