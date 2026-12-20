@@ -2,6 +2,42 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.28.1 — 2026-12-20
+
+<!-- web
+fix | Corrección de seguridad en AES | Corrección de seguridad para los programas que cifran con AES (AES-GCM, `aes_cifrar` y el TLS de `blindaje`). Los programas siguen funcionando igual y los datos cifrados no cambian. Si usas AES, actualiza. | Security fix in AES | Security fix for programs that encrypt with AES (AES-GCM, `aes_cifrar` and the TLS in `blindaje`). Programs keep working the same and encrypted data does not change. If you use AES, update.
+-->
+
+### Corrección de seguridad (AES)
+
+Afecta a los programas que cifran o descifran con AES: `aes_gcm_cifrar`,
+`aes_gcm_descifrar`, `aes_bloque`, `aes_cifrar`, `aes_descifrar` y el TLS de
+`blindaje` con las suites AES-GCM, en todas las versiones anteriores. Los
+detalles están en el aviso de seguridad del repositorio. **Si usas AES,
+actualiza.** ChaCha20-Poly1305 no está afectado.
+
+*Security fix for programs that encrypt or decrypt with AES (AES-GCM,
+`aes_bloque`, `aes_cifrar`/`aes_descifrar` and the TLS in `blindaje` with the
+AES-GCM suites), in all earlier versions. Details are in the repository's
+security advisory. **If you use AES, update.** ChaCha20-Poly1305 is not
+affected.*
+
+- **Los programas no cambian** y lo cifrado es idéntico byte por byte: lo
+  que cifró una versión anterior se descifra igual, y al revés.
+- **Qué se pierde, medido** (Linux x86-64, 2 núcleos, el mejor de 9):
+  AES-256-GCM sobre 64 KiB pasa de 4 539 a 3 147 KiB/s (un 31 % más lento),
+  y un bloque suelto, de 2,8 a 10,2 µs. Como referencia,
+  ChaCha20-Poly1305 hace 6 219 KiB/s en la misma máquina.
+- **Todavía no usa las instrucciones de AES del procesador** (AES-NI en
+  x86-64, las extensiones de criptografía de ARMv8): el compilador no tiene
+  aún cómo emitirlas. Con ellas el AES volverá a ser más rápido que antes;
+  está en la hoja de ruta.
+- **Pruebas nuevas:** `tests/cfv/32_aes_vectores.cfv`, 164 vectores (los
+  casos de la especificación de GCM con nonce de 96 bits para AES-128 y
+  AES-256, 96 vectores de AES-GCM y 40 bloques comparados con OpenSSL, y
+  AES-CBC de ida y vuelta), que corren en las 6 plataformas, y
+  `make dudect`, una medición estadística del tiempo de cifrado.
+
 ## 6.28.0 — 2026-12-20
 
 <!-- web

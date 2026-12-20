@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.28.0
+VERSION  := 6.28.1
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
@@ -633,3 +633,11 @@ help:
 	@echo "  make macos-cruzado      cforge para macOS Intel desde Linux"
 	@echo "  make macos-arm64-cruzado  cforge para Apple Silicon desde Linux"
 	@echo "  make linux-arm64-check  Linux ARM64 con qemu-aarch64"
+
+# Medición al estilo dudect: ¿el tiempo del AES depende de los datos? Es una
+# medición estadística (depende de la máquina y de su carga), así que no va
+# en el gate: se corre a mano y antes de cada versión que toque criptografía.
+.PHONY: dudect
+dudect: $(TARGET)
+	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 60000
+	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 4000 gcm
