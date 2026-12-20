@@ -2686,12 +2686,15 @@ funcion crypto_rand_bytes(n) {
 // Formato compatible con 3.x: hex(iv) + ":" + hex(cifrado); la clave es el
 // SHA-256 del texto que pasa el programa.
 
+// Todo el AES es de tiempo constante: ni tablas indexadas por datos ni
+// ramas que dependan de ellos. La caja S se calcula (inverso en GF(2^8) y
+// transformación afín) sobre 8 bytes a la vez, empaquetados en una palabra
+// de 64 bits.
 funcion aes_xtime(b) {
-    sea r = b * 2
-    si (r >= 256) { r = __xo_bits(r, 283) }
-    retornar r
+    retornar __y_bits(__xo_bits(b * 2, __y_bits(0 - __y_bits(__desplazar_der(b, 7), 1), 27)), 255)
 }
 
+// a · b en GF(2^8); b es una constante pública (9, 11, 13 o 14).
 funcion aes_mul(a, b) {
     sea r = 0
     mientras (b > 0) {
@@ -2702,47 +2705,88 @@ funcion aes_mul(a, b) {
     retornar r
 }
 
-// S-box (0..255) y su inversa (256..511), una sola vez (global 15; ver docs/GLOBALES.md
-// para el mapa de casillas).
-funcion aes_tablas() {
-    sea t = mem_global(15)
-    si (t != 0) { retornar t }
-    t = mem_reservar(512)
-    sea p = 1
-    sea q = 1
-    __guardar8(t, 99)
-    __guardar8(t + 256 + 99, 0)
-    sea vuelta = 0
-    sea x = 0
-    sea k = 0
-    mientras (vuelta < 255) {
-        // p · 3, q / 3 en GF(2^8)
-        p = __xo_bits(p, aes_xtime(p))
-        q = __xo_bits(q, q * 2)
-        q = __xo_bits(q, q * 4)
-        q = __xo_bits(q, q * 16)
-        q = __y_bits(q, 255)
-        si (__y_bits(q, 128)) { q = __xo_bits(q, 9) }
-        x = __xo_bits(q, 99)
-        k = 1
-        mientras (k <= 4) {
-            x = __xo_bits(x, __y_bits(__o_bits(__desplazar_izq(q, k), __desplazar_der(q, 8 - k)), 255))
-            k = k + 1
-        }
-        __guardar8(t + p, x)
-        __guardar8(t + 256 + x, p)
-        vuelta = vuelta + 1
-    }
-    mem_fijar_global(15, t)
-    retornar t
+// 0x0101010101010101 y 0x7f7f7f7f7f7f7f7f
+funcion aes_unos() { retornar 72340172838076673 }
+funcion aes_m7f() { retornar 9187201950435737471 }
+
+// Cada byte de la palabra, por 2 en GF(2^8).
+funcion aes_xtime8(a) {
+    sea alto = __y_bits(__desplazar_der(a, 7), aes_unos())
+    retornar __xo_bits(__desplazar_izq(__y_bits(a, aes_m7f()), 1), alto * 27)
 }
+
+// Producto byte a byte en GF(2^8) de dos palabras de 8 bytes. Siempre las
+// mismas 8 vueltas, sin ramas (desenrolladas: es el lazo más caliente).
+funcion aes_mul8(a, b) {
+    sea u = 72340172838076673
+    sea m7 = 9187201950435737471
+    sea r = __y_bits(a, __y_bits(b, u) * 255)
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 1), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 2), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 3), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 4), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 5), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 6), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    retornar __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 7), u) * 255))
+}
+
+// El cuadrado byte a byte: en GF(2^8) elevar al cuadrado es lineal (cada bit
+// i pasa a x^(2i)), así que son 8 máscaras en vez de un producto.
+funcion aes_cuad8(a) {
+    sea u = 72340172838076673
+    sea r = __y_bits(a, u)                                             // x^0  = 0x01
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 1), u) * 4)           // x^2  = 0x04
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 2), u) * 16)          // x^4  = 0x10
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 3), u) * 64)          // x^6  = 0x40
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 4), u) * 27)          // x^8  = 0x1b
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 5), u) * 108)         // x^10 = 0x6c
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 6), u) * 171)         // x^12 = 0xab
+    retornar __xo_bits(r, __y_bits(__desplazar_der(a, 7), u) * 154)    // x^14 = 0x9a
+}
+
+// Inverso byte a byte: x^254 (el inverso de 0 es 0).
+funcion aes_inv8(x) {
+    sea x2 = aes_cuad8(x)
+    sea x3 = aes_mul8(x2, x)
+    sea x12 = aes_cuad8(aes_cuad8(x3))
+    sea x15 = aes_mul8(x12, x3)
+    sea x240 = aes_cuad8(aes_cuad8(aes_cuad8(aes_cuad8(x15))))
+    retornar aes_mul8(aes_mul8(x240, x12), x2)
+}
+
+// Cada byte rotado k bits a la izquierda (1 <= k <= 7).
+funcion aes_rot8(b, k) {
+    sea ma = aes_unos() * __y_bits(__desplazar_izq(255, k), 255)
+    sea mb = aes_unos() * __desplazar_der(255, 8 - k)
+    retornar __o_bits(__y_bits(__desplazar_izq(b, k), ma), __y_bits(__desplazar_der(b, 8 - k), mb))
+}
+
+// La caja S de 8 bytes a la vez, y su inversa.
+funcion aes_caja8(x) {
+    sea y = aes_inv8(x)
+    sea r = __xo_bits(y, __xo_bits(aes_rot8(y, 1), aes_rot8(y, 2)))
+    r = __xo_bits(r, __xo_bits(aes_rot8(y, 3), aes_rot8(y, 4)))
+    retornar __xo_bits(r, aes_unos() * 99)
+}
+funcion aes_caja8_inversa(x) {
+    sea t = __xo_bits(__xo_bits(aes_rot8(x, 1), aes_rot8(x, 3)), __xo_bits(aes_rot8(x, 6), aes_unos() * 5))
+    retornar aes_inv8(t)
+}
+// La caja S de un byte.
+funcion aes_caja(b) { retornar __y_bits(aes_caja8(b), 255) }
 
 // Expansión de la clave de 32 bytes → 240 bytes (15 claves de ronda).
 funcion aes_expandir(clave) { retornar aes_expandir_n(clave, 32) }
 
 // Expansión para claves de 16 (AES-128, 11 claves de ronda) o 32 bytes (AES-256).
 funcion aes_expandir_n(clave, nbytes) {
-    sea s = aes_tablas()
     sea total = 240
     si (nbytes == 16) { total = 176 }
     sea w = mem_reservar(total)
@@ -2759,17 +2803,17 @@ funcion aes_expandir_n(clave, nbytes) {
         sea d = __cargar8(w + i - 1)
         si (i % nbytes == 0) {
             sea tmp = a
-            a = __xo_bits(__cargar8(s + b), rcon)
-            b = __cargar8(s + c)
-            c = __cargar8(s + d)
-            d = __cargar8(s + tmp)
+            a = __xo_bits(aes_caja(b), rcon)
+            b = aes_caja(c)
+            c = aes_caja(d)
+            d = aes_caja(tmp)
             rcon = aes_xtime(rcon)
         } sino {
             si (nbytes == 32 y i % 32 == 16) {
-                a = __cargar8(s + a)
-                b = __cargar8(s + b)
-                c = __cargar8(s + c)
-                d = __cargar8(s + d)
+                a = aes_caja(a)
+                b = aes_caja(b)
+                c = aes_caja(c)
+                d = aes_caja(d)
             }
         }
         __guardar8(w + i, __xo_bits(__cargar8(w + i - nbytes), a))
@@ -2791,7 +2835,16 @@ funcion aes_sumar_clave(e, w, ronda) {
 }
 
 // SubBytes + ShiftRows (directo o inverso) sobre el estado e (16 bytes).
-funcion aes_sustituir_desplazar(e, tabla, inverso) {
+// La caja S se aplica a los 16 bytes en dos palabras; el desplazamiento de
+// filas es una permutación fija.
+funcion aes_sustituir_desplazar(e, inverso) {
+    si (inverso) {
+        __guardar64(e, aes_caja8_inversa(__cargar64(e)))
+        __guardar64(e + 8, aes_caja8_inversa(__cargar64(e + 8)))
+    } sino {
+        __guardar64(e, aes_caja8(__cargar64(e)))
+        __guardar64(e + 8, aes_caja8(__cargar64(e + 8)))
+    }
     sea tmp = mem_reservar(16)
     sea i = 0
     mientras (i < 16) {
@@ -2799,7 +2852,7 @@ funcion aes_sustituir_desplazar(e, tabla, inverso) {
         sea col = i / 4
         sea origen = ((col + fila) % 4) * 4 + fila
         si (inverso) { origen = ((col + 4 - fila) % 4) * 4 + fila }
-        __guardar8(tmp + i, __cargar8(tabla + __cargar8(e + origen)))
+        __guardar8(tmp + i, __cargar8(e + origen))
         i = i + 1
     }
     i = 0
@@ -2839,31 +2892,29 @@ funcion aes_bloque_cifrar(e, w) { retornar aes_bloque_cifrar_r(e, w, 14) }
 
 // Cifra un bloque con nr rondas (10 para AES-128, 14 para AES-256).
 funcion aes_bloque_cifrar_r(e, w, nr) {
-    sea s = aes_tablas()
     aes_sumar_clave(e, w, 0)
     sea r = 1
     mientras (r < nr) {
-        aes_sustituir_desplazar(e, s, 0)
+        aes_sustituir_desplazar(e, 0)
         aes_mezclar(e, 0)
         aes_sumar_clave(e, w, r)
         r = r + 1
     }
-    aes_sustituir_desplazar(e, s, 0)
+    aes_sustituir_desplazar(e, 0)
     aes_sumar_clave(e, w, nr)
     retornar 0
 }
 
 funcion aes_bloque_descifrar(e, w) {
-    sea s = aes_tablas() + 256
     aes_sumar_clave(e, w, 14)
     sea r = 13
     mientras (r > 0) {
-        aes_sustituir_desplazar(e, s, 1)
+        aes_sustituir_desplazar(e, 1)
         aes_sumar_clave(e, w, r)
         aes_mezclar(e, 1)
         r = r - 1
     }
-    aes_sustituir_desplazar(e, s, 1)
+    aes_sustituir_desplazar(e, 1)
     aes_sumar_clave(e, w, 0)
     retornar 0
 }

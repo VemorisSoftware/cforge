@@ -18,7 +18,7 @@ estado en silencio.
 | 1 | 8 | `mem.cfv` | fin de la arena actual |
 | 2–13 | 16–104 | `mem.cfv` | listas libres de las clases 0–11 (16 B … 32 KiB) |
 | 14 | 112 | `mem.cfv` | bytes en uso |
-| 15 | 120 | `biblioteca.cfv` | tablas de AES (S-box e inversa) |
+| 15 | 120 | — | **libre** (hasta la 6.28.0: tablas de AES) |
 | 16 | 128 | `biblioteca.cfv` | handle de libssl (TLS con OpenSSL) |
 | 17 | 136 | `io.cfv` | `cforge repl`: estado para omitir la salida ya mostrada |
 | 18 | 144 | `mem.cfv` | estado del recolector de basura (ver `gc_activar`) |
