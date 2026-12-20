@@ -93,7 +93,7 @@ funcion vector_nuevo(tipo_s, ancho, alto, opciones = nulo) {
     retornar c
 }
 
-funcion _ve_copiar_est(e) {
+funcion _ve_copiar_est(&mut e) {
     sea r = {}
     para k en claves(e) { r[k] = e[k] }
     r["recortes"] = 0
@@ -103,7 +103,7 @@ funcion _ve_copiar_est(e) {
 /// Guarda el estado (transformación, estilo, recorte).
 funcion vector_guardar(&mut c) {
     c["pila"].agregar(c["est"])
-    c["est"] = _ve_copiar_est(c["est"])
+    c["est"] = _ve_copiar_est(&mut c["est"])
     si (c["tipo"] == "pdf") { c["flujo"].agregar("q") }
 }
 
@@ -212,7 +212,7 @@ funcion vector_cerrar(&mut c) {
     si (longitud(c["camino"]) == 0) { retornar nulo }
     sea sub = _ve_sub(c)
     sub["cerrado"] = verdadero
-    c["actual"] = c["inicio"]
+    c["actual"] = &mut c["inicio"]
 }
 
 /// Arco de circunferencia (ángulos en radianes, en sentido horario en
@@ -444,10 +444,10 @@ funcion _ve_svg_pintura(&mut c, f) {
     sea paradas = f["paradas"]
     sea cab = ""
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         cab = "<linearGradient id=" + Q + id + Q + " gradientUnits=" + Q + "userSpaceOnUse" + Q + " x1=" + Q + _ve_num(g[0]) + Q + " y1=" + Q + _ve_num(g[1]) + Q + " x2=" + Q + _ve_num(g[2]) + Q + " y2=" + Q + _ve_num(g[3]) + Q + " gradientTransform=" + Q + mt + Q + ">"
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         cab = "<radialGradient id=" + Q + id + Q + " gradientUnits=" + Q + "userSpaceOnUse" + Q + " cx=" + Q + _ve_num(g[0]) + Q + " cy=" + Q + _ve_num(g[1]) + Q + " r=" + Q + _ve_num(g[3]) + Q + " gradientTransform=" + Q + mt + Q + ">"
         // Radio interior: se reescalan las paradas.
         sea base = g[2] / g[3]
@@ -544,10 +544,10 @@ funcion _ve_pdf_pintura(&mut c, f, trazo) {
     sea pm = [m[0], 0 - m[1], m[2], 0 - m[3], m[4], H - m[5]]
     sea sh = ""
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         sh = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [" + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[2]) + " " + _ve_num(g[3]) + "] /Function " + _ve_pdf_funcion(f["paradas"]) + " /Extend [true true] >>"
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         sh = "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [" + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[2]) + " " + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[3]) + "] /Function " + _ve_pdf_funcion(f["paradas"]) + " /Extend [true true] >>"
     }
     sea nombre = "P" + (longitud(c["patrones"]) + 1)
@@ -869,13 +869,13 @@ funcion _ve_color_en(f, x, y) {
     sea u = _ve_ap(inv, x, y)
     sea t = 0
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         sea dx = g[2] - g[0]
         sea dy = g[3] - g[1]
         sea dd = dx * dx + dy * dy
         si (dd > 0) { t = ((u[0] - g[0]) * dx + (u[1] - g[1]) * dy) / dd }
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         sea d = raiz((u[0] - g[0]) * (u[0] - g[0]) + (u[1] - g[1]) * (u[1] - g[1]))
         si (g[3] != g[2]) { t = (d - g[2]) / (g[3] - g[2]) }
     }
@@ -905,9 +905,9 @@ funcion _ve_mascara(c, contornos, par_impar) {
     retornar m
 }
 
-funcion _ve_png_pintar(c, contornos, par_impar) {
+funcion _ve_png_pintar(&mut c, contornos, par_impar) {
     sea e = c["est"]
-    sea f = e["fuente"]
+    sea f = &mut e["fuente"]
     si (tiene_clave(f, "color") y e["mascara"] == nulo) {
         sea k = f["color"]
         si (longitud(contornos) > 0) { lienzo_contornos(c["lienzo"], contornos, [_ve_u8(k[0]), _ve_u8(k[1]), _ve_u8(k[2]), _ve_u8(k[3])], par_impar) }
@@ -972,8 +972,8 @@ funcion _ve_dibujar(&mut c, rellenar, trazar) {
     si (c["tipo"] == "svg") { _ve_svg_dibujar(&mut c, rellenar, trazar) }
     sino si (c["tipo"] == "pdf") { _ve_pdf_dibujar(&mut c, rellenar, trazar) }
     sino {
-        si (rellenar) { _ve_png_pintar(c, _ve_png_contornos_relleno(c), c["est"]["regla"] == "par_impar") }
-        si (trazar) { _ve_png_pintar(c, _ve_png_contornos_trazo(c), falso) }
+        si (rellenar) { _ve_png_pintar(&mut c, _ve_png_contornos_relleno(c), c["est"]["regla"] == "par_impar") }
+        si (trazar) { _ve_png_pintar(&mut c, _ve_png_contornos_trazo(c), falso) }
     }
 }
 
@@ -1062,7 +1062,7 @@ funcion vector_texto(&mut c, x, y, texto, alinear) {
     sea m = e["m"]
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
-        sea f = e["fuente"]
+        sea f = &mut e["fuente"]
         sea col = [0, 0, 0, 1]
         si (tiene_clave(f, "color")) { col = f["color"] }
         sea a = "<text x=" + Q + _ve_num(x0) + Q + " y=" + Q + _ve_num(y) + Q + " font-family=" + Q + "Helvetica, Arial, sans-serif" + Q + " font-size=" + Q + _ve_num(e["tam"]) + Q

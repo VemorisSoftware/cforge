@@ -925,7 +925,7 @@ funcion _ana_columna(&mut e, &mut ctx) {
             sea a = c["alias"][e["nombre"]]
             c["alias"] = nulo
             sea v = nulo
-            intentar { v = _ana_eval(a, &mut c) } capturar (x) {
+            intentar { v = _ana_eval(&mut a, &mut c) } capturar (x) {
                 c["alias"] = nulo
                 lanzar x
             }
@@ -1017,7 +1017,7 @@ funcion _ana_eval(&mut e, &mut ctx) {
         si (v == nulo) { retornar nulo }
         sea vals = []
         si (e["sub"] != nulo) {
-            para f en _ana_sub(&mut e, &mut e["sub"], ctx)["filas"] { vals.agregar(f[0]) }
+            para f en _ana_sub(&mut e, &mut e["sub"], &mut ctx)["filas"] { vals.agregar(f[0]) }
         } sino {
             para x en e["lista"] { vals.agregar(_ana_eval(x, &mut ctx)) }
         }
@@ -1029,21 +1029,21 @@ funcion _ana_eval(&mut e, &mut ctx) {
         retornar e["no"]
     }
     si (t == "subq") {
-        sea r = _ana_sub(&mut e, &mut e["q"], ctx)
+        sea r = _ana_sub(&mut e, &mut e["q"], &mut ctx)
         si (longitud(r["filas"]) == 0) { retornar nulo }
         si (longitud(r["filas"]) > 1) { lanzar "analitica: la subconsulta escalar devolvió más de una fila" }
         retornar r["filas"][0][0]
     }
-    si (t == "exists") { retornar (longitud(_ana_sub(&mut e, &mut e["q"], ctx)["filas"]) > 0) != e["no"] }
+    si (t == "exists") { retornar (longitud(_ana_sub(&mut e, &mut e["q"], &mut ctx)["filas"]) > 0) != e["no"] }
     lanzar "analitica: expresión no soportada " + t
 }
 
 // Subconsulta: se guarda el resultado si no usó columnas de afuera.
-funcion _ana_sub(&mut nodo, &mut q, ctx) {
+funcion _ana_sub(&mut nodo, &mut q, &mut ctx) {
     sea est = _ana_raiz(ctx["db"])["_estado"]
     si ((nodo["_cache_ej"] ?? -1) == est["ejecucion"]) { retornar nodo["_cache"] }
     sea antes = est["ext_usos"]
-    sea r = _ana_ejecutar_q(&mut q, ctx["db"], ctx["params"], ctx)
+    sea r = _ana_ejecutar_q(&mut q, &mut ctx["db"], ctx["params"], ctx)
     si (est["ext_usos"] == antes) {
         nodo["_cache"] = r
         nodo["_cache_ej"] = est["ejecucion"]
@@ -1786,7 +1786,7 @@ funcion _ana_renombrar(rel, alias, cols_alias) {
     retornar _ana_rel(cols, rel["filas"])
 }
 
-funcion _ana_from_eval(&mut item, db, params, ext) {
+funcion _ana_from_eval(&mut item, &mut db, params, ext) {
     sea t = item["t"]
     sea alias = item["alias"] ?? nulo
     sea cols_alias = item["cols_alias"] ?? nulo
@@ -1794,10 +1794,10 @@ funcion _ana_from_eval(&mut item, db, params, ext) {
         sea x = _ana_buscar(db, item["nombre"])
         si (x == nulo) { lanzar "analitica: la tabla " + item["nombre"] + " no existe" }
         sea rel = x
-        si (tiene_clave(x, "vista")) { rel = _ana_ejecutar_q(&mut x["vista"], db, params, nulo) }
+        si (tiene_clave(x, "vista")) { rel = _ana_ejecutar_q(&mut x["vista"], &mut db, params, nulo) }
         retornar _ana_renombrar(rel, alias ?? item["nombre"], cols_alias)
     }
-    si (t == "sub") { retornar _ana_renombrar(_ana_ejecutar_q(&mut item["q"], db, params, ext), alias, cols_alias) }
+    si (t == "sub") { retornar _ana_renombrar(_ana_ejecutar_q(&mut item["q"], &mut db, params, ext), alias, cols_alias) }
     si (t == "funcion") {
         sea ctx = {"cols": [], "fila": [], "grupo": nulo, "vent": nulo, "ext": ext, "db": db, "params": params, "alias": nulo}
         sea args = []
@@ -1842,7 +1842,7 @@ funcion _ana_from_eval(&mut item, db, params, ext) {
         } sino { lanzar "analitica: función de tabla desconocida " + n }
         retornar _ana_renombrar(rel, alias ?? n, cols_alias)
     }
-    si (t == "join") { retornar _ana_join(&mut item, db, params, ext) }
+    si (t == "join") { retornar _ana_join(&mut item, &mut db, params, ext) }
     lanzar "analitica: FROM no soportado"
 }
 
@@ -1903,9 +1903,9 @@ funcion _ana_conjunciones(e, &mut r) {
     retornar r
 }
 
-funcion _ana_join(&mut item, db, params, ext) {
-    sea ra = _ana_from_eval(&mut item["a"], db, params, ext)
-    sea rb = _ana_from_eval(&mut item["b"], db, params, ext)
+funcion _ana_join(&mut item, &mut db, params, ext) {
+    sea ra = _ana_from_eval(&mut item["a"], &mut db, params, ext)
+    sea rb = _ana_from_eval(&mut item["b"], &mut db, params, ext)
     sea tipo_j = item["tipo"]
     sea on = item["on"]
     sea pares_using = []
@@ -2056,9 +2056,9 @@ funcion _ana_nombre_expr(e) {
     retornar e["t"]
 }
 
-funcion _ana_ejecutar_q(&mut q, db, params, ext) {
+funcion _ana_ejecutar_q(&mut q, &mut db, params, ext) {
     sea t = q["t"]
-    si (t == "select") { retornar _ana_select(&mut q, db, params, ext) }
+    si (t == "select") { retornar _ana_select(&mut q, &mut db, params, ext) }
     si (t == "values") {
         sea ctx = {"cols": [], "fila": [], "grupo": nulo, "vent": nulo, "ext": ext, "db": db, "params": params, "alias": nulo}
         sea filas = []
@@ -2074,14 +2074,14 @@ funcion _ana_ejecutar_q(&mut q, db, params, ext) {
     si (t == "with") {
         sea local = {"tablas": {}, "padre": db}
         para c en q["ctes"] {
-            sea r = _ana_ejecutar_q(c["q"], local, params, ext)
+            sea r = _ana_ejecutar_q(c["q"], &mut local, params, ext)
             local["tablas"][c["nombre"]] = _ana_renombrar(r, nulo, c["cols"])
         }
-        retornar _ana_ejecutar_q(&mut q["q"], local, params, ext)
+        retornar _ana_ejecutar_q(&mut q["q"], &mut local, params, ext)
     }
     si (t == "setop") {
-        sea a = _ana_ejecutar_q(&mut q["a"], db, params, ext)
-        sea b = _ana_ejecutar_q(&mut q["b"], db, params, ext)
+        sea a = _ana_ejecutar_q(&mut q["a"], &mut db, params, ext)
+        sea b = _ana_ejecutar_q(&mut q["b"], &mut db, params, ext)
         si (longitud(a["cols"]) != longitud(b["cols"])) { lanzar "analitica: " + texto_mayusculas(q["op"]) + " con distinta cantidad de columnas" }
         sea filas = []
         si (q["op"] == "union") {
@@ -2109,7 +2109,7 @@ funcion _ana_ejecutar_q(&mut q, db, params, ext) {
         retornar _ana_rel(cols, filas)
     }
     si (t == "envoltura") {
-        sea r = _ana_ejecutar_q(&mut q["q"], db, params, ext)
+        sea r = _ana_ejecutar_q(&mut q["q"], &mut db, params, ext)
         sea cols = []
         para c en r["cols"] { cols.agregar({"tabla": nulo, "nombre": c["nombre"]}) }
         sea ambito = {"ext": ext, "db": db, "params": params}
@@ -2135,10 +2135,10 @@ funcion _ana_distintas(filas) {
 
 funcion _ana_entero_lit(e) { retornar e["t"] == "lit" y _ana_es_num(e["v"]) y piso(e["v"]) == e["v"] }
 
-funcion _ana_select(&mut q, db, params, ext) {
+funcion _ana_select(&mut q, &mut db, params, ext) {
     sea ambito = {"ext": ext, "db": db, "params": params}
     sea rel = nulo
-    si (q["from"] == nulo) { rel = _ana_rel([], [[]]) } sino { rel = _ana_from_eval(&mut q["from"], db, params, ext) }
+    si (q["from"] == nulo) { rel = _ana_rel([], [[]]) } sino { rel = _ana_from_eval(&mut q["from"], &mut db, params, ext) }
     sea cols = rel["cols"]
     // Alias del SELECT, usables en WHERE, GROUP BY y HAVING.
     sea alias = {}
@@ -2375,7 +2375,7 @@ funcion _ana_pares(p, ord, i) {
 funcion _ana_marco(w, p, i) {
     sea v = w["ventana"]
     sea n = longitud(p)
-    sea m = v["marco"]
+    sea m = &v["marco"]
     si (m == nulo) {
         si (v["orden"] == nulo) { retornar [0, n] }
         retornar [0, _ana_pares(p, v["orden"], i)[1]]
@@ -2460,10 +2460,10 @@ funcion _ana_ventana_particion(&mut w, &mut p) {
         para i en lista_rango(0, n) {
             sea c = p[i]["ctx"]
             sea desp = 1
-            si (longitud(w["args"]) > 1) { desp = _ana_num(_ana_eval(&mut w["args"][1], c)) }
+            si (longitud(w["args"]) > 1) { desp = _ana_num(_ana_eval(&mut w["args"][1], &mut c)) }
             sea j = si(nombre == "lag", i - desp, i + desp)
             sea val = nulo
-            si (j >= 0 y j < n) { val = _ana_eval(&mut w["args"][0], &mut p[j]["ctx"]) } sino si (longitud(w["args"]) > 2) { val = _ana_eval(&mut w["args"][2], c) }
+            si (j >= 0 y j < n) { val = _ana_eval(&mut w["args"][0], &mut p[j]["ctx"]) } sino si (longitud(w["args"]) > 2) { val = _ana_eval(&mut w["args"][2], &mut c) }
             c["vent"][id] = val
         }
         retornar nulo
@@ -2510,7 +2510,7 @@ funcion analitica_registrar(&mut db, nombre, datos) {
 funcion analitica_tablas(db) { retornar ordenar(claves(db["tablas"]), funcion(a, b) { retornar si(a < b, -1, si(a > b, 1, 0)) }) }
 
 funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
-    sea est = db["_estado"]
+    sea est = &mut db["_estado"]
     est["ejecucion"] = est["ejecucion"] + 1
     sea t = s["t"]
     si (t == "create" o t == "create_as" o t == "create_view") {
@@ -2519,7 +2519,7 @@ funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
             si (s["reemplazar"] == falso) { lanzar "analitica: la tabla " + s["nombre"] + " ya existe" }
         }
         si (t == "create_view") {
-            sea cols = _ana_ejecutar_q(&mut s["q"], db, params, nulo)["cols"]
+            sea cols = _ana_ejecutar_q(&mut s["q"], &mut db, params, nulo)["cols"]
             db["tablas"][s["nombre"]] = {"vista": s["q"], "cols": cols, "filas": []}
             retornar {"columnas": [], "filas": [], "cambios": 0}
         }
@@ -2529,7 +2529,7 @@ funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
             db["tablas"][s["nombre"]] = _ana_rel(cols, [])
             retornar {"columnas": [], "filas": [], "cambios": 0}
         }
-        sea r = _ana_ejecutar_q(&mut s["q"], db, params, nulo)
+        sea r = _ana_ejecutar_q(&mut s["q"], &mut db, params, nulo)
         db["tablas"][s["nombre"]] = _ana_renombrar(r, nulo, nulo)
         retornar {"columnas": [], "filas": [], "cambios": longitud(r["filas"])}
     }
@@ -2544,7 +2544,7 @@ funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
     si (t == "insert") {
         sea tb = _ana_buscar(db, s["nombre"])
         si (tb == nulo o tiene_clave(tb, "vista")) { lanzar "analitica: la tabla " + s["nombre"] + " no existe" }
-        sea r = _ana_ejecutar_q(&mut s["q"], db, params, nulo)
+        sea r = _ana_ejecutar_q(&mut s["q"], &mut db, params, nulo)
         sea destino = []
         si (s["cols"] == nulo) { destino = lista_rango(0, longitud(tb["cols"])) } sino {
             para c en s["cols"] {
@@ -2593,7 +2593,7 @@ funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
         tb["filas"] = quedan
         retornar {"columnas": [], "filas": [], "cambios": cambios}
     }
-    sea r = _ana_ejecutar_q(&mut s, db, params, nulo)
+    sea r = _ana_ejecutar_q(&mut s, &mut db, params, nulo)
     sea nombres = []
     para c en r["cols"] { nombres.agregar(c["nombre"]) }
     retornar {"columnas": nombres, "filas": r["filas"], "cambios": 0}

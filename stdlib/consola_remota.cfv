@@ -185,7 +185,7 @@ funcion _ssh_ctr(&mut c, n) {
 }
 
 funcion _ssh_enviar(&mut s, payload) {
-    sea c = s["tx"]
+    sea c = &s["tx"]
     sea bloque = si(c == nulo, 8, 16)
     sea etm = c != nulo y c["etm"]
     sea base = si(etm, 1, 5) + longitud(payload)
@@ -200,12 +200,12 @@ funcion _ssh_enviar(&mut s, payload) {
         retornar nulo
     }
     si (etm) {
-        sea cif = bytes_xor(cuerpo, _ssh_ctr(c, longitud(cuerpo)))
+        sea cif = bytes_xor(cuerpo, _ssh_ctr(&mut c, longitud(cuerpo)))
         sea cab = subtexto(plano, 0, 4)
         net_enviar(s["sock"], cab + cif + hmac_sha256_bytes(c["mac"], seq + cab + cif))
     } sino {
         sea mac = hmac_sha256_bytes(c["mac"], seq + plano)
-        net_enviar(s["sock"], bytes_xor(plano, _ssh_ctr(c, longitud(plano))) + mac)
+        net_enviar(s["sock"], bytes_xor(plano, _ssh_ctr(&mut c, longitud(plano))) + mac)
     }
     retornar nulo
 }
@@ -227,7 +227,7 @@ funcion _ssh_recibir(&mut s) {
 }
 
 funcion _ssh_recibir_crudo(&mut s) {
-    sea c = s["rx"]
+    sea c = &s["rx"]
     sea seq = _ssh_u32(s["seq_rx"])
     s["seq_rx"] = (s["seq_rx"] + 1) % 4294967296
     sea plano = ""
@@ -243,14 +243,14 @@ funcion _ssh_recibir_crudo(&mut s) {
         sea cif = _ssh_leer_exacto(&mut s, n)
         sea mac = _ssh_leer_exacto(&mut s, 32)
         si (hmac_sha256_bytes(c["mac"], seq + cab + cif) != mac) { lanzar "consola_remota: MAC incorrecta (datos alterados)" }
-        plano = cab + bytes_xor(cif, _ssh_ctr(c, n))
+        plano = cab + bytes_xor(cif, _ssh_ctr(&mut c, n))
     } sino {
-        sea primero = bytes_xor(_ssh_leer_exacto(&mut s, 16), _ssh_ctr(c, 16))
+        sea primero = bytes_xor(_ssh_leer_exacto(&mut s, 16), _ssh_ctr(&mut c, 16))
         sea n = bytes_leer_entero(primero, 0, 4, 0)
         si (n > 262144 o (n + 4) % 16 != 0) { lanzar "consola_remota: paquete inválido" }
         sea resto = n + 4 - 16
         plano = primero
-        si (resto > 0) { plano = plano + bytes_xor(_ssh_leer_exacto(&mut s, resto), _ssh_ctr(c, resto)) }
+        si (resto > 0) { plano = plano + bytes_xor(_ssh_leer_exacto(&mut s, resto), _ssh_ctr(&mut c, resto)) }
         sea mac = _ssh_leer_exacto(&mut s, 32)
         si (hmac_sha256_bytes(c["mac"], seq + plano) != mac) { lanzar "consola_remota: MAC incorrecta (datos alterados)" }
     }

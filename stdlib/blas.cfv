@@ -52,7 +52,7 @@ funcion blas_identidad(n) {
 }
 
 /// Traspuesta.
-funcion blas_traspuesta(A) {
+funcion blas_traspuesta(&mut A) {
     sea d = _bl2_dim(A)
     sea r = _bl2_ceros(d[1], d[0])
     sea i = 0
@@ -170,11 +170,11 @@ funcion blas_gemv(alfa, A, x, beta, y = nulo, trans = nulo) {
 }
 
 /// alfa·op(A)·op(B) + beta·C (C puede ser nula).
-funcion blas_gemm(alfa, A, B, beta, C = nulo, trans_a = nulo, trans_b = nulo) {
+funcion blas_gemm(alfa, &mut A, &mut B, beta, C = nulo, trans_a = nulo, trans_b = nulo) {
     sea Aa = A
     sea Bb = B
-    si (trans_a ?? falso) { Aa = blas_traspuesta(A) }
-    si (trans_b ?? falso) { Bb = blas_traspuesta(B) }
+    si (trans_a ?? falso) { Aa = blas_traspuesta(&mut A) }
+    si (trans_b ?? falso) { Bb = blas_traspuesta(&mut B) }
     sea m = longitud(Aa)
     sea k = longitud(Aa[0])
     si (longitud(Bb) != k) { lanzar "blas_gemm: dimensiones incompatibles " + m + "×" + k + " y " + longitud(Bb) + "×" + longitud(Bb[0]) }
@@ -211,7 +211,7 @@ funcion blas_gemm(alfa, A, B, beta, C = nulo, trans_a = nulo, trans_b = nulo) {
 }
 
 /// Producto A·B.
-funcion blas_mul(A, B) { retornar blas_gemm(1, A, B, 0, nulo, falso, falso) }
+funcion blas_mul(&mut A, &mut B) { retornar blas_gemm(1, &mut A, &mut B, 0, nulo, falso, falso) }
 
 // ---------- LU ----------
 
@@ -302,14 +302,14 @@ funcion _bl2_lu_resolver(f, b) {
 }
 
 /// Resuelve A·x = b (b vector o matriz de columnas: lista de filas).
-funcion blas_resolver(A, b) {
+funcion blas_resolver(A, &mut b) {
     sea f = blas_lu(A)
     si (f["singular"]) { lanzar "blas_resolver: la matriz es singular" }
     si (tipo(b[0]) == "lista") {
-        sea bt = blas_traspuesta(b)
+        sea bt = blas_traspuesta(&mut b)
         sea cols = []
         para c en bt { cols.agregar(_bl2_lu_resolver(f, c)) }
-        retornar blas_traspuesta(cols)
+        retornar blas_traspuesta(&mut cols)
     }
     retornar _bl2_lu_resolver(f, b)
 }
@@ -579,12 +579,12 @@ funcion blas_propios_simetrica(A) {
 
 /// SVD (Jacobi de un lado): A = U·diag(s)·Vᵀ con s de mayor a menor.
 /// {"u": m×n, "s": [...], "v": n×n}.
-funcion blas_svd(A) {
+funcion blas_svd(&mut A) {
     sea d = _bl2_dim(A)
     sea m = d[0]
     sea n = d[1]
     si (m < n) {
-        sea t = blas_svd(blas_traspuesta(A))
+        sea t = blas_svd(blas_traspuesta(&mut A))
         retornar {"u": t["v"], "s": t["s"], "v": t["u"]}
     }
     sea U = _bl2_copiar(A)
@@ -698,8 +698,8 @@ funcion blas_svd(A) {
 }
 
 /// Rango numérico (valores singulares mayores que tol·s_max).
-funcion blas_rango(A, tol = nulo) {
-    sea s = blas_svd(A)["s"]
+funcion blas_rango(&mut A, tol = nulo) {
+    sea s = blas_svd(&mut A)["s"]
     si (longitud(s) == 0 o s[0] == 0) { retornar 0 }
     sea t = tol ?? (1e-12 * maximo(longitud(A), longitud(A[0])))
     sea r = 0
@@ -708,16 +708,16 @@ funcion blas_rango(A, tol = nulo) {
 }
 
 /// Número de condición (norma 2).
-funcion blas_condicion(A) {
-    sea s = blas_svd(A)["s"]
+funcion blas_condicion(&mut A) {
+    sea s = blas_svd(&mut A)["s"]
     sea ultimo = s[longitud(s) - 1]
     si (ultimo == 0) { retornar 1e308 * 10 }
     retornar s[0] / ultimo
 }
 
 /// Pseudoinversa de Moore-Penrose (con SVD).
-funcion blas_pseudoinversa(A) {
-    sea f = blas_svd(A)
+funcion blas_pseudoinversa(&mut A) {
+    sea f = blas_svd(&mut A)
     sea s = f["s"]
     sea tol = 1e-12 * s[0] * maximo(longitud(A), longitud(A[0]))
     sea U = f["u"]
@@ -734,5 +734,5 @@ funcion blas_pseudoinversa(A) {
         }
         i = i + 1
     }
-    retornar blas_gemm(1, VS, U, 0, nulo, falso, verdadero)
+    retornar blas_gemm(1, &mut VS, &mut U, 0, nulo, falso, verdadero)
 }

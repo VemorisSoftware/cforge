@@ -199,7 +199,7 @@ funcion sin_copia_esquema(texto) {
             }
         }
     }
-    para n en orden { si (e["tipos"][n]["k"] == "struct") { _sc_disenar_struct(e, n) } }
+    para n en orden { si (e["tipos"][n]["k"] == "struct") { _sc_disenar_struct(&mut e, n) } }
     retornar e
 }
 
@@ -209,13 +209,13 @@ funcion _sc_alinear_a(n, a) {
 }
 
 // Calcula offsets, tamaño y alineación de un struct.
-funcion _sc_disenar_struct(e, n) {
+funcion _sc_disenar_struct(&mut e, n) {
     sea d = e["tipos"][n]
     si ((d["tam"] ?? nulo) != nulo) { retornar d }
     sea pos = 0
     sea alin = 1
     para c en d["campos"] {
-        sea ta = _sc_tam_inline(e, c["tipo"])
+        sea ta = _sc_tam_inline(&mut e, c["tipo"])
         pos = _sc_alinear_a(pos, ta[1])
         c["off"] = pos
         pos = pos + ta[0]
@@ -227,17 +227,17 @@ funcion _sc_disenar_struct(e, n) {
 }
 
 // [tamaño, alineación] de un tipo guardado en línea (escalar, enum, struct, arreglo fijo).
-funcion _sc_tam_inline(e, t) {
+funcion _sc_tam_inline(&mut e, t) {
     si (tipo(t) == "mapa") {
-        sea x = _sc_tam_inline(e, t["vector"])
+        sea x = _sc_tam_inline(&mut e, t["vector"])
         retornar [x[0] * t["fijo"], x[1]]
     }
     si (tiene_clave(_SC_ESCALARES, t)) { retornar [_SC_ESCALARES[t][0], _SC_ESCALARES[t][0]] }
     sea d = e["tipos"][t] ?? nulo
     si (d == nulo) { lanzar "fbs: tipo desconocido " + t }
-    si (d["k"] == "enum" o d["k"] == "union") { retornar _sc_tam_inline(e, d["base"]) }
+    si (d["k"] == "enum" o d["k"] == "union") { retornar _sc_tam_inline(&mut e, d["base"]) }
     si (d["k"] == "struct") {
-        _sc_disenar_struct(e, t)
+        _sc_disenar_struct(&mut e, t)
         retornar [d["tam"], d["alin"]]
     }
     retornar [4, 4]
@@ -402,7 +402,7 @@ funcion _sc_poner_escalar(&mut buf, pos, e, t, v) {
     } sino { _sc_poner_int(&mut buf, pos, piso(num), info[0]) }
 }
 
-funcion _sc_poner_struct(&mut buf, pos, e, t, v) {
+funcion _sc_poner_struct(&mut buf, pos, &mut e, t, v) {
     sea d = e["tipos"][t]
     // Ceros de relleno.
     sea k = longitud(buf)
@@ -412,24 +412,24 @@ funcion _sc_poner_struct(&mut buf, pos, e, t, v) {
     }
     para c en d["campos"] {
         sea x = v[c["nombre"]] ?? 0
-        _sc_poner_inline(&mut buf, pos + c["off"], e, c["tipo"], x)
+        _sc_poner_inline(&mut buf, pos + c["off"], &mut e, c["tipo"], x)
     }
 }
 
-funcion _sc_poner_inline(&mut buf, pos, e, t, v) {
+funcion _sc_poner_inline(&mut buf, pos, &mut e, t, v) {
     si (tipo(t) == "mapa") {
-        sea ta = _sc_tam_inline(e, t["vector"])
+        sea ta = _sc_tam_inline(&mut e, t["vector"])
         sea i = 0
         mientras (i < t["fijo"]) {
             sea x = 0
             si (i < longitud(v ?? [])) { x = v[i] }
-            _sc_poner_inline(&mut buf, pos + i * ta[0], e, t["vector"], x)
+            _sc_poner_inline(&mut buf, pos + i * ta[0], &mut e, t["vector"], x)
             i = i + 1
         }
         retornar nulo
     }
     sea d = e["tipos"][t] ?? nulo
-    si (d != nulo y d["k"] == "struct") { _sc_poner_struct(&mut buf, pos, e, t, v) } sino { _sc_poner_escalar(&mut buf, pos, e, t, v) }
+    si (d != nulo y d["k"] == "struct") { _sc_poner_struct(&mut buf, pos, &mut e, t, v) } sino { _sc_poner_escalar(&mut buf, pos, e, t, v) }
 }
 
 funcion _sc_def(e, t) {
@@ -467,7 +467,7 @@ funcion _sc_defecto(e, c) {
 }
 
 // Escribe un objeto (no en línea) al final del búfer y devuelve su posición.
-funcion _sc_objeto(&mut buf, e, t, v) {
+funcion _sc_objeto(&mut buf, &mut e, t, v) {
     si (t == "string") {
         sea s = "" + v
         _sc_rellenar(&mut buf, 4)
@@ -481,11 +481,11 @@ funcion _sc_objeto(&mut buf, e, t, v) {
         buf.agregar(0)
         retornar p
     }
-    si (tipo(t) == "mapa") { retornar _sc_vector(&mut buf, e, t["vector"], v) }
-    retornar _sc_tabla(&mut buf, e, t, v)
+    si (tipo(t) == "mapa") { retornar _sc_vector(&mut buf, &mut e, t["vector"], v) }
+    retornar _sc_tabla(&mut buf, &mut e, t, v)
 }
 
-funcion _sc_vector(&mut buf, e, interno, v) {
+funcion _sc_vector(&mut buf, &mut e, interno, v) {
     sea n = longitud(v)
     si (interno == "ubyte" y tipo(v) == "texto") {
         // Bytes como texto.
@@ -500,14 +500,14 @@ funcion _sc_vector(&mut buf, e, interno, v) {
         retornar p
     }
     si (_sc_es_inline(e, interno)) {
-        sea ta = _sc_tam_inline(e, interno)
+        sea ta = _sc_tam_inline(&mut e, interno)
         // Los elementos deben quedar alineados: el largo va justo antes.
         mientras ((longitud(buf) + 4) % maximo(4, ta[1]) != 0) { buf.agregar(0) }
         sea p = longitud(buf)
         _sc_poner_int(&mut buf, p, n, 4)
         sea i = 0
         mientras (i < n) {
-            _sc_poner_inline(&mut buf, p + 4 + i * ta[0], e, interno, v[i])
+            _sc_poner_inline(&mut buf, p + 4 + i * ta[0], &mut e, interno, v[i])
             i = i + 1
         }
         retornar p
@@ -522,7 +522,7 @@ funcion _sc_vector(&mut buf, e, interno, v) {
     }
     i = 0
     mientras (i < n) {
-        sea hijo = _sc_objeto(&mut buf, e, interno, v[i])
+        sea hijo = _sc_objeto(&mut buf, &mut e, interno, v[i])
         sea loc = p + 4 + i * 4
         _sc_poner_int(&mut buf, loc, hijo - loc, 4)
         i = i + 1
@@ -530,7 +530,7 @@ funcion _sc_vector(&mut buf, e, interno, v) {
     retornar p
 }
 
-funcion _sc_tabla(&mut buf, e, t, v) {
+funcion _sc_tabla(&mut buf, &mut e, t, v) {
     sea d = e["tipos"][t] ?? nulo
     si (d == nulo o d["k"] != "table") { lanzar "fbs: no es una tabla: " + t }
     // Campos presentes: [id, tamaño, alineación, campo, valor, en_linea].
@@ -555,7 +555,7 @@ funcion _sc_tabla(&mut buf, e, t, v) {
                         igual_def = ("" + _sc_escalar_num(e, c["tipo"], x)) == ("" + _sc_escalar_num(e, c["tipo"], def))
                     }
                     si (igual_def == falso o (c["at"]["required"] ?? falso)) {
-                        sea ta = _sc_tam_inline(e, c["tipo"])
+                        sea ta = _sc_tam_inline(&mut e, c["tipo"])
                         pres.agregar({"id": c["id"], "tam": ta[0], "alin": ta[1], "c": c, "v": x, "linea": verdadero})
                         max_id = maximo(max_id, c["id"])
                     }
@@ -597,10 +597,10 @@ funcion _sc_tabla(&mut buf, e, t, v) {
         buf.agregar(0)
         k = k + 1
     }
-    para f en pres { si (f["linea"]) { _sc_poner_inline(&mut buf, pt + f["off"], e, f["c"]["tipo"], f["v"]) } }
+    para f en pres { si (f["linea"]) { _sc_poner_inline(&mut buf, pt + f["off"], &mut e, f["c"]["tipo"], f["v"]) } }
     para f en pres {
         si (f["linea"] == falso) {
-            sea hijo = _sc_objeto(&mut buf, e, f["c"]["tipo"], f["v"])
+            sea hijo = _sc_objeto(&mut buf, &mut e, f["c"]["tipo"], f["v"])
             sea loc = pt + f["off"]
             _sc_poner_int(&mut buf, loc, hijo - loc, 4)
         }
@@ -609,7 +609,7 @@ funcion _sc_tabla(&mut buf, e, t, v) {
 }
 
 /// Codifica un mapa con el tipo raíz (o `tipo_raiz`). Devuelve bytes.
-funcion sin_copia_codificar(esquema, valor, tipo_raiz = nulo) {
+funcion sin_copia_codificar(&mut esquema, valor, tipo_raiz = nulo) {
     sea t = tipo_raiz ?? esquema["raiz"]
     si (t == nulo) { lanzar "fbs: falta root_type" }
     sea buf = [0, 0, 0, 0]
@@ -621,7 +621,7 @@ funcion sin_copia_codificar(esquema, valor, tipo_raiz = nulo) {
             i = i + 1
         }
     }
-    sea p = _sc_tabla(&mut buf, esquema, t, valor)
+    sea p = _sc_tabla(&mut buf, &mut esquema, t, valor)
     _sc_poner_int(&mut buf, 0, p, 4)
     _sc_rellenar(&mut buf, 8)
     sea partes = []
@@ -648,13 +648,13 @@ funcion _sc_leer_escalar(e, b, p, t) {
     retornar v
 }
 
-funcion _sc_leer_inline(e, b, p, t) {
+funcion _sc_leer_inline(&mut e, b, p, t) {
     si (tipo(t) == "mapa") {
-        sea ta = _sc_tam_inline(e, t["vector"])
+        sea ta = _sc_tam_inline(&mut e, t["vector"])
         sea r = []
         sea i = 0
         mientras (i < t["fijo"]) {
-            r.agregar(_sc_leer_inline(e, b, p + i * ta[0], t["vector"]))
+            r.agregar(_sc_leer_inline(&mut e, b, p + i * ta[0], t["vector"]))
             i = i + 1
         }
         retornar r
@@ -662,7 +662,7 @@ funcion _sc_leer_inline(e, b, p, t) {
     sea d = e["tipos"][t] ?? nulo
     si (d != nulo y d["k"] == "struct") {
         sea r = {}
-        para c en d["campos"] { r[c["nombre"]] = _sc_leer_inline(e, b, p + c["off"], c["tipo"]) }
+        para c en d["campos"] { r[c["nombre"]] = _sc_leer_inline(&mut e, b, p + c["off"], c["tipo"]) }
         retornar r
     }
     retornar _sc_leer_escalar(e, b, p, t)
@@ -696,7 +696,7 @@ funcion _sc_valor_objeto(e, b, loc, t) {
 
 /// Lee un campo de un objeto perezoso: escalares, textos y structs se
 /// devuelven ya leídos; tablas y vectores como accesos perezosos.
-funcion sin_copia_campo(obj, nombre) {
+funcion sin_copia_campo(&mut obj, nombre) {
     sea e = obj["e"]
     sea d = e["tipos"][obj["t"]]
     sea c = nulo
@@ -725,7 +725,7 @@ funcion sin_copia_campo(obj, nombre) {
         si (_sc_es_inline(e, c["tipo"])) { retornar _sc_defecto(e, c) }
         retornar nulo
     }
-    si (_sc_es_inline(e, c["tipo"])) { retornar _sc_leer_inline(e, obj["b"], obj["p"] + o, c["tipo"]) }
+    si (_sc_es_inline(e, c["tipo"])) { retornar _sc_leer_inline(&mut e, obj["b"], obj["p"] + o, c["tipo"]) }
     retornar _sc_valor_objeto(e, obj["b"], obj["p"] + o, c["tipo"])
 }
 
@@ -739,25 +739,25 @@ funcion sin_copia_tiene(obj, nombre) {
 funcion sin_copia_largo(v) { retornar v["n"] }
 
 /// Elemento i de un vector perezoso.
-funcion sin_copia_elemento(v, i) {
+funcion sin_copia_elemento(&mut v, i) {
     si (i < 0 o i >= v["n"]) { lanzar "fbs: índice fuera del vector" }
     sea e = v["e"]
     si (_sc_es_inline(e, v["t"])) {
-        sea ta = _sc_tam_inline(e, v["t"])
-        retornar _sc_leer_inline(e, v["b"], v["p"] + 4 + i * ta[0], v["t"])
+        sea ta = _sc_tam_inline(&mut e, v["t"])
+        retornar _sc_leer_inline(&mut e, v["b"], v["p"] + 4 + i * ta[0], v["t"])
     }
     retornar _sc_valor_objeto(e, v["b"], v["p"] + 4 + i * 4, v["t"])
 }
 
 /// Convierte un acceso perezoso (tabla o vector) a mapas y listas.
-funcion sin_copia_a_mapa(obj) {
+funcion sin_copia_a_mapa(&mut obj) {
     si (tipo(obj) != "mapa" o (tiene_clave(obj, "b") == falso)) { retornar obj }
     si (obj["vector"] ?? falso) {
         sea r = []
         si (obj["t"] == "ubyte") { retornar subcadena(obj["b"], obj["p"] + 4, obj["p"] + 4 + obj["n"]) }
         sea i = 0
         mientras (i < obj["n"]) {
-            r.agregar(sin_copia_a_mapa(sin_copia_elemento(obj, i)))
+            r.agregar(sin_copia_a_mapa(sin_copia_elemento(&mut obj, i)))
             i = i + 1
         }
         retornar r
@@ -768,14 +768,14 @@ funcion sin_copia_a_mapa(obj) {
         si ((c["at"]["deprecated"] ?? falso) == falso) {
             sea tu = _sc_def(obj["e"], c["tipo"])
             si (tipo(c["tipo"]) == "texto" y tu["k"] == "union") {
-                sea nt = sin_copia_campo(obj, c["nombre"] + "_type")
+                sea nt = sin_copia_campo(&mut obj, c["nombre"] + "_type")
                 si (nt != "NONE") {
                     r[c["nombre"] + "_type"] = nt
-                    r[c["nombre"]] = sin_copia_a_mapa(sin_copia_campo(obj, c["nombre"]))
+                    r[c["nombre"]] = sin_copia_a_mapa(sin_copia_campo(&mut obj, c["nombre"]))
                 }
             } sino {
-                sea x = sin_copia_campo(obj, c["nombre"])
-                si (x != nulo) { r[c["nombre"]] = sin_copia_a_mapa(x) }
+                sea x = sin_copia_campo(&mut obj, c["nombre"])
+                si (x != nulo) { r[c["nombre"]] = sin_copia_a_mapa(&mut x) }
             }
         }
     }

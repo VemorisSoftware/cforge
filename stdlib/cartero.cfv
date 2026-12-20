@@ -104,7 +104,7 @@ funcion _ca_copiar(m) {
 
 // Mezcla de configuraciones: los mapas de cabeceras y parámetros se unen;
 // lo demás lo pisa la configuración más específica.
-funcion _ca_mezclar(a, b) {
+funcion _ca_mezclar(a, &mut b) {
     sea r = _ca_copiar(a)
     si (b == nulo) { retornar r }
     para k en claves(b) {
@@ -133,14 +133,14 @@ funcion _ca_poner_si_falta(&mut cab, nombre, valor) {
 /// → {"estado", "cabeceras", "cuerpo"}), "auth" ({"usuario", "clave"}),
 /// "token", "transformar_peticion" / "transformar_respuesta" (listas de
 /// funciones), "dormir" (función(ms), para pruebas).
-funcion cartero_crear(opciones = nulo) {
-    sea c = _ca_mezclar({"base": "", "cabeceras": {}, "parametros": {}, "reintentos": 0, "espera": 200, "reintentar_en": [408, 429, 500, 502, 503, 504], "tipo_respuesta": "json"}, opciones)
+funcion cartero_crear(&mut opciones = nulo) {
+    sea c = _ca_mezclar({"base": "", "cabeceras": {}, "parametros": {}, "reintentos": 0, "espera": 200, "reintentar_en": [408, 429, 500, 502, 503, 504], "tipo_respuesta": "json"}, &mut opciones)
     retornar {"config": c, "ida": [], "vuelta": [], "sig": 0}
 }
 
 /// Instancia hija que hereda configuración e interceptores.
-funcion cartero_extender(inst, opciones = nulo) {
-    sea h = cartero_crear(_ca_mezclar(inst["config"], opciones))
+funcion cartero_extender(inst, &mut opciones = nulo) {
+    sea h = cartero_crear(_ca_mezclar(inst["config"], &mut opciones))
     para x en inst["ida"] { h["ida"].agregar(x) }
     para x en inst["vuelta"] { h["vuelta"].agregar(x) }
     retornar h
@@ -199,7 +199,7 @@ funcion cartero_mensaje(e) {
 
 // ---------- envío ----------
 
-funcion _ca_adaptador_red(p) {
+funcion _ca_adaptador_red(&mut p) {
     sea op = {"cabeceras": p["cabeceras"]}
     si ((p["cuerpo"] ?? nulo) != nulo) { op["cuerpo"] = p["cuerpo"] }
     sea ct = _ca_cabecera(p["cabeceras"], "Content-Type")
@@ -239,7 +239,7 @@ funcion _ca_preparar(cfg) {
     retornar p
 }
 
-funcion _ca_respuesta(p, cruda) {
+funcion _ca_respuesta(p, &mut cruda) {
     sea cab = {}
     para k en claves(cruda["cabeceras"] ?? {}) { cab[texto_minusculas(k)] = cruda["cabeceras"][k] }
     sea datos = cruda["cuerpo"]
@@ -307,8 +307,8 @@ funcion _ca_enviar(p) {
 /// Petición completa: opciones tiene "metodo", "url", "datos" y cualquier
 /// opción de cartero_crear. Devuelve {"estado", "cabeceras", "datos",
 /// "peticion"} o lanza {"error", "mensaje", "codigo", "respuesta"…}.
-funcion cartero_pedir(inst, opciones = nulo) {
-    sea cfg = _ca_mezclar(inst["config"], opciones)
+funcion cartero_pedir(inst, &mut opciones = nulo) {
+    sea cfg = _ca_mezclar(inst["config"], &mut opciones)
     sea p = nulo
     sea err = nulo
     intentar { p = _ca_preparar(cfg) } capturar (e) { err = e }
@@ -346,13 +346,13 @@ funcion cartero_pedir(inst, opciones = nulo) {
 }
 
 /// Reenvía una petición ya hecha (útil desde un interceptor de error).
-funcion cartero_repetir(inst, peticion) {
+funcion cartero_repetir(inst, &mut peticion) {
     sea c = _ca_copiar(peticion)
     // La URL ya trae base y parámetros.
     c["base"] = ""
     c["parametros"] = {}
     c["datos"] = peticion["cuerpo"]
-    retornar cartero_pedir(inst, c)
+    retornar cartero_pedir(inst, &mut c)
 }
 
 funcion cartero_get(inst, url, opciones = nulo) { retornar cartero_pedir(inst, _ca_mezclar(opciones ?? {}, {"metodo": "GET", "url": url})) }

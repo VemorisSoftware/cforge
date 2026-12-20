@@ -372,20 +372,20 @@ funcion _eo_info(ctx, nodo, datos) {
 }
 
 // Convierte un elemento XAML en un widget de nativa (o nulo si no se ve).
-funcion _eo_widget(ctx, nodo) {
+funcion _eo_widget(&mut ctx, nodo) {
     sea e = _eo_info(ctx, nodo, ctx["datos"])
     // DataContext propio.
     sea ctx2 = ctx
     sea dc = nodo["atributos"]["DataContext"] ?? nulo
     si (dc != nulo) {
-        ctx2 = _eo_copiar_ctx(ctx)
+        ctx2 = _eo_copiar_ctx(&mut ctx)
         ctx2["datos"] = _eo_valor(ctx, nodo, e, "DataContext", nulo)
         e["datos"] = ctx2["datos"]
     }
     e["habilitado"] = _eo_bool(_eo_valor(ctx2, nodo, e, "IsEnabled", "True"))
     si (e["tipo"] == "CheckBox" o e["tipo"] == "ToggleSwitch" o e["tipo"] == "RadioButton") { e["marcado"] = _eo_bool(_eo_valor(ctx2, nodo, e, "IsChecked", falso)) }
     si (_eo_bool(_eo_valor(ctx2, nodo, e, "IsVisible", "True")) == falso) { retornar nulo }
-    sea hijo_ctx = _eo_copiar_ctx(ctx2)
+    sea hijo_ctx = _eo_copiar_ctx(&mut ctx2)
     hijo_ctx["cadena"] = ctx2["cadena"] + [e]
     hijo_ctx["ancestros"] = ctx2["ancestros"] + [e]
     sea w = _eo_control(&mut hijo_ctx, ctx2, nodo, e)
@@ -393,7 +393,7 @@ funcion _eo_widget(ctx, nodo) {
     retornar _eo_comunes(ctx2, nodo, e, &mut w)
 }
 
-funcion _eo_copiar_ctx(ctx) {
+funcion _eo_copiar_ctx(&mut ctx) {
     sea r = {}
     para k en claves(ctx) { r[k] = ctx[k] }
     retornar r
@@ -421,9 +421,9 @@ funcion _eo_comunes(ctx, nodo, e, &mut w) {
     retornar c
 }
 
-funcion _eo_contenido(ctx, nodo, e, defecto_texto) {
+funcion _eo_contenido(&mut ctx, nodo, e, defecto_texto) {
     sea els = _eo_elementos(nodo)
-    si (longitud(els) > 0) { retornar _eo_widget(ctx, els[0]) }
+    si (longitud(els) > 0) { retornar _eo_widget(&mut ctx, els[0]) }
     sea c = _eo_valor(ctx, nodo, e, "Content", nulo)
     si (c == nulo) {
         sea t = texto_recortar(xml_contenido(nodo))
@@ -447,10 +447,10 @@ funcion _eo_texto_op(ctx, nodo, e) {
     retornar op
 }
 
-funcion _eo_hijos(ctx, nodo) {
+funcion _eo_hijos(&mut ctx, nodo) {
     sea r = []
     para h en _eo_elementos(nodo) {
-        sea w = _eo_widget(ctx, h)
+        sea w = _eo_widget(&mut ctx, h)
         si (w != nulo) { r.agregar(w) }
     }
     retornar r
@@ -468,16 +468,16 @@ funcion _eo_plantilla(nodo, nombre) {
     retornar nulo
 }
 
-funcion _eo_items(ctx, ctx_propio, nodo, e) {
+funcion _eo_items(&mut ctx, ctx_propio, nodo, e) {
     sea fuente = _eo_valor(ctx_propio, nodo, e, "ItemsSource", nulo)
     si (fuente == nulo) { retornar [] }
     sea plantilla = _eo_plantilla(nodo, e["tipo"])
     sea r = []
     para item en fuente {
         si (plantilla == nulo) { r.agregar([item, nativa_texto("" + item, nulo)]) } sino {
-            sea c2 = _eo_copiar_ctx(ctx)
+            sea c2 = _eo_copiar_ctx(&mut ctx)
             c2["datos"] = item
-            r.agregar([item, _eo_widget(c2, plantilla)])
+            r.agregar([item, _eo_widget(&mut c2, plantilla)])
         }
     }
     retornar r
@@ -488,7 +488,7 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
     sea op_id = e["nombre"]
     si (t == "StackPanel") {
         sea op = {"espacio": _eo_num(_eo_valor(ctx_propio, nodo, e, "Spacing", 0), 0), "id": op_id}
-        sea hs = _eo_hijos(ctx, nodo)
+        sea hs = _eo_hijos(&mut ctx, nodo)
         sea horizontal = _eo_valor(ctx_propio, nodo, e, "Orientation", "Vertical") == "Horizontal"
         // Un StackPanel da espacio infinito en su dirección: ahí nadie llena.
         para h en hs {
@@ -503,10 +503,10 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
     si (t == "Grid") {
         sea celdas = []
         para h en _eo_elementos(nodo) {
-            sea w = _eo_widget(ctx, h)
+            sea w = _eo_widget(&mut ctx, h)
             si (w != nulo) {
                 sea a = h["atributos"]
-                celdas.agregar(nativa_celda(w, _eo_num(a["Grid.Row"] ?? 0, 0), _eo_num(a["Grid.Column"] ?? 0, 0), _eo_num(a["Grid.RowSpan"] ?? 1, 1), _eo_num(a["Grid.ColumnSpan"] ?? 1, 1)))
+                celdas.agregar(nativa_celda(&mut w, _eo_num(a["Grid.Row"] ?? 0, 0), _eo_num(a["Grid.Column"] ?? 0, 0), _eo_num(a["Grid.RowSpan"] ?? 1, 1), _eo_num(a["Grid.ColumnSpan"] ?? 1, 1)))
             }
         }
         retornar nativa_rejilla(celdas, {"filas": _eo_valor(ctx_propio, nodo, e, "RowDefinitions", "*"), "columnas": _eo_valor(ctx_propio, nodo, e, "ColumnDefinitions", "*"), "id": op_id})
@@ -514,16 +514,16 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
     si (t == "DockPanel") {
         sea items = []
         para h en _eo_elementos(nodo) {
-            sea w = _eo_widget(ctx, h)
+            sea w = _eo_widget(&mut ctx, h)
             si (w != nulo) { items.agregar([h["atributos"]["DockPanel.Dock"] ?? "Left", w]) }
         }
-        retornar _eo_dock(items, 0)
+        retornar _eo_dock(&mut items, 0)
     }
     si (t == "Border") {
         sea fondo = escritorio_color(_eo_valor(ctx_propio, nodo, e, "Background", nulo))
         sea borde = nulo
         si (_eo_num(_eo_valor(ctx_propio, nodo, e, "BorderThickness", 0), 1) > 0) { borde = escritorio_color(_eo_valor(ctx_propio, nodo, e, "BorderBrush", nulo)) }
-        sea hs = _eo_hijos(ctx, nodo)
+        sea hs = _eo_hijos(&mut ctx, nodo)
         sea hijo = nativa_espacio(nulo, nulo)
         si (longitud(hs) > 0) { hijo = hs[0] }
         retornar nativa_contenedor(hijo, {"fondo": fondo, "borde": borde, "radio": _eo_num(_eo_valor(ctx_propio, nodo, e, "CornerRadius", 0), 0),
@@ -548,7 +548,7 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
         si (pad != nulo) { op["relleno"] = _eo_grosor(pad) }
         sea cr = _eo_valor(ctx_propio, nodo, e, "CornerRadius", nulo)
         si (cr != nulo) { op["radio"] = _eo_num(cr, 4) }
-        retornar nativa_boton(_eo_contenido(ctx, nodo, e, ""), msg, op)
+        retornar nativa_boton(_eo_contenido(&mut ctx, nodo, e, ""), msg, op)
     }
     si (t == "TextBox") {
         sea esc = _eo_escritor(ctx_propio, nodo, e, "Text")
@@ -616,21 +616,21 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
         retornar nativa_selector(lista, _eo_valor(ctx_propio, nodo, e, "SelectedItem", nulo), esc, {"marcador": _eo_valor(ctx_propio, nodo, e, "PlaceholderText", "Elegir…"), "id": op_id})
     }
     si (t == "ScrollViewer") {
-        sea hs = _eo_hijos(ctx, nodo)
+        sea hs = _eo_hijos(&mut ctx, nodo)
         sea hijo = nativa_espacio(nulo, nulo)
         si (longitud(hs) > 0) { hijo = hs[0] }
         retornar nativa_desplazable(hijo, {"id": op_id})
     }
     si (t == "ItemsControl") {
         sea hs = []
-        para par en _eo_items(ctx, ctx_propio, nodo, e) { si (par[1] != nulo) { hs.agregar(par[1]) } }
+        para par en _eo_items(&mut ctx, ctx_propio, nodo, e) { si (par[1] != nulo) { hs.agregar(par[1]) } }
         retornar nativa_columna(hs, {"espacio": _eo_num(_eo_valor(ctx_propio, nodo, e, "Spacing", 0), 0), "ancho": "llenar", "id": op_id})
     }
     si (t == "ListBox") {
         sea esc = _eo_escritor(ctx_propio, nodo, e, "SelectedItem")
         sea sel = _eo_valor(ctx_propio, nodo, e, "SelectedItem", nulo)
         sea hs = []
-        para par en _eo_items(ctx, ctx_propio, nodo, e) {
+        para par en _eo_items(&mut ctx, ctx_propio, nodo, e) {
             sea msg = nulo
             si (esc != nulo) { msg = esc(par[0]) }
             sea fondo = [0, 0, 0, 0]
@@ -640,11 +640,11 @@ funcion _eo_control(&mut ctx, ctx_propio, nodo, e) {
         retornar nativa_columna(hs, {"ancho": "llenar", "id": op_id})
     }
     si (t == "Separator") { retornar nativa_separador() }
-    si (t == "Panel" o t == "Canvas") { retornar nativa_columna(_eo_hijos(ctx, nodo), {"id": op_id}) }
+    si (t == "Panel" o t == "Canvas") { retornar nativa_columna(_eo_hijos(&mut ctx, nodo), {"id": op_id}) }
     lanzar "escritorio: control no soportado <" + t + ">"
 }
 
-funcion _eo_dock(items, i) {
+funcion _eo_dock(&mut items, i) {
     si (i >= longitud(items)) { retornar nativa_espacio(nulo, nulo) }
     sea lado = items[i][0]
     sea w = items[i][1]
@@ -654,7 +654,7 @@ funcion _eo_dock(items, i) {
         si (w["alto"] == "ajustar") { w["alto"] = "llenar" }
         retornar w
     }
-    sea resto = _eo_dock(items, i + 1)
+    sea resto = _eo_dock(&mut items, i + 1)
     si (lado == "Top") { retornar nativa_columna([w, resto], {"ancho": "llenar", "alto": "llenar"}) }
     si (lado == "Bottom") { retornar nativa_columna([resto, w], {"ancho": "llenar", "alto": "llenar"}) }
     si (lado == "Right") { retornar nativa_fila([resto, w], {"ancho": "llenar", "alto": "llenar"}) }
@@ -695,7 +695,7 @@ funcion escritorio_ventana(xaml, modelo) {
             sea e = _eo_info(ctx, raiz, modelo)
             ctx["cadena"] = [e]
             ctx["ancestros"] = [e]
-            sea hs = _eo_hijos(ctx, raiz)
+            sea hs = _eo_hijos(&mut ctx, raiz)
             sea fondo = escritorio_color(a["Background"] ?? nulo)
             sea contenido = nativa_espacio(nulo, nulo)
             si (longitud(hs) > 0) { contenido = hs[0] }

@@ -114,7 +114,7 @@ funcion _ob_clave_firma(c, fecha) {
 /// Firma una petición. opciones: consulta (mapa), cabeceras (mapa), cuerpo,
 /// sin_firmar_cuerpo (UNSIGNED-PAYLOAD), ahora_ms. Devuelve
 /// {"metodo", "url", "cabeceras", "cuerpo"}.
-funcion objetos_firmar(c, metodo, bucket = nulo, clave = nulo, opciones = nulo) {
+funcion objetos_firmar(&mut c, metodo, bucket = nulo, clave = nulo, opciones = nulo) {
     sea o = opciones ?? {}
     sea hr = _ob_host_ruta(c, bucket, clave)
     sea f = _ob_fecha(o["ahora_ms"] ?? tiempo_ms())
@@ -147,7 +147,7 @@ funcion objetos_firmar(c, metodo, bucket = nulo, clave = nulo, opciones = nulo) 
 }
 
 /// URL prefirmada (válida "segundos", máximo 7 días).
-funcion objetos_url_firmada(c, metodo, bucket = nulo, clave = nulo, segundos = nulo, ahora_ms = nulo, consulta_extra = nulo) {
+funcion objetos_url_firmada(&mut c, metodo, bucket = nulo, clave = nulo, segundos = nulo, ahora_ms = nulo, &mut consulta_extra = nulo) {
     sea exp = segundos ?? 3600
     si (exp < 1 o exp > 604800) { lanzar "objetos: la URL prefirmada dura entre 1 segundo y 7 días" }
     sea hr = _ob_host_ruta(c, bucket, clave)
@@ -167,7 +167,7 @@ funcion objetos_url_firmada(c, metodo, bucket = nulo, clave = nulo, segundos = n
 
 /// PUT de un objeto. opciones: tipo (Content-Type), metadatos (mapa →
 /// x-amz-meta-*), cache, publico (ACL public-read), clase (storage class).
-funcion objetos_subir(c, bucket, clave, datos, opciones = nulo) {
+funcion objetos_subir(&mut c, bucket, clave, datos, opciones = nulo) {
     sea o = opciones ?? {}
     sea cab = {"content-type": o["tipo"] ?? "application/octet-stream", "content-length": "" + longitud(datos)}
     si ((o["metadatos"] ?? nulo) != nulo) { para k en claves((o["metadatos"] ?? nulo)) { cab["x-amz-meta-" + texto_minusculas(k)] = (o["metadatos"] ?? nulo)[k] } }
@@ -175,34 +175,34 @@ funcion objetos_subir(c, bucket, clave, datos, opciones = nulo) {
     si ((o["publico"] ?? nulo) == verdadero) { cab["x-amz-acl"] = "public-read" }
     si ((o["clase"] ?? nulo) != nulo) { cab["x-amz-storage-class"] = (o["clase"] ?? nulo) }
     cab["content-md5"] = base64_codificar(bytes_de_hex(md5(datos)))
-    retornar objetos_firmar(c, "PUT", bucket, clave, {"cabeceras": cab, "cuerpo": datos, "ahora_ms": o["ahora_ms"] ?? nulo})
+    retornar objetos_firmar(&mut c, "PUT", bucket, clave, {"cabeceras": cab, "cuerpo": datos, "ahora_ms": o["ahora_ms"] ?? nulo})
 }
 
-funcion objetos_bajar(c, bucket = nulo, clave = nulo, opciones = nulo) {
+funcion objetos_bajar(&mut c, bucket = nulo, clave = nulo, opciones = nulo) {
     sea o = opciones ?? {}
     sea cab = {}
     si ((o["rango"] ?? nulo) != nulo) { cab["range"] = "bytes=" + (o["rango"] ?? nulo)[0] + "-" + (o["rango"] ?? nulo)[1] }
-    retornar objetos_firmar(c, "GET", bucket, clave, {"cabeceras": cab, "ahora_ms": o["ahora_ms"] ?? nulo})
+    retornar objetos_firmar(&mut c, "GET", bucket, clave, {"cabeceras": cab, "ahora_ms": o["ahora_ms"] ?? nulo})
 }
 
-funcion objetos_borrar(c, bucket, clave, ahora_ms) { retornar objetos_firmar(c, "DELETE", bucket, clave, {"ahora_ms": ahora_ms}) }
+funcion objetos_borrar(&mut c, bucket, clave, ahora_ms) { retornar objetos_firmar(&mut c, "DELETE", bucket, clave, {"ahora_ms": ahora_ms}) }
 
-funcion objetos_info(c, bucket, clave, ahora_ms) { retornar objetos_firmar(c, "HEAD", bucket, clave, {"ahora_ms": ahora_ms}) }
+funcion objetos_info(&mut c, bucket, clave, ahora_ms) { retornar objetos_firmar(&mut c, "HEAD", bucket, clave, {"ahora_ms": ahora_ms}) }
 
 /// ListObjectsV2. opciones: prefijo, delimitador ("/"), maximo, continuar.
-funcion objetos_listar(c, bucket = nulo, opciones = nulo) {
+funcion objetos_listar(&mut c, bucket = nulo, opciones = nulo) {
     sea o = opciones ?? {}
     sea q = {"list-type": "2"}
     si ((o["prefijo"] ?? nulo) != nulo) { q["prefix"] = (o["prefijo"] ?? nulo) }
     si ((o["delimitador"] ?? nulo) != nulo) { q["delimiter"] = (o["delimitador"] ?? nulo) }
     si ((o["maximo"] ?? nulo) != nulo) { q["max-keys"] = "" + (o["maximo"] ?? nulo) }
     si ((o["continuar"] ?? nulo) != nulo) { q["continuation-token"] = (o["continuar"] ?? nulo) }
-    retornar objetos_firmar(c, "GET", bucket, "", {"consulta": q, "ahora_ms": o["ahora_ms"] ?? nulo})
+    retornar objetos_firmar(&mut c, "GET", bucket, "", {"consulta": q, "ahora_ms": o["ahora_ms"] ?? nulo})
 }
 
 /// Copia del lado del servidor.
-funcion objetos_copiar(c, bucket_origen, clave_origen, bucket, clave, ahora_ms) {
-    retornar objetos_firmar(c, "PUT", bucket, clave, {"cabeceras": {"x-amz-copy-source": "/" + bucket_origen + "/" + objetos_codificar(clave_origen, verdadero)}, "ahora_ms": ahora_ms})
+funcion objetos_copiar(&mut c, bucket_origen, clave_origen, bucket, clave, ahora_ms) {
+    retornar objetos_firmar(&mut c, "PUT", bucket, clave, {"cabeceras": {"x-amz-copy-source": "/" + bucket_origen + "/" + objetos_codificar(clave_origen, verdadero)}, "ahora_ms": ahora_ms})
 }
 
 // ── Respuestas ────────────────────────────────────────────────────────────

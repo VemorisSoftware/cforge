@@ -28,7 +28,7 @@ funcion _rg_nivel(n) {
 
 /// Configura todo de una vez. opciones: nivel (raíz), niveles (por nombre,
 /// heredan por prefijo con puntos), destinos (lista), reloj (función → ms).
-funcion registro_configurar(opciones = nulo) {
+funcion registro_configurar(&mut opciones = nulo) {
     sea c = _RG[0]
     si (tiene_clave(opciones, "nivel")) { _rg_nivel(opciones["nivel"])  c["nivel"] = opciones["nivel"] }
     si (tiene_clave(opciones, "level")) { _rg_nivel(opciones["level"])  c["nivel"] = opciones["level"] }
@@ -53,7 +53,7 @@ funcion registro_reiniciar() {
 funcion registro_obtener(nombre = nulo) { retornar {"nombre": "" + (nombre ?? "raiz"), "campos": {}} }
 
 /// Registrador hijo con campos fijos que se agregan a cada evento.
-funcion registro_con(r, campos) {
+funcion registro_con(&mut r, &mut campos) {
     sea c = {}
     para k en claves(r["campos"]) { c[k] = r["campos"][k] }
     para k en claves(campos) { c[k] = campos[k] }
@@ -166,7 +166,7 @@ funcion _rg_rellenar(t, n) {
 }
 
 /// Evento → línea JSON.
-funcion registro_json(ev) {
+funcion registro_json(&mut ev) {
     sea f = _rg_fecha(ev["ms"])
     sea o = {"ts": f["fecha"] + "T" + f["hora"] + "." + f["ms"] + "Z", "nivel": ev["nivel"], "nombre": ev["nombre"], "mensaje": ev["mensaje"]}
     para k en claves(ev["campos"]) { si (tiene_clave(o, k) == falso) { o[k] = ev["campos"][k] } }
@@ -175,23 +175,23 @@ funcion registro_json(ev) {
 
 // ── Destinos ──────────────────────────────────────────────────────────────
 
-funcion _rg_dest(tipo_, opciones = nulo) {
+funcion _rg_dest(tipo_, &mut opciones = nulo) {
     sea d = {"tipo": tipo_, "patron": nulo, "formato": "texto", "nivel": nulo}
     si (opciones != nulo) { para k en claves(opciones) { d[k] = opciones[k] } }
     si (d["formato"] == "text") { d["formato"] = "texto" }
     retornar d
 }
 
-funcion _rg_linea(d, ev) {
-    si (d["formato"] == "json") { retornar registro_json(ev) }
+funcion _rg_linea(d, &mut ev) {
+    si (d["formato"] == "json") { retornar registro_json(&mut ev) }
     retornar registro_formatear(ev, d["patron"])
 }
 
-funcion registro_pantalla(opciones = nulo) { retornar _rg_dest("pantalla", opciones) }
+funcion registro_pantalla(&mut opciones = nulo) { retornar _rg_dest("pantalla", &mut opciones) }
 
 /// Archivo con rotación: al pasar max_bytes, app.log → app.log.1 → … (copias).
-funcion registro_archivo(ruta, opciones = nulo) {
-    sea d = _rg_dest("archivo", opciones)
+funcion registro_archivo(ruta, &mut opciones = nulo) {
+    sea d = _rg_dest("archivo", &mut opciones)
     d["ruta"] = ruta
     si (tiene_clave(d, "max_bytes") == falso) { d["max_bytes"] = 10485760 }
     si (tiene_clave(d, "copias") == falso) { d["copias"] = 5 }
@@ -199,8 +199,8 @@ funcion registro_archivo(ruta, opciones = nulo) {
 }
 
 /// Memoria circular con las últimas n líneas (útil en pruebas o para /debug).
-funcion registro_memoria(n, opciones = nulo) {
-    sea d = _rg_dest("memoria", opciones)
+funcion registro_memoria(n, &mut opciones = nulo) {
+    sea d = _rg_dest("memoria", &mut opciones)
     d["max"] = n ?? 1000
     d["lineas"] = []
     d["eventos"] = []
@@ -208,8 +208,8 @@ funcion registro_memoria(n, opciones = nulo) {
 }
 
 /// Destino propio: f(evento, linea).
-funcion registro_funcion(f, opciones = nulo) {
-    sea d = _rg_dest("funcion", opciones)
+funcion registro_funcion(f, &mut opciones = nulo) {
+    sea d = _rg_dest("funcion", &mut opciones)
     d["f"] = f
     retornar d
 }
@@ -228,9 +228,9 @@ funcion _rg_rotar(d) {
     escribir_archivo(d["ruta"], "")
 }
 
-funcion _rg_emitir(&mut d, ev) {
+funcion _rg_emitir(&mut d, &mut ev) {
     si (d["nivel"] != nulo y _rg_nivel(ev["nivel"]) < _rg_nivel(d["nivel"])) { retornar nulo }
-    sea linea = _rg_linea(d, ev)
+    sea linea = _rg_linea(d, &mut ev)
     si (d["tipo"] == "pantalla") { mostrar(linea) }
     si (d["tipo"] == "memoria") {
         d["lineas"].agregar(linea)
@@ -258,7 +258,7 @@ funcion _rg_emitir(&mut d, ev) {
 
 // ── Emitir ────────────────────────────────────────────────────────────────
 
-funcion registro_evento(r, nivel, mensaje, campos = nulo) {
+funcion registro_evento(&mut r, nivel, mensaje, &mut campos = nulo) {
     si (registro_activo(r, nivel) == falso) { retornar falso }
     sea c = _RG[0]
     sea ms = 0
@@ -271,24 +271,24 @@ funcion registro_evento(r, nivel, mensaje, campos = nulo) {
     c["conteo"][nivel] = (c["conteo"][nivel] ?? 0) + 1
     sea ds = c["destinos"]
     si (ds == nulo) { ds = [registro_pantalla()] }
-    para d en ds { _rg_emitir(d, ev) }
+    para d en ds { _rg_emitir(d, &mut ev) }
     retornar verdadero
 }
 
-funcion registro_traza(r, m, c = nulo) { retornar registro_evento(r, "traza", m, c) }
-funcion registro_depuracion(r, m, c = nulo) { retornar registro_evento(r, "depuracion", m, c) }
-funcion registro_info(r, m, c = nulo) { retornar registro_evento(r, "info", m, c) }
-funcion registro_aviso(r, m, c = nulo) { retornar registro_evento(r, "aviso", m, c) }
-funcion registro_error(r, m, c = nulo) { retornar registro_evento(r, "error", m, c) }
-funcion registro_fatal(r, m, c = nulo) { retornar registro_evento(r, "fatal", m, c) }
+funcion registro_traza(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "traza", m, &mut c) }
+funcion registro_depuracion(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "depuracion", m, &mut c) }
+funcion registro_info(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "info", m, &mut c) }
+funcion registro_aviso(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "aviso", m, &mut c) }
+funcion registro_error(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "error", m, &mut c) }
+funcion registro_fatal(&mut r, m, &mut c = nulo) { retornar registro_evento(&mut r, "fatal", m, &mut c) }
 
 /// Cuántos eventos se emitieron por nivel desde la última configuración.
 funcion registro_conteo() { retornar _RG[0]["conteo"] }
 
 /// Mide cuánto tarda f y lo registra en info (con el campo "ms").
-funcion registro_medir(r, mensaje, f) {
+funcion registro_medir(&mut r, mensaje, f) {
     sea t0 = tiempo_ms()
     sea res = f()
-    registro_info(r, mensaje, {"duracion_ms": tiempo_ms() - t0})
+    registro_info(&mut r, mensaje, {"duracion_ms": tiempo_ms() - t0})
     retornar res
 }

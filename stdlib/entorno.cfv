@@ -100,7 +100,7 @@ funcion _en_cumple(&mut e, w) {
 /// "tiempo_ms" (límite de espera, 60 s), "archivos" ({ruta absoluta:
 /// contenido} copiados antes de iniciar) y "bajar" (verdadero: bajar la
 /// imagen si falta).
-funcion entorno_contenedor(imagen, opciones = nulo) {
+funcion entorno_contenedor(imagen, &mut opciones = nulo) {
     sea oc = {"imagen": imagen}
     para k en claves(opciones ?? {}) { oc[k] = opciones[k] }
     retornar oc
@@ -108,7 +108,7 @@ funcion entorno_contenedor(imagen, opciones = nulo) {
 
 /// Inicia el contenedor y espera a que esté listo. Devuelve el entorno
 /// {"id", "cliente", "dc", "puertos": {}}.
-funcion entorno_iniciar(dc) {
+funcion entorno_iniciar(&mut dc) {
     sea d = entorno_cliente(nulo)
     si (contenedor_hay_imagen(d, dc["imagen"]) == falso) {
         si ((dc["bajar"] ?? verdadero) == verdadero) { contenedor_bajar(d, dc["imagen"]) } sino { lanzar "entorno: falta la imagen " + dc["imagen"] }
@@ -123,7 +123,7 @@ funcion entorno_iniciar(dc) {
     sea pm = {}
     para p en dc["puertos"] ?? [] { pm["" + p] = 0 }
     si (longitud(claves(pm)) > 0) { oc["puertos"] = pm }
-    sea id = contenedor_crear(d, oc)
+    sea id = contenedor_crear(d, &mut oc)
     sea e = {"id": id, "cliente": d, "dc": dc, "puertos": {}, "parado": falso}
     intentar {
         si ((dc["archivos"] ?? nulo) != nulo) {
@@ -199,8 +199,8 @@ funcion entorno_parar(&mut e) {
 
 /// Inicia, llama a fn(e) y para siempre (aunque fn lance). Devuelve lo que
 /// devuelve fn.
-funcion entorno_con(dc, fn) {
-    sea e = entorno_iniciar(dc)
+funcion entorno_con(&mut dc, fn) {
+    sea e = entorno_iniciar(&mut dc)
     sea r = nulo
     sea err = nulo
     intentar { r = fn(e) } capturar (x) { err = x }
@@ -211,7 +211,7 @@ funcion entorno_con(dc, fn) {
 
 /// Varios contenedores en una red propia (se alcanzan por su alias).
 /// defs: {alias: definición}. Devuelve {"red", "servicios": {alias: e}}.
-funcion entorno_grupo(defs) {
+funcion entorno_grupo(&mut defs) {
     sea d = entorno_cliente(nulo)
     sea nombre = "cforge-" + entorno_sesion() + "-" + hex_de_bytes(bytes_aleatorios(3))
     sea red = contenedor_crear_red(d, nombre, {"cforge.entorno": "verdadero", "cforge.entorno.sesion": entorno_sesion()})
@@ -222,7 +222,7 @@ funcion entorno_grupo(defs) {
             para k en claves(defs[alias]) { dc[k] = defs[alias][k] }
             dc["red"] = nombre
             dc["alias"] = [alias]
-            g["servicios"][alias] = entorno_iniciar(dc)
+            g["servicios"][alias] = entorno_iniciar(&mut dc)
         }
     } capturar (x) {
         entorno_parar_grupo(&mut g)
@@ -257,28 +257,28 @@ funcion entorno_limpiar(sesion) {
 
 // ---------- recetas ----------
 
-funcion _en_receta(imagen, base, opciones = nulo) {
+funcion _en_receta(imagen, &mut base, &mut opciones = nulo) {
     sea oc = {}
     para k en claves(base) { oc[k] = base[k] }
     para k en claves(opciones ?? {}) { oc[k] = opciones[k] }
-    retornar entorno_contenedor(oc["imagen"] ?? imagen, oc)
+    retornar entorno_contenedor(oc["imagen"] ?? imagen, &mut oc)
 }
 
 /// Redis listo en el puerto 6379.
-funcion entorno_redis(opciones = nulo) { retornar _en_receta("redis:7-alpine", {"puertos": [6379], "esperar": entorno_esperar_log("Ready to accept connections", 1)}, opciones) }
+funcion entorno_redis(&mut opciones = nulo) { retornar _en_receta("redis:7-alpine", {"puertos": [6379], "esperar": entorno_esperar_log("Ready to accept connections", 1)}, &mut opciones) }
 
 /// PostgreSQL (usuario, clave y base "prueba"); el log de listo sale dos
 /// veces porque la imagen reinicia tras inicializar.
-funcion entorno_postgres(opciones = nulo) { retornar _en_receta("postgres:16-alpine", {"puertos": [5432], "env": {"POSTGRES_USER": "prueba", "POSTGRES_PASSWORD": "prueba", "POSTGRES_DB": "prueba"}, "esperar": entorno_esperar_todas([entorno_esperar_log("database system is ready to accept connections", 2), entorno_esperar_puerto(5432)])}, opciones) }
+funcion entorno_postgres(&mut opciones = nulo) { retornar _en_receta("postgres:16-alpine", {"puertos": [5432], "env": {"POSTGRES_USER": "prueba", "POSTGRES_PASSWORD": "prueba", "POSTGRES_DB": "prueba"}, "esperar": entorno_esperar_todas([entorno_esperar_log("database system is ready to accept connections", 2), entorno_esperar_puerto(5432)])}, &mut opciones) }
 
 /// MySQL 8 (root/prueba, base "prueba").
-funcion entorno_mysql(opciones = nulo) { retornar _en_receta("mysql:8", {"puertos": [3306], "env": {"MYSQL_ROOT_PASSWORD": "prueba", "MYSQL_DATABASE": "prueba"}, "esperar": entorno_esperar_todas([entorno_esperar_log("ready for connections", 2), entorno_esperar_puerto(3306)]), "tiempo_ms": 120000}, opciones) }
+funcion entorno_mysql(&mut opciones = nulo) { retornar _en_receta("mysql:8", {"puertos": [3306], "env": {"MYSQL_ROOT_PASSWORD": "prueba", "MYSQL_DATABASE": "prueba"}, "esperar": entorno_esperar_todas([entorno_esperar_log("ready for connections", 2), entorno_esperar_puerto(3306)]), "tiempo_ms": 120000}, &mut opciones) }
 
 /// NATS en 4222 (y monitoreo en 8222).
-funcion entorno_nats(opciones = nulo) { retornar _en_receta("nats:2", {"puertos": [4222, 8222], "esperar": entorno_esperar_log("Server is ready", 1)}, opciones) }
+funcion entorno_nats(&mut opciones = nulo) { retornar _en_receta("nats:2", {"puertos": [4222, 8222], "esperar": entorno_esperar_log("Server is ready", 1)}, &mut opciones) }
 
 /// RabbitMQ (guest/guest) en 5672.
-funcion entorno_rabbitmq(opciones = nulo) { retornar _en_receta("rabbitmq:3-alpine", {"puertos": [5672], "esperar": entorno_esperar_log("Server startup complete", 1), "tiempo_ms": 120000}, opciones) }
+funcion entorno_rabbitmq(&mut opciones = nulo) { retornar _en_receta("rabbitmq:3-alpine", {"puertos": [5672], "esperar": entorno_esperar_log("Server startup complete", 1), "tiempo_ms": 120000}, &mut opciones) }
 
 /// URL de conexión típica para una receta.
 funcion entorno_url(&mut e, esquema, puerto, ruta = nulo) {

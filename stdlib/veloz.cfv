@@ -198,7 +198,7 @@ funcion veloz_cliente(nombre_servidor, opciones = nulo) {
     q["scid"] = bytes_aleatorios(8)
     q["dcid"] = bytes_aleatorios(8)
     q["odcid"] = q["dcid"]
-    _vz_iniciales(q, q["dcid"])
+    _vz_iniciales(&mut q, q["dcid"])
     sea top = {}
     para k en claves(op) { top[k] = op[k] }
     top["quic"] = verdadero
@@ -218,7 +218,7 @@ funcion veloz_servidor(opciones = nulo) {
     retornar q
 }
 
-funcion _vz_iniciales(q, dcid) {
+funcion _vz_iniciales(&mut q, dcid) {
     sea ci = veloz_claves_iniciales(dcid)
     sea e = q["espacios"]["inicial"]
     si (q["rol"] == "cliente") {
@@ -314,7 +314,7 @@ funcion veloz_recibir(&mut q, datos, ahora) {
                 q["odcid"] = dcid
                 q["dcid"] = scid
                 q["dcid_par_inicial"] = scid
-                _vz_iniciales(q, dcid)
+                _vz_iniciales(&mut q, dcid)
                 sea top = {}
                 para k en claves(q["op"]) { top[k] = q["op"][k] }
                 top["quic"] = verdadero
@@ -608,14 +608,14 @@ funcion veloz_flujo_leer(&mut q, id) {
 
 /// Flujos que abrió el otro lado desde la última llamada.
 funcion veloz_flujos_nuevos(&mut q) {
-    sea r = q["nuevos"]
+    sea r = &q["nuevos"]
     q["nuevos"] = []
     retornar r
 }
 
 /// Eventos pendientes (conectado, flujo, datos, cerrado…), y los quita.
 funcion veloz_eventos(&mut q) {
-    sea r = q["eventos"]
+    sea r = &q["eventos"]
     q["eventos"] = []
     retornar r
 }
@@ -639,7 +639,7 @@ funcion _vz_retry(&mut q, pkt, scid) {
     q["token"] = subtexto(pkt, 7 + dl + sl, longitud(pkt) - 16)
     q["retry_scid"] = scid
     q["dcid"] = scid
-    _vz_iniciales(q, scid)
+    _vz_iniciales(&mut q, scid)
     // Se vuelve a mandar todo el CRYPTO inicial.
     sea e = q["espacios"]["inicial"]
     sea todo = ""
@@ -775,7 +775,7 @@ funcion _vz_carga(&mut q, nivel, espacio_max, ahora) {
     retornar [carga, marcos]
 }
 
-funcion _vz_armar(q, nivel, carga, ahora, marcos) {
+funcion _vz_armar(&mut q, nivel, carga, ahora, marcos) {
     sea e = q["espacios"][nivel]
     sea pn = e["sig_pn"]
     e["sig_pn"] = pn + 1
@@ -802,8 +802,8 @@ funcion _vz_armar(q, nivel, carga, ahora, marcos) {
     retornar veloz_proteger(e["escribir"], cab, pn, pn_pos, 4, carga)
 }
 
-funcion _vz_cierre_paquete(q, ahora) {
-    sea c = q["cerrar"]
+funcion _vz_cierre_paquete(&mut q, ahora) {
+    sea c = &q["cerrar"]
     sea nivel = "aplicacion"
     si (q["espacios"]["aplicacion"]["escribir"] == nulo o q["estado"] != "conectado") {
         nivel = "handshake"
@@ -812,10 +812,10 @@ funcion _vz_cierre_paquete(q, ahora) {
     sea m = ""
     si ((c["app"] ?? falso) y nivel == "aplicacion") { m = veloz_varint(29) + veloz_varint(c["codigo"]) + veloz_varint(longitud(c["razon"])) + c["razon"] }
     sino { m = veloz_varint(28) + veloz_varint(c["codigo"]) + veloz_varint(0) + veloz_varint(longitud(c["razon"])) + c["razon"] }
-    sea p = _vz_armar(q, nivel, m, ahora, [])
+    sea p = _vz_armar(&mut q, nivel, m, ahora, [])
     si (q["rol"] == "cliente" y nivel == "inicial") {
         mientras (longitud(m) < 1100) { m = m + char_de(0) }
-        p = _vz_armar(q, nivel, m, ahora, [])
+        p = _vz_armar(&mut q, nivel, m, ahora, [])
     }
     retornar p
 }
@@ -826,7 +826,7 @@ funcion veloz_salida(&mut q, ahora) {
     si (q["cerrar"] != nulo) {
         q["estado"] = "cerrado"
         sea r = []
-        si (q["espacios"]["inicial"]["escribir"] != nulo) { r.agregar(_vz_cierre_paquete(q, ahora)) }
+        si (q["espacios"]["inicial"]["escribir"] != nulo) { r.agregar(_vz_cierre_paquete(&mut q, ahora)) }
         retornar r
     }
     si (q["rol"] == "servidor" y tiene_clave(q, "odcid") == falso) { retornar [] }
@@ -862,7 +862,7 @@ funcion veloz_salida(&mut q, ahora) {
                         mientras (longitud(carga) < 1200 - longitud(dg) - hl - 16) { carga = carga + char_de(0) }
                         tiene_inicial = verdadero
                     }
-                    dg = dg + _vz_armar(q, nivel, carga, ahora, cm[1])
+                    dg = dg + _vz_armar(&mut q, nivel, carga, ahora, cm[1])
                     seguir = verdadero
                 }
             }
@@ -1250,8 +1250,8 @@ funcion veloz_http3_servir(puerto, opciones, manejador) {
         }
         para clave en claves(conexiones) {
             sea cx = conexiones[clave]
-            intentar { total = total + veloz_h3_atender(cx["q"], manejador) } capturar (e) { }
-            para dg en veloz_salida(cx["q"], tiempo_ms()) { udp_enviar(s, cx["host"], cx["puerto"], dg) }
+            intentar { total = total + veloz_h3_atender(&mut cx["q"], manejador) } capturar (e) { }
+            para dg en veloz_salida(&mut cx["q"], tiempo_ms()) { udp_enviar(s, cx["host"], cx["puerto"], dg) }
             si (cx["q"]["estado"] == "cerrado") { quitar_clave(conexiones, clave) }
         }
         si (hubo == falso) { dormir(2) }

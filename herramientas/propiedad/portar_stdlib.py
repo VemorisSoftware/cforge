@@ -54,7 +54,7 @@ def vuelta():
                 todos[(e[0], e[1], e[2], e[3], e[4])] = e
     return list(todos.values())
 
-def aplicar(errores, textos=("&mut ",)):
+def aplicar(errores, textos=("&mut ", "&")):
     por_archivo = collections.defaultdict(set)
     for e in errores:
         for (a, l, c, t) in e[5]:

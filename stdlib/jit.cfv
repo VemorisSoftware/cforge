@@ -679,7 +679,7 @@ funcion _jt_e(&mut p, nivel) {
             si (p["t"][p["i"]][1] != ":") { lanzar "jit: falta ':' en la expresión" }
             p["i"] = p["i"] + 1
             sea b = _jt_e(&mut p, 0)
-            retornar jit_seleccionar(&mut p["f"], _jt_bool(p, c), a, b)
+            retornar jit_seleccionar(&mut p["f"], _jt_bool(&mut p, c), a, b)
         }
         retornar c
     }
@@ -689,35 +689,35 @@ funcion _jt_e(&mut p, nivel) {
         sea op = p["t"][p["i"]][1]
         p["i"] = p["i"] + 1
         sea b = _jt_e(&mut p, nivel + 1)
-        a = _jt_binaria(p, op, a, b)
+        a = _jt_binaria(&mut p, op, a, b)
     }
     retornar a
 }
 
-funcion _jt_bool(p, v) {
+funcion _jt_bool(&mut p, v) {
     sea f = p["f"]
-    si (_jt_tipo(f, v) == "real") { retornar jit_comparar(f, "distinto", v, jit_real(f, 0)) }
+    si (_jt_tipo(f, v) == "real") { retornar jit_comparar(&mut f, "distinto", v, jit_real(&mut f, 0)) }
     retornar v
 }
 
-funcion _jt_igualar(p, a, b) {
+funcion _jt_igualar(&mut p, a, b) {
     sea f = p["f"]
     si (_jt_tipo(f, a) == _jt_tipo(f, b)) { retornar [a, b] }
-    si (_jt_tipo(f, a) == "entero") { retornar [jit_a_real(f, a), b] }
-    retornar [a, jit_a_real(f, b)]
+    si (_jt_tipo(f, a) == "entero") { retornar [jit_a_real(&mut f, a), b] }
+    retornar [a, jit_a_real(&mut f, b)]
 }
 
-funcion _jt_binaria(p, op, a, b) {
+funcion _jt_binaria(&mut p, op, a, b) {
     sea f = p["f"]
     si (op == "&&" o op == "||") {
-        sea x = jit_comparar(f, "distinto", _jt_bool(p, a), jit_constante(f, 0))
-        sea y_ = jit_comparar(f, "distinto", _jt_bool(p, b), jit_constante(f, 0))
-        si (op == "&&") { retornar jit_op(f, "y", x, y_) }
-        retornar jit_op(f, "o", x, y_)
+        sea x = jit_comparar(&mut f, "distinto", _jt_bool(&mut p, a), jit_constante(&mut f, 0))
+        sea y_ = jit_comparar(&mut f, "distinto", _jt_bool(&mut p, b), jit_constante(&mut f, 0))
+        si (op == "&&") { retornar jit_op(&mut f, "y", x, y_) }
+        retornar jit_op(&mut f, "o", x, y_)
     }
-    sea ab = _jt_igualar(p, a, b)
-    si (tiene_clave(_JT_CMP, op)) { retornar jit_comparar(f, _JT_CMP[op], ab[0], ab[1]) }
-    retornar jit_op(f, _JT_BIN[op], ab[0], ab[1])
+    sea ab = _jt_igualar(&mut p, a, b)
+    si (tiene_clave(_JT_CMP, op)) { retornar jit_comparar(&mut f, _JT_CMP[op], ab[0], ab[1]) }
+    retornar jit_op(&mut f, _JT_BIN[op], ab[0], ab[1])
 }
 
 funcion _jt_unario(&mut p) {
@@ -726,9 +726,9 @@ funcion _jt_unario(&mut p) {
     si (t[0] == "sim" y (t[1] == "-" o t[1] == "~" o t[1] == "!")) {
         p["i"] = p["i"] + 1
         sea a = _jt_unario(&mut p)
-        si (t[1] == "-") { retornar jit_unaria(f, "neg", a) }
-        si (t[1] == "~") { retornar jit_unaria(f, "no", a) }
-        retornar jit_comparar(f, "igual", _jt_bool(p, a), jit_constante(f, 0))
+        si (t[1] == "-") { retornar jit_unaria(&mut f, "neg", a) }
+        si (t[1] == "~") { retornar jit_unaria(&mut f, "no", a) }
+        retornar jit_comparar(&mut f, "igual", _jt_bool(&mut p, a), jit_constante(&mut f, 0))
     }
     si (t[1] == "(") {
         p["i"] = p["i"] + 1
@@ -739,8 +739,8 @@ funcion _jt_unario(&mut p) {
     }
     si (t[0] == "num") {
         p["i"] = p["i"] + 1
-        si (contiene(t[1], ".") o contiene(t[1], "e")) { retornar jit_real(f, a_numero(t[1])) }
-        retornar jit_constante(f, a_numero(t[1]))
+        si (contiene(t[1], ".") o contiene(t[1], "e")) { retornar jit_real(&mut f, a_numero(t[1])) }
+        retornar jit_constante(&mut f, a_numero(t[1]))
     }
     si (t[0] == "id") {
         p["i"] = p["i"] + 1
@@ -752,7 +752,7 @@ funcion _jt_unario(&mut p) {
                 si (p["t"][p["i"]][1] == ",") { p["i"] = p["i"] + 1 }
             }
             p["i"] = p["i"] + 1
-            retornar _jt_llamada(p, t[1], args)
+            retornar _jt_llamada(&mut p, t[1], args)
         }
         si (tiene_clave(p["nombres"], t[1])) { retornar p["nombres"][t[1]] }
         lanzar "jit: nombre desconocido '" + t[1] + "'"
@@ -760,21 +760,21 @@ funcion _jt_unario(&mut p) {
     lanzar "jit: expresión inesperada '" + t[1] + "'"
 }
 
-funcion _jt_llamada(p, n, args) {
+funcion _jt_llamada(&mut p, n, args) {
     sea f = p["f"]
     si (n == "raiz" o n == "sqrt") {
         sea a = args[0]
-        si (_jt_tipo(f, a) == "entero") { a = jit_a_real(f, a) }
-        retornar jit_unaria(f, "raiz", a)
+        si (_jt_tipo(f, a) == "entero") { a = jit_a_real(&mut f, a) }
+        retornar jit_unaria(&mut f, "raiz", a)
     }
-    si (n == "abs") { retornar jit_unaria(f, "abs", args[0]) }
-    si (n == "real") { retornar jit_a_real(f, args[0]) }
-    si (n == "entero") { retornar jit_a_entero(f, args[0]) }
+    si (n == "abs") { retornar jit_unaria(&mut f, "abs", args[0]) }
+    si (n == "real") { retornar jit_a_real(&mut f, args[0]) }
+    si (n == "entero") { retornar jit_a_entero(&mut f, args[0]) }
     si (n == "min" o n == "max") {
-        sea ab = _jt_igualar(p, args[0], args[1])
+        sea ab = _jt_igualar(&mut p, args[0], args[1])
         sea c = "menor"
         si (n == "max") { c = "mayor" }
-        retornar jit_seleccionar(f, jit_comparar(f, c, ab[0], ab[1]), ab[0], ab[1])
+        retornar jit_seleccionar(&mut f, jit_comparar(&mut f, c, ab[0], ab[1]), ab[0], ab[1])
     }
     lanzar "jit: función desconocida '" + n + "'"
 }

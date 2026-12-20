@@ -103,9 +103,9 @@ funcion _gf_cmap(d, base) {
 }
 
 /// Glifo de un punto de código (0 si la fuente no lo tiene).
-funcion grafia_glifo(f, cp) {
+funcion grafia_glifo(&mut f, cp) {
     sea k = "c" + cp
-    sea c = f["cache"]
+    sea c = &mut f["cache"]
     si (tiene_clave(c, k)) { retornar c[k] }
     sea d = f["d"]
     sea o = f["cmap"]["off"]
@@ -163,9 +163,9 @@ funcion grafia_avance(f, g) {
 // ---------- tablas comunes ----------
 
 // Cobertura: mapa glifo → índice (en caché por desplazamiento).
-funcion _gf_cobertura(f, o) {
+funcion _gf_cobertura(&mut f, o) {
     sea k = "cov" + o
-    sea c = f["cache"]
+    sea c = &mut f["cache"]
     si (tiene_clave(c, k)) { retornar c[k] }
     sea d = f["d"]
     sea m = {}
@@ -195,12 +195,12 @@ funcion _gf_cobertura(f, o) {
     retornar m
 }
 
-funcion _gf_cubre(f, o, g) { retornar _gf_cobertura(f, o)["" + g] ?? -1 }
+funcion _gf_cubre(&mut f, o, g) { retornar _gf_cobertura(&mut f, o)["" + g] ?? -1 }
 
 // Definición de clases: mapa glifo → clase (0 si no está).
-funcion _gf_clases(f, o) {
+funcion _gf_clases(&mut f, o) {
     sea k = "cls" + o
-    sea c = f["cache"]
+    sea c = &mut f["cache"]
     si (tiene_clave(c, k)) { retornar c[k] }
     sea d = f["d"]
     sea m = {}
@@ -232,9 +232,9 @@ funcion _gf_clases(f, o) {
     retornar m
 }
 
-funcion _gf_clase(f, o, g) {
+funcion _gf_clase(&mut f, o, g) {
     si (o == 0) { retornar 0 }
-    retornar _gf_clases(f, o)["" + g] ?? 0
+    retornar _gf_clases(&mut f, o)["" + g] ?? 0
 }
 
 funcion _gf_gdef(f) {
@@ -263,7 +263,7 @@ funcion _gf_gdef(f) {
 }
 
 /// Clase GDEF de un glifo: 1 base, 2 ligadura, 3 marca, 4 componente, 0 sin clase.
-funcion grafia_clase_glifo(f, g) { retornar _gf_clase(f, f["gdef"]["clases"], g) }
+funcion grafia_clase_glifo(&mut f, g) { retornar _gf_clase(&mut f, f["gdef"]["clases"], g) }
 
 // ---------- búfer ----------
 
@@ -284,24 +284,24 @@ funcion _gf_ccc(cp) {
 
 // Descomposición de HarfBuzz: solo si la fuente tiene la marca y la base
 // (o la base se puede descomponer a su vez). nulo si no conviene.
-funcion _gf_descomponer(f, c) {
+funcion _gf_descomponer(&mut f, c) {
     sea dd = _GF_DESC["" + c] ?? nulo
     si (dd == nulo) { retornar nulo }
-    si (grafia_glifo(f, dd[1]) == 0) { retornar nulo }
-    sea r = _gf_descomponer(f, dd[0])
+    si (grafia_glifo(&mut f, dd[1]) == 0) { retornar nulo }
+    sea r = _gf_descomponer(&mut f, dd[0])
     si (r != nulo) { retornar r + [dd[1]] }
-    si (grafia_glifo(f, dd[0]) != 0) { retornar [dd[0], dd[1]] }
+    si (grafia_glifo(&mut f, dd[0]) != 0) { retornar [dd[0], dd[1]] }
     retornar nulo
 }
 
 // Descompone lo que la fuente no tiene, ordena las marcas y vuelve a
 // componer cuando la fuente tiene el compuesto (como HarfBuzz).
-funcion _gf_normalizar(f, cps) {
+funcion _gf_normalizar(&mut f, cps) {
     _gf_tablas_comp()
     sea d = []
     para x en cps {
         sea partes = nulo
-        si (grafia_glifo(f, x[0]) == 0) { partes = _gf_descomponer(f, x[0]) }
+        si (grafia_glifo(&mut f, x[0]) == 0) { partes = _gf_descomponer(&mut f, x[0]) }
         si (partes == nulo) { partes = [x[0]] }
         para c en partes { d.agregar([c, x[1]]) }
     }
@@ -329,7 +329,7 @@ funcion _gf_normalizar(f, cps) {
         sea hecho = falso
         si (base >= 0 y c > 0 y (ultimo_ccc == 0 o ultimo_ccc < c)) {
             sea comp = _GF_COMP["" + r[base][0] + "," + x[0]] ?? nulo
-            si (comp != nulo y grafia_glifo(f, comp) != 0) {
+            si (comp != nulo y grafia_glifo(&mut f, comp) != 0) {
                 r[base] = [comp, r[base][1]]
                 hecho = verdadero
             }
@@ -424,9 +424,9 @@ funcion _gf_busquedas(f, tabla, escritura, idioma, rasgos) {
     retornar ordenar(r, funcion(a, b) { retornar a - b })
 }
 
-funcion _gf_busqueda(f, tabla, idx) {
+funcion _gf_busqueda(&mut f, tabla, idx) {
     sea k = tabla + "L" + idx
-    sea c = f["cache"]
+    sea c = &mut f["cache"]
     si (tiene_clave(c, k)) { retornar c[k] }
     sea d = f["d"]
     sea o = f["t"][tabla][0]
@@ -455,33 +455,33 @@ funcion _gf_busqueda(f, tabla, idx) {
 }
 
 // ¿Se salta este glifo con estas banderas?
-funcion _gf_ignorar(f, b, g) {
+funcion _gf_ignorar(&mut f, b, g) {
     sea fl = b["banderas"]
     si (fl == 0) { retornar falso }
-    sea cl = grafia_clase_glifo(f, g)
+    sea cl = grafia_clase_glifo(&mut f, g)
     si (bits_y(fl, 2) != 0 y cl == 1) { retornar verdadero }
     si (bits_y(fl, 4) != 0 y cl == 2) { retornar verdadero }
     si (bits_y(fl, 8) != 0 y cl == 3) { retornar verdadero }
     si (cl == 3) {
         si (bits_y(fl, 16) != 0 y b["conjunto"] >= 0) {
-            sea cj = f["gdef"]["conjuntos"]
-            si (b["conjunto"] < longitud(cj)) { retornar _gf_cubre(f, cj[b["conjunto"]], g) < 0 }
+            sea cj = &f["gdef"]["conjuntos"]
+            si (b["conjunto"] < longitud(cj)) { retornar _gf_cubre(&mut f, cj[b["conjunto"]], g) < 0 }
         }
         sea tipo_m = piso(fl / 256)
-        si (tipo_m != 0 y _gf_clase(f, f["gdef"]["anclaje"], g) != tipo_m) { retornar verdadero }
+        si (tipo_m != 0 y _gf_clase(&mut f, f["gdef"]["anclaje"], g) != tipo_m) { retornar verdadero }
     }
     retornar falso
 }
 
-funcion _gf_siguiente(f, b, buf, i) {
+funcion _gf_siguiente(&mut f, b, buf, i) {
     sea j = i + 1
-    mientras (j < longitud(buf) y _gf_ignorar(f, b, buf[j]["g"])) { j = j + 1 }
+    mientras (j < longitud(buf) y _gf_ignorar(&mut f, b, buf[j]["g"])) { j = j + 1 }
     retornar j
 }
 
-funcion _gf_anterior(f, b, buf, i) {
+funcion _gf_anterior(&mut f, b, buf, i) {
     sea j = i - 1
-    mientras (j >= 0 y _gf_ignorar(f, b, buf[j]["g"])) { j = j - 1 }
+    mientras (j >= 0 y _gf_ignorar(&mut f, b, buf[j]["g"])) { j = j - 1 }
     retornar j
 }
 
@@ -489,12 +489,12 @@ funcion _gf_anterior(f, b, buf, i) {
 
 // Compara una secuencia de glifos usando un predicado por posición.
 // Devuelve las posiciones en el búfer o nulo.
-funcion _gf_coincide_entrada(f, b, buf, i, n, pred) {
+funcion _gf_coincide_entrada(&mut f, b, buf, i, n, pred) {
     sea pos = [i]
     sea j = i
     sea k = 1
     mientras (k < n) {
-        j = _gf_siguiente(f, b, buf, j)
+        j = _gf_siguiente(&mut f, b, buf, j)
         si (j >= longitud(buf) o pred(k, buf[j]["g"]) == falso) { retornar nulo }
         pos.agregar(j)
         k = k + 1
@@ -502,22 +502,22 @@ funcion _gf_coincide_entrada(f, b, buf, i, n, pred) {
     retornar pos
 }
 
-funcion _gf_coincide_atras(f, b, buf, i, n, pred) {
+funcion _gf_coincide_atras(&mut f, b, buf, i, n, pred) {
     sea j = i
     sea k = 0
     mientras (k < n) {
-        j = _gf_anterior(f, b, buf, j)
+        j = _gf_anterior(&mut f, b, buf, j)
         si (j < 0 o pred(k, buf[j]["g"]) == falso) { retornar falso }
         k = k + 1
     }
     retornar verdadero
 }
 
-funcion _gf_coincide_adelante(f, b, buf, ultimo, n, pred) {
+funcion _gf_coincide_adelante(&mut f, b, buf, ultimo, n, pred) {
     sea j = ultimo
     sea k = 0
     mientras (k < n) {
-        j = _gf_siguiente(f, b, buf, j)
+        j = _gf_siguiente(&mut f, b, buf, j)
         si (j >= longitud(buf) o pred(k, buf[j]["g"]) == falso) { retornar falso }
         k = k + 1
     }
@@ -567,7 +567,7 @@ funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad)
     sea fmt = _gf_u16(d, so)
     sea g = buf[i]["g"]
     si (fmt == 1) {
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea nsets = _gf_u16(d, so + 4)
         si (ci >= nsets) { retornar [buf, falso] }
@@ -585,7 +585,7 @@ funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad)
         retornar [buf, falso]
     }
     si (fmt == 2) {
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea cdb = 0
         sea cdi = 0
@@ -598,7 +598,7 @@ funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad)
             base = so + 10
         } sino { cdi = so + _gf_u16(d, so + 4)
             base = so + 6 }
-        sea cl = _gf_clase(f, cdi, g)
+        sea cl = _gf_clase(&mut f, cdi, g)
         sea nsets = _gf_u16(d, base)
         si (cl >= nsets) { retornar [buf, falso] }
         sea setoff = _gf_u16(d, base + 2 + 2 * cl)
@@ -608,7 +608,7 @@ funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad)
         sea r = 0
         mientras (r < nr) {
             sea ro = so2 + _gf_u16(d, so2 + 2 + 2 * r)
-            sea res = _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_clase(f, cdb, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cdi, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cda, gg) == _gf_u16(d, sec + 2 * k) })
+            sea res = _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_clase(&mut f, cdb, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(&mut f, cdi, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(&mut f, cda, gg) == _gf_u16(d, sec + 2 * k) })
             si (res != nulo) { retornar [res, verdadero] }
             r = r + 1
         }
@@ -644,11 +644,11 @@ funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad)
             io = p + 4
             lo = io + 2 * ni
         }
-        si (ni == 0 o _gf_cubre(f, so + _gf_u16(d, io), g) < 0) { retornar [buf, falso] }
-        sea pos = _gf_coincide_entrada(f, b, buf, i, ni, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, io + 2 * k), gg) >= 0 })
+        si (ni == 0 o _gf_cubre(&mut f, so + _gf_u16(d, io), g) < 0) { retornar [buf, falso] }
+        sea pos = _gf_coincide_entrada(&mut f, b, buf, i, ni, funcion(k, gg) { retornar _gf_cubre(&mut f, so + _gf_u16(d, io + 2 * k), gg) >= 0 })
         si (pos == nulo) { retornar [buf, falso] }
-        si (_gf_coincide_atras(f, b, buf, i, nb, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, bo + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
-        si (_gf_coincide_adelante(f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, ao + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
+        si (_gf_coincide_atras(&mut f, b, buf, i, nb, funcion(k, gg) { retornar _gf_cubre(&mut f, so + _gf_u16(d, bo + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
+        si (_gf_coincide_adelante(&mut f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar _gf_cubre(&mut f, so + _gf_u16(d, ao + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
         retornar [_gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, lo, nl), profundidad), verdadero]
     }
     retornar [buf, falso]
@@ -668,23 +668,23 @@ funcion _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, pb
         sea ao = p + 2
         p = ao + 2 * na
         sea nl = _gf_u16(d, p)
-        sea pos = _gf_coincide_entrada(f, b, buf, i, ni, funcion(k, gg) { retornar pi(io, k - 1, gg) })
+        sea pos = _gf_coincide_entrada(&mut f, b, buf, i, ni, funcion(k, gg) { retornar pi(io, k - 1, gg) })
         si (pos == nulo) { retornar nulo }
-        si (_gf_coincide_atras(f, b, buf, i, nb, funcion(k, gg) { retornar pb(bo, k, gg) }) == falso) { retornar nulo }
-        si (_gf_coincide_adelante(f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar pa(ao, k, gg) }) == falso) { retornar nulo }
+        si (_gf_coincide_atras(&mut f, b, buf, i, nb, funcion(k, gg) { retornar pb(bo, k, gg) }) == falso) { retornar nulo }
+        si (_gf_coincide_adelante(&mut f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar pa(ao, k, gg) }) == falso) { retornar nulo }
         retornar _gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, p + 2, nl), profundidad)
     }
     sea ni = _gf_u16(d, ro)
     sea nl = _gf_u16(d, ro + 2)
     sea io = ro + 4
-    sea pos = _gf_coincide_entrada(f, b, buf, i, ni, funcion(k, gg) { retornar pi(io, k - 1, gg) })
+    sea pos = _gf_coincide_entrada(&mut f, b, buf, i, ni, funcion(k, gg) { retornar pi(io, k - 1, gg) })
     si (pos == nulo) { retornar nulo }
     retornar _gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, io + 2 * (ni - 1), nl), profundidad)
 }
 
 // ---------- GSUB ----------
 
-funcion _gf_copia_glifo(x, g) {
+funcion _gf_copia_glifo(&mut x, g) {
     sea r = {}
     para k en claves(x) { r[k] = x[k] }
     r["g"] = g
@@ -699,8 +699,8 @@ funcion _gf_lig_id(&mut f) {
 // Aplica una búsqueda en la posición i. Devuelve [búfer, aplicó].
 funcion _gf_aplicar_en(&mut f, tabla, &mut buf, i, idx, profundidad) {
     si (profundidad > 10 o i >= longitud(buf)) { retornar [buf, falso] }
-    sea b = _gf_busqueda(f, tabla, idx)
-    si (_gf_ignorar(f, b, buf[i]["g"])) { retornar [buf, falso] }
+    sea b = _gf_busqueda(&mut f, tabla, idx)
+    si (_gf_ignorar(&mut f, b, buf[i]["g"])) { retornar [buf, falso] }
     para s en b["subs"] {
         sea r = nulo
         si (tabla == "GSUB") { r = _gf_gsub_sub(&mut f, b, s[0], s[1], &mut buf, i, profundidad) } sino { r = _gf_gpos_sub(&mut f, b, s[0], s[1], &mut buf, i, profundidad) }
@@ -715,13 +715,13 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
     sea g = x["g"]
     si (t == 1) {
         sea fmt = _gf_u16(d, so)
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         si (fmt == 1) { x["g"] = (g + _gf_s16(d, so + 4) + 65536) % 65536 } sino { x["g"] = _gf_u16(d, so + 6 + 2 * ci) }
         retornar [buf, verdadero]
     }
     si (t == 2 o t == 3) {
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea seq = so + _gf_u16(d, so + 6 + 2 * ci)
         sea n = _gf_u16(d, seq)
@@ -732,7 +732,7 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
         sea nuevos = []
         sea k = 0
         mientras (k < n) {
-            nuevos.agregar(_gf_copia_glifo(x, _gf_u16(d, seq + 2 + 2 * k)))
+            nuevos.agregar(_gf_copia_glifo(&mut x, _gf_u16(d, seq + 2 + 2 * k)))
             k = k + 1
         }
         sea r = []
@@ -744,7 +744,7 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
         retornar [r, verdadero]
     }
     si (t == 4) {
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea lset = so + _gf_u16(d, so + 6 + 2 * ci)
         sea nl = _gf_u16(d, lset)
@@ -753,7 +753,7 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
             sea lo = lset + _gf_u16(d, lset + 2 + 2 * li)
             sea lig = _gf_u16(d, lo)
             sea nc = _gf_u16(d, lo + 2)
-            sea pos = _gf_coincide_entrada(f, b, buf, i, nc, funcion(k, gg) { retornar _gf_u16(d, lo + 4 + 2 * (k - 1)) == gg })
+            sea pos = _gf_coincide_entrada(&mut f, b, buf, i, nc, funcion(k, gg) { retornar _gf_u16(d, lo + 4 + 2 * (k - 1)) == gg })
             si (pos != nulo) {
                 // Une: el primero pasa a ser la ligadura; los demás se quitan.
                 sea quitar = {}
@@ -795,7 +795,7 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
     si (t == 6) { retornar _gf_contexto(&mut f, "GSUB", b, &mut buf, i, so, verdadero, profundidad) }
     si (t == 8) {
         // Sustitución encadenada en reversa (de un glifo).
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea nb = _gf_u16(d, so + 4)
         sea bo = so + 6
@@ -803,8 +803,8 @@ funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
         sea na = _gf_u16(d, p)
         sea ao = p + 2
         p = ao + 2 * na
-        si (_gf_coincide_atras(f, b, buf, i, nb, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, bo + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
-        si (_gf_coincide_adelante(f, b, buf, i, na, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, ao + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
+        si (_gf_coincide_atras(&mut f, b, buf, i, nb, funcion(k, gg) { retornar _gf_cubre(&mut f, so + _gf_u16(d, bo + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
+        si (_gf_coincide_adelante(&mut f, b, buf, i, na, funcion(k, gg) { retornar _gf_cubre(&mut f, so + _gf_u16(d, ao + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
         x["g"] = _gf_u16(d, p + 2 + 2 * ci)
         retornar [buf, verdadero]
     }
@@ -855,20 +855,20 @@ funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
     sea g = x["g"]
     si (t == 1) {
         sea fmt = _gf_u16(d, so)
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
         sea vf = _gf_u16(d, so + 4)
-        si (fmt == 1) { _gf_sumar_valor(x, _gf_valor(d, so + 6, vf)[0]) } sino {
+        si (fmt == 1) { _gf_sumar_valor(&mut x, _gf_valor(d, so + 6, vf)[0]) } sino {
             sea largo = _gf_valor(d, so + 8, vf)[1]
-            _gf_sumar_valor(x, _gf_valor(d, so + 8 + largo * ci, vf)[0])
+            _gf_sumar_valor(&mut x, _gf_valor(d, so + 8 + largo * ci, vf)[0])
         }
         retornar [buf, verdadero]
     }
     si (t == 2) {
         sea fmt = _gf_u16(d, so)
-        sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea ci = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (ci < 0) { retornar [buf, falso] }
-        sea j = _gf_siguiente(f, b, buf, i)
+        sea j = _gf_siguiente(&mut f, b, buf, i)
         si (j >= longitud(buf)) { retornar [buf, falso] }
         sea g2 = buf[j]["g"]
         sea vf1 = _gf_u16(d, so + 4)
@@ -887,7 +887,7 @@ funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
                 sea r = ps + 2 + paso * m
                 sea gg = _gf_u16(d, r)
                 si (g2 < gg) { z = m - 1 } sino si (g2 > gg) { a = m + 1 } sino {
-                    _gf_sumar_valor(x, _gf_valor(d, r + 2, vf1)[0])
+                    _gf_sumar_valor(&mut x, _gf_valor(d, r + 2, vf1)[0])
                     _gf_sumar_valor(&mut buf[j], _gf_valor(d, r + 2 + l1, vf2)[0])
                     si (l2 > 0) { f["salto"] = j + 1 } sino { f["salto"] = j }
                     retornar [buf, verdadero]
@@ -895,19 +895,19 @@ funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
             }
             retornar [buf, falso]
         }
-        sea c1 = _gf_clase(f, so + _gf_u16(d, so + 8), g)
-        sea c2 = _gf_clase(f, so + _gf_u16(d, so + 10), g2)
+        sea c1 = _gf_clase(&mut f, so + _gf_u16(d, so + 8), g)
+        sea c2 = _gf_clase(&mut f, so + _gf_u16(d, so + 10), g2)
         sea n1 = _gf_u16(d, so + 12)
         sea n2 = _gf_u16(d, so + 14)
         si (c1 >= n1 o c2 >= n2) { retornar [buf, falso] }
         sea r = so + 16 + (c1 * n2 + c2) * (l1 + l2)
-        _gf_sumar_valor(x, _gf_valor(d, r, vf1)[0])
+        _gf_sumar_valor(&mut x, _gf_valor(d, r, vf1)[0])
         _gf_sumar_valor(&mut buf[j], _gf_valor(d, r + l1, vf2)[0])
         si (l2 > 0) { f["salto"] = j + 1 } sino { f["salto"] = j }
         retornar [buf, verdadero]
     }
     si (t == 4 o t == 5 o t == 6) {
-        sea mi = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
+        sea mi = _gf_cubre(&mut f, so + _gf_u16(d, so + 2), g)
         si (mi < 0) { retornar [buf, falso] }
         sea nclases = _gf_u16(d, so + 6)
         sea marcas = so + _gf_u16(d, so + 8)
@@ -917,13 +917,13 @@ funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
         si (t == 6) {
             // Como HarfBuzz: sin las banderas de ignorar (solo el filtro de marcas).
             sea b2 = {"banderas": b["banderas"] - bits_y(b["banderas"], 14), "conjunto": b["conjunto"]}
-            mientras (j >= 0 y _gf_ignorar(f, b2, buf[j]["g"])) { j = j - 1 }
-            si (j < 0 o grafia_clase_glifo(f, buf[j]["g"]) != 3) { retornar [buf, falso] }
+            mientras (j >= 0 y _gf_ignorar(&mut f, b2, buf[j]["g"])) { j = j - 1 }
+            si (j < 0 o grafia_clase_glifo(&mut f, buf[j]["g"]) != 3) { retornar [buf, falso] }
         } sino {
-            mientras (j >= 0 y grafia_clase_glifo(f, buf[j]["g"]) == 3) { j = j - 1 }
+            mientras (j >= 0 y grafia_clase_glifo(&mut f, buf[j]["g"]) == 3) { j = j - 1 }
             si (j < 0) { retornar [buf, falso] }
         }
-        sea bi = _gf_cubre(f, so + _gf_u16(d, so + 4), buf[j]["g"])
+        sea bi = _gf_cubre(&mut f, so + _gf_u16(d, so + 4), buf[j]["g"])
         si (bi < 0) { retornar [buf, falso] }
         sea arr = so + _gf_u16(d, so + 10)
         si (t == 5) {
@@ -934,12 +934,12 @@ funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
             si ((x["lig_id"] ?? 0) != 0 y (x["lig_id"] ?? 0) == (buf[j]["lig_id"] ?? -1) y (x["lig_comp"] ?? 0) > 0) { comp = minimo(x["lig_comp"], ncomp) - 1 }
             sea ao = _gf_u16(d, lat + 2 + 2 * (comp * nclases + mm[0]))
             si (ao == 0) { retornar [buf, falso] }
-            _gf_unir_marca(x, j, _gf_ancla(d, lat + ao), mm[1])
+            _gf_unir_marca(&mut x, j, _gf_ancla(d, lat + ao), mm[1])
             retornar [buf, verdadero]
         }
         sea ao = _gf_u16(d, arr + 2 + 2 * (bi * nclases + mm[0]))
         si (ao == 0) { retornar [buf, falso] }
-        _gf_unir_marca(x, j, _gf_ancla(d, arr + ao), mm[1])
+        _gf_unir_marca(&mut x, j, _gf_ancla(d, arr + ao), mm[1])
         retornar [buf, verdadero]
     }
     si (t == 7) { retornar _gf_contexto(&mut f, "GPOS", b, &mut buf, i, so, falso, profundidad) }
@@ -1000,7 +1000,7 @@ funcion grafia_moldear(&mut f, texto, opciones = nulo) {
         cps.agregar([cp, i])
         i = i + 1
     }
-    cps = _gf_normalizar(f, cps)
+    cps = _gf_normalizar(&mut f, cps)
     // Las marcas van en el mismo grupo (cluster) que su base.
     i = 1
     mientras (i < longitud(cps)) {
@@ -1010,7 +1010,7 @@ funcion grafia_moldear(&mut f, texto, opciones = nulo) {
     sea escritura = op["escritura"] ?? _gf_etiqueta_escritura(cps)
     sea buf = []
     para x en cps {
-        sea g = grafia_glifo(f, x[0])
+        sea g = grafia_glifo(&mut f, x[0])
         buf.agregar({"g": g, "cp": x[0], "cluster": x[1], "ax": grafia_avance(f, g), "ay": 0, "dx": 0, "dy": 0, "adj": -1, "mdx": 0, "mdy": 0, "lig_id": 0, "lig_comp": 0})
     }
     sea pedidos = {}
@@ -1019,7 +1019,7 @@ funcion grafia_moldear(&mut f, texto, opciones = nulo) {
     para k en claves(op["rasgos"] ?? {}) { pedidos[k] = op["rasgos"][k] }
     // GSUB.
     para li en _gf_busquedas(f, "GSUB", escritura, op["idioma"] ?? nulo, pedidos) {
-        sea tl = _gf_busqueda(f, "GSUB", li)["tipo"]
+        sea tl = _gf_busqueda(&mut f, "GSUB", li)["tipo"]
         si (tl == 8) {
             sea j = longitud(buf) - 1
             mientras (j >= 0) {
@@ -1039,17 +1039,17 @@ funcion grafia_moldear(&mut f, texto, opciones = nulo) {
     para x en buf { x["ax"] = grafia_avance(f, x["g"]) }
     // GPOS.
     sea busq = _gf_busquedas(f, "GPOS", escritura, op["idioma"] ?? nulo, pedidos)
-    si (longitud(busq) == 0 y (pedidos["kern"] ?? falso) == verdadero) { _gf_kern_antiguo(f, buf) }
+    si (longitud(busq) == 0 y (pedidos["kern"] ?? falso) == verdadero) { _gf_kern_antiguo(f, &mut buf) }
     para li en busq {
         sea j = 0
         mientras (j < longitud(buf)) {
             f["salto"] = -1
-            _gf_aplicar_en(&mut f, "GPOS", buf, j, li, 0)
+            _gf_aplicar_en(&mut f, "GPOS", &mut buf, j, li, 0)
             si (f["salto"] > j) { j = f["salto"] } sino { j = j + 1 }
         }
     }
     // Marcas con ancho cero (por GDEF) y desplazamientos de las uniones.
-    para x en buf { si (grafia_clase_glifo(f, x["g"]) == 3) { x["ax"] = 0 } }
+    para x en buf { si (grafia_clase_glifo(&mut f, x["g"]) == 3) { x["ax"] = 0 } }
     i = 0
     mientras (i < longitud(buf)) {
         sea x = buf[i]
