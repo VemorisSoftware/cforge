@@ -7,6 +7,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 <!-- web
 change | cforge migrar --revisar | Dice qué cambiar en tu programa para la 7.0 (propiedad y préstamos): qué se arregla solo y qué hay que ver a mano. No toca archivos. | cforge migrate --check | Tells what to change in your program for 7.0 (ownership and borrowing): what is fixed automatically and what needs a look. It touches no file.
 change | La stdlib entra al modelo de propiedad | 386 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 100. | The stdlib joins the ownership model | 386 of 486 modules pass the borrow checker, including the whole core. 100 to go.
+change | Si ya usabas --propiedad | Vas a ver errores nuevos: el revisor ve más. cforge migrar --revisar te dice cómo arreglarlos. | If you already used --propiedad | You will see new errors: the checker sees more. cforge migrate --check tells you how to fix them.
 change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios el 16 de junio de 2027. | 7.0 warnings | cforge build and cforge check warn if your program will need changes on June 16, 2027.
 -->
 
@@ -19,6 +20,37 @@ guía de migración. Sigue siendo una vista previa opcional: sin
 model, `cforge migrate --check`, inferred types, 7.0 warnings and a
 migration guide. Still an opt-in preview: without `--propiedad` the
 language is unchanged.*
+
+> ⚠️ **Si ya usabas `--propiedad` (6.27), vas a ver errores nuevos.** El
+> revisor de la 6.28 ve más cosas; tu programa no se rompió. Sin
+> `--propiedad` no cambia nada.
+>
+> | Error nuevo | Por qué | Arreglo |
+> |---|---|---|
+> | E0037 al llamar a la stdlib | Las funciones de la stdlib que modifican lo que reciben ahora lo dicen en su firma | `&mut` en la llamada: `cola_encolar(&mut c, 7)` |
+> | E0037 en `p["lista"].agregar(x)` | Modificar por dentro cuenta como modificar el parámetro `p` | `&mut` en el parámetro y en las llamadas |
+> | E0026 después de `sea b = a` | Lo que devuelve una función ya se sigue: una lista o un mapa nuevo se mueve | Usa al nuevo dueño, presta con `&a` o `copiar(a)` |
+> | E0026 sobre un número o un texto | El revisor no pudo deducir su tipo y lo trata como un dueño | Declara el tipo: `sea n: numero = f()` |
+>
+> **Cómo arreglarlos:** corre `cforge migrar --revisar` en tu proyecto (no
+> toca ningún archivo). Te dice qué cambios son automáticos, con archivo,
+> línea y columna (`--detalle`), y cuáles hay que ver a mano. La 6.29 los
+> escribirá por ti. Si necesitas tiempo, `--tolerante` deja de seguir los
+> valores de tipo desconocido, como en la 6.27. Guía:
+> [`docs/guias/migrar-a-7.md`](docs/guias/migrar-a-7.md).
+>
+> ⚠️ *If you already used `--propiedad` (6.27), you will see new errors. The
+> 6.28 checker sees more; your program did not break, and without
+> `--propiedad` nothing changes. E0037 on stdlib calls and on
+> `p["lista"].agregar(x)`: add `&mut` to the parameter and the call. E0026
+> after `sea b = a`: function results are now tracked, so use the new
+> owner, lend with `&a` or `copiar(a)`. E0026 on a number or a string:
+> declare its type (`sea n: numero = f()`). **How to fix them:** run
+> `cforge migrate --check` in your project (it touches no file); it lists
+> the automatic changes with file, line and column (`--details`) and the
+> ones that need a look. 6.29 will write them for you. `--tolerante` stops
+> tracking unknown-typed values, as in 6.27. Guide:
+> [`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md).*
 
 **Lo que cambia en la 7.0 (16 de junio de 2027):** la propiedad será
 obligatoria y ya no habrá recolector. Desde esta versión el compilador lo
@@ -59,24 +91,6 @@ remain (465 errors, nearly all use-after-move) plus the redesign of
 `nodos`, `ensayo`, `analitica` and `cosecha` (6.29); `cforge migrate` does
 not write the changes yet (6.29); and the checker assumes `l[i]` and
 `o.campo` are scalars unless it knows otherwise.*
-
-**Cambios para quien ya usaba `--propiedad` en la 6.27** (`cforge migrar
---revisar` los lista):
-
-- Las llamadas a funciones de la stdlib que modifican lo que reciben piden
-  `&mut` (E0037).
-- Lo que devuelve una función ya se sigue: si es una lista o un mapa
-  nuevo, `sea b = a` lo mueve (E0026). Lo que no se puede deducir se trata
-  como un dueño; `--tolerante` vuelve a no seguirlo.
-- `p["lista"].agregar(x)` cuenta como modificar `p` (E0037 si `p` es un
-  parámetro sin `&mut`).
-
-*Changes for those already using `--propiedad` on 6.27 (listed by `cforge
-migrate --check`): calls to stdlib functions that modify what they receive
-need `&mut` (E0037); function results are now tracked, so a new list or
-map is moved by `sea b = a` (E0026), and what cannot be inferred is treated
-as an owner (`--tolerante` goes back to not tracking it); and
-`p["lista"].agregar(x)` counts as modifying `p`.*
 
 - **`cforge migrar --revisar [archivo|carpeta]`** (`migrate --check`), con
   `--detalle` y `--json`. Corre el revisor juntando todos los errores,
