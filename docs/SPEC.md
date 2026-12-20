@@ -564,9 +564,10 @@ mostrar(c.terminar())
 - Errores: E0026 y E0036 a E0043 (`cforge explicar E0036`).
 - Sin `--propiedad`: las vistas de listas copian y `&mut` es un error.
 - Desde la 6.28: `cforge check --propiedad --todos` da todos los errores
-  con su arreglo; `--estricto` trata lo de tipo desconocido como un dueño
-  (la regla de la 7.0); el revisor deduce qué devuelve cada función y usa
-  los tipos declarados (`sea n: numero = f()`); las funciones de la stdlib
+  con su arreglo; el revisor deduce qué devuelve cada función y usa los
+  tipos declarados (`sea n: numero = f()`), y lo que queda sin saber se
+  trata como un dueño (`--tolerante` lo deja sin seguir, como en la
+  6.27); las funciones de la stdlib
   que modifican lo que reciben llevan `&mut`; y `cforge migrar --revisar`
   dice qué cambiar en un programa ([guía](guias/migrar-a-7.md)).
 

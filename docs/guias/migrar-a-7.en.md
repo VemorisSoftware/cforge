@@ -50,8 +50,8 @@ It touches no file. It tries the changes on a temporary copy, in rounds
   them for you in 6.29; until then you can type them in.
 - **by hand:** no fix works every time. The message says what clashes and
   what you can do.
-- **untyped:** values the checker cannot track because it doesn't know
-  what they are (see below).
+- **untyped:** values the checker treats as owners because it doesn't
+  know what they are (see below).
 
 `--json` prints the same report for your CI. Exit code: 0 if there is
 nothing to change, 1 if there are only automatic changes, 2 if something
@@ -100,18 +100,21 @@ tell whether what a function returns is a number (copied) or a list
 - it knows what the language's own functions return;
 - it uses the types you declare: `sea n: numero = leer(m, "n")` or
   `funcion total(l): numero { … }`;
-- and default values: `op["limite"] ?? 10` is a number.
+- default values: `op["limite"] ?? 10` is a number;
+- and how you use each variable: if it appears in arithmetic, in a
+  comparison or as an index (`m[x]`), it is a number or a string.
 
-Whatever is still unknown is not tracked today (so you get no false
-errors) and `cforge migrate --check` tells you how many there are. **In 7.0
-it will be treated as an owner.** You can try that rule now:
+**Whatever is still unknown is treated as an owner:** it is moved on
+assignment. `cforge migrate --check` tells you how many such values there
+are. If you get an E0026 about something that is a number or a string,
+declare its type and it goes away:
 
-```sh
-cforge check --propiedad --estricto app.cfv
+```cfv
+sea total: numero = calcular(datos)
 ```
 
-If `--estricto` reports an error about something that is a number or a
-string, declare its type and it goes away.
+While migrating you can turn that rule off with `--tolerante` (unknown
+values are not tracked, as in 6.27), but 7.0 will not have it.
 
 ### 5. If you use the standard library
 
@@ -136,7 +139,7 @@ it: `CFORGE_AVISOS_7=0`.
 | Version | What it brings |
 |---|---|
 | 6.27 | Preview: `--propiedad` |
-| 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, `--estricto` |
+| 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, inferred types |
 | 6.29 | `cforge migrate` writes the changes (after checking the program prints the same output) |
 | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector |
 

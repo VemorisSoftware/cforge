@@ -176,8 +176,8 @@ def documento(errores):
     for m, n in sorted(c.items(), key=lambda x: (-x[1], x[0])):
         b.append("| `%s` | %d |" % (m, n))
     b += ["", "</details>", "",
-          "**Límites de esta cuenta** (ver `PROPIEDAD.md` §15): el revisor todavía no sigue los valores de tipo "
-          "desconocido salvo con `--estricto`, no revisa lo que hacen los métodos con `esto` ni las closures por dentro, "
+          "**Límites de esta cuenta** (ver `PROPIEDAD.md` §15): el revisor no revisa lo que hacen los métodos con `esto` "
+          "ni las closures por dentro, supone que `l[i]` y `o.campo` dan un escalar salvo que sepa lo contrario, "
           "y el runtime (escrito en el dialecto nativo) no se revisa. «Pasa el revisor» quiere decir «pasa el revisor de hoy».",
           "",
           "*English: since 6.28 these are real borrow-checker results, not estimates: %d of %d stdlib modules pass (the whole core), "

@@ -10,9 +10,9 @@ Desde la 6.28 esto ya no es una estimación: el revisor de préstamos corre sobr
 | | |
 |---|---:|
 | Módulos | 486 |
-| Pasan el revisor | **398** |
-| Todavía con errores | 88 |
-| Errores que quedan | 421 |
+| Pasan el revisor | **386** |
+| Todavía con errores | 100 |
+| Errores que quedan | 465 |
 | Marcas `&mut` agregadas (definiciones y llamadas) | 10004 |
 
 **El núcleo pasa completo** (44 módulos): memoria: `caja`, `cache`, `sin_copia`; texto: `unicode`, `unicode_en`, `regex`, `formatos`, `plantilla`, `json`, `csv`, `numero`, `fecha`, `errores`, `errors`; colecciones: `colecciones`, `lista`, `mapa`, `algoritmos`, `tabla`; E/S: `io`, `sistema`, `anillo`, `iouring`, `orden`, `cli`, `bitacora`, `logger`; hilos: `concurrencia`, `enjambre`, `parallel`, `marea`, `asyncrt`, `latido`, `eventloop`, `cola`, `queue`; red: `red`, `tls`, `web`, `cartero`, `httpclient`, `transporte`, `libcurl`, `proxy`.
@@ -21,39 +21,41 @@ Lo que queda, por error:
 
 | Error | Cantidad | Qué es |
 |---|---:|---|
-| E0026 | 322 | uso después de mover (`sea b = a`, `l.agregar(x)`, `m[k] = x` y después se lee el original) |
+| E0026 | 358 | uso después de mover (`sea b = a`, `l.agregar(x)`, `m[k] = x` y después se lee el original) |
 | E0036 | 42 | modificar algo mientras está prestado (casi siempre: mientras un `para` lo recorre) |
 | E0037 | 27 | modificar un parámetro prestado a través de otra variable (sin arreglo automático) |
-| E0041 | 22 | mover dentro de un bucle |
+| E0041 | 30 | mover dentro de un bucle |
 | E0043 | 8 | `sea x = l[i]` con un elemento que no es un escalar |
 
 Ninguno de estos se arregla solo sin cambiar lo que hace el módulo (`copiar` cambia el costo y a veces el resultado, porque el código viejo cuenta con que dos variables apuntan a lo mismo): se ven uno por uno. `make propiedad-check` no deja que el número suba (`tests/propiedad/stdlib_pendientes.txt`).
 
-<details><summary>Módulos con errores (88)</summary>
+<details><summary>Módulos con errores (100)</summary>
 
 | Módulo | Errores |
 |---|---:|
-| `sombreador` | 48 |
-| `huesped` | 25 |
+| `sombreador` | 53 |
+| `huesped` | 26 |
+| `panel` | 22 |
 | `trazo` | 19 |
-| `panel` | 18 |
 | `centinela` | 17 |
 | `apreton` | 16 |
+| `analitica` | 15 |
 | `analiza` | 14 |
 | `sonda` | 14 |
-| `analitica` | 13 |
+| `sintaxis` | 13 |
 | `determinista` | 11 |
 | `solido` | 10 |
+| `desarma` | 8 |
+| `emulador` | 8 |
 | `puente` | 8 |
-| `desarma` | 7 |
-| `emulador` | 7 |
 | `llamada` | 7 |
 | `blindaje` | 6 |
-| `sintaxis` | 6 |
+| `genoma` | 6 |
 | `ajustes` | 5 |
 | `consenso` | 5 |
 | `consola_remota` | 5 |
 | `fuente` | 5 |
+| `grafia` | 5 |
 | `juego` | 5 |
 | `memoria_rapida` | 5 |
 | `sensor` | 5 |
@@ -68,11 +70,13 @@ Ninguno de estos se arregla solo sin cambiar lo que hace el módulo (`copiar` ca
 | `formato_web` | 4 |
 | `piloto` | 4 |
 | `pines` | 4 |
+| `wasi` | 4 |
 | `buzon` | 3 |
+| `correo` | 3 |
 | `escritorio` | 3 |
-| `grafia` | 3 |
 | `graficos` | 3 |
 | `grafos` | 3 |
+| `historia` | 3 |
 | `intermedio` | 3 |
 | `mezcla_vorbis` | 3 |
 | `nativa` | 3 |
@@ -81,24 +85,25 @@ Ninguno de estos se arregla solo sin cambiar lo que hace el módulo (`copiar` ca
 | `robotica` | 3 |
 | `textura` | 3 |
 | `torrente` | 3 |
-| `wasi` | 3 |
 | `archivo_kv` | 2 |
 | `certifica` | 2 |
 | `cientifica` | 2 |
 | `clave` | 2 |
-| `correo` | 2 |
+| `entidades` | 2 |
 | `espacial` | 2 |
 | `estilos` | 2 |
-| `historia` | 2 |
 | `huella` | 2 |
 | `importa3d` | 2 |
 | `teclado` | 2 |
 | `tunel` | 2 |
 | `vecindad` | 2 |
 | `alerta` | 1 |
+| `animacion` | 1 |
 | `api_rapida` | 1 |
+| `audio` | 1 |
 | `buscador` | 1 |
 | `carga3d` | 1 |
+| `cerebro` | 1 |
 | `ciencia` | 1 |
 | `composicion` | 1 |
 | `conversor` | 1 |
@@ -106,17 +111,24 @@ Ninguno de estos se arregla solo sin cambiar lo que hace el módulo (`copiar` ca
 | `dialogo` | 1 |
 | `elenco` | 1 |
 | `empaca` | 1 |
-| `entidades` | 1 |
+| `ensayo` | 1 |
 | `fichas` | 1 |
 | `gpu` | 1 |
 | `gradiente` | 1 |
+| `grafo_api` | 1 |
+| `gramatica` | 1 |
+| `lee_excel` | 1 |
 | `ligero` | 1 |
 | `malla` | 1 |
 | `mapeador` | 1 |
 | `mezcla` | 1 |
 | `mezcla_mp3` | 1 |
+| `oraculo` | 1 |
+| `planilla` | 1 |
 | `rastreo` | 1 |
 | `recolector` | 1 |
+| `revelado` | 1 |
+| `sqlite` | 1 |
 | `veloz` | 1 |
 | `ventanas_api` | 1 |
 | `vigia` | 1 |
@@ -124,9 +136,9 @@ Ninguno de estos se arregla solo sin cambiar lo que hace el módulo (`copiar` ca
 
 </details>
 
-**Límites de esta cuenta** (ver `PROPIEDAD.md` §15): el revisor todavía no sigue los valores de tipo desconocido salvo con `--estricto`, no revisa lo que hacen los métodos con `esto` ni las closures por dentro, y el runtime (escrito en el dialecto nativo) no se revisa. «Pasa el revisor» quiere decir «pasa el revisor de hoy».
+**Límites de esta cuenta** (ver `PROPIEDAD.md` §15): el revisor no revisa lo que hacen los métodos con `esto` ni las closures por dentro, supone que `l[i]` y `o.campo` dan un escalar salvo que sepa lo contrario, y el runtime (escrito en el dialecto nativo) no se revisa. «Pasa el revisor» quiere decir «pasa el revisor de hoy».
 
-*English: since 6.28 these are real borrow-checker results, not estimates: 398 of 486 stdlib modules pass (the whole core), 421 errors remain in 88 modules, and the gate does not let that number go up.*
+*English: since 6.28 these are real borrow-checker results, not estimates: 386 of 486 stdlib modules pass (the whole core), 465 errors remain in 100 modules, and the gate does not let that number go up.*
 <!-- <<< estado -->
 
 Generado por `herramientas/propiedad/inventario_stdlib.py` sobre `stdlib/` (486 módulos, 125863 líneas de código sin comentarios). Cuenta patrones de texto: es una **estimación para ordenar el trabajo**, no un análisis del compilador. Cuando exista, `cforge migrar --revisar` da los números exactos.

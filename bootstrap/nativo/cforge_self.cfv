@@ -11756,7 +11756,7 @@ funcion cf_estado() {
         __guardar64(e + 248, 0)                                //   CFORGE_PROPIEDAD_DEDUCIR=0: sin deducir tipos (como la 6.27; para medir)
         __guardar64(e + 232, 0)                                //   solo contar (aviso de la 7.0): 1 = contando
         __guardar64(e + 240, 0)                                //   cuántos traen arreglo
-        __guardar64(e + 224, 0)                                //   --estricto: lo de tipo desconocido es un dueño (0 sin mirar · 1 sí · 2 no)
+        __guardar64(e + 224, 0)                                //   lo de tipo desconocido es un dueño (0 sin mirar · 1 sí · 2 no: --tolerante)
         __guardar64(e + 216, 0)                                //   índice de p_tabla_runtime
         __guardar64(e + 200, 0)                                //   --informe ruta: los errores van a ese archivo
         __guardar64(e + 208, 0)                                //   y su texto
@@ -24296,15 +24296,20 @@ funcion p_deduce() {
     }
     retornar m == 1
 }
+// Lo que no se sabe qué es se trata como un dueño (PROPIEDAD.md §9): se
+// mueve al asignarlo. Si es un número o un texto, se declara su tipo. Es
+// el modo por defecto desde la 6.28; --tolerante (o
+// CFORGE_PROPIEDAD_ESTRICTO=0) vuelve a no seguir esos valores, como la
+// 6.27. --estricto se acepta y no cambia nada.
 funcion p_estricto() {
     sea m = __cargar64(cf_estado() + 224)
     si (m == 0) {
-        m = 2
+        m = 1
         sea e = sys_variable_entorno("CFORGE_PROPIEDAD_ESTRICTO")
-        si (e != 0) { si (str_igual(e, "1")) { m = 1 } }
+        si (e != 0) { si (str_igual(e, "0")) { m = 2 } }
         sea i = 1
         mientras (i < rt_argc()) {
-            si (str_igual(rt_argumento(i), "--estricto") o str_igual(rt_argumento(i), "--strict")) { m = 1 }
+            si (str_igual(rt_argumento(i), "--tolerante") o str_igual(rt_argumento(i), "--lenient")) { m = 2 }
             i = i + 1
         }
         __guardar64(cf_estado() + 224, m)
@@ -24315,12 +24320,12 @@ funcion p_estricto() {
 funcion p_aplicar(S, r, k) {
     sea clase = __cargar64(S + 96)
     si (clase == 0) { clase = 8 }
-    // --estricto (la regla de la 7.0): lo que no se sabe qué es se trata
-    // como un dueño; si es un número o un texto, se declara su tipo
+    sea sin_tipo = clase == 8
+    // lo que no se sabe qué es se trata como un dueño (ver p_estricto)
     si (clase == 8 y __cargar64(cf_estado() + 176) == 0) { si (p_estricto()) { clase = 3 } }
     si (__cargar64(cf_estado() + 176) == 0) {
         __guardar64(cf_estado() + 184, __cargar64(cf_estado() + 184) + 1)
-        si (clase == 8) {
+        si (sin_tipo) {
             __guardar64(cf_estado() + 192, __cargar64(cf_estado() + 192) + 1)
             // CFORGE_PROPIEDAD_CUENTA=2: dónde está cada valor que no se pudo seguir
             sea cu = sys_variable_entorno("CFORGE_PROPIEDAD_CUENTA")
@@ -25388,6 +25393,23 @@ funcion p_llave(S, j, fin) {
     retornar j
 }
 
+// La «{» del cuerpo de la función que empieza en k («funcion nombre(…)»),
+// o fin si no tiene cuerpo (extern, métodos de una interfaz): entre el «)»
+// y la llave solo puede haber un tipo de retorno.
+funcion p_cuerpo(S, k, fin) {
+    sea j = p_cierre(S, k + 2) + 1
+    si (ps(S, j, ":")) {
+        j = j + 1
+        sea tope = j + 8
+        mientras (j < fin y j < tope y ps(S, j, "{") == 0) {
+            si (pid(S, j, "funcion") o pid(S, j, "extern") o ps(S, j, "}")) { retornar fin }
+            j = j + 1
+        }
+    }
+    si (j < fin y ps(S, j, "{")) { retornar j }
+    retornar fin
+}
+
 funcion p_sentencias(S, i, fin) {
     mientras (i < fin) {
         sea inicio = i
@@ -25398,8 +25420,8 @@ funcion p_sentencias(S, i, fin) {
             sea lex = pl(S, i)
             sea b0 = str_byte(lex, 0)
             si (hecho == 0 y b0 == 102) { si (str_igual(lex, "funcion") y pt(S, i + 1) == 1 y ps(S, i + 2, "(")) {
-                sea bf = p_llave(S, p_cierre(S, i + 2) + 1, fin)
-                si (bf < fin) { i = p_cierre(S, bf) + 1 } sino { i = fin }
+                sea bf = p_cuerpo(S, i, fin)
+                si (bf < fin) { i = p_cierre(S, bf) + 1 } sino { i = p_cierre(S, i + 2) + 1 }
                 hecho = 1
             } }
             si (hecho == 0 y (str_igual(lex, "clase") o str_igual(lex, "interfaz") o str_igual(lex, "enum") o str_igual(lex, "estructura") o str_igual(lex, "extern"))) {
@@ -25431,6 +25453,8 @@ funcion p_sentencias(S, i, fin) {
                     p_valor(S, j + 1, e, nombre)
                     // el tipo declarado dice lo que el valor no deja ver
                     si (anotado != 0 y __cargar64(S + 96) == 8 y p_deduce()) { __guardar64(S + 96, anotado) }
+                    // y cómo se usa: en cuentas, comparaciones o como índice es un número o un texto
+                    si (nombre != 0 y __cargar64(S + 96) == 8 y p_deduce()) { si (p_param_escalar(S, nombre)) { __guardar64(S + 96, 1) } }
                     si (nombre != 0) {
                         sea r = p_declarar(S, nombre, 3, i + 1)
                         si (__cargar64(S + 40) != 0) { __guardar64(r + 96, 8) }
@@ -25570,7 +25594,10 @@ funcion p_sentencias(S, i, fin) {
                         p_valor(S, e1 + 1, e2f, x)
                         si (vx != 0) {
                             sea clase_vieja = __cargar64(vx + 8)
+                            sea sin_saber = __cargar64(S + 96) == 8 o __cargar64(S + 96) == 0
                             p_aplicar(S, vx, i)
+                            // una variable que es un número o un texto lo sigue siendo si no se sabe qué recibe
+                            si ((clase_vieja == 1 o clase_vieja == 2) y sin_saber y p_deduce()) { __guardar64(vx + 8, clase_vieja) }
                             // un parámetro prestado al que se le da otro valor sigue siendo el parámetro
                             si ((clase_vieja == 5 o clase_vieja == 6) y (__cargar64(vx + 8) == 3 o __cargar64(vx + 8) == 8)) { __guardar64(vx + 8, clase_vieja) }
                         }
@@ -25599,16 +25626,30 @@ funcion p_sentencias(S, i, fin) {
 
 // Los parámetros de la función en k («funcion» nombre «(»): devuelve los
 // modos (0 leer · 1 &mut · 2 mover) y, si vars != 0, los declara.
-// ¿El parámetro se usa en el cuerpo (S + 48, S + 56) como un número o un
-// texto que se compara (operando de - * / % < > <= >=)? Entonces se copia:
-// no hace falta prestarlo ni moverlo.
+// ¿La variable (o el parámetro) se usa en el cuerpo (S + 48, S + 56) como un
+// número o un texto? Entonces se copia: no hace falta prestarla ni moverla.
+//   · operando de - * / % < > <= >=;
+//   · sumada a un número o a un texto literal (x + 1, "a" + x);
+//   · índice o clave: m[x].
 funcion p_param_escalar(S, nombre) {
     sea k = __cargar64(S + 48) + 1
     sea fin = __cargar64(S + 56)
     mientras (k < fin) {
         si (pt(S, k) == 1) { si (str_igual(pl(S, k), nombre) y p_tras_punto(S, k) == 0) {
+            sea libre = ps(S, k + 1, "[") == 0 y ps(S, k + 1, ".") == 0 y ps(S, k + 1, "(") == 0
             si (p_op_numero(S, k + 1)) { retornar 1 }
-            si (p_op_numero(S, k - 1) y ps(S, k + 1, "[") == 0 y ps(S, k + 1, ".") == 0 y ps(S, k + 1, "(") == 0) { retornar 1 }
+            si (p_op_numero(S, k - 1) y libre) { retornar 1 }
+            si (ps(S, k + 1, "+") y (pt(S, k + 2) == 2 o pt(S, k + 2) == 3)) { retornar 1 }
+            si (ps(S, k - 1, "+") y libre y (pt(S, k - 2) == 2 o pt(S, k - 2) == 3)) { retornar 1 }
+            si (ps(S, k - 1, "[") y ps(S, k + 1, "]") y k >= 2) {
+                // m[x] (no la lista literal [x]): antes del corchete hay un nombre, «]» o «)»
+                sea antes = k - 2
+                si (ps(S, antes, "]") o ps(S, antes, ")")) { retornar 1 }
+                si (pt(S, antes) == 1 y p_linea(S, antes) == p_linea(S, k)) {
+                    sea pa = pl(S, antes)
+                    si (str_igual(pa, "retornar") == 0 y str_igual(pa, "en") == 0 y str_igual(pa, "y") == 0 y str_igual(pa, "o") == 0 y str_igual(pa, "no") == 0 y str_igual(pa, "si") == 0 y str_igual(pa, "sino") == 0 y str_igual(pa, "mientras") == 0 y str_igual(pa, "return") == 0 y str_igual(pa, "in") == 0 y str_igual(pa, "and") == 0 y str_igual(pa, "or") == 0 y str_igual(pa, "not") == 0 y str_igual(pa, "lanzar") == 0 y str_igual(pa, "mover") == 0) { retornar 1 }
+                }
+            }
         } }
         k = k + 1
     }
@@ -25789,7 +25830,25 @@ funcion revisar_propiedad(c) {
                         si (bc < n) { fin_clase = p_cierre(S, bc) }
                     }
                     si (b0 == 102 y pid(S, k, "funcion") y pt(S, k + 1) == 1 y ps(S, k + 2, "(") y p_tras_punto(S, k) == 0) {
-                        sea bb = p_llave(S, p_cierre(S, k + 2) + 1, n)
+                        sea bb = p_cuerpo(S, k, n)
+                        // una función de C (extern) devuelve un número, un puntero o un texto: nada que mover
+                        si (bb >= n) {
+                            sea es_extern = 0
+                            si (k >= 1) { si (pid(S, k - 1, "extern")) { es_extern = 1 } }
+                            si (k >= 2) { si (pt(S, k - 1) == 3 y pid(S, k - 2, "extern")) { es_extern = 1 } }
+                            si (es_extern) {
+                                sea fe = mem_reservar(72)
+                                mem_llenar(fe, 0, 72)
+                                __guardar64(fe, pl(S, k + 1))
+                                __guardar64(fe + 8, vec_nuevo())
+                                __guardar64(fe + 24, 1)
+                                __guardar64(fe + 32, k)
+                                __guardar64(fe + 48, 1)
+                                sea tre = p_cierre(S, k + 2) + 1
+                                si (ps(S, tre, ":")) { si (p_clase_de_tipo(S, tre + 1) == 2) { __guardar64(fe + 24, 2) } }
+                                vec_agregar(__cargar64(S + 32), fe)
+                            }
+                        }
                         si (bb < n) {
                             // firma: 0 nombre · 8 modos · 16 método · 24 clase de lo que retorna
                             // · 32 su token · 40 mezcla en curso · 48 fija (tipo declarado)
@@ -25847,7 +25906,7 @@ funcion revisar_propiedad(c) {
                 __guardar64(S + 64, vec_nuevo())
                 __guardar64(S + 72, vec_nuevo())
                 __guardar64(S + 40, __cargar64(fr))
-                sea bq = p_llave(S, p_cierre(S, kq + 2) + 1, n)
+                sea bq = p_cuerpo(S, kq, n)
                 sea eq = p_cierre(S, bq)
                 __guardar64(S + 48, bq)
                 __guardar64(S + 56, eq)
@@ -25878,7 +25937,7 @@ funcion revisar_propiedad(c) {
         __guardar64(S + 64, vec_nuevo())
         __guardar64(S + 72, vec_nuevo())
         __guardar64(S + 40, pl(S, kf + 1))
-        sea bf = p_llave(S, p_cierre(S, kf + 2) + 1, n)
+        sea bf = p_cuerpo(S, kf, n)
         sea ef = p_cierre(S, bf)
         __guardar64(S + 48, bf)
         __guardar64(S + 56, ef)

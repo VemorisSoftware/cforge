@@ -6,7 +6,7 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 
 <!-- web
 change | cforge migrar --revisar | Dice qué cambiar en tu programa para la 7.0 (propiedad y préstamos): qué se arregla solo y qué hay que ver a mano. No toca archivos. | cforge migrate --check | Tells what to change in your program for 7.0 (ownership and borrowing): what is fixed automatically and what needs a look. It touches no file.
-change | La stdlib entra al modelo de propiedad | 398 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 88. | The stdlib joins the ownership model | 398 of 486 modules pass the borrow checker, including the whole core. 88 to go.
+change | La stdlib entra al modelo de propiedad | 386 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 100. | The stdlib joins the ownership model | 386 of 486 modules pass the borrow checker, including the whole core. 100 to go.
 change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios el 16 de junio de 2027. | 7.0 warnings | cforge build and cforge check warn if your program will need changes on June 16, 2027.
 -->
 
@@ -34,35 +34,49 @@ do.*
 
 | | 6.27.0 | 6.28.0 |
 |---|---:|---:|
-| Módulos de la stdlib que pasan el revisor | no se revisaba | **398 de 486** (el núcleo, 44, completo) |
-| Errores que quedan en la stdlib | — | 421 en 88 módulos |
+| Módulos de la stdlib que pasan el revisor | no se revisaba | **386 de 486** (el núcleo, 44, completo) |
+| Errores que quedan en la stdlib | — | 465 en 100 módulos |
 | Marcas `&mut` en la stdlib (definiciones y llamadas) | 0 | 10.004 |
-| Valores de tipo desconocido en la stdlib (no se siguen) | 9.301 | 2.486 (−73 %) |
-| Valores de tipo desconocido en `ejemplos/` | 66 | 25 |
+| Valores cuyo tipo no se puede deducir, en la stdlib | 9.006 (no se seguían) | 1.851 (−79 %; se tratan como dueños) |
+| Lo mismo en `ejemplos/` | 65 | 19 |
 | Compilar, contra la 6.24.2 (peor caso, instrucciones) | 70 % | 73 % (70 % con `CFORGE_AVISOS_7=0`) |
 
 **Lo que todavía no hace** (lista completa en `docs/PROPIEDAD.md` §15):
 
 - **Sigue usando el recolector:** las pausas se van con la 7.0. El
   recolector sale del runtime cuando toda la stdlib pase el revisor.
-- **Faltan 88 módulos de la stdlib** (421 errores, casi todos de usar una
+- **Faltan 100 módulos de la stdlib** (465 errores, casi todos de usar una
   variable después de moverla) y el rediseño de `nodos`, `ensayo`,
   `analitica` y `cosecha`. Van en la 6.29.
-- **Los tipos desconocidos quedan resueltos en parte:** se deduce el 73 %.
-  El resto no se sigue por defecto; con `--estricto` se trata como un
-  dueño (la regla de la 7.0). `--estricto` todavía da 124 errores más en
-  la stdlib, así que no es el modo por defecto.
 - **`cforge migrar` todavía no escribe los cambios** (6.29): `--revisar`
   los lista con archivo, línea y columna.
+- El revisor supone que `l[i]` y `o.campo` dan un escalar salvo que sepa
+  lo contrario, y no mira lo que un método le hace a `esto`.
 
 *What it doesn't do yet (full list in `docs/PROPIEDAD.en.md` §15): it still
-uses the garbage collector (pauses go away with 7.0); 88 stdlib modules
-remain (421 errors, nearly all use-after-move) plus the redesign of
-`nodos`, `ensayo`, `analitica` and `cosecha` (6.29); unknown types are
-partly solved (73 % inferred; the rest is untracked by default and treated
-as an owner with `--estricto`, the 7.0 rule, which still reports 124 more
-errors in the stdlib); and `cforge migrate` does not write the changes yet
-(6.29).*
+uses the garbage collector (pauses go away with 7.0); 100 stdlib modules
+remain (465 errors, nearly all use-after-move) plus the redesign of
+`nodos`, `ensayo`, `analitica` and `cosecha` (6.29); `cforge migrate` does
+not write the changes yet (6.29); and the checker assumes `l[i]` and
+`o.campo` are scalars unless it knows otherwise.*
+
+**Cambios para quien ya usaba `--propiedad` en la 6.27** (`cforge migrar
+--revisar` los lista):
+
+- Las llamadas a funciones de la stdlib que modifican lo que reciben piden
+  `&mut` (E0037).
+- Lo que devuelve una función ya se sigue: si es una lista o un mapa
+  nuevo, `sea b = a` lo mueve (E0026). Lo que no se puede deducir se trata
+  como un dueño; `--tolerante` vuelve a no seguirlo.
+- `p["lista"].agregar(x)` cuenta como modificar `p` (E0037 si `p` es un
+  parámetro sin `&mut`).
+
+*Changes for those already using `--propiedad` on 6.27 (listed by `cforge
+migrate --check`): calls to stdlib functions that modify what they receive
+need `&mut` (E0037); function results are now tracked, so a new list or
+map is moved by `sea b = a` (E0026), and what cannot be inferred is treated
+as an owner (`--tolerante` goes back to not tracking it); and
+`p["lista"].agregar(x)` counts as modifying `p`.*
 
 - **`cforge migrar --revisar [archivo|carpeta]`** (`migrate --check`), con
   `--detalle` y `--json`. Corre el revisor juntando todos los errores,
@@ -75,16 +89,15 @@ errors in the stdlib); and `cforge migrate` does not write the changes yet
 - **La stdlib con `&mut`:** las funciones que modifican lo que reciben lo
   dicen en su firma, y con `--propiedad` la llamada también:
   `cola_encolar(&mut c, 7)`. Sin `--propiedad` las llamadas siguen igual.
-  **Cambio para quien ya usaba la vista previa de la 6.27:** esas
-  llamadas ahora piden la marca (E0037); `cforge migrar --revisar` las
-  lista.
-- **Tipos deducidos:** el revisor mira los `retornar` de cada función
-  (también en la stdlib), conoce lo que devuelven 372 funciones del
-  runtime, y usa los tipos declarados, los valores por defecto
-  (`x ?? 0`) y `si(c, a, b)`. Una función que devuelve una lista nueva ya
-  cuenta como dueña de ella: `sea b = a` la mueve (E0026).
-- **`--estricto`** (`--strict`): lo que no se sabe qué es se trata como un
-  dueño.
+- **Tipos deducidos (el pendiente obligatorio de la 6.27):** el revisor
+  mira los `retornar` de cada función (también en la stdlib), conoce lo
+  que devuelven 372 funciones del runtime y las de C (`extern`), y usa los
+  tipos declarados, los valores por defecto (`x ?? 0`), `si(c, a, b)` y
+  cómo se usa cada variable (en cuentas, comparaciones o como índice).
+- **Lo que no se puede deducir se trata como un dueño** (`PROPIEDAD.md`
+  §9): se mueve al asignarlo; si es un número o un texto, se declara su
+  tipo (`sea n: numero = f()`). `--tolerante` (`--lenient`, o
+  `CFORGE_PROPIEDAD_ESTRICTO=0`) lo deja sin seguir, como en la 6.27.
 - **Claves distintas no chocan:** recorrer `g["orden"]` y modificar
   `g["ady"]` en el mismo bucle ya no da E0036.
 - **Modificar por dentro** (`p["lista"].agregar(x)`) cuenta como modificar

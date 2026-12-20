@@ -58,20 +58,22 @@ for f in $D/sin_propiedad/*.cfv; do
         fi
     done
 done
-# --estricto (la regla de la 7.0): lo de tipo desconocido es un dueño. Sin
-# la bandera el caso compila y da su salida; con ella falla con su mensaje.
-for f in $D/estricto/*.cfv; do
+# Lo de tipo desconocido es un dueño (PROPIEDAD.md §9): el caso falla con
+# su mensaje; con --tolerante (CFORGE_PROPIEDAD_ESTRICTO=0) no se sigue,
+# como en la 6.27, y da su salida.
+for f in $D/tolerante/*.cfv; do
     codigo=$(campo "$f" espera); linea=$(campo "$f" línea)
     campo "$f" salida > "$SAL/esperada"
-    timeout 60 "$CF" --propiedad "$f" > "$SAL/real" 2>&1
-    diff -u "$SAL/esperada" "$SAL/real" > "$SAL/d" || { echo "  ✗ $f: sin --estricto tenía que correr"; sed -n 1,12p "$SAL/d"; fallas=$((fallas + 1)); }
+    CFORGE_PROPIEDAD_ESTRICTO=0 timeout 60 "$CF" --propiedad "$f" > "$SAL/real" 2>&1
+    diff -u "$SAL/esperada" "$SAL/real" > "$SAL/d" || { echo "  ✗ $f: con --tolerante tenía que correr"; sed -n 1,12p "$SAL/d"; fallas=$((fallas + 1)); }
+    timeout 60 "$CF" check --propiedad --tolerante "$f" > "$SAL/o" 2>&1 || { echo "  ✗ $f: con --tolerante tenía que compilar"; sed -n 1,5p "$SAL/o"; fallas=$((fallas + 1)); }
     for idioma in es en; do
         esperado=$(campo "$f" $idioma)
-        if CFORGE_IDIOMA=$idioma timeout 60 "$CF" check --propiedad --estricto "$f" > "$SAL/o" 2>&1; then
-            echo "  ✗ $f: con --estricto tenía que fallar con $codigo"; fallas=$((fallas + 1)); break
+        if CFORGE_IDIOMA=$idioma timeout 60 "$CF" check --propiedad "$f" > "$SAL/o" 2>&1; then
+            echo "  ✗ $f: tenía que fallar con $codigo"; fallas=$((fallas + 1)); break
         fi
         if ! grep -qF -- "$esperado" "$SAL/o" || ! grep -q -- ":$linea:" "$SAL/o" || ! grep -qF -- "$codigo" "$SAL/o"; then
-            echo "  ✗ $f ($idioma, --estricto): se esperaba «$esperado» ($codigo, línea $linea)"; sed -n 1,6p "$SAL/o"; fallas=$((fallas + 1))
+            echo "  ✗ $f ($idioma): se esperaba «$esperado» ($codigo, línea $linea)"; sed -n 1,6p "$SAL/o"; fallas=$((fallas + 1))
         fi
     done
 done
@@ -90,4 +92,4 @@ done
 if [ "${CFORGE_PROPIEDAD_SIN_STDLIB:-0}" != 1 ]; then
     python3 herramientas/propiedad/portar_stdlib.py --comprobar || exit 1
 fi
-echo "  ✓ propiedad: $n_c compilan y $n_f fallan con su mensaje en español e inglés; $(ls $D/sin_propiedad/*.cfv | wc -l) casos sin --propiedad, $(ls $D/estricto/*.cfv | wc -l) con --estricto y $(ls $D/todos/*.cfv | wc -l) con --todos"
+echo "  ✓ propiedad: $n_c compilan y $n_f fallan con su mensaje en español e inglés; $(ls $D/sin_propiedad/*.cfv | wc -l) casos sin --propiedad, $(ls $D/tolerante/*.cfv | wc -l) con --tolerante y $(ls $D/todos/*.cfv | wc -l) con --todos"

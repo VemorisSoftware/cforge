@@ -51,8 +51,8 @@ vueltas (marcar un parámetro obliga a marcar las llamadas), y responde:
   aplicará por ti en la 6.29; hasta entonces puedes escribirlos a mano.
 - **a mano:** no hay un arreglo que sirva siempre. El mensaje dice qué
   choca y qué puedes hacer.
-- **sin tipo:** valores que el revisor no puede seguir porque no sabe qué
-  son (ver más abajo).
+- **sin tipo:** valores que el revisor trata como dueños porque no sabe
+  qué son (ver más abajo).
 
 Con `--json` sale el mismo informe para tu CI. Código de salida: 0 si no
 hay nada que cambiar, 1 si solo hay cambios automáticos y 2 si hay algo a
@@ -100,18 +100,20 @@ se mueve). Desde la 6.28 lo deduce en la mayoría de los casos:
 - conoce lo que devuelven las funciones del lenguaje;
 - usa los tipos que declares: `sea n: numero = leer(m, "n")` o
   `funcion total(l): numero { … }`;
-- y los valores por defecto: `op["limite"] ?? 10` es un número.
+- los valores por defecto: `op["limite"] ?? 10` es un número;
+- y cómo usas cada variable: si entra en una cuenta, en una comparación o
+  es un índice (`m[x]`), es un número o un texto.
 
-Lo que queda sin saber, hoy no se sigue (para no darte errores falsos) y
-`cforge migrar --revisar` te dice cuántos son. **En la 7.0 se tratará como
-un dueño.** Puedes probar esa regla desde ya:
+**Lo que queda sin saber se trata como un dueño:** se mueve al asignarlo.
+`cforge migrar --revisar` te dice cuántos valores son. Si te sale un E0026
+sobre algo que es un número o un texto, declara su tipo y desaparece:
 
-```sh
-cforge check --propiedad --estricto app.cfv
+```cfv
+sea total: numero = calcular(datos)
 ```
 
-Si con `--estricto` aparece un error sobre algo que es un número o un
-texto, declara su tipo y desaparece.
+Mientras migras puedes apagar esa regla con `--tolerante` (lo desconocido
+no se sigue, como en la 6.27), pero la 7.0 no la va a tener.
 
 ### 5. Si usas la biblioteca estándar
 
@@ -136,7 +138,7 @@ No sale si el programa ya pasa el revisor. Para no verlo:
 | Versión | Qué trae |
 |---|---|
 | 6.27 | Vista previa: `--propiedad` |
-| 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, `--estricto` |
+| 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
 | 6.29 | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
 | 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
 

@@ -470,17 +470,21 @@ language behaves as in 6.26.
   carry `&mut` (10,004 marks across definitions and calls), and with
   `--propiedad` the program's calls do too. The core (44 modules: memory,
   text, collections, I/O, threads and networking) passes the checker in
-  full; 398 of 486 modules pass overall. The 88 remaining ones and their
-  421 errors are listed in [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md),
+  full; 386 of 486 modules pass overall. The 100 remaining ones and their
+  465 errors are listed in [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md),
   and the gate does not let the number go up.
 - **Inferred types:** the checker reads the `retornar` statements of every
   function (stdlib included) to tell whether it returns a number, a
   string, a new value or a borrow of a parameter; it knows what 372
   runtime functions return; it uses declared types (`sea n: numero = …`,
-  `funcion f(): lista`), default values (`x ?? 0`) and `si(c, a, b)`; and
-  it treats parameters used in arithmetic or comparisons as numbers.
-- **`--estricto`:** whatever is still unknown is treated as an owner. This
-  is the 7.0 rule (item 2 below).
+  `funcion f(): lista`), default values (`x ?? 0`) and `si(c, a, b)`; it
+  treats variables and parameters used in arithmetic, in comparisons or
+  as an index (`m[x]`) as numbers or strings; and it knows a C function
+  (`extern`) returns nothing that has to be moved.
+- **Whatever is still unknown is treated as an owner** (what §9 says): it
+  is moved on assignment. If it turns out to be a number or a string, you
+  declare its type. `--tolerante` (or `CFORGE_PROPIEDAD_ESTRICTO=0`) goes
+  back to not tracking it, as in 6.27.
 - **Different keys don't clash:** iterating `g["orden"]` while modifying
   `g["ady"]` in the same loop is allowed, like distinct struct fields.
 - **Inner mutation** (`p["lista"].agregar(x)`) counts as modifying `p`.
@@ -495,26 +499,25 @@ language behaves as in 6.26.
    exit without a collector needs the whole stdlib to follow the rules
    (block 2): today a stdlib function may keep a value the program thinks
    it owns. So there are still pauses, and `compartido` has no count.
-2. **Unknown types: partly solved.** 6.28's inference leaves 2,486
-   untracked values in the stdlib, down from 9,301 under the 6.27 rules
-   (73 % fewer); in `ejemplos/`, 25 of 66. What remains (mostly the result
-   of a function stored in a variable, or `m[k] ?? {}`) is **not tracked
-   by default**, to avoid false errors (decision of December 18, 2026).
-   With `--estricto` it is treated as an owner, which is the 7.0 rule: if
-   it turns out to be a number or a string, you declare its type. Today
-   `--estricto` reports 124 more errors in the stdlib (545 in 115 modules
-   versus 421 in 88), so **it becomes the default once the stdlib has them
-   fixed**, before 7.0. `cforge migrate --check` tells how many untyped
-   values each program has.
+2. **Unknown types: solved** (this was 6.27's mandatory pending item).
+   The checker infers the type of most values, and the rest is treated as
+   an owner, as §9 says. In the stdlib 1,851 values remain un-inferred,
+   down from 9,006 under the 6.27 rules (79 % fewer); in `ejemplos/`, 19
+   of 65. Treating them as owners adds 44 errors in the stdlib (465 versus
+   421 with `--tolerante`) and none in `ejemplos/`. **What is still an
+   assumption:** `l[i]` and `o.campo` are taken to be scalars unless the
+   checker knows the list holds owners (E0043), and a variable that
+   started as a number is still taken to be one if it later receives
+   something of unknown type.
 3. **`mut funcion` is not enforced:** a method can modify `esto` unmarked.
 4. **Storing a parameter in a field** (`esto.x = p`) does not require
    `mover` yet, because the type of `p` is unknown.
 5. **The body of a function passed to `tarea(…)`** is checked only for
    what it takes from outside.
-6. **The stdlib is half ported:** 398 of 486 modules pass (the whole
+6. **The stdlib is half ported:** 386 of 486 modules pass (the whole
    core). When a program is compiled only the stdlib's signatures are used
    (the `&mut` marks and what each function returns); its bodies are
-   checked by the gate. Missing: 88 modules (421 errors, nearly all
+   checked by the gate. Missing: 100 modules (465 errors, nearly all
    use-after-move), the redesign of `nodos`, `ensayo`, `analitica` and
    `cosecha` with `compartido` + `debil`, and the runtime, which is
    written in the native dialect and is not checked.

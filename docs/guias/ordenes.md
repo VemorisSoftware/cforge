@@ -184,8 +184,8 @@ cforge migrar --revisar app.cfv --json
 Corre el revisor de préstamos juntando todos los errores y prueba los
 arreglos en una copia temporal, por vueltas. Separa lo **automático** (el
 compilador sabe el arreglo: `&mut`, `mover` o `copiar`) de lo que hay que
-ver **a mano**, y cuenta los valores que no puede seguir por no saber su
-tipo. Sale con 0 si no hay nada que cambiar, 1 si solo hay cambios
+ver **a mano**, y cuenta los valores que trata como dueños por no saber
+su tipo. Sale con 0 si no hay nada que cambiar, 1 si solo hay cambios
 automáticos y 2 si hay algo a mano o un archivo no compila. Escribir los
 cambios (`cforge migrar`) llega en la 6.29. Guía:
 [`migrar-a-7.md`](migrar-a-7.md).

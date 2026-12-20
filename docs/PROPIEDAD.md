@@ -478,18 +478,21 @@ lenguaje sigue igual que en la 6.26.
   reciben llevan `&mut` (10.004 marcas, entre definiciones y llamadas), y
   con `--propiedad` las llamadas del programa también. El núcleo (44
   módulos de memoria, texto, colecciones, E/S, hilos y red) pasa el
-  revisor completo; en total pasan 398 de 486. Los 88 que faltan y sus
-  421 errores están en [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md), y el
+  revisor completo; en total pasan 386 de 486. Los 100 que faltan y sus
+  465 errores están en [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md), y el
   gate no deja que el número suba.
 - **Tipos deducidos:** el revisor mira los `retornar` de cada función
   (también las de la stdlib) para saber si devuelve un número, un texto,
   un valor nuevo o un préstamo de un parámetro; conoce lo que devuelven
   372 funciones del runtime; usa los tipos declarados (`sea n: numero = …`,
   `funcion f(): lista`), los valores por defecto (`x ?? 0`) y `si(c, a, b)`;
-  y trata como números los parámetros que se usan en cuentas o
-  comparaciones.
-- **`--estricto`:** lo que sigue sin saberse se trata como un dueño. Es la
-  regla de la 7.0 (punto 2 de abajo).
+  trata como números o textos las variables y los parámetros que se usan
+  en cuentas, en comparaciones o como índice (`m[x]`); y sabe que una
+  función de C (`extern`) no devuelve nada que haya que mover.
+- **Lo que sigue sin saberse se trata como un dueño** (lo que dice §9):
+  se mueve al asignarlo. Si resulta ser un número o un texto, se declara
+  su tipo. `--tolerante` (o `CFORGE_PROPIEDAD_ESTRICTO=0`) vuelve a no
+  seguirlo, como en la 6.27.
 - **Claves distintas no chocan:** recorrer `g["orden"]` y modificar
   `g["ady"]` en el mismo bucle se permite, como los campos distintos de
   una estructura.
@@ -506,28 +509,26 @@ lenguaje sigue igual que en la 6.26.
    (bloque 2): hoy una función de la stdlib puede guardar un valor que el
    programa cree suyo. Por eso todavía hay pausas, y `compartido` no lleva
    contador.
-2. **Los tipos desconocidos: resuelto en parte.** La deducción de la 6.28
-   deja sin seguir 2.486 valores en la stdlib, de 9.301 que quedaban con
-   las reglas de la 6.27 (un 73 % menos); en `ejemplos/`, 25 de 66. Lo que
-   queda (casi todo, lo que devuelve una función guardada en una variable
-   o `m[k] ?? {}`) **no se sigue por defecto**, para no dar errores falsos
-   (decisión del 18 de diciembre de 2026). Con `--estricto` se trata como
-   un dueño, que es la regla de la 7.0: si resulta ser un número o un
-   texto, se declara su tipo. Hoy `--estricto` da 124 errores más en la
-   stdlib (545 en 115 módulos, contra 421 en 88), así que **pasa a ser el
-   modo por defecto cuando la stdlib los tenga resueltos**, antes de la
-   7.0. `cforge migrar --revisar` dice cuántos valores sin tipo tiene cada
-   programa.
+2. **Los tipos desconocidos: resuelto** (era el pendiente obligatorio de
+   la 6.27). El revisor deduce el tipo de la mayoría de los valores, y lo
+   que queda se trata como un dueño, como dice §9. En la stdlib quedan sin
+   deducir 1.851 valores, de 9.006 con las reglas de la 6.27 (un 79 %
+   menos); en `ejemplos/`, 19 de 65. Tratarlos como dueños agrega 44
+   errores en la stdlib (465 contra 421 con `--tolerante`) y ninguno en
+   `ejemplos/`. **Lo que sigue siendo una suposición:** `l[i]` y `o.campo`
+   se toman por escalares salvo que el revisor sepa que la lista guarda
+   dueños (E0043), y una variable que nació como número se sigue tomando
+   por número si después recibe algo que no se sabe qué es.
 3. **No se revisa `mut funcion`:** un método puede modificar `esto` sin
    marcarlo.
 4. **Guardar un parámetro en un campo** (`esto.x = p`) no exige `mover`
    todavía, porque el tipo de `p` no se conoce.
 5. **El cuerpo de una función que se pasa a `tarea(…)`** se revisa solo
    por lo que toma de afuera.
-6. **La stdlib está portada a medias:** pasan 398 de 486 módulos (el
+6. **La stdlib está portada a medias:** pasan 386 de 486 módulos (el
    núcleo completo). Cuando se compila un programa, de la stdlib solo se
    usan las firmas (las marcas `&mut` y lo que retorna cada función); sus
-   cuerpos los revisa el gate. Faltan 88 módulos (421 errores, casi todos
+   cuerpos los revisa el gate. Faltan 100 módulos (465 errores, casi todos
    de usar una variable después de moverla), el rediseño de `nodos`,
    `ensayo`, `analitica` y `cosecha` con `compartido` + `debil`, y el
    runtime, que está en el dialecto nativo y no se revisa.
