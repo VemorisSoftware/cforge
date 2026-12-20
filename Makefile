@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.28.1
+VERSION  := 6.28.2
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
@@ -299,6 +299,7 @@ stdlib-check: build
 	echo "  ✓ gráficos: PNG/JPEG/BMP, zlib, TrueType, render 2D/3D y audio idénticos bit a bit"; \
 	echo "  ✓ juego: física 2D/3D, colisiones, entrada y partículas"; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - || { echo "  ✗ tests/seguridad"; exit 1; }; \
+	(cd tests/wycheproof && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof"; exit 1; }; \
 	(cd tests/seguridad && CFORGE_GC_ESTRES=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - >/dev/null || { echo "  ✗ tests/seguridad (GC en estrés)"; exit 1; }; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) fuzzlab_regresiones.cfv) | diff -u tests/seguridad/fuzzlab_regresiones.salida - || { echo "  ✗ tests/seguridad (regresiones del Fuzz Lab)"; exit 1; }; \
 	printf 'mostrar("antes")\nretornar 5\n' > /tmp/cforge_retornar.cfv; \
@@ -531,6 +532,7 @@ ordenes-check: build
 	@sh tests/expandir/prueba.sh ./$(TARGET)
 	@sh tests/auditar/prueba.sh ./$(TARGET)
 	@sh tests/migrar/prueba.sh ./$(TARGET)
+	@sh tests/obsoletas/prueba.sh ./$(TARGET)
 
 revisar-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \
@@ -634,10 +636,12 @@ help:
 	@echo "  make macos-arm64-cruzado  cforge para Apple Silicon desde Linux"
 	@echo "  make linux-arm64-check  Linux ARM64 con qemu-aarch64"
 
-# Medición al estilo dudect: ¿el tiempo del AES depende de los datos? Es una
+# Medición al estilo dudect: ¿el tiempo del AES, de las curvas, de RSA y de
+# X25519/Ed25519 depende de los datos o del secreto? Es una
 # medición estadística (depende de la máquina y de su carga), así que no va
 # en el gate: se corre a mano y antes de cada versión que toque criptografía.
 .PHONY: dudect
 dudect: $(TARGET)
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 60000
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 4000 gcm
+	@for q in p256 p384 secp256k1 rsa x25519 ed25519; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 2000 || exit 1; done

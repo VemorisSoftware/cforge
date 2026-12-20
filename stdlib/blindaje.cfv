@@ -485,22 +485,16 @@ funcion _bl_sumar_p(c, P, Q) {
 }
 
 // k (bytes big endian) · P.
-funcion _bl_por(c, kb, P) {
-    sea R = nulo
-    sea i = 0
-    mientras (i < longitud(kb)) {
-        sea b = byte_en(kb, i)
-        sea bit = 7
-        mientras (bit >= 0) {
-            R = _bl_doblar(c, R)
-            si (piso(b / _BL_P8[bit]) % 2 == 1) { R = _bl_sumar_p(c, R, P) }
-            bit = bit - 1
-        }
-        i = i + 1
-    }
-    retornar R
+// k·P con un escalar secreto (claves privadas, números de un solo uso): lo
+// hace el runtime en tiempo constante. kb son los bytes del escalar y xy,
+// X ‖ Y del punto (nulo: el punto base). Devuelve X ‖ Y.
+funcion _bl_por_secreto(c, kb, xy) {
+    sea r = ec_multiplicar(c["nombre"], kb, xy)
+    si (r == "") { lanzar "blindaje: el resultado es el punto del infinito" }
+    retornar r
 }
 
+// Solo para verificar firmas: los dos escalares son públicos.
 // u1·G + u2·Q a la vez (truco de Shamir).
 funcion _bl_por2(c, ub1, P1, ub2, P2) {
     sea P12 = _bl_sumar_p(c, P1, P2)
@@ -552,64 +546,43 @@ funcion _bl_punto(c, pub) {
 
 // ECDSA: resumen ya calculado, firma DER.
 funcion _bl_ecdsa(c, pub, resumen, firma_der) {
-    sea Q = _bl_punto(c, pub)
-    si (Q == nulo) { retornar falso }
+    sea nb = c["bytes"]
+    si (longitud(pub) != 1 + 2 * nb o byte_en(pub, 0) != 4) { retornar falso }
     sea rs = _bl_der_rs(firma_der)
     si (rs == nulo) { retornar falso }
-    sea N = c["n"]
-    sea nb = c["bytes"]
-    sea r = _bl_bn(rs[0], N["k"])
-    sea s = _bl_bn(rs[1], N["k"])
-    si (_bl_es_cero(r) o _bl_es_cero(s) o _bl_cmp(r, N["n"]) >= 0 o _bl_cmp(s, N["n"]) >= 0) { retornar falso }
-    // z = los nb bytes de más a la izquierda del resumen.
-    sea zb = resumen
-    si (longitud(zb) > nb) { zb = subtexto(zb, 0, nb) }
-    sea z = _bl_reducir(_bl_bn(zb, N["k"]), N)
-    sea w = _bl_inv(N, _bl_a_m(N, s))
-    sea u1 = _bl_de_m(N, _bl_mont(N, _bl_a_m(N, z), w))
-    sea u2 = _bl_de_m(N, _bl_mont(N, _bl_a_m(N, r), w))
-    sea X = _bl_afin(c, _bl_por2(c, _bl_bn_bytes(u1, nb), c["g"], _bl_bn_bytes(u2, nb), Q))
-    si (X == nulo) { retornar falso }
-    retornar _bl_cmp(_bl_reducir(X[0], N), r) == 0
+    sea f = ""
+    para v en rs {
+        sea b = v
+        mientras (longitud(b) > 0 y byte_en(b, 0) == 0) { b = subtexto(b, 1, longitud(b)) }
+        si (longitud(b) > nb) { retornar falso }
+        f = f + _bl_ceros(nb - longitud(b)) + b
+    }
+    retornar ecdsa_verificar(c["nombre"], subtexto(pub, 1, longitud(pub)), resumen, f)
 }
 
 // ECDH: x de priv·pub.
 funcion _bl_ecdh(c, priv, pub) {
     sea Q = _bl_punto(c, pub)
     si (Q == nulo) { lanzar "blindaje: punto público inválido" }
-    sea X = _bl_afin(c, _bl_por(c, priv, Q))
-    si (X == nulo) { lanzar "blindaje: secreto compartido inválido" }
-    retornar _bl_bn_bytes(X[0], c["bytes"])
+    sea xy = ""
+    intentar { xy = _bl_por_secreto(c, priv, subtexto(pub, 1, longitud(pub))) } capturar (e) { lanzar "blindaje: secreto compartido inválido" }
+    retornar subtexto(xy, 0, c["bytes"])
 }
 
 funcion _bl_ec_par(c) {
     sea N = c["n"]
     sea d = bytes_aleatorios(c["bytes"])
     mientras (_bl_es_cero(_bl_bn(d, N["k"])) o _bl_cmp(_bl_bn(d, N["k"]), N["n"]) >= 0) { d = bytes_aleatorios(c["bytes"]) }
-    sea P = _bl_afin(c, _bl_por(c, d, c["g"]))
-    retornar {"privada": d, "publica": char_de(4) + _bl_bn_bytes(P[0], c["bytes"]) + _bl_bn_bytes(P[1], c["bytes"])}
+    retornar {"privada": d, "publica": char_de(4) + _bl_por_secreto(c, d, nulo)}
 }
 
 // Firma ECDSA (para el servidor) con resumen calculado; devuelve DER.
 funcion _bl_ecdsa_firmar(c, priv, resumen) {
-    sea N = c["n"]
+    // En el runtime: tiempo constante y número de un solo uso determinista
+    // (RFC 6979).
     sea nb = c["bytes"]
-    sea zb = resumen
-    si (longitud(zb) > nb) { zb = subtexto(zb, 0, nb) }
-    sea z = _bl_reducir(_bl_bn(zb, N["k"]), N)
-    sea d = _bl_bn(priv, N["k"])
-    mientras (verdadero) {
-        sea kb = bytes_aleatorios(nb)
-        sea k = _bl_bn(kb, N["k"])
-        si (_bl_es_cero(k) == falso y _bl_cmp(k, N["n"]) < 0) {
-            sea R = _bl_afin(c, _bl_por(c, kb, c["g"]))
-            sea r = _bl_reducir(R[0], N)
-            si (_bl_es_cero(r) == falso) {
-                sea s = _bl_de_m(N, _bl_mont(N, _bl_inv(N, _bl_a_m(N, k)), _bl_mod_sumar(N, _bl_a_m(N, z), _bl_mont(N, _bl_a_m(N, r), _bl_a_m(N, d)))))
-                si (_bl_es_cero(s) == falso) { retornar _bl_der_seq([_bl_der_entero(_bl_bn_bytes(r, nb)), _bl_der_entero(_bl_bn_bytes(s, nb))]) }
-            }
-        }
-    }
+    sea rs = ecdsa_firmar(c["nombre"], priv, resumen)
+    retornar _bl_der_seq([_bl_der_entero(subtexto(rs, 0, nb)), _bl_der_entero(subtexto(rs, nb, 2 * nb))])
 }
 
 // ---------- DER ----------
@@ -706,12 +679,34 @@ funcion _bl_oid_texto(b) {
     retornar r
 }
 
+// Firma ECDSA en DER: SEQUENCE de dos INTEGER, estricto (largos mínimos,
+// enteros positivos sin ceros de sobra y nada después). Devuelve [r, s] o
+// nulo; nunca lanza.
+funcion _bl_der_entero_estricto(der, i, fin) {
+    si (i + 2 > fin o byte_en(der, i) != 2) { retornar nulo }
+    sea l = byte_en(der, i + 1)
+    si (l == 0 o l >= 128 o i + 2 + l > fin) { retornar nulo }
+    sea b0 = byte_en(der, i + 2)
+    si (b0 >= 128) { retornar nulo }
+    si (l > 1 y b0 == 0 y byte_en(der, i + 3) < 128) { retornar nulo }
+    retornar [subtexto(der, i + 2, i + 2 + l), i + 2 + l]
+}
 funcion _bl_der_rs(der) {
-    sea t = _bl_leer(der, 0)
-    si (t == nulo o t[0] != 48) { retornar nulo }
-    sea h = _bl_hijos(der, t)
-    si (longitud(h) != 2) { retornar nulo }
-    retornar [_bl_cont(der, h[0]), _bl_cont(der, h[1])]
+    sea n = longitud(der)
+    si (n < 8 o byte_en(der, 0) != 48) { retornar nulo }
+    sea i = 2
+    sea l = byte_en(der, 1)
+    si (l == 129) {
+        l = byte_en(der, 2)
+        si (l < 128) { retornar nulo }
+        i = 3
+    } sino si (l >= 128) { retornar nulo }
+    si (i + l != n) { retornar nulo }
+    sea r = _bl_der_entero_estricto(der, i, n)
+    si (r == nulo) { retornar nulo }
+    sea s = _bl_der_entero_estricto(der, r[1], n)
+    si (s == nulo o s[1] != n) { retornar nulo }
+    retornar [r[0], s[0]]
 }
 
 // ---------- PEM ----------
@@ -1828,8 +1823,7 @@ funcion _bl_clave_ec(d, curva) {
     }
     si (pub == nulo) {
         sea c = _bl_curva(cv)
-        sea P = _bl_afin(c, _bl_por(c, priv, c["g"]))
-        pub = char_de(4) + _bl_bn_bytes(P[0], c["bytes"]) + _bl_bn_bytes(P[1], c["bytes"])
+        pub = char_de(4) + _bl_por_secreto(c, priv, nulo)
     }
     retornar {"tipo": "ec", "curva": cv, "privada": priv, "publica": pub}
 }

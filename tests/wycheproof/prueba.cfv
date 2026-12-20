@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// Vectores de Wycheproof (C2SP/wycheproof, Apache 2.0) contra la
+// criptografía de C-Forge. Los genera herramientas/seguridad/wycheproof.py.
+//
+// V (válido): tiene que dar el resultado esperado. I (inválido): tiene que
+// rechazarse. A (aceptable): puede rechazarse, pero si se acepta el
+// resultado tiene que ser el esperado.
+//
+//   cforge tests/wycheproof/prueba.cfv [algoritmo]
+importar "crypto"
+importar "blindaje"
+importar "curva"
+importar "certifica"
+importar "federa"
+
+sea SOLO = nulo
+para a en argumentos() { SOLO = a }
+funcion x(hexa) {
+    si (hexa == "-") { retornar "" }
+    retornar bytes_de_hex(hexa)
+}
+funcion o_nulo(b) {
+    si (b == "") { retornar nulo }
+    retornar b
+}
+
+// Devuelve "" si el vector pasa, o qué salió mal.
+funcion verificar(alg, res, c) {
+    sea valido = falso
+    si (alg == "ecdsa_p256") {
+        sea pub = x(c[0])
+        valido = certifica_verificar({"x": subtexto(pub, 1, 33), "y": subtexto(pub, 33, 65)}, x(c[1]), x(c[2]))
+    } sino si (alg == "ecdsa_k1") {
+        valido = curva_verificar(x(c[0]), sha256_bytes(x(c[1])), x(c[2]))
+    } sino si (alg == "ecdsa_p256_der") {
+        valido = _bl_ecdsa(_bl_curva("P-256"), x(c[0]), sha256_bytes(x(c[1])), x(c[2]))
+    } sino si (alg == "ecdsa_p384_der") {
+        valido = _bl_ecdsa(_bl_curva("P-384"), x(c[0]), _bl_hash(384, x(c[1])), x(c[2]))
+    } sino si (alg == "ed25519") {
+        valido = ed25519_verificar(x(c[0]), x(c[1]), x(c[2]))
+    } sino si (alg == "rsa_pkcs1") {
+        valido = federa_rsa_verificar(x(c[0]), x(c[1]), x(c[2]), x(c[3]), "RS256")
+    } sino si (alg == "rsa_pss") {
+        valido = _bl_rsa_pss({"n": x(c[0]), "e": x(c[1])}, 256, x(c[2]), x(c[3]))
+    } sino {
+        // los que calculan un valor: se compara con el esperado
+        sea esperado = c[longitud(c) - 1]
+        sea obtenido = nulo
+        intentar {
+            si (alg == "ecdh_p256") { obtenido = _bl_ecdh(_bl_curva("P-256"), x(c[1]), x(c[0])) }
+            si (alg == "ecdh_p384") { obtenido = _bl_ecdh(_bl_curva("P-384"), x(c[1]), x(c[0])) }
+            si (alg == "ecdh_k1") { obtenido = curva_compartido(x(c[1]), x(c[0])) }
+            si (alg == "x25519") { obtenido = x25519(x(c[1]), x(c[0])) }
+            si (alg == "hmac_sha256") { obtenido = hmac_sha256_bytes(x(c[0]), x(c[1])) }
+            si (alg == "hkdf_sha256") { obtenido = hkdf_sha256(x(c[0]), x(c[1]), x(c[2]), entero_de_hex(c[3])) }
+            si (alg == "aes_gcm" o alg == "chacha" o alg == "xchacha") {
+                sea descifrado = nulo
+                si (alg == "aes_gcm") { descifrado = aes_gcm_descifrar(x(c[0]), x(c[1]), x(c[4]), o_nulo(x(c[2]))) } sino { descifrado = chacha20_poly1305_descifrar(x(c[0]), x(c[1]), x(c[4]), o_nulo(x(c[2]))) }
+                si (hex_de_bytes(descifrado) != hex_de_bytes(x(c[3]))) { retornar "descifra otro texto" }
+                si (alg == "aes_gcm") { obtenido = aes_gcm_cifrar(x(c[0]), x(c[1]), x(c[3]), o_nulo(x(c[2]))) } sino { obtenido = chacha20_poly1305_cifrar(x(c[0]), x(c[1]), x(c[3]), o_nulo(x(c[2]))) }
+            }
+        } capturar (e) { obtenido = nulo }
+        si (obtenido == nulo) {
+            si (res == "V") { retornar "rechazó un vector válido" }
+            retornar ""
+        }
+        sea igual = hex_de_bytes(obtenido) == hex_de_bytes(x(esperado))
+        // un código de autenticación inválido es uno que no coincide
+        si (alg == "hmac_sha256" y res == "I") {
+            si (igual) { retornar "dio por bueno un código inválido" }
+            retornar ""
+        }
+        si (res == "I") { retornar "aceptó un vector inválido" }
+        si (igual == falso) { retornar "resultado distinto: " + hex_de_bytes(obtenido) }
+        retornar ""
+    }
+    si (res == "V" y valido == falso) { retornar "rechazó una firma válida" }
+    si (res == "I" y valido) { retornar "aceptó una firma inválida" }
+    retornar ""
+}
+funcion entero_de_hex(h) {
+    sea v = 0
+    para i en rango(0, longitud(h)) { v = v * 16 + texto_indice("0123456789abcdef", subtexto(h, i, i + 1)) }
+    retornar v
+}
+
+sea cuenta = {}
+sea fallas = 0
+sea total = 0
+para linea en lineas(leer_archivo("vectores.tsv")) {
+    si (linea == "") { continuar }
+    sea p = separar(linea, "\t")
+    sea alg = p[0]
+    si (SOLO != nulo y alg != SOLO) { continuar }
+    sea campos = []
+    para i en rango(3, longitud(p)) { campos.agregar(p[i]) }
+    sea r = ""
+    intentar { r = verificar(alg, p[2], campos) } capturar (e) { r = "error: " + e }
+    cuenta[alg] = (cuenta[alg] ?? 0) + 1
+    total = total + 1
+    si (r != "") {
+        fallas = fallas + 1
+        si (fallas <= 400) { mostrar("✗ " + alg + " #" + p[1] + " (" + p[2] + "): " + r) }
+    }
+}
+si (fallas > 0) {
+    mostrar(fallas + " de " + total + " vectores fallan")
+    salir(1)
+}
+sea resumen = ""
+para k en claves(cuenta) { resumen = resumen + " " + k + " " + cuenta[k] + " ·" }
+mostrar("[OK] Wycheproof: " + total + " vectores ·" + resumen)

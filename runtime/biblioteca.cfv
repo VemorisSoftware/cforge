@@ -3001,13 +3001,17 @@ funcion aes_descifrar(clave, cifrado) {
         }
         b = b - 16
     }
+    // El relleno se comprueba sin ramas ni salidas tempranas: siempre los
+    // 16 últimos bytes, y un solo error para todo lo que no descifra.
     sea relleno = __cargar8(datos + total - 1)
-    sea valido = relleno >= 1 y relleno <= 16
+    sea malo = __o_bits(__desplazar_der(relleno - 1, 63), __desplazar_der(16 - relleno, 63))
     i = 0
-    mientras (valido y i < relleno) {
-        si (__cargar8(datos + total - 1 - i) != relleno) { valido = 0 }
+    mientras (i < 16) {
+        sea dentro = 0 - __y_bits(__desplazar_der(i - relleno, 63), 1)
+        malo = __o_bits(malo, __y_bits(dentro, __xo_bits(__cargar8(datos + total - 1 - i), relleno)))
         i = i + 1
     }
+    sea valido = malo == 0
     mem_liberar(w)
     si (valido == 0) {
         mem_liberar(datos)
@@ -3020,6 +3024,41 @@ funcion aes_descifrar(clave, cifrado) {
         i = i + 1
     }
     mem_liberar(datos)
+    retornar dyn_texto(r)
+}
+
+// Clave de AES-256-GCM a partir de la clave de texto, separada de la de
+// aes_cifrar (HKDF-SHA256 con una etiqueta propia).
+funcion aes_clave_autenticada(clave) {
+    retornar hkdf_crudo(256, dyn_a_str(clave), "", "C-Forge aes_cifrar_autenticado v1", 32)
+}
+
+/// Cifra un texto con una clave, con AES-256-GCM: además de ocultarlo,
+/// detecta cualquier cambio en lo cifrado. Devuelve "gcm1:" y el nonce, el
+/// cifrado y la etiqueta en hexadecimal. Reemplaza a aes_cifrar.
+funcion aes_cifrar_autenticado(clave, texto) {
+    sea k = aes_clave_autenticada(clave)
+    sea nonce = str_nuevo(12)
+    si (sys_aleatorio(str_datos(nonce), 12) != 0) { dyn_error("aes_cifrar_autenticado: el sistema no entregó bytes aleatorios") }
+    __guardar64(nonce, 12)
+    sea c = gcm_crudo(k, nonce, dyn_a_str(texto), "", 1)
+    sea r = str_nuevo(5 + 24 + str_largo(c) * 2)
+    str_agregar(r, "gcm1:")
+    hex_de_memoria(r, str_datos(nonce), 12)
+    hex_de_memoria(r, str_datos(c), str_largo(c))
+    retornar dyn_texto(r)
+}
+
+/// Descifra lo que devolvió aes_cifrar_autenticado. Falla, con un solo
+/// error, si la clave no es la misma o si alteraron lo cifrado.
+funcion aes_descifrar_autenticado(clave, cifrado) {
+    sea c = dyn_texto_de(cifrado, "aes_descifrar_autenticado")
+    si (str_largo(c) < 5 + 24 + 32 o str_buscar(c, "gcm1:", 0) != 0 o (str_largo(c) - 5) % 2 != 0) { dyn_error("aes_descifrar_autenticado: formato inválido (usa la salida de aes_cifrar_autenticado)") }
+    sea crudo = hex_a_bytes(str_rebanar(c, 5, str_largo(c)))
+    si (str_largo(crudo) * 2 != str_largo(c) - 5) { dyn_error("aes_descifrar_autenticado: formato inválido (usa la salida de aes_cifrar_autenticado)") }
+    sea k = aes_clave_autenticada(clave)
+    sea r = gcm_crudo(k, str_rebanar(crudo, 0, 12), str_rebanar(crudo, 12, str_largo(crudo)), "", 0)
+    si (r == 0 - 1) { dyn_error("aes_descifrar_autenticado: clave incorrecta o datos alterados") }
     retornar dyn_texto(r)
 }
 

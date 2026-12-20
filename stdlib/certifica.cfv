@@ -84,6 +84,7 @@ funcion _ce_sumar(P, Q) {
     retornar [X3, Y3, _cv_mont(f, H, _cv_mont(f, P[2], Q[2]))]
 }
 
+// Solo para verificar firmas (escalares públicos): no es de tiempo constante.
 funcion _ce_por(k, P) {
     sea R = nulo
     sea i = _CV_K - 1
@@ -121,49 +122,24 @@ funcion certifica_claves(privada) {
         d = bytes_aleatorios(32)
         mientras (_cv_cero(_cv_de_bytes(d)) o _cv_cmp(_cv_de_bytes(d), c["n"]["n"]) >= 0) { d = bytes_aleatorios(32) }
     }
-    sea Q = _ce_afin(_ce_por(_cv_de_bytes(d), c["g"]))
-    retornar {"privada": d, "x": _cv_a_bytes(Q[0], 32), "y": _cv_a_bytes(Q[1], 32)}
+    si (longitud(d) != 32) { lanzar "certifica: la clave privada debe tener 32 bytes" }
+    // d·G con el escalar secreto: en el runtime, en tiempo constante.
+    sea xy = ec_multiplicar("P-256", d, nulo)
+    si (xy == "") { lanzar "certifica: clave privada fuera de rango" }
+    retornar {"privada": d, "x": subcadena(xy, 0, 32), "y": subcadena(xy, 32, 64)}
 }
 
 /// Firma ECDSA P-256 con SHA-256: r‖s (64 bytes).
 funcion certifica_firmar(clave, mensaje) {
-    sea c = _ce()
-    sea N = c["n"]
-    sea z = _ce_reducir(_cv_de_bytes(sha256_bytes(mensaje)), N)
-    sea d = _cv_de_bytes(clave["privada"])
-    mientras (verdadero) {
-        sea kb = bytes_aleatorios(32)
-        sea k = _cv_de_bytes(kb)
-        si (_cv_cero(k) == falso y _cv_cmp(k, N["n"]) < 0) {
-            sea R = _ce_afin(_ce_por(k, c["g"]))
-            sea r = _ce_reducir(R[0], N)
-            si (_cv_cero(r) == falso) {
-                sea km = _cv_a_m(N, k)
-                sea s_m = _cv_mont(N, _cv_inv(N, km), _cv_mod_sumar(N, _cv_a_m(N, z), _cv_mont(N, _cv_a_m(N, r), _cv_a_m(N, d))))
-                sea s = _cv_de_m(N, s_m)
-                si (_cv_cero(s) == falso) { retornar _cv_a_bytes(r, 32) + _cv_a_bytes(s, 32) }
-            }
-        }
-    }
+    // En el runtime: tiempo constante y número de un solo uso determinista
+    // (RFC 6979).
+    retornar subcadena(ecdsa_firmar("P-256", clave["privada"], sha256_bytes(mensaje)), 0, 64)
 }
 
 /// Verifica una firma r‖s con la clave pública {"x", "y"}.
 funcion certifica_verificar(publica, mensaje, firma) {
     si (longitud(firma) != 64) { retornar falso }
-    sea c = _ce()
-    sea N = c["n"]
-    sea r = _cv_de_bytes(subtexto(firma, 0, 32))
-    sea s = _cv_de_bytes(subtexto(firma, 32, 64))
-    si (_cv_cero(r) o _cv_cero(s) o _cv_cmp(r, N["n"]) >= 0 o _cv_cmp(s, N["n"]) >= 0) { retornar falso }
-    sea z = _ce_reducir(_cv_de_bytes(sha256_bytes(mensaje)), N)
-    sea w = _cv_inv(N, _cv_a_m(N, s))
-    sea u1 = _cv_de_m(N, _cv_mont(N, _cv_a_m(N, z), w))
-    sea u2 = _cv_de_m(N, _cv_mont(N, _cv_a_m(N, r), w))
-    sea f = c["p"]
-    sea Q = [_cv_a_m(f, _cv_de_bytes(publica["x"])), _cv_a_m(f, _cv_de_bytes(publica["y"])), f["uno_m"]]
-    sea X = _ce_afin(_ce_sumar(_ce_por(u1, c["g"]), _ce_por(u2, Q)))
-    si (X == nulo) { retornar falso }
-    retornar _cv_cmp(_ce_reducir(X[0], N), r) == 0
+    retornar ecdsa_verificar("P-256", publica["x"] + publica["y"], sha256_bytes(mensaje), firma)
 }
 
 // ---------- DER y PEM ----------

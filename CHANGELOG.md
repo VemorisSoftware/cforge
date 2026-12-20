@@ -2,6 +2,78 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.28.2 — 2026-12-20
+
+<!-- web
+fix | Corrección de seguridad en curvas elípticas y RSA | Corrección de seguridad para los programas que firman con ECDSA o acuerdan claves con P-256, P-384 o secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) y para la firma DKIM con RSA. Los programas siguen funcionando igual. Si los usas, actualiza. | Security fix in elliptic curves and RSA | Security fix for programs that sign with ECDSA or agree on keys with P-256, P-384 or secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) and for DKIM signing with RSA. Programs keep working the same. If you use them, update.
+change | aes_cifrar y aes_descifrar, obsoletas | El compilador avisa al usarlas y se quitan en la 7.0. El reemplazo, con los mismos argumentos, es aes_cifrar_autenticado. | aes_cifrar and aes_descifrar are deprecated | The compiler warns when they are used and they are removed in 7.0. The replacement, with the same arguments, is aes_cifrar_autenticado.
+-->
+
+### Corrección de seguridad (curvas elípticas y RSA)
+
+Afecta, en todas las versiones anteriores, a los programas que usan una
+clave privada de P-256, P-384 o secp256k1 (firmar con ECDSA o Schnorr,
+ECDH, derivar claves): el TLS de `blindaje` y `directo`, `certifica` y
+`acme`, `curva`, `secp256k1`, `cadena`, `evm` y `semilla`; y a la firma DKIM
+con RSA de `correo`. Los detalles están en el aviso de seguridad del
+repositorio. **Si usas alguno, actualiza.** Ed25519 y X25519 no están
+afectados.
+
+*Security fix, for all earlier versions, for programs that use a P-256,
+P-384 or secp256k1 private key (ECDSA or Schnorr signing, ECDH, key
+derivation) — the TLS in `blindaje` and `directo`, `certifica` and `acme`,
+`curva`, `secp256k1`, `cadena`, `evm` and `semilla` — and for RSA DKIM
+signing in `correo`. Details are in the repository's security advisory.
+**If you use any of them, update.** Ed25519 and X25519 are not affected.*
+
+- **Los programas no cambian.** Las claves, los secretos compartidos y las
+  firmas de secp256k1 y Schnorr salen idénticos. Las firmas ECDSA de
+  P-256 y P-384 ahora son deterministas (RFC 6979): la misma clave y el
+  mismo mensaje dan siempre la misma firma, igual de válida.
+- **Es más rápido, medido** (Linux x86-64, el mejor de varias corridas):
+  k·P en P-256, de 56,3 a 3,3 ms; en P-384, de 163,4 a 8,5 ms; firmar con
+  ECDSA P-256, de 55,4 a 3,4 ms, y verificar, de 98,7 a 6,4 ms; RSA-2048
+  con la clave privada, de 444 a 38 ms.
+- **Funciones nuevas del runtime**, que usan esos módulos por dentro:
+  `ec_multiplicar`, `ecdsa_firmar`, `ecdsa_verificar`, `ec_escalar_muladd`,
+  `ec_escalar_inverso` y `rsa_potencia_segura`. Guía:
+  `docs/guias/criptografia.md` (ES/EN).
+- **Verificaciones más estrictas**, encontradas con los vectores de
+  Wycheproof: una firma ECDSA en DER mal codificada se rechaza (`blindaje`);
+  `federa_rsa_verificar` rechaza una firma que no es menor que el módulo y
+  acepta el módulo con ceros a la izquierda; `hkdf_sha256` y `hkdf_sha512`
+  dan error si se piden más de 255 bloques.
+
+### `aes_cifrar` y `aes_descifrar`, obsoletas
+
+Cifran con AES-CBC sin autenticar: si alguien altera lo cifrado, no se
+nota. El formato no cambia y lo ya cifrado se descifra igual.
+
+| Escribías | Escribe ahora |
+|---|---|
+| `aes_cifrar(clave, texto)` | `aes_cifrar_autenticado(clave, texto)` |
+| `aes_descifrar(clave, cifrado)` | `aes_descifrar_autenticado(clave, cifrado)` |
+
+- El compilador avisa al usarlas, con archivo y línea, en `cforge build` y
+  `cforge check`. `CFORGE_AVISOS_OBSOLETAS=0` apaga el aviso. Se quitan en
+  la 7.0 (`docs/COMPATIBILIDAD.md`).
+- `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (AES-256-GCM) son
+  nuevas. Con una clave de 16 o 32 bytes y tu propio nonce, `aes_gcm_cifrar`.
+- `aes_descifrar` comprueba el relleno en tiempo constante y da un solo
+  error para todo lo que no descifra.
+
+### Pruebas
+
+- **5 162 vectores de Wycheproof** en el gate (`tests/wycheproof`): ECDSA,
+  ECDH, X25519, Ed25519, AES-GCM, ChaCha20-Poly1305, RSA y HKDF.
+- `tests/cfv/33_curvas_tiempo_constante.cfv`, en las 6 plataformas: los
+  vectores de la RFC 6979 y 58 comparaciones con OpenSSL.
+- `make dudect` mide también las curvas, RSA, X25519 y Ed25519. Con 2 000
+  muestras: |t| de 0,09 a 1,5 (hay evidencia de fuga desde 4,5; en la
+  6.28.1, P-256 daba 378).
+- `SECURITY.md`: tabla de la criptografía y versiones con soporte (6.28.x y
+  6.27.x).
+
 ## 6.28.1 — 2026-12-20
 
 <!-- web
