@@ -131,13 +131,13 @@ funcion _ana_tomar(&mut p) {
     si (t["t"] != "fin") { p["i"] = p["i"] + 1 }
     retornar t
 }
-funcion _ana_es(p, tipo_t, v) {
+funcion _ana_es(p, tipo_t, v): booleano {
     sea t = _ana_ver(p)
     retornar t["t"] == tipo_t y t["v"] == v
 }
-funcion _ana_kw(p, v) { retornar _ana_es(p, "kw", v) }
-funcion _ana_op(p, v) { retornar _ana_es(p, "op", v) }
-funcion _ana_acepta(&mut p, tipo_t, v) {
+funcion _ana_kw(p, v): booleano { retornar _ana_es(p, "kw", v) }
+funcion _ana_op(p, v): booleano { retornar _ana_es(p, "op", v) }
+funcion _ana_acepta(&mut p, tipo_t, v): booleano {
     si (_ana_es(p, tipo_t, v)) {
         _ana_tomar(&mut p)
         retornar verdadero
@@ -150,7 +150,7 @@ funcion _ana_espera(&mut p, tipo_t, v) {
         lanzar "analitica: se esperaba '" + v + "' y llegó '" + si(t["t"] == "fin", "fin del SQL", "" + t["v"]) + "'"
     }
 }
-funcion _ana_ident(&mut p) {
+funcion _ana_ident(&mut p): texto {
     sea t = _ana_tomar(&mut p)
     si (t["t"] == "id") { retornar t["v"] }
     // Algunas palabras sirven de nombre (p. ej. una columna "first").
@@ -175,7 +175,7 @@ funcion _ana_sentencia(&mut p) {
     si (_ana_kw(p, "insert")) { retornar _ana_insert(&mut p) }
     si (_ana_kw(p, "drop")) {
         _ana_tomar(&mut p)
-        sea que = _ana_tomar(&mut p)["v"]
+        sea que: texto = _ana_tomar(&mut p)["v"]
         sea si_existe = falso
         si (_ana_acepta(&mut p, "kw", "if")) {
             _ana_espera(&mut p, "kw", "exists")
@@ -216,7 +216,7 @@ funcion _ana_create(&mut p) {
         _ana_espera(&mut p, "kw", "replace")
         reemplazar = verdadero
     }
-    sea que = _ana_tomar(&mut p)["v"]
+    sea que: texto = _ana_tomar(&mut p)["v"]
     si (que != "table" y que != "view") { lanzar "analitica: CREATE " + que + " no soportado" }
     sea si_no = falso
     si (_ana_acepta(&mut p, "kw", "if")) {
@@ -326,7 +326,7 @@ funcion _ana_orden(&mut p) {
 funcion _ana_conjunto(&mut p) {
     sea a = _ana_operando(&mut p)
     mientras (_ana_kw(p, "union") o _ana_kw(p, "intersect") o _ana_kw(p, "except")) {
-        sea op = _ana_tomar(&mut p)["v"]
+        sea op: texto = _ana_tomar(&mut p)["v"]
         sea todo = _ana_acepta(&mut p, "kw", "all")
         _ana_acepta(&mut p, "kw", "distinct")
         sea b = _ana_operando(&mut p)
@@ -623,7 +623,7 @@ funcion _ana_unario(&mut p) {
     retornar a
 }
 
-funcion _ana_tipo(&mut p) {
+funcion _ana_tipo(&mut p): texto {
     sea t = _ana_ident(&mut p)
     si (_ana_acepta(&mut p, "op", "(")) {
         mientras (_ana_acepta(&mut p, "op", ")") == falso) { _ana_tomar(&mut p) }
@@ -783,7 +783,7 @@ funcion _ana_espec_ventana(&mut p) {
     }
     v["orden"] = _ana_orden(&mut p)
     si (_ana_kw(p, "rows") o _ana_kw(p, "range")) {
-        sea modo = _ana_tomar(&mut p)["v"]
+        sea modo: texto = _ana_tomar(&mut p)["v"]
         sea ini = nulo
         sea fin = {"tipo": "actual"}
         si (_ana_acepta(&mut p, "kw", "between")) {
@@ -805,14 +805,14 @@ funcion _ana_limite_marco(&mut p) {
         _ana_espera(&mut p, "kw", "row")
         retornar {"tipo": "actual"}
     }
-    sea n = _ana_tomar(&mut p)["v"]
+    sea n: numero = _ana_tomar(&mut p)["v"]
     sea d = _ana_tomar(&mut p)["v"]
     retornar {"tipo": si(d == "preceding", "antes", "despues"), "n": n}
 }
 
 // ---------- valores ----------
 
-funcion _ana_es_num(v) { retornar tipo(v) == "numero" }
+funcion _ana_es_num(v): booleano { retornar tipo(v) == "numero" }
 
 funcion _ana_texto(v) {
     si (v == nulo) { retornar nulo }
@@ -832,7 +832,7 @@ funcion _ana_texto(v) {
 
 // Comparación total para ORDER BY, min/max y claves: números < textos;
 // los nulos se tratan aparte.
-funcion _ana_cmp(a, b) {
+funcion _ana_cmp(a, b): numero {
     si (_ana_es_num(a) y _ana_es_num(b)) { retornar si(a < b, -1, si(a > b, 1, 0)) }
     si (a == verdadero o a == falso) {
         si (b == verdadero o b == falso) { retornar si(a == b, 0, si(a == falso, -1, 1)) }
@@ -850,7 +850,7 @@ funcion _ana_cmp(a, b) {
     retornar si(x < w, -1, si(x > w, 1, 0))
 }
 
-funcion _ana_a_numero(t) {
+funcion _ana_a_numero(t): numero? {
     sea s = texto_recortar("" + t)
     si (s == "") { retornar nulo }
     sea i = 0
@@ -869,7 +869,7 @@ funcion _ana_a_numero(t) {
 }
 
 // Clave de agrupación / DISTINCT (distingue tipos y nulos).
-funcion _ana_clave(vals) {
+funcion _ana_clave(vals): texto {
     sea partes = []
     para v en vals {
         si (v == nulo) { partes.agregar("\u0001N") }
@@ -879,7 +879,7 @@ funcion _ana_clave(vals) {
     retornar unir(partes, "\u0002")
 }
 
-funcion _ana_verdad(v) { retornar v == verdadero }
+funcion _ana_verdad(v): booleano { retornar v == verdadero }
 
 // ---------- contexto ----------
 
@@ -891,7 +891,7 @@ funcion _ana_raiz(db) {
 
 funcion _ana_ctx(cols, fila, ambito) { retornar {"cols": cols, "fila": fila, "grupo": nulo, "vent": nulo, "ext": ambito["ext"], "db": ambito["db"], "params": ambito["params"], "alias": nulo} }
 
-funcion _ana_resolver(cols, e) {
+funcion _ana_resolver(cols, e): numero {
     sea r = -1
     sea i = 0
     para c en cols {
@@ -1051,7 +1051,7 @@ funcion _ana_sub(&mut nodo, &mut q, &mut ctx) {
     retornar r
 }
 
-funcion _ana_like(x, pat) {
+funcion _ana_like(x, pat): booleano {
     // Programación dinámica sobre % y _.
     sea n = longitud(x)
     sea m = longitud(pat)
@@ -1119,12 +1119,12 @@ funcion _ana_binario(&mut e, &mut ctx) {
     lanzar "analitica: operador desconocido " + op
 }
 
-funcion _ana_trunc(v) {
+funcion _ana_trunc(v): numero {
     si (v < 0) { retornar 0 - piso(0 - v) }
     retornar piso(v)
 }
 
-funcion _ana_num(v) {
+funcion _ana_num(v): numero {
     si (_ana_es_num(v)) { retornar v }
     si (v == verdadero) { retornar 1 }
     si (v == falso) { retornar 0 }
@@ -1133,7 +1133,7 @@ funcion _ana_num(v) {
     retornar n
 }
 
-funcion _ana_redondear(v, d) {
+funcion _ana_redondear(v, d): numero {
     sea f = potencia(10, d)
     sea x = absoluto(v) * f
     sea r = piso(x + 0.5)
@@ -1185,7 +1185,7 @@ funcion _ana_fecha(v) {
     retornar [a_numero(subtexto(t, 0, 4)), a_numero(subtexto(t, 5, 7)), a_numero(subtexto(t, 8, 10))]
 }
 
-funcion _ana_dos(n) { retornar si(n < 10, "0" + n, "" + n) }
+funcion _ana_dos(n): texto { retornar si(n < 10, "0" + n, "" + n) }
 
 funcion _ana_escalar(nombre, a, ctx) {
     sea n = longitud(a)
@@ -1366,7 +1366,7 @@ sea _ANA_AGREGADOS = ["count", "sum", "avg", "mean", "min", "max", "median", "qu
     "var_samp", "var_pop", "string_agg", "group_concat", "listagg", "bool_and", "bool_or", "first", "last", "any_value", "arg_min", "arg_max", "min_by",
     "max_by", "product", "mode", "list", "array_agg", "count_if", "sumif", "avg_if"]
 
-funcion _ana_es_agregado(nombre) { retornar lista_contiene(_ANA_AGREGADOS, nombre) }
+funcion _ana_es_agregado(nombre): booleano { retornar lista_contiene(_ANA_AGREGADOS, nombre) }
 
 funcion _ana_ctxs_grupo(ctx) {
     sea r = []
@@ -1554,7 +1554,7 @@ funcion _ana_agregado(&mut f, ctxs) {
 }
 
 // ¿Hay agregados (no de ventana) en la expresión?
-funcion _ana_tiene_agregado(e) {
+funcion _ana_tiene_agregado(e): booleano {
     si (e == nulo o tipo(e) != "mapa") { retornar falso }
     sea t = e["t"]
     si (t == "fn") {
@@ -1606,7 +1606,7 @@ funcion _ana_ventanas(e, &mut r) {
     retornar r
 }
 
-funcion _ana_cmp_claves(a, b, orden) {
+funcion _ana_cmp_claves(a, b, orden): numero {
     sea i = 0
     mientras (i < longitud(orden)) {
         sea x = a[i]
@@ -1847,7 +1847,7 @@ funcion _ana_from_eval(&mut item, &mut db, params, ext) {
 }
 
 // ¿Qué lados usa la expresión? "a", "b", "ambos" o "ninguno".
-funcion _ana_lados(e, ca, cb) {
+funcion _ana_lados(e, ca, cb): texto {
     sea cols = []
     _ana_columnas_de(e, &mut cols)
     sea a = falso
@@ -2039,7 +2039,7 @@ funcion _ana_join(&mut item, &mut db, params, ext) {
 }
 
 // Nombre de una columna de salida.
-funcion _ana_nombre_expr(e) {
+funcion _ana_nombre_expr(e): texto {
     si (e["t"] == "col") { retornar e["nombre"] }
     si (e["t"] == "fn") {
         si (e["estrella"]) { retornar e["nombre"] + "_star()" }
@@ -2133,7 +2133,7 @@ funcion _ana_distintas(filas) {
     retornar r
 }
 
-funcion _ana_entero_lit(e) { retornar e["t"] == "lit" y _ana_es_num(e["v"]) y piso(e["v"]) == e["v"] }
+funcion _ana_entero_lit(e): booleano { retornar e["t"] == "lit" y _ana_es_num(e["v"]) y piso(e["v"]) == e["v"] }
 
 funcion _ana_select(&mut q, &mut db, params, ext) {
     sea ambito = {"ext": ext, "db": db, "params": params}
@@ -2333,7 +2333,7 @@ funcion _ana_ordenar_limitar(items, &mut q, cols_sal, distinct, ambito) {
 
 // ---------- ventanas ----------
 
-funcion _ana_calcular_ventana(&mut w, items) {
+funcion _ana_calcular_ventana(&mut w, items): numero {
     sea v = w["ventana"]
     sea parts = {}
     sea orden_p = []
@@ -2609,7 +2609,7 @@ funcion analitica_consulta(&mut db, sql, params = nulo) {
 }
 
 /// Ejecuta sentencias sin resultado (CREATE, INSERT…); devuelve las filas afectadas.
-funcion analitica_ejecutar(&mut db, sql) { retornar analitica_consulta(&mut db, sql, nulo)["cambios"] }
+funcion analitica_ejecutar(&mut db, sql): numero { retornar analitica_consulta(&mut db, sql, nulo)["cambios"] }
 
 /// Resultado como lista de mapas columna → valor.
 funcion analitica_filas(&mut db, sql, params = nulo) {
@@ -2635,7 +2635,7 @@ funcion analitica_valor(&mut db, sql, params = nulo) {
 }
 
 /// Resultado como CSV con cabecera.
-funcion analitica_csv(resultado) {
+funcion analitica_csv(resultado): texto {
     sea filas = [resultado["columnas"]]
     para f en resultado["filas"] {
         sea x = []

@@ -76,15 +76,15 @@ funcion _nu_mul(a, b) {
     retornar [r[3] * 65536 + r[2], r[1] * 65536 + r[0]]
 }
 
-funcion _nu_cmp_u(a, b) {
+funcion _nu_cmp_u(a, b): numero {
     si (a[0] != b[0]) { si (a[0] < b[0]) { retornar -1 } retornar 1 }
     si (a[1] != b[1]) { si (a[1] < b[1]) { retornar -1 } retornar 1 }
     retornar 0
 }
 
-funcion _nu_negativo(a) { retornar a[0] >= 2147483648 }
+funcion _nu_negativo(a): booleano { retornar a[0] >= 2147483648 }
 
-funcion _nu_cmp_s(a, b) {
+funcion _nu_cmp_s(a, b): numero {
     sea na = _nu_negativo(a)
     sea nb = _nu_negativo(b)
     si (na != nb) { si (na) { retornar -1 } retornar 1 }
@@ -146,7 +146,7 @@ funcion _nu_divmod(a, b) {
     retornar [q, r]
 }
 
-funcion _nu_a_numero(a) {
+funcion _nu_a_numero(a): numero? {
     // Con signo; nulo si no entra en los enteros del lenguaje.
     si (_nu_negativo(a)) {
         sea p = _nu_neg(a)
@@ -157,7 +157,7 @@ funcion _nu_a_numero(a) {
     retornar a[0] * _NU_2_32 + a[1]
 }
 
-funcion _nu_hex(a) {
+funcion _nu_hex(a): texto {
     sea h = hex_de_bytes(bytes_entero(a[0], 4, 0) + bytes_entero(a[1], 4, 0))
     retornar "0x" + h
 }
@@ -179,11 +179,11 @@ funcion _nu_sext(a, n) {
 
 // ---------- instrucciones ----------
 
-funcion _nu_s16(v) {
+funcion _nu_s16(v): numero {
     si (v >= 32768) { retornar v - 65536 }
     retornar v
 }
-funcion _nu_s32(v) {
+funcion _nu_s32(v): numero {
     si (v >= 2147483648) { retornar v - _NU_2_32 }
     retornar v
 }
@@ -202,7 +202,7 @@ funcion nucleo_decodificar(prog) {
     retornar r
 }
 
-funcion _nu_codificar(op, dst, src, off, imm) {
+funcion _nu_codificar(op, dst, src, off, imm): texto {
     sea o = off
     si (o < 0) { o = o + 65536 }
     sea m = imm
@@ -218,7 +218,7 @@ sea _NU_TAM = {"w": 0, "h": 8, "b": 16, "dw": 24}
 sea _NU_TAM_N = {"0": "w", "8": "h", "16": "b", "24": "dw"}
 sea _NU_BYTES = {"0": 4, "8": 2, "16": 1, "24": 8}
 
-funcion _nu_reg(t) {
+funcion _nu_reg(t): numero? {
     sea x = texto_recortar(t)
     si (texto_empieza_con(x, "r") == falso) { retornar nulo }
     sea n = subtexto(x, 1, longitud(x))
@@ -233,7 +233,7 @@ funcion _nu_reg(t) {
     retornar v
 }
 
-funcion _nu_num(t) {
+funcion _nu_num(t): numero {
     sea x = texto_recortar(t)
     sea neg = falso
     si (texto_empieza_con(x, "-")) {
@@ -273,7 +273,7 @@ funcion _nu_mem(t) {
 
 /// Ensambla texto (sintaxis de uBPF/kernel) a bytes. Admite etiquetas
 /// ("bucle:") como destino de los saltos y comentarios con ";" o "#".
-funcion nucleo_ensamblar(texto) {
+funcion nucleo_ensamblar(texto): texto {
     sea lineas = []
     para l0 en texto_dividir(texto, "\n") {
         sea l = l0
@@ -331,13 +331,13 @@ funcion nucleo_ensamblar(texto) {
     retornar r
 }
 
-funcion _nu_destino(t, pos, etiquetas, n) {
+funcion _nu_destino(t, pos, etiquetas, n): numero {
     si (tiene_clave(etiquetas, t)) { retornar etiquetas[t] - pos - 1 }
     si (texto_empieza_con(t, "+") o texto_empieza_con(t, "-") o (byte_en(t, 0) >= 48 y byte_en(t, 0) <= 57)) { retornar _nu_num(t) }
     lanzar "nucleo: línea " + n + ": etiqueta desconocida '" + t + "'"
 }
 
-funcion _nu_ensamblar_una(mn0, a, pos, etiquetas, n) {
+funcion _nu_ensamblar_una(mn0, a, pos, etiquetas, n): texto {
     sea mn = texto_minusculas(mn0)
     sea es32 = texto_termina_con(mn, "32") y mn != "be32" y mn != "le32"
     sea base = mn
@@ -412,7 +412,7 @@ funcion _nu_ensamblar_una(mn0, a, pos, etiquetas, n) {
 }
 
 /// Texto legible de un programa (una línea por instrucción).
-funcion nucleo_desensamblar(prog) {
+funcion nucleo_desensamblar(prog): texto {
     sea ins = nucleo_decodificar(prog)
     sea r = []
     sea i = 0
@@ -471,7 +471,7 @@ funcion nucleo_desensamblar(prog) {
 
 // ---------- verificador ----------
 
-funcion _nu_valida(x) {
+funcion _nu_valida(x): booleano {
     sea op = x["op"]
     sea cl = op % 8
     si (cl == 4 o cl == 7) {
@@ -635,7 +635,7 @@ funcion _nu_region(n) {
     retornar {"b": b, "ptr": {}}
 }
 
-funcion _nu_clave(m, bytes_c) {
+funcion _nu_clave(m, bytes_c): texto {
     si (m["tipo"] == "array") { retornar "" + bytes_leer_entero(bytes_c, 0, 4, 1) }
     retornar hex_de_bytes(bytes_c)
 }
@@ -650,7 +650,7 @@ funcion nucleo_mapa_leer(m, clave) {
 }
 
 /// Guarda un valor (bytes). Devuelve 0 o un código de error negativo.
-funcion nucleo_mapa_poner(&mut m, clave, valor) {
+funcion nucleo_mapa_poner(&mut m, clave, valor): numero {
     si (longitud(clave) != m["clave"] o longitud(valor) != m["valor"]) { retornar -22 }
     sea k = _nu_clave(m, clave)
     si (m["tipo"] == "array") {
@@ -692,7 +692,7 @@ funcion nucleo_mapa_claves(m) {
 
 // ---------- intérprete ----------
 
-funcion _nu_es_ptr(v) { retornar tipo(v) == "mapa" }
+funcion _nu_es_ptr(v): booleano { retornar tipo(v) == "mapa" }
 
 funcion _nu_leer_mem(reg, off, n, pc) {
     si (off < 0 o off + n > longitud(reg["b"])) { lanzar "nucleo: instrucción " + pc + ": lectura fuera de rango (" + off + "+" + n + " de " + longitud(reg["b"]) + ")" }
@@ -734,7 +734,7 @@ funcion _nu_guardar_mem(&mut reg, off, n, v, pc) {
     }
 }
 
-funcion _nu_bytes_de(ptr, n, pc) {
+funcion _nu_bytes_de(ptr, n, pc): texto {
     sea r = ""
     sea i = 0
     mientras (i < n) {
@@ -767,7 +767,7 @@ funcion _nu_cambio_orden(v, bits, a_be) {
     retornar [bytes_leer_entero(b, 4, 4, 1), bytes_leer_entero(b, 0, 4, 1)]
 }
 
-funcion _nu_ceros(n) {
+funcion _nu_ceros(n): texto {
     sea r = ""
     sea i = 0
     mientras (i < n) {
@@ -1075,7 +1075,7 @@ funcion _nu_ayuda(&mut vm, id, regs, pc) {
 
 // ---------- ELF ----------
 
-funcion _nu_cadena(d, pos) {
+funcion _nu_cadena(d, pos): texto {
     sea fin = pos
     mientras (fin < longitud(d) y byte_en(d, fin) != 0) { fin = fin + 1 }
     retornar subtexto(d, pos, fin)

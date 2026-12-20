@@ -24,7 +24,7 @@ importar "proyeccion"
 
 // ---------- números binarios ----------
 
-funcion _tr_de_ieee(b, p, le) {
+funcion _tr_de_ieee(b, p, le): numero {
     // Double IEEE 754 de 8 bytes (le: little endian).
     sea bs = []
     sea k = 0
@@ -51,7 +51,7 @@ funcion _tr_de_ieee(b, p, le) {
     retornar s * (1 + mant / 4503599627370496) * potencia(2, ex - 1023)
 }
 
-funcion _tr_ieee(v, le) {
+funcion _tr_ieee(v, le): texto {
     sea s = 0
     sea m = v
     si (v < 0) {
@@ -99,8 +99,8 @@ funcion _tr_ieee(v, le) {
     retornar r
 }
 
-funcion _tr_le32(b, i) { retornar bytes_leer_entero(b, i, 4, 1) }
-funcion _tr_be32(b, i) { retornar bytes_leer_entero(b, i, 4, 0) }
+funcion _tr_le32(b, i): numero { retornar bytes_leer_entero(b, i, 4, 1) }
+funcion _tr_be32(b, i): numero { retornar bytes_leer_entero(b, i, 4, 0) }
 
 // ---------- geometrías ----------
 
@@ -108,7 +108,7 @@ funcion _tr_be32(b, i) { retornar bytes_leer_entero(b, i, 4, 0) }
 /// "MultiPoint", "MultiLineString", "MultiPolygon", "GeometryCollection").
 funcion territorio_geometria(tipo_g, coordenadas) { retornar {"tipo": tipo_g, "coordenadas": coordenadas} }
 
-funcion _tr_area_anillo(a) {
+funcion _tr_area_anillo(a): numero {
     sea s = 0
     sea i = 0
     mientras (i < longitud(a) - 1) {
@@ -118,7 +118,7 @@ funcion _tr_area_anillo(a) {
     retornar s / 2
 }
 
-funcion _tr_punto_en_anillo(p, a) {
+funcion _tr_punto_en_anillo(p, a): booleano {
     sea dentro = falso
     sea i = 0
     sea j = longitud(a) - 1
@@ -135,7 +135,7 @@ funcion _tr_punto_en_anillo(p, a) {
 }
 
 /// Área (plana, en unidades de las coordenadas al cuadrado) de un polígono o multipolígono.
-funcion territorio_area(g) {
+funcion territorio_area(g): numero {
     si (g == nulo) { retornar 0 }
     si (g["tipo"] == "Polygon") {
         sea s = 0
@@ -155,7 +155,7 @@ funcion territorio_area(g) {
 }
 
 /// ¿El punto [x, y] está dentro del polígono o multipolígono (fuera de los huecos)?
-funcion territorio_contiene(g, p) {
+funcion territorio_contiene(g, p): booleano {
     si (g["tipo"] == "MultiPolygon") {
         para pol en g["coordenadas"] { si (territorio_contiene({"tipo": "Polygon", "coordenadas": pol}, p)) { retornar verdadero } }
         retornar falso
@@ -219,7 +219,7 @@ funcion _tr_map_coords(c, f, prof) {
     retornar r
 }
 
-funcion _tr_prof(t) {
+funcion _tr_prof(t): numero {
     retornar {"Point": 0, "LineString": 1, "MultiPoint": 1, "Polygon": 2, "MultiLineString": 2, "MultiPolygon": 3}[t] ?? 0
 }
 
@@ -248,7 +248,7 @@ funcion territorio_reproyectar(capa, desde, hacia) {
 
 // ---------- WKT ----------
 
-funcion _tr_wkt_coords(c, prof) {
+funcion _tr_wkt_coords(c, prof): texto {
     si (prof == 0) {
         sea p = []
         para v en c { p.agregar(_tr_num_texto(v)) }
@@ -261,19 +261,19 @@ funcion _tr_wkt_coords(c, prof) {
     retornar unir(partes, ", ")
 }
 
-funcion _tr_num_texto(v) {
+funcion _tr_num_texto(v): texto {
     si (v == piso(v) y absoluto(v) < 1e15) { retornar "" + piso(v) }
     retornar json_serializar(v)
 }
 
-funcion _tr_dim_z(g) {
+funcion _tr_dim_z(g): booleano {
     sea pts = []
     _tr_puntos(g, &mut pts)
     retornar longitud(pts) > 0 y longitud(pts[0]) > 2
 }
 
 /// Geometría a WKT.
-funcion territorio_a_wkt(g) {
+funcion territorio_a_wkt(g): texto {
     si (g == nulo) { retornar "GEOMETRYCOLLECTION EMPTY" }
     sea nombres = {"Point": "POINT", "LineString": "LINESTRING", "Polygon": "POLYGON", "MultiPoint": "MULTIPOINT", "MultiLineString": "MULTILINESTRING",
         "MultiPolygon": "MULTIPOLYGON", "GeometryCollection": "GEOMETRYCOLLECTION"}
@@ -375,27 +375,27 @@ funcion territorio_de_wkt(t) { retornar _tr_wkt_geom(t, [0]) }
 
 // ---------- WKB ----------
 
-funcion _tr_wkb_tipo(t) { retornar {"Point": 1, "LineString": 2, "Polygon": 3, "MultiPoint": 4, "MultiLineString": 5, "MultiPolygon": 6, "GeometryCollection": 7}[t] }
+funcion _tr_wkb_tipo(t): numero { retornar {"Point": 1, "LineString": 2, "Polygon": 3, "MultiPoint": 4, "MultiLineString": 5, "MultiPolygon": 6, "GeometryCollection": 7}[t] }
 
-funcion _tr_wkb_punto(p, le, z) {
+funcion _tr_wkb_punto(p, le, z): texto {
     sea r = _tr_ieee(p[0], le) + _tr_ieee(p[1], le)
     si (z) { r = r + _tr_ieee(p[2] ?? 0, le) }
     retornar r
 }
 
 /// Geometría a WKB (con big_endian verdadero, orden de red).
-funcion territorio_a_wkb(g, big_endian = nulo) {
+funcion territorio_a_wkb(g, big_endian = nulo): texto {
     sea le = (big_endian ?? falso) == falso
     sea z = _tr_dim_z(g)
     retornar _tr_wkb(g, le, z)
 }
 
-funcion _tr_u32(n, le) {
+funcion _tr_u32(n, le): texto {
     si (le) { retornar bytes_entero(n, 4, 1) }
     retornar bytes_entero(n, 4, 0)
 }
 
-funcion _tr_wkb(g, le, z) {
+funcion _tr_wkb(g, le, z): texto {
     sea t = _tr_wkb_tipo(g["tipo"])
     // Z con el bit alto (como GEOS, Shapely y PostGIS); al leer se acepta también ISO (1000 + tipo).
     si (z y g["tipo"] != "GeometryCollection") { t = t + 2147483648 }
@@ -543,7 +543,7 @@ funcion _tr_de_gj_geom(g) {
 }
 
 /// Capa a texto GeoJSON (FeatureCollection).
-funcion territorio_a_geojson(capa) {
+funcion territorio_a_geojson(capa): texto {
     sea fs = []
     para e en capa["entidades"] { fs.agregar({"type": "Feature", "geometry": _tr_gj_geom(e["geometria"]), "properties": e["atributos"]}) }
     retornar json_serializar({"type": "FeatureCollection", "features": fs})
@@ -771,7 +771,7 @@ funcion _tr_orientar(a, horario) {
     retornar r
 }
 
-funcion _tr_shp_contenido(&mut g, tipo_shp) {
+funcion _tr_shp_contenido(&mut g, tipo_shp): texto {
     si (g == nulo) { retornar bytes_entero(0, 4, 1) }
     sea t = g["tipo"]
     sea c = g["coordenadas"]
@@ -818,7 +818,7 @@ funcion _tr_shp_contenido(&mut g, tipo_shp) {
     retornar r
 }
 
-funcion _tr_tipo_shp(capa) {
+funcion _tr_tipo_shp(capa): numero {
     para e en capa["entidades"] {
         sea g = e["geometria"]
         si (g != nulo) {
@@ -832,7 +832,7 @@ funcion _tr_tipo_shp(capa) {
     retornar 0
 }
 
-funcion _tr_rellenar(t, n, derecha) {
+funcion _tr_rellenar(t, n, derecha): texto {
     sea s = t
     si (longitud(s) > n) { s = subtexto(s, 0, n) }
     mientras (longitud(s) < n) {
@@ -841,7 +841,7 @@ funcion _tr_rellenar(t, n, derecha) {
     retornar s
 }
 
-funcion _tr_dbf_escribir(capa) {
+funcion _tr_dbf_escribir(capa): texto {
     sea campos = []
     para c en capa["campos"] {
         sea t = c["tipo"] ?? "C"
@@ -899,7 +899,7 @@ funcion _tr_dbf_escribir(capa) {
     retornar unir(partes, "")
 }
 
-funcion _tr_fijo(v, dec) {
+funcion _tr_fijo(v, dec): texto {
     sea f = potencia(10, dec)
     sea n = redondear(absoluto(v) * f)
     sea e = piso(n / f)
@@ -912,7 +912,7 @@ funcion _tr_fijo(v, dec) {
 
 /// Escribe un Shapefile (ruta sin extensión): .shp, .shx, .dbf, .cpg
 /// (UTF-8) y .prj si la capa trae "prj".
-funcion territorio_escribir_shp(capa, ruta) {
+funcion territorio_escribir_shp(capa, ruta): texto {
     sea base = ruta
     si (texto_termina_con(texto_minusculas(base), ".shp")) { base = subtexto(base, 0, longitud(base) - 4) }
     sea t = _tr_tipo_shp(capa)

@@ -26,7 +26,7 @@ sea _TU_SIGMA = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], [14, 10
     [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11], [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
     [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5], [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0]]
 
-funcion _tu_rot(x, n) {
+funcion _tu_rot(x, n): numero {
     sea p = potencia(2, n)
     retornar piso(x / p) + (x % p) * potencia(2, 32 - n)
 }
@@ -73,7 +73,7 @@ funcion _tu_comprimir(&mut h, bloque, t, final) {
 }
 
 /// BLAKE2s (RFC 7693) de "n" bytes (1..32), con clave opcional (≤ 32 bytes).
-funcion tunel_blake2s(datos, n, clave = nulo) {
+funcion tunel_blake2s(datos, n, clave = nulo): texto {
     sea k = clave ?? ""
     sea h = [bits_xo(_TU_IV[0], 16842752 + longitud(k) * 256 + n), _TU_IV[1], _TU_IV[2], _TU_IV[3], _TU_IV[4], _TU_IV[5], _TU_IV[6], _TU_IV[7]]
     sea m = datos
@@ -91,7 +91,7 @@ funcion tunel_blake2s(datos, n, clave = nulo) {
     retornar subtexto(r, 0, n)
 }
 
-funcion _tu_ceros(n) {
+funcion _tu_ceros(n): texto {
     sea r = ""
     sea i = 0
     mientras (i < n) {
@@ -101,10 +101,10 @@ funcion _tu_ceros(n) {
     retornar r
 }
 
-funcion _tu_hash(d) { retornar tunel_blake2s(d, 32, nulo) }
-funcion _tu_mac(k, d) { retornar tunel_blake2s(d, 16, k) }
+funcion _tu_hash(d): texto { retornar tunel_blake2s(d, 32, nulo) }
+funcion _tu_mac(k, d): texto { retornar tunel_blake2s(d, 16, k) }
 
-funcion _tu_hmac(k, d) {
+funcion _tu_hmac(k, d): texto {
     sea kk = k
     si (longitud(kk) > 64) { kk = _tu_hash(kk) }
     kk = kk + _tu_ceros(64 - longitud(kk))
@@ -134,10 +134,10 @@ funcion _tu_kdf(c, entrada, n) {
     retornar r
 }
 
-funcion _tu_nonce(contador) { retornar _tu_ceros(4) + bytes_entero(contador, 8, 1) }
+funcion _tu_nonce(contador): texto { retornar _tu_ceros(4) + bytes_entero(contador, 8, 1) }
 
-funcion _tu_aead(k, contador, texto, ad) { retornar chacha20_poly1305_cifrar(k, _tu_nonce(contador), texto, ad) }
-funcion _tu_abrir(k, contador, cifrado, ad) {
+funcion _tu_aead(k, contador, texto, ad): texto { retornar chacha20_poly1305_cifrar(k, _tu_nonce(contador), texto, ad) }
+funcion _tu_abrir(k, contador, cifrado, ad): texto? {
     sea r = nulo
     intentar { r = chacha20_poly1305_descifrar(k, _tu_nonce(contador), cifrado, ad) } capturar (e) { r = nulo }
     retornar r
@@ -155,7 +155,7 @@ funcion _tu_qr(&mut x, a, b, c, d) {
     x[b] = _tu_rot(bits_xo(x[b], x[c]), 25)
 }
 
-funcion _tu_hchacha20(k, n16) {
+funcion _tu_hchacha20(k, n16): texto {
     sea x = [1634760805, 857760878, 2036477234, 1797285236]
     sea i = 0
     mientras (i < 8) {
@@ -184,16 +184,16 @@ funcion _tu_hchacha20(k, n16) {
     retornar r
 }
 
-funcion tunel_xchacha_cifrar(k, n24, texto, ad) {
+funcion tunel_xchacha_cifrar(k, n24, texto, ad): texto {
     retornar chacha20_poly1305_cifrar(_tu_hchacha20(k, subtexto(n24, 0, 16)), _tu_ceros(4) + subtexto(n24, 16, 24), texto, ad)
 }
 
-funcion tunel_xchacha_descifrar(k, n24, cifrado, ad) {
+funcion tunel_xchacha_descifrar(k, n24, cifrado, ad): texto {
     retornar chacha20_poly1305_descifrar(_tu_hchacha20(k, subtexto(n24, 0, 16)), _tu_ceros(4) + subtexto(n24, 16, 24), cifrado, ad)
 }
 
 // TAI64N: segundos desde 1970 + 2^62 + 10 (BE) y nanosegundos (BE).
-funcion _tu_tai64n() {
+funcion _tu_tai64n(): texto {
     sea ms = tiempo_ms()
     sea s = piso(ms / 1000)
     sea ns = (ms % 1000) * 1000000
@@ -246,7 +246,7 @@ funcion _tu_indice(t) {
     retornar bytes_leer_entero(bytes_aleatorios(4), 0, 4, 1)
 }
 
-funcion _tu_macs(&mut t, msg, clave_mac1) {
+funcion _tu_macs(&mut t, msg, clave_mac1): texto {
     sea m1 = _tu_mac(clave_mac1, msg)
     sea m2 = _tu_ceros(16)
     si (t["cookie"] != nulo y tiempo_ms() - t["cookie_t"] < 120000) { m2 = _tu_mac(t["cookie"], msg + m1) }
@@ -255,7 +255,7 @@ funcion _tu_macs(&mut t, msg, clave_mac1) {
 }
 
 /// Mensaje de iniciación (148 bytes) para mandar al par.
-funcion tunel_iniciar(&mut t) {
+funcion tunel_iniciar(&mut t): texto {
     sea c = _tu_hash(_TU_CONSTRUCCION)
     sea h = _tu_hash(c + _TU_IDENTIFICADOR)
     h = _tu_hash(h + t["par"])
@@ -290,7 +290,7 @@ funcion _tu_sesion(&mut t, c, mio, suyo, iniciador) {
 }
 
 // Comprueba mac1 (y mac2 si estamos bajo carga).
-funcion _tu_ver_macs(&mut t, d) {
+funcion _tu_ver_macs(&mut t, d): texto? {
     sea n = longitud(d)
     sea m1 = subtexto(d, n - 32, n - 16)
     si (_tu_mac(t["mac1_mio"], subtexto(d, 0, n - 32)) != m1) { retornar "mac1" }
@@ -301,7 +301,7 @@ funcion _tu_ver_macs(&mut t, d) {
     retornar nulo
 }
 
-funcion _tu_cookie_valor(&mut t, origen) {
+funcion _tu_cookie_valor(&mut t, origen): texto {
     si (tiempo_ms() - t["secreto_t"] > 120000) {
         t["secreto_cookie"] = bytes_aleatorios(32)
         t["secreto_t"] = tiempo_ms()
@@ -310,7 +310,7 @@ funcion _tu_cookie_valor(&mut t, origen) {
 }
 
 // Respuesta de cookie (64 bytes) para un mensaje que no traía mac2.
-funcion _tu_cookie_respuesta(&mut t, d) {
+funcion _tu_cookie_respuesta(&mut t, d): texto {
     sea emisor = subtexto(d, 4, 8)
     sea n = longitud(d)
     sea m1 = subtexto(d, n - 32, n - 16)
@@ -421,7 +421,7 @@ funcion _tu_cookie(&mut t, d, &mut r) {
     retornar r
 }
 
-funcion _tu_transporte(&mut t, paquete) {
+funcion _tu_transporte(&mut t, paquete): texto {
     sea s = t["sesion"]
     // Relleno a múltiplo de 16 (como pide WireGuard).
     sea p = paquete
@@ -433,7 +433,7 @@ funcion _tu_transporte(&mut t, paquete) {
 }
 
 // Ventana de 2048 contadores contra repeticiones.
-funcion _tu_ventana(&mut s, n) {
+funcion _tu_ventana(&mut s, n): booleano {
     si (n > s["max"]) {
         // Olvida lo que quedó fuera de la ventana.
         si (n - s["max"] > 2048) { s["ventana"] = {} } sino {
@@ -520,7 +520,7 @@ funcion tunel_cifrar(&mut t, paquete) {
 
 /// Keepalive (datos vacíos) si hace falta según la opción "keepalive", o
 /// siempre si forzar es verdadero.
-funcion tunel_keepalive(&mut t, forzar) {
+funcion tunel_keepalive(&mut t, forzar): texto? {
     si (t["sesion"] == nulo) { retornar nulo }
     si (forzar o (t["keepalive"] > 0 y tiempo_ms() - t["ultimo_envio"] > t["keepalive"] * 1000)) { retornar _tu_transporte(&mut t, "") }
     retornar nulo
@@ -539,7 +539,7 @@ funcion tunel_estado(t) {
 funcion tunel_bajo_carga(&mut t, si_) { t["bajo_carga"] = si_ }
 
 /// Paquete IPv4/UDP mínimo (para pruebas y túneles de juguete).
-funcion tunel_paquete_udp(origen, destino, puerto_o, puerto_d, datos) {
+funcion tunel_paquete_udp(origen, destino, puerto_o, puerto_d, datos): texto {
     sea largo = 28 + longitud(datos)
     sea cab = char_de(69) + char_de(0) + bytes_entero(largo, 2, 0) + _tu_ceros(4) + char_de(64) + char_de(17) + _tu_ceros(2) + _tu_ip(origen) + _tu_ip(destino)
     // Suma de verificación de la cabecera IP.
@@ -555,7 +555,7 @@ funcion tunel_paquete_udp(origen, destino, puerto_o, puerto_d, datos) {
     retornar cab + bytes_entero(puerto_o, 2, 0) + bytes_entero(puerto_d, 2, 0) + bytes_entero(8 + longitud(datos), 2, 0) + _tu_ceros(2) + datos
 }
 
-funcion _tu_ip(t) {
+funcion _tu_ip(t): texto {
     sea r = ""
     para p en texto_dividir(t, ".") { r = r + char_de(a_numero(p)) }
     retornar r

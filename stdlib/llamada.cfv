@@ -13,7 +13,7 @@
 //   sea b = llamada_codificar(e, "Hola", {"nombre": "Ana", "edad": 30})
 //   llamada_decodificar(e, "Hola", b)        // {"nombre": "Ana", "edad": 30}
 
-funcion _ll_byte(v) { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
+funcion _ll_byte(v): texto { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
 
 // ── Léxico y sintaxis de .proto ──────────────────────────────────────────
 
@@ -328,7 +328,7 @@ funcion _ll_de64(x, firmado) {
     retornar s
 }
 
-funcion _ll_varint64(x) {
+funcion _ll_varint64(x): texto {
     sea hi = x[0]
     sea lo = x[1]
     sea r = ""
@@ -342,7 +342,7 @@ funcion _ll_varint64(x) {
     }
 }
 
-funcion _ll_varint(v) { retornar _ll_varint64([piso(v / _LL_M32), v % _LL_M32]) }
+funcion _ll_varint(v): texto { retornar _ll_varint64([piso(v / _LL_M32), v % _LL_M32]) }
 
 funcion _ll_leer_varint(b, i) {
     sea hi = 0
@@ -384,7 +384,7 @@ funcion _ll_dezigzag(x) {
     retornar [hi, lo]
 }
 
-funcion _ll_le(v, n) {
+funcion _ll_le(v, n): texto {
     sea r = ""
     sea x = v
     sea i = 0
@@ -392,7 +392,7 @@ funcion _ll_le(v, n) {
     retornar r
 }
 
-funcion _ll_leer_le(b, i, n) {
+funcion _ll_leer_le(b, i, n): numero {
     sea v = 0
     sea k = n - 1
     mientras (k >= 0) { v = v * 256 + byte_en(b, i + k)  k = k - 1 }
@@ -401,7 +401,7 @@ funcion _ll_leer_le(b, i, n) {
 
 
 // IEEE 754 a mano (little endian).
-funcion _ll_ieee(v, ancho) {
+funcion _ll_ieee(v, ancho): texto {
     sea bits = 52
     sea sesgo = 1023
     sea emax = 2047
@@ -450,7 +450,7 @@ funcion _ll_ieee(v, ancho) {
     retornar r
 }
 
-funcion _ll_de_ieee(b, ancho) {
+funcion _ll_de_ieee(b, ancho): numero {
     sea bits = 52
     sea sesgo = 1023
     sea emax = 2047
@@ -492,7 +492,7 @@ sea _LL_VARINT = {"int32": 1, "int64": 1, "uint32": 1, "uint64": 1, "sint32": 1,
 sea _LL_FIJO32 = {"fixed32": 1, "sfixed32": 1, "float": 1}
 sea _LL_FIJO64 = {"fixed64": 1, "sfixed64": 1, "double": 1}
 
-funcion _ll_tipo_cable(e, desde, t) {
+funcion _ll_tipo_cable(e, desde, t): numero {
     si (tiene_clave(_LL_VARINT, t)) { retornar 0 }
     si (tiene_clave(_LL_FIJO64, t)) { retornar 1 }
     si (tiene_clave(_LL_FIJO32, t)) { retornar 5 }
@@ -501,7 +501,7 @@ funcion _ll_tipo_cable(e, desde, t) {
     retornar 2
 }
 
-funcion _ll_valor_escalar(e, desde, t, v) {
+funcion _ll_valor_escalar(e, desde, t, v): texto {
     si (t == "int32" o t == "int64" o t == "uint32" o t == "uint64") { retornar _ll_varint64(_ll_a64(v)) }
     si (t == "sint32" o t == "sint64") { retornar _ll_varint64(_ll_zigzag(v)) }
     si (t == "bool") {
@@ -536,16 +536,16 @@ funcion _ll_valor_escalar(e, desde, t, v) {
     retornar _ll_varint(longitud(sub)) + sub
 }
 
-funcion _ll_clave(num, cable) { retornar _ll_varint(num * 8 + cable) }
+funcion _ll_clave(num, cable): texto { retornar _ll_varint(num * 8 + cable) }
 
-funcion _ll_es_defecto(v) {
+funcion _ll_es_defecto(v): booleano {
     si (v == nulo) { retornar verdadero }
     si (v == 0 o v == falso o v == "") { retornar verdadero }
     si (tipo(v) == "lista" y longitud(v) == 0) { retornar verdadero }
     retornar falso
 }
 
-funcion _ll_cod(e, nombre, valor) {
+funcion _ll_cod(e, nombre, valor): texto {
     si (tiene_clave(e["mensajes"], nombre) == falso) { lanzar "llamada: mensaje desconocido " + nombre }
     sea m = e["mensajes"][nombre]
     si (tipo(valor) != "mapa") { lanzar "llamada: " + nombre + " espera un mapa" }
@@ -585,7 +585,7 @@ funcion _ll_cod(e, nombre, valor) {
 }
 
 /// Mensaje → bytes. Enteros de 64 bits: número o texto decimal.
-funcion llamada_codificar(e, mensaje, valor) { retornar _ll_cod(e, _ll_resolver(e, "", mensaje)["n"], valor) }
+funcion llamada_codificar(e, mensaje, valor): texto { retornar _ll_cod(e, _ll_resolver(e, "", mensaje)["n"], valor) }
 
 // ── Decodificar ───────────────────────────────────────────────────────────
 
@@ -727,7 +727,7 @@ funcion llamada_decodificar(e, mensaje, b) { retornar _ll_dec(e, _ll_resolver(e,
 // ── gRPC ──────────────────────────────────────────────────────────────────
 
 /// Marco gRPC: 1 byte de compresión (0) + largo de 4 bytes + mensaje.
-funcion llamada_marco(mensaje) {
+funcion llamada_marco(mensaje): texto {
     sea n = longitud(mensaje)
     retornar _ll_byte(0) + _ll_byte(piso(n / 16777216) % 256) + _ll_byte(piso(n / 65536) % 256) + _ll_byte(piso(n / 256) % 256) + _ll_byte(n % 256) + mensaje
 }

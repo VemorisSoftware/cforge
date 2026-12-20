@@ -41,9 +41,9 @@ sea _PI_K = {
 // Banderas de línea (GPIO_V2_LINE_FLAG_*).
 sea _PI_F = {"usada": 1, "activo_bajo": 2, "entrada": 4, "salida": 8, "subida": 16, "bajada": 32, "drenador": 64, "fuente": 128, "arriba": 256, "abajo": 512, "sin_sesgo": 1024, "reloj_real": 2048}
 
-funcion _pi_bit(v, b) { retornar piso(v / b) % 2 == 1 }
+funcion _pi_bit(v, b): booleano { retornar piso(v / b) % 2 == 1 }
 
-funcion _pi_cadena(t, n) {
+funcion _pi_cadena(t, n): texto {
     sea r = t
     si (longitud(r) > n - 1) { r = subtexto(r, 0, n - 1) }
     mientras (longitud(r) < n) { r = r + char_de(0) }
@@ -56,7 +56,7 @@ funcion _pi_de_cadena(t) {
     retornar subtexto(t, 0, i)
 }
 
-funcion _pi_ceros(n) {
+funcion _pi_ceros(n): texto {
     sea r = ""
     sea bloque = char_de(0) + char_de(0) + char_de(0) + char_de(0) + char_de(0) + char_de(0) + char_de(0) + char_de(0)
     mientras (longitud(r) + 8 <= n) { r = r + bloque }
@@ -64,8 +64,8 @@ funcion _pi_ceros(n) {
     retornar r
 }
 
-funcion _pi_u32(n) { retornar bytes_entero(n, 4, 1) }
-funcion _pi_u64(n) { retornar bytes_entero(n, 8, 1) }
+funcion _pi_u32(n): texto { retornar bytes_entero(n, 4, 1) }
+funcion _pi_u64(n): texto { retornar bytes_entero(n, 8, 1) }
 
 // ---------- chips ----------
 
@@ -182,7 +182,7 @@ funcion pines_linea_por_nombre(chip, nombre) {
 }
 
 // Banderas a partir de las opciones.
-funcion _pi_flags(op) {
+funcion _pi_flags(op): numero {
     sea f = 0
     sea modo = op["modo"] ?? "entrada"
     si (modo == "salida") { f = f + _PI_F["salida"] } sino { f = f + _PI_F["entrada"] }
@@ -207,7 +207,7 @@ funcion _pi_lista(x) {
 }
 
 // gpio_v2_line_config (272 bytes).
-funcion _pi_config_bytes(flags, n, valores, antirrebote) {
+funcion _pi_config_bytes(flags, n, valores, antirrebote): texto {
     sea attrs = []
     si (valores != nulo) {
         sea bits = 0
@@ -229,7 +229,7 @@ funcion _pi_config_bytes(flags, n, valores, antirrebote) {
 }
 
 // gpio_v2_line_request (592 bytes).
-funcion _pi_pedido_bytes(lineas, consumidor, flags, valores, antirrebote, buffer_eventos) {
+funcion _pi_pedido_bytes(lineas, consumidor, flags, valores, antirrebote, buffer_eventos): texto {
     sea b = ""
     para l en lineas { b = b + _pi_u32(l) }
     b = b + _pi_ceros(256 - longitud(b))
@@ -289,7 +289,7 @@ funcion pines_pedir(&mut chip, lineas, opciones = nulo) {
 }
 
 // Nivel eléctrico a partir del lógico (activo bajo invierte).
-funcion _pi_fisico(flags, v) {
+funcion _pi_fisico(flags, v): numero {
     sea b = 0
     si (v != 0 y v != falso y v != nulo) { b = 1 }
     si (_pi_bit(flags, 2)) { retornar 1 - b }
@@ -465,7 +465,7 @@ funcion pines_sim_poner(&mut chip, linea, nivel, ns = nulo) {
 }
 
 /// Simulador: nivel eléctrico de una línea (lo que vería un multímetro).
-funcion pines_sim_nivel(chip, linea) { retornar _pi_sim_nivel(chip["sim"][linea]) }
+funcion pines_sim_nivel(chip, linea): numero { retornar _pi_sim_nivel(chip["sim"][linea]) }
 
 // ---------- Raspberry Pi ----------
 
@@ -604,13 +604,13 @@ funcion pines_i2c_escribir(&mut bus, dir, bytes) { _pi_i2c_transaccion(&mut bus,
 funcion pines_i2c_leer(&mut bus, dir, n) { retornar _pi_i2c_transaccion(&mut bus, [{"dir": dir, "leer": n}])[0] }
 
 /// Escribe y luego lee con inicio repetido (sin soltar el bus).
-funcion pines_i2c_escribir_leer(&mut bus, dir, bytes, n) { retornar _pi_i2c_transaccion(&mut bus, [{"dir": dir, "escribir": bytes}, {"dir": dir, "leer": n}])[0] }
+funcion pines_i2c_escribir_leer(&mut bus, dir, bytes, n): texto { retornar _pi_i2c_transaccion(&mut bus, [{"dir": dir, "escribir": bytes}, {"dir": dir, "leer": n}])[0] }
 
 /// Lee n bytes desde un registro.
-funcion pines_i2c_leer_registro(&mut bus, dir, registro, n) { retornar pines_i2c_escribir_leer(&mut bus, dir, char_de(registro), n) }
+funcion pines_i2c_leer_registro(&mut bus, dir, registro, n): texto { retornar pines_i2c_escribir_leer(&mut bus, dir, char_de(registro), n) }
 
 /// Lee un byte de un registro.
-funcion pines_i2c_leer_byte(&mut bus, dir, registro) { retornar byte_en(pines_i2c_leer_registro(&mut bus, dir, registro, 1), 0) }
+funcion pines_i2c_leer_byte(&mut bus, dir, registro): numero { retornar byte_en(pines_i2c_leer_registro(&mut bus, dir, registro, 1), 0) }
 
 /// Escribe bytes desde un registro (o un solo byte si es un número).
 funcion pines_i2c_escribir_registro(&mut bus, dir, registro, datos) {
@@ -661,10 +661,10 @@ funcion _pi_spi_ioctl(s, req, b) {
 funcion pines_spi_simulado(responder) { retornar {"tipo": "sim", "responder": responder, "registro": [], "velocidad": 1000000, "modo": 0, "bits": 8} }
 
 /// Transferencia dúplex: envía bytes y devuelve lo recibido (mismo largo).
-funcion pines_spi_transferir(&mut spi, bytes) { retornar pines_spi_transferencias(&mut spi, [{"tx": bytes}])[0] }
+funcion pines_spi_transferir(&mut spi, bytes): texto { retornar pines_spi_transferencias(&mut spi, [{"tx": bytes}])[0] }
 
 // spi_ioc_transfer (32 bytes).
-funcion _pi_spi_xfer_bytes(t, s) {
+funcion _pi_spi_xfer_bytes(t, s): texto {
     sea largo = longitud(t["tx"] ?? "")
     si (tiene_clave(t, "rx_n")) { largo = maximo(largo, t["rx_n"]) }
     sea cs = 0
@@ -779,7 +779,7 @@ funcion pines_pwm_servo(&mut pwm, angulo, opciones = nulo) {
     pines_pwm_configurar(&mut pwm, {"activo_ns": redondear((mn + (mx - mn) * _pi_limitar(angulo, 0, 180) / 180) * 1000), "activo": verdadero})
 }
 
-funcion _pi_limitar(v, a, b) {
+funcion _pi_limitar(v, a, b): numero {
     si (v < a) { retornar a }
     si (v > b) { retornar b }
     retornar v
@@ -787,12 +787,12 @@ funcion _pi_limitar(v, a, b) {
 
 // ---------- BME280 / BMP280 ----------
 
-funcion _pi_s16(b, i) {
+funcion _pi_s16(b, i): numero {
     sea v = byte_en(b, i) + byte_en(b, i + 1) * 256
     si (v >= 32768) { retornar v - 65536 }
     retornar v
 }
-funcion _pi_u16(b, i) { retornar byte_en(b, i) + byte_en(b, i + 1) * 256 }
+funcion _pi_u16(b, i): numero { retornar byte_en(b, i) + byte_en(b, i + 1) * 256 }
 
 /// Sensor BME280 (o BMP280, sin humedad) en la dirección dada (0x76 o
 /// 0x77). Lee la calibración y lo pone en modo normal con sobremuestreo ×1.

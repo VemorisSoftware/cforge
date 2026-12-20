@@ -16,17 +16,17 @@
 //   sensor_suscribir(c, "casa/+/temp", 1)
 //   sensor_recibir(c, bytes_que_llegaron)       // procesa y devuelve los mensajes
 
-funcion _sn_byte(v) { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
+funcion _sn_byte(v): texto { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
 
-funcion _sn_u16(n) { retornar _sn_byte(piso(n / 256) % 256) + _sn_byte(n % 256) }
+funcion _sn_u16(n): texto { retornar _sn_byte(piso(n / 256) % 256) + _sn_byte(n % 256) }
 
-funcion _sn_cadena(t) {
+funcion _sn_cadena(t): texto {
     sea s = "" + t
     si (longitud(s) > 65535) { lanzar "sensor: texto de más de 65535 bytes" }
     retornar _sn_u16(longitud(s)) + s
 }
 
-funcion _sn_largo(n) {
+funcion _sn_largo(n): texto {
     si (n > 268435455) { lanzar "sensor: paquete demasiado grande" }
     sea r = ""
     sea x = n
@@ -37,7 +37,7 @@ funcion _sn_largo(n) {
     }
 }
 
-funcion _sn_paquete(tipo_, banderas, cuerpo) { retornar _sn_byte(tipo_ * 16 + banderas) + _sn_largo(longitud(cuerpo)) + cuerpo }
+funcion _sn_paquete(tipo_, banderas, cuerpo): texto { retornar _sn_byte(tipo_ * 16 + banderas) + _sn_largo(longitud(cuerpo)) + cuerpo }
 
 sea _SN_TIPOS = ["", "CONNECT", "CONNACK", "PUBLISH", "PUBACK", "PUBREC", "PUBREL", "PUBCOMP", "SUBSCRIBE", "SUBACK", "UNSUBSCRIBE", "UNSUBACK", "PINGREQ", "PINGRESP", "DISCONNECT", "AUTH"]
 
@@ -45,7 +45,7 @@ sea _SN_TIPOS = ["", "CONNECT", "CONNACK", "PUBLISH", "PUBACK", "PUBREC", "PUBRE
 
 /// CONNECT. opciones: id, usuario, clave, mantener (keepalive s, 60),
 /// limpia (verdadero), voluntad {"topico", "mensaje", "qos", "retener"}, version (4 = 3.1.1, 5).
-funcion sensor_paquete_conectar(o) {
+funcion sensor_paquete_conectar(o): texto {
     sea version = o["version"] ?? 4
     sea flags = 0
     si (o["limpia"] ?? verdadero) { flags = flags + 2 }
@@ -68,7 +68,7 @@ funcion sensor_paquete_conectar(o) {
     retornar _sn_paquete(1, 0, cuerpo)
 }
 
-funcion sensor_paquete_connack(presente, codigo = nulo, version = nulo) {
+funcion sensor_paquete_connack(presente, codigo = nulo, version = nulo): texto {
     sea b = 0
     si (presente == verdadero) { b = 1 }
     sea cuerpo = _sn_byte(b) + _sn_byte(codigo ?? 0)
@@ -77,7 +77,7 @@ funcion sensor_paquete_connack(presente, codigo = nulo, version = nulo) {
 }
 
 /// PUBLISH. opciones: qos (0), retener, dup, id (obligatorio si qos > 0).
-funcion sensor_paquete_publicar(topico, mensaje, o = nulo, version = nulo) {
+funcion sensor_paquete_publicar(topico, mensaje, o = nulo, version = nulo): texto {
     sea op = o ?? {}
     sea qos = op["qos"] ?? 0
     si (qos < 0 o qos > 2) { lanzar "sensor: qos va de 0 a 2" }
@@ -94,14 +94,14 @@ funcion sensor_paquete_publicar(topico, mensaje, o = nulo, version = nulo) {
     retornar _sn_paquete(3, flags, cuerpo + mensaje)
 }
 
-funcion _sn_ack(tipo_, id, banderas) { retornar _sn_paquete(tipo_, banderas, _sn_u16(id)) }
-funcion sensor_paquete_puback(id) { retornar _sn_ack(4, id, 0) }
-funcion sensor_paquete_pubrec(id) { retornar _sn_ack(5, id, 0) }
-funcion sensor_paquete_pubrel(id) { retornar _sn_ack(6, id, 2) }
-funcion sensor_paquete_pubcomp(id) { retornar _sn_ack(7, id, 0) }
+funcion _sn_ack(tipo_, id, banderas): texto { retornar _sn_paquete(tipo_, banderas, _sn_u16(id)) }
+funcion sensor_paquete_puback(id): texto { retornar _sn_ack(4, id, 0) }
+funcion sensor_paquete_pubrec(id): texto { retornar _sn_ack(5, id, 0) }
+funcion sensor_paquete_pubrel(id): texto { retornar _sn_ack(6, id, 2) }
+funcion sensor_paquete_pubcomp(id): texto { retornar _sn_ack(7, id, 0) }
 
 /// SUBSCRIBE: filtros = [[filtro, qos], …].
-funcion sensor_paquete_suscribir(id, filtros, version) {
+funcion sensor_paquete_suscribir(id, filtros, version): texto {
     sea cuerpo = _sn_u16(id)
     si (version == 5) { cuerpo = cuerpo + _sn_largo(0) }
     para f en filtros {
@@ -111,7 +111,7 @@ funcion sensor_paquete_suscribir(id, filtros, version) {
     retornar _sn_paquete(8, 2, cuerpo)
 }
 
-funcion sensor_paquete_suback(id, codigos) {
+funcion sensor_paquete_suback(id, codigos): texto {
     sea cuerpo = _sn_u16(id)
     para c en codigos { cuerpo = cuerpo + _sn_byte(c) }
     retornar _sn_paquete(9, 0, cuerpo)
@@ -124,13 +124,13 @@ funcion sensor_paquete_desuscribir(id, filtros) {
 }
 
 funcion sensor_paquete_unsuback(id) { retornar _sn_ack(11, id, 0) }
-funcion sensor_paquete_ping() { retornar _sn_paquete(12, 0, "") }
+funcion sensor_paquete_ping(): texto { retornar _sn_paquete(12, 0, "") }
 funcion sensor_paquete_pong() { retornar _sn_paquete(13, 0, "") }
 funcion sensor_paquete_desconectar() { retornar _sn_paquete(14, 0, "") }
 
 // ── Leer paquetes ─────────────────────────────────────────────────────────
 
-funcion _sn_leer_u16(b, i) { retornar byte_en(b, i) * 256 + byte_en(b, i + 1) }
+funcion _sn_leer_u16(b, i): numero { retornar byte_en(b, i) * 256 + byte_en(b, i + 1) }
 
 funcion _sn_leer_cadena(b, i) {
     si (i + 2 > longitud(b)) { lanzar "sensor: paquete truncado" }
@@ -293,7 +293,7 @@ funcion sensor_validar_filtro(f) {
 }
 
 /// ¿El tópico calza con el filtro? ("casa/+/temp", "casa/#").
-funcion sensor_coincide(filtro, topico) {
+funcion sensor_coincide(filtro, topico): booleano {
     sea f = texto_dividir("" + filtro, "/")
     sea t = texto_dividir("" + topico, "/")
     // Los tópicos $… no calzan con comodines del primer nivel.
@@ -327,7 +327,7 @@ funcion _sn_mandar(&mut c, b) {
     c["enviar"](b)
 }
 
-funcion _sn_nuevo_id(&mut c) {
+funcion _sn_nuevo_id(&mut c): numero {
     sea i = 0
     mientras (i < 65535) {
         sea id = c["sig_id"]
@@ -341,7 +341,7 @@ funcion _sn_nuevo_id(&mut c) {
 funcion sensor_conectar(&mut c) { _sn_mandar(&mut c, sensor_paquete_conectar(c["o"])) }
 
 /// Publica; con qos 1 o 2 queda pendiente hasta el acuse. Devuelve el id.
-funcion sensor_publicar(&mut c, topico, mensaje, opciones = nulo) {
+funcion sensor_publicar(&mut c, topico, mensaje, opciones = nulo): numero? {
     sea o = opciones ?? {}
     sea qos = o["qos"] ?? 0
     si (qos == 0) {
@@ -355,7 +355,7 @@ funcion sensor_publicar(&mut c, topico, mensaje, opciones = nulo) {
     retornar id
 }
 
-funcion sensor_suscribir(&mut c, filtro, qos = nulo) {
+funcion sensor_suscribir(&mut c, filtro, qos = nulo): numero {
     sea id = _sn_nuevo_id(&mut c)
     c["pendientes"]["" + id] = {"tipo": "suscribir", "filtro": filtro, "qos": qos ?? 0, "t": _sn_ahora(c)}
     _sn_mandar(&mut c, sensor_paquete_suscribir(id, [[filtro, qos ?? 0]], c["version"]))
@@ -450,7 +450,7 @@ funcion sensor_desconectar(&mut c) {
     c["conectado"] = falso
 }
 
-funcion sensor_pendientes(c) { retornar longitud(claves(c["pendientes"])) }
+funcion sensor_pendientes(c): numero { retornar longitud(claves(c["pendientes"])) }
 
 // ── Mini broker en memoria ────────────────────────────────────────────────
 

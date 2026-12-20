@@ -18,7 +18,7 @@ importar "blindaje"
 
 // ---------- enteros de largo variable ----------
 
-funcion veloz_varint(v) {
+funcion veloz_varint(v): texto {
     si (v < 64) { retornar char_de(v) }
     si (v < 16384) { retornar char_de(64 + piso(v / 256)) + char_de(v % 256) }
     si (v < 1073741824) { retornar char_de(128 + piso(v / 16777216)) + char_de(piso(v / 65536) % 256) + char_de(piso(v / 256) % 256) + char_de(v % 256) }
@@ -59,7 +59,7 @@ funcion veloz_claves_iniciales(dcid) {
         "servidor": _vz_claves_de(blindaje_expandir_etiqueta(256, inicial, "server in", "", 32), suite)}
 }
 
-funcion _vz_mascara(k, muestra) {
+funcion _vz_mascara(k, muestra): texto {
     si (k["aead"] == "aes") { retornar aes_bloque(k["hp"], muestra) }
     sea contador = bytes_leer_entero(muestra, 0, 4, 1)
     retornar chacha20_xor(k["hp"], contador, subtexto(muestra, 4, 16), _vz_ceros(5))
@@ -71,7 +71,7 @@ funcion _vz_ceros(n) {
     retornar r
 }
 
-funcion _vz_nonce(k, pn) {
+funcion _vz_nonce(k, pn): texto {
     sea r = ""
     sea pnb = bytes_entero(pn, 8, 0)
     sea i = 0
@@ -84,19 +84,19 @@ funcion _vz_nonce(k, pn) {
     retornar r
 }
 
-funcion _vz_sellar(k, pn, aad, texto) {
+funcion _vz_sellar(k, pn, aad, texto): texto {
     si (k["aead"] == "aes") { retornar aes_gcm_cifrar(k["clave"], _vz_nonce(k, pn), texto, aad) }
     retornar chacha20_poly1305_cifrar(k["clave"], _vz_nonce(k, pn), texto, aad)
 }
 
-funcion _vz_abrir(k, pn, aad, cifrado) {
+funcion _vz_abrir(k, pn, aad, cifrado): texto {
     si (k["aead"] == "aes") { retornar aes_gcm_descifrar(k["clave"], _vz_nonce(k, pn), cifrado, aad) }
     retornar chacha20_poly1305_descifrar(k["clave"], _vz_nonce(k, pn), cifrado, aad)
 }
 
 /// Protege un paquete: cabecera (con el número de paquete sin proteger,
 /// que empieza en pn_pos y mide pn_largo) y carga útil en claro.
-funcion veloz_proteger(k, cabecera, pn, pn_pos, pn_largo, carga) {
+funcion veloz_proteger(k, cabecera, pn, pn_pos, pn_largo, carga): texto {
     sea cifrado = _vz_sellar(k, pn, cabecera, carga)
     sea pkt = cabecera + cifrado
     sea muestra = subtexto(pkt, pn_pos + 4, pn_pos + 20)
@@ -135,7 +135,7 @@ funcion _vz_desproteger(k, pkt, pn_pos, esperado) {
     retornar {"pn": pn, "carga": carga, "b0": b0}
 }
 
-funcion _vz_decodificar_pn(esperado, truncado, bits) {
+funcion _vz_decodificar_pn(esperado, truncado, bits): numero {
     sea win = potencia(2, bits)
     sea hwin = win / 2
     sea candidato = esperado - esperado % win + truncado
@@ -146,10 +146,10 @@ funcion _vz_decodificar_pn(esperado, truncado, bits) {
 
 // ---------- parámetros de transporte ----------
 
-funcion _vz_tp(id, valor) { retornar veloz_varint(id) + veloz_varint(longitud(valor)) + valor }
-funcion _vz_tpn(id, n) { retornar _vz_tp(id, veloz_varint(n)) }
+funcion _vz_tp(id, valor): texto { retornar veloz_varint(id) + veloz_varint(longitud(valor)) + valor }
+funcion _vz_tpn(id, n): texto { retornar _vz_tp(id, veloz_varint(n)) }
 
-funcion _vz_mis_parametros(q) {
+funcion _vz_mis_parametros(q): texto {
     sea op = q["op"]
     sea r = _vz_tpn(1, op["inactividad_ms"] ?? 30000) + _vz_tpn(4, 16777216) + _vz_tpn(5, 4194304) + _vz_tpn(6, 4194304) + _vz_tpn(7, 4194304)
     r = r + _vz_tpn(8, 100) + _vz_tpn(9, 100) + _vz_tp(15, q["scid"])
@@ -355,7 +355,7 @@ funcion _vz_paquete(&mut q, nivel, pkt, pn_pos, ahora) {
 }
 
 // Procesa los marcos; devuelve si alguno pide ACK.
-funcion _vz_marcos(&mut q, nivel, d, ahora) {
+funcion _vz_marcos(&mut q, nivel, d, ahora): booleano {
     sea e = q["espacios"][nivel]
     sea pide = falso
     sea p = 0
@@ -514,7 +514,7 @@ funcion _vz_crypto_recibido(&mut q, nivel, off, datos) {
         seguir = falso
         para k en claves(e["crypto_rec"]) {
             sea o = a_numero(k)
-            sea dd = e["crypto_rec"][k]
+            sea dd: texto = e["crypto_rec"][k]
             si (o <= e["crypto_rec_off"] y o + longitud(dd) > e["crypto_rec_off"]) {
                 sea nuevo = subtexto(dd, e["crypto_rec_off"] - o, longitud(dd))
                 e["crypto_rec_off"] = o + longitud(dd)
@@ -577,7 +577,7 @@ funcion _vz_flujo_recibido(&mut q, id, off, datos, fin) {
 }
 
 /// Abre un flujo propio (bidireccional o no). Devuelve su número.
-funcion veloz_flujo_abrir(&mut q, bidireccional) {
+funcion veloz_flujo_abrir(&mut q, bidireccional): numero {
     sea id = 0
     si (bidireccional) {
         id = q["sig_bidi"]
@@ -600,7 +600,7 @@ funcion veloz_flujo_escribir(&mut q, id, datos, fin) {
 /// Lee lo recibido en un flujo: {"datos", "fin"}.
 funcion veloz_flujo_leer(&mut q, id) {
     sea f = _vz_flujo(&mut q, id)
-    sea d = f["buf"]
+    sea d: texto = f["buf"]
     f["buf"] = ""
     sea fin = f["fin_rec"] != nulo y f["rec_off"] >= f["fin_rec"]
     retornar {"datos": d, "fin": fin}
@@ -672,7 +672,7 @@ sea _VZ_HUFF_HEX = "00001ff80d007fffd8170fffffe21c0fffffe31c0fffffe41c0fffffe51c
 
 // ---------- envío ----------
 
-funcion _vz_ack(e) {
+funcion _vz_ack(e): texto {
     sea l = []
     para x en e["recibidos"] { l.agregar(x) }
     l = ordenar(l)
@@ -699,7 +699,7 @@ funcion _vz_ack(e) {
     retornar r
 }
 
-funcion _vz_marco_bytes(fr) {
+funcion _vz_marco_bytes(fr): texto {
     si (fr["t"] == "crypto") { retornar veloz_varint(6) + veloz_varint(fr["off"]) + veloz_varint(longitud(fr["datos"])) + fr["datos"] }
     si (fr["t"] == "flujo") {
         sea tipo_m = 8 + 4 + 2
@@ -775,7 +775,7 @@ funcion _vz_carga(&mut q, nivel, espacio_max, ahora) {
     retornar [carga, marcos]
 }
 
-funcion _vz_armar(&mut q, nivel, carga, ahora, marcos) {
+funcion _vz_armar(&mut q, nivel, carga, ahora, marcos): texto {
     sea e = q["espacios"][nivel]
     sea pn = e["sig_pn"]
     e["sig_pn"] = pn + 1
@@ -802,7 +802,7 @@ funcion _vz_armar(&mut q, nivel, carga, ahora, marcos) {
     retornar veloz_proteger(e["escribir"], cab, pn, pn_pos, 4, carga)
 }
 
-funcion _vz_cierre_paquete(&mut q, ahora) {
+funcion _vz_cierre_paquete(&mut q, ahora): texto {
     sea c = &q["cerrar"]
     sea nivel = "aplicacion"
     si (q["espacios"]["aplicacion"]["escribir"] == nulo o q["estado"] != "conectado") {
@@ -885,7 +885,7 @@ funcion veloz_espera(q, ahora) {
 }
 
 /// ¿Terminó el handshake?
-funcion veloz_conectado(q) { retornar q["estado"] == "conectado" }
+funcion veloz_conectado(q): booleano { retornar q["estado"] == "conectado" }
 
 // ---------- QPACK (tabla estática, sin tabla dinámica) ----------
 
@@ -912,7 +912,7 @@ sea _VZ_ESTATICA = [[":authority", ""], [":path", "/"], ["age", "0"], ["content-
     ["if-range", ""], ["origin", ""], ["purpose", "prefetch"], ["server", ""], ["timing-allow-origin", "*"], ["upgrade-insecure-requests", "1"],
     ["user-agent", ""], ["x-forwarded-for", ""], ["x-frame-options", "deny"], ["x-frame-options", "sameorigin"]]
 
-funcion _vz_entero_prefijo(bits_prefijo, primer, v) {
+funcion _vz_entero_prefijo(bits_prefijo, primer, v): texto {
     sea maxp = potencia(2, bits_prefijo) - 1
     si (v < maxp) { retornar char_de(primer + v) }
     sea r = char_de(primer + maxp)
@@ -942,7 +942,7 @@ funcion _vz_leer_prefijo(d, p, bits_prefijo) {
 }
 
 /// Codifica cabeceras (lista de [nombre, valor]) en un bloque QPACK.
-funcion veloz_qpack_codificar(cabeceras) {
+funcion veloz_qpack_codificar(cabeceras): texto {
     sea r = char_de(0) + char_de(0)
     para c en cabeceras {
         sea nombre = texto_minusculas(c[0])
@@ -1035,7 +1035,7 @@ funcion _vz_huff_arbol() {
 }
 
 /// Decodifica una cadena con el Huffman de HPACK/QPACK.
-funcion veloz_huffman_decodificar(d) {
+funcion veloz_huffman_decodificar(d): texto {
     sea nodos = _vz_huff_arbol()
     sea r = ""
     sea nodo = 0
@@ -1060,7 +1060,7 @@ funcion veloz_huffman_decodificar(d) {
 
 // ---------- HTTP/3 ----------
 
-funcion _vz_h3_marco(tipo_m, datos) { retornar veloz_varint(tipo_m) + veloz_varint(longitud(datos)) + datos }
+funcion _vz_h3_marco(tipo_m, datos): texto { retornar veloz_varint(tipo_m) + veloz_varint(longitud(datos)) + datos }
 
 // Abre el flujo de control con SETTINGS (una vez).
 funcion _vz_h3_control(&mut q) {
@@ -1087,7 +1087,7 @@ funcion _vz_h3_marcos(buf) {
 }
 
 /// Prepara una solicitud HTTP/3 en un flujo nuevo. Devuelve el flujo.
-funcion veloz_h3_solicitar(&mut q, metodo, autoridad, ruta, cabeceras = nulo, cuerpo = nulo) {
+funcion veloz_h3_solicitar(&mut q, metodo, autoridad, ruta, cabeceras = nulo, cuerpo = nulo): numero {
     _vz_h3_control(&mut q)
     sea id = veloz_flujo_abrir(&mut q, verdadero)
     sea cab = [[":method", metodo], [":scheme", "https"], [":authority", autoridad], [":path", ruta]]
@@ -1123,7 +1123,7 @@ funcion veloz_h3_respuesta(&mut q, id) {
 /// Servidor HTTP/3: atiende las solicitudes completas con manejador(req)
 /// → {"estado", "cabeceras", "cuerpo"}. req: {"metodo", "ruta",
 /// "autoridad", "cabeceras", "cuerpo"}.
-funcion veloz_h3_atender(&mut q, manejador) {
+funcion veloz_h3_atender(&mut q, manejador): numero {
     si (q["estado"] != "conectado") { retornar 0 }
     _vz_h3_control(&mut q)
     q["h3_req"] = q["h3_req"] ?? {}

@@ -15,13 +15,13 @@
 sea _VC_TIPOS = {"1": "A", "2": "NS", "5": "CNAME", "12": "PTR", "13": "HINFO", "16": "TXT", "28": "AAAA", "33": "SRV", "47": "NSEC", "255": "ANY"}
 sea _VC_NUM = {"A": 1, "NS": 2, "CNAME": 5, "PTR": 12, "HINFO": 13, "TXT": 16, "AAAA": 28, "SRV": 33, "NSEC": 47, "ANY": 255}
 
-funcion _vc_b(n) { retornar bytes_entero(n, 1, 0) }
-funcion _vc_u16(n) { retornar bytes_entero(n, 2, 0) }
-funcion _vc_u32(n) { retornar bytes_entero(n, 4, 0) }
-funcion _vc_l16(t, p) { retornar byte_en(t, p) * 256 + byte_en(t, p + 1) }
-funcion _vc_l32(t, p) { retornar _vc_l16(t, p) * 65536 + _vc_l16(t, p + 2) }
+funcion _vc_b(n): texto { retornar bytes_entero(n, 1, 0) }
+funcion _vc_u16(n): texto { retornar bytes_entero(n, 2, 0) }
+funcion _vc_u32(n): texto { retornar bytes_entero(n, 4, 0) }
+funcion _vc_l16(t, p): numero { retornar byte_en(t, p) * 256 + byte_en(t, p + 1) }
+funcion _vc_l32(t, p): numero { retornar _vc_l16(t, p) * 65536 + _vc_l16(t, p + 2) }
 
-funcion _vc_normal(n) {
+funcion _vc_normal(n): texto {
     si (texto_termina_con(n, ".")) { retornar n }
     retornar n + "."
 }
@@ -50,10 +50,10 @@ funcion _vc_etiquetas(nombre) {
     retornar r
 }
 
-funcion _vc_escapar(e) { retornar texto_reemplazar(texto_reemplazar(e, "\\", "\\\\"), ".", "\\.") }
+funcion _vc_escapar(e): texto { retornar texto_reemplazar(texto_reemplazar(e, "\\", "\\\\"), ".", "\\.") }
 
 // Codifica un nombre con compresión (tabla: sufijo en minúsculas → posición).
-funcion _vc_nombre(nombre, pos, &mut tabla) {
+funcion _vc_nombre(nombre, pos, &mut tabla): texto {
     sea et = _vc_etiquetas(nombre)
     sea r = []
     sea p = pos
@@ -107,13 +107,13 @@ funcion _vc_leer_nombre(t, p) {
     retornar [unir(et, ".") + ".", fin]
 }
 
-funcion _vc_ip4(ip) {
+funcion _vc_ip4(ip): texto {
     sea r = []
     para x en texto_dividir(ip, ".") { r.agregar(_vc_b(a_numero(x))) }
     retornar unir(r, "")
 }
 
-funcion _vc_ip6(ip) {
+funcion _vc_ip6(ip): texto {
     sea partes = texto_dividir(ip, "::")
     sea izq = []
     sea der = []
@@ -140,7 +140,7 @@ funcion _vc_ip6(ip) {
     retornar unir(r, "")
 }
 
-funcion _vc_hex4(v) {
+funcion _vc_hex4(v): texto {
     sea h = "0123456789abcdef"
     sea r = ""
     sea x = v
@@ -152,7 +152,7 @@ funcion _vc_hex4(v) {
     retornar r
 }
 
-funcion _vc_leer_ip6(t, p) {
+funcion _vc_leer_ip6(t, p): texto {
     sea g = []
     sea i = 0
     mientras (i < 8) {
@@ -191,7 +191,7 @@ funcion _vc_leer_ip6(t, p) {
 }
 
 /// Codifica TXT: mapa {clave: valor} o lista de textos.
-funcion vecinos_txt(datos) {
+funcion vecinos_txt(datos): texto {
     sea r = []
     si (tipo(datos) == "lista") { para x en datos { r.agregar(_vc_b(longitud(x)) + x) } } sino {
         para k en ordenar(claves(datos ?? {})) {
@@ -221,7 +221,7 @@ funcion _vc_leer_txt(t, p, n) {
 }
 
 // Codifica un registro.
-funcion _vc_registro(r, pos, &mut tabla) {
+funcion _vc_registro(r, pos, &mut tabla): texto {
     sea t = r["tipo"]
     sea num = _VC_NUM[t] ?? r["tipo_num"]
     sea clase = r["clase"] ?? 1
@@ -245,7 +245,7 @@ funcion _vc_registro(r, pos, &mut tabla) {
 /// Codifica un mensaje DNS. m: {"id", "respuesta", "autoritativa",
 /// "preguntas": [{"nombre", "tipo", "unicast"}], "respuestas",
 /// "autoridad", "adicionales": [{"nombre", "tipo", "ttl", "flush", "datos"}]}.
-funcion vecinos_codificar(m) {
+funcion vecinos_codificar(m): texto {
     sea banderas = 0
     si (m["respuesta"] ?? falso) { banderas = banderas + 32768 }
     si (m["autoritativa"] ?? (m["respuesta"] ?? falso)) { banderas = banderas + 1024 }
@@ -355,7 +355,7 @@ funcion _vc_reg_servicio(sv, cuales, ttl_cero) {
 
 /// Anuncio (respuesta no solicitada) de un servicio. ttl_cero: para
 /// despedirse ("goodbye").
-funcion vecinos_anuncio(servicio, ttl_cero = nulo) {
+funcion vecinos_anuncio(servicio, ttl_cero = nulo): texto {
     sea r = _vc_reg_servicio(servicio, nulo, ttl_cero ?? falso)
     sea an = [r["PTR"], r["SRV"], r["TXT"]]
     para d en r["dirs"] { an.agregar(d) }
@@ -365,7 +365,7 @@ funcion vecinos_anuncio(servicio, ttl_cero = nulo) {
 /// Responde un paquete de preguntas con los servicios propios. Devuelve
 /// bytes o nulo si no hay nada que contestar. Mantiene el id de la
 /// consulta si es unicast heredada.
-funcion vecinos_responder(servicios, paquete) {
+funcion vecinos_responder(servicios, paquete): texto? {
     sea q = nulo
     intentar { q = vecinos_decodificar(paquete) } capturar (e) { retornar nulo }
     si (q["respuesta"]) { retornar nulo }
@@ -406,7 +406,7 @@ funcion vecinos_responder(servicios, paquete) {
 }
 
 /// Pregunta mDNS.
-funcion vecinos_pregunta(nombre, tipo_r = nulo, id = nulo) { retornar vecinos_codificar({"id": id ?? 0, "preguntas": [{"nombre": nombre, "tipo": tipo_r ?? "PTR"}]}) }
+funcion vecinos_pregunta(nombre, tipo_r = nulo, id = nulo): texto { retornar vecinos_codificar({"id": id ?? 0, "preguntas": [{"nombre": nombre, "tipo": tipo_r ?? "PTR"}]}) }
 
 /// Reúne servicios de una lista de mensajes decodificados: [{"nombre",
 /// "instancia", "tipo", "equipo", "puerto", "direcciones", "txt"}].
@@ -446,7 +446,7 @@ funcion vecinos_reunir(mensajes, tipo_s = nulo) {
     retornar r
 }
 
-funcion _vc_leer_instancia(nombre, tipo_s) {
+funcion _vc_leer_instancia(nombre, tipo_s): texto {
     sea base = nombre
     si (texto_termina_con(texto_minusculas(nombre), "." + texto_minusculas(tipo_s))) { base = subcadena(nombre, 0, longitud(nombre) - longitud(tipo_s) - 1) }
     retornar texto_reemplazar(texto_reemplazar(base, "\\.", "."), "\\\\", "\\")

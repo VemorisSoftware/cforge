@@ -18,11 +18,11 @@
 
 importar "sin_copia"
 
-funcion _am_b(n) { retornar bytes_entero(n, 1, 0) }
-funcion _am_u16(n) { retornar bytes_entero(n, 2, 0) }
-funcion _am_u32(n) { retornar bytes_entero(n, 4, 0) }
+funcion _am_b(n): texto { retornar bytes_entero(n, 1, 0) }
+funcion _am_u16(n): texto { retornar bytes_entero(n, 2, 0) }
+funcion _am_u32(n): texto { retornar bytes_entero(n, 4, 0) }
 
-funcion _am_i(n, ancho) {
+funcion _am_i(n, ancho): texto {
     sea x = n
     sea neg = x < 0
     si (neg) { x = 0 - x - 1 }
@@ -45,13 +45,13 @@ funcion _am_i(n, ancho) {
     retornar unir(s, "")
 }
 
-funcion _am_leer(t, p, n, con_signo) {
+funcion _am_leer(t, p, n, con_signo): numero {
     sea v = bytes_leer_entero(t, p, n, 0)
     si (con_signo y n < 8 y v >= potencia(2, n * 8 - 1)) { v = v - potencia(2, n * 8) }
     retornar v
 }
 
-funcion _am_ieee_be(v, n) {
+funcion _am_ieee_be(v, n): texto {
     sea l = _sc_ieee(v, n)
     sea r = []
     sea k = n - 1
@@ -62,7 +62,7 @@ funcion _am_ieee_be(v, n) {
     retornar unir(r, "")
 }
 
-funcion _am_de_ieee_be(t, p, n) {
+funcion _am_de_ieee_be(t, p, n): numero {
     sea inv = []
     sea k = n - 1
     mientras (k >= 0) {
@@ -74,13 +74,13 @@ funcion _am_de_ieee_be(t, p, n) {
 
 // ---------- tablas de campos ----------
 
-funcion _am_shortstr(s) {
+funcion _am_shortstr(s): texto {
     sea t = "" + s
     si (longitud(t) > 255) { lanzar "amqp: texto corto de más de 255 bytes" }
     retornar _am_b(longitud(t)) + t
 }
 
-funcion _am_longstr(s) {
+funcion _am_longstr(s): texto {
     sea t = "" + s
     retornar _am_u32(longitud(t)) + t
 }
@@ -90,7 +90,7 @@ funcion _am_longstr(s) {
 /// {"tipo": letra, "valor"} para forzar un tipo numérico.
 funcion colas_valor(tipo_v, valor) { retornar {"__amqp": tipo_v, "valor": valor} }
 
-funcion _am_valor(v) {
+funcion _am_valor(v): texto {
     si (v == nulo) { retornar "V" }
     si (v == verdadero) { retornar "t" + _am_b(1) }
     si (v == falso) { retornar "t" + _am_b(0) }
@@ -130,7 +130,7 @@ funcion _am_valor(v) {
 }
 
 /// Codifica una tabla de campos (con su largo).
-funcion colas_tabla(m) {
+funcion colas_tabla(m): texto {
     sea partes = []
     para k en claves(m ?? {}) { partes.agregar(_am_shortstr(k) + _am_valor(m[k])) }
     sea d = unir(partes, "")
@@ -271,7 +271,7 @@ funcion _am_por_nombre() {
 sea _AM_DEFECTOS = {"basic.qos": {"prefetch_size": 0}, "connection.open": {"virtual_host": "/"}, "exchange.declare": {"exchange_type": "direct"}}
 
 /// Codifica el contenido de un método (clase, método y argumentos).
-funcion colas_metodo(nombre, args = nulo) {
+funcion colas_metodo(nombre, args = nulo): texto {
     sea id = _am_por_nombre()[nombre] ?? nulo
     si (id == nulo) { lanzar "amqp: método desconocido " + nombre }
     sea p = texto_dividir(id, ".")
@@ -360,13 +360,13 @@ funcion colas_leer_metodo(t) {
 // ---------- tramas ----------
 
 /// Trama: tipo 1 (método), 2 (cabecera), 3 (cuerpo), 8 (latido).
-funcion colas_trama(tipo_t, canal, contenido) { retornar _am_b(tipo_t) + _am_u16(canal) + _am_u32(longitud(contenido)) + contenido + _am_b(206) }
+funcion colas_trama(tipo_t, canal, contenido): texto { retornar _am_b(tipo_t) + _am_u16(canal) + _am_u32(longitud(contenido)) + contenido + _am_b(206) }
 
 sea _AM_PROPS = [["content_type", "shortstr"], ["content_encoding", "shortstr"], ["headers", "table"], ["delivery_mode", "octet"], ["priority", "octet"], ["correlation_id", "shortstr"], ["reply_to", "shortstr"],
     ["expiration", "shortstr"], ["message_id", "shortstr"], ["timestamp", "longlong"], ["type", "shortstr"], ["user_id", "shortstr"], ["app_id", "shortstr"], ["cluster_id", "shortstr"]]
 
 /// Contenido de una cabecera (clase 60) con propiedades.
-funcion colas_cabecera(tam_cuerpo, props = nulo) {
+funcion colas_cabecera(tam_cuerpo, props = nulo): texto {
     sea p = props ?? {}
     sea flags = 0
     sea partes = []
@@ -609,7 +609,7 @@ funcion colas_confirmaciones(&mut ch) {
 /// (2 = persistente), priority, correlation_id, reply_to, expiration,
 /// message_id, timestamp, type, user_id, app_id. Con confirmaciones,
 /// devuelve el número de secuencia.
-funcion colas_publicar(&mut ch, intercambio, clave, cuerpo, props = nulo, obligatorio = nulo) {
+funcion colas_publicar(&mut ch, intercambio, clave, cuerpo, props = nulo, obligatorio = nulo): numero {
     sea c = ch["c"]
     sea d = "" + cuerpo
     sea partes = [colas_trama(1, ch["id"], colas_metodo("basic.publish", {"exchange": intercambio ?? "", "routing_key": clave ?? "", "mandatory": obligatorio ?? falso})), colas_trama(2, ch["id"], colas_cabecera(longitud(d), props))]
@@ -626,7 +626,7 @@ funcion colas_publicar(&mut ch, intercambio, clave, cuerpo, props = nulo, obliga
 
 /// Espera confirmaciones hasta cubrir todo lo publicado. Devuelve
 /// verdadero si nada fue rechazado (nack).
-funcion colas_esperar_confirmaciones(&mut ch) {
+funcion colas_esperar_confirmaciones(&mut ch): booleano {
     sea c = ch["c"]
     sea confirmado = 0
     sea ok = verdadero
@@ -655,7 +655,7 @@ funcion colas_obtener(&mut ch, cola, sin_ack = nulo) {
 }
 
 /// Empieza a consumir. Devuelve la etiqueta del consumidor.
-funcion colas_consumir(&mut ch, cola, opciones = nulo) {
+funcion colas_consumir(&mut ch, cola, opciones = nulo): texto {
     sea op = opciones ?? {}
     _am_enviar_metodo(ch["c"], ch["id"], "basic.consume", {"queue": cola, "consumer_tag": op["etiqueta"] ?? "", "no_ack": op["sin_ack"] ?? falso, "exclusive": op["exclusivo"] ?? falso, "arguments": op["argumentos"] ?? {}})
     retornar _am_esperar(&mut ch["c"], ch["id"], ["basic.consume_ok"])["consumer_tag"]
