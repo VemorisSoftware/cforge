@@ -150,7 +150,7 @@ funcion revisar_archivo(ruta) {
         orden.agregar("--idioma")
         orden.agregar("en")
     }
-    // en silencio donde se puede capturar la salida (Linux); si no, a la terminal
+    // en silencio (se captura la salida); si no se puede, a la terminal
     sea hecho = falso
     intentar {
         ejecutar_capturar(EXE, orden)
@@ -464,6 +464,9 @@ funcion programa_a_comparar() {
     }
     retornar nulo
 }
+// Los ejecutables de Windows llevan .exe (args[2] es la plataforma).
+sea EXT = ""
+si (texto_buscar(args[2], "indows") >= 0) { EXT = ".exe" }
 // Devuelve "igual", "distinto" o el motivo por el que no se pudo comparar.
 funcion comparar_salidas() {
     sea prog = programa_a_comparar()
@@ -471,17 +474,17 @@ funcion comparar_salidas() {
     sea antes = nulo
     sea despues = nulo
     intentar {
-        sea b1 = ejecutar_capturar(EXE, ["build", RAIZ + "/" + prog, "-o", TRABAJO + "-antes"])
+        sea b1 = ejecutar_capturar(EXE, ["build", RAIZ + "/" + prog, "-o", TRABAJO + "-antes" + EXT])
         si (b1["codigo"] != 0) { retornar t("el programa original no compila", "the original program does not build") }
-        sea b2 = ejecutar_capturar(EXE, ["build", TRABAJO + "/" + prog, "--propiedad", "--sin-revisar", "-o", TRABAJO + "-despues"])
+        sea b2 = ejecutar_capturar(EXE, ["build", TRABAJO + "/" + prog, "--propiedad", "--sin-revisar", "-o", TRABAJO + "-despues" + EXT])
         si (b2["codigo"] != 0) { retornar t("el programa migrado no compila", "the migrated program does not build") }
-        antes = ejecutar_capturar("timeout", ["20", TRABAJO + "-antes"])
-        despues = ejecutar_capturar("timeout", ["20", TRABAJO + "-despues"])
+        antes = ejecutar_capturar_limite(TRABAJO + "-antes" + EXT, [], 20)
+        despues = ejecutar_capturar_limite(TRABAJO + "-despues" + EXT, [], 20)
     } capturar (e) {
-        retornar t("en este sistema no se puede capturar la salida de un programa", "this system cannot capture a program's output")
+        retornar t("no se pudo correr el programa", "the program could not be run")
     }
-    intentar { eliminar_archivo(TRABAJO + "-antes") } capturar (e1) { }
-    intentar { eliminar_archivo(TRABAJO + "-despues") } capturar (e2) { }
+    intentar { eliminar_archivo(TRABAJO + "-antes" + EXT) } capturar (e1) { }
+    intentar { eliminar_archivo(TRABAJO + "-despues" + EXT) } capturar (e2) { }
     si (antes["codigo"] == 124) { retornar t("el programa no termina solo en 20 segundos", "the program does not finish on its own within 20 seconds") }
     si (antes["codigo"] == despues["codigo"] y antes["salida"] == despues["salida"]) { retornar "igual" }
     // la primera línea distinta

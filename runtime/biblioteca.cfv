@@ -2365,43 +2365,38 @@ funcion archivo_estado(ruta) {
     retornar dyn_caja(3, m)
 }
 
-// Ejecuta un programa sin shell (ruta, o nombre buscado en el PATH) con sus
-// argumentos (lista de textos) y devuelve {"codigo", "salida"} (stdout y
-// stderr juntos). No interpreta nada: los argumentos llegan tal cual. Linux.
+// Ejecuta un programa sin shell (ruta, o nombre buscado en el PATH; en
+// Windows se prueba también con .exe) con sus argumentos (lista de textos) y
+// devuelve {"codigo", "salida"} (stdout y stderr juntos). No interpreta nada:
+// los argumentos llegan tal cual. Linux, macOS y Windows.
 funcion ejecutar_capturar(programa, argumentos) {
-    sea p = dyn_texto_de(programa, "ejecutar_capturar")
-    sea ruta = p
-    si (str_buscar(p, "/", 0) < 0) {
-        ruta = 0
-        sea camino = sys_variable_entorno("PATH")
-        si (camino == 0) { camino = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
-        sea inicio = 0
-        sea i = 0
-        mientras (ruta == 0 y i <= str_largo(camino)) {
-            si (i == str_largo(camino) o str_byte(camino, i) == 58) {
-                si (i > inicio) {
-                    sea candidato = str_concatenar(str_rebanar(camino, inicio, i), "/")
-                    str_agregar(candidato, p)
-                    si (sys_estado_archivo(candidato) != 0) { ruta = candidato }
-                }
-                inicio = i + 1
-            }
-            i = i + 1
-        }
-        si (ruta == 0) { dyn_error(str_concatenar("ejecutar_capturar: no se encontró ", p)) }
-    }
+    retornar ejecutar_capturar_con(programa, argumentos, 0, "ejecutar_capturar")
+}
+
+// Como ejecutar_capturar, con un límite en segundos: si el programa no
+// termina a tiempo se lo termina y "codigo" es 124.
+funcion ejecutar_capturar_limite(programa, argumentos, segundos) {
+    sea ms = dyn_entero_arg(segundos) * 1000
+    si (ms <= 0) { dyn_error("ejecutar_capturar_limite: el límite va en segundos y es mayor que 0") }
+    retornar ejecutar_capturar_con(programa, argumentos, ms, "ejecutar_capturar_limite")
+}
+
+funcion ejecutar_capturar_con(programa, argumentos, limite_ms, quien) {
+    sea p = dyn_texto_de(programa, quien)
+    sea ruta = ejecutar_buscar(p)
+    si (ruta == 0) { dyn_error(str_concatenar(str_concatenar(quien, ": no se encontró "), p)) }
     sea args = vec_nuevo()
     si (argumentos != 0) {
-        si (dyn_tipo(argumentos) != 2) { dyn_error("ejecutar_capturar: los argumentos van en una lista de textos") }
+        si (dyn_tipo(argumentos) != 2) { dyn_error(str_concatenar(quien, ": los argumentos van en una lista de textos")) }
         sea l = dyn_dato(argumentos)
         sea k = 0
         mientras (k < vec_largo(l)) {
-            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), "ejecutar_capturar"))
+            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), quien))
             k = k + 1
         }
     }
-    sea r = sys_ejecutar_capturando(ruta, args)
-    si (r == 0) { dyn_error("ejecutar_capturar: no disponible en esta plataforma o no se pudo crear el proceso") }
+    sea r = sys_ejecutar_capturando(ruta, args, limite_ms)
+    si (r == 0) { dyn_error(str_concatenar(quien, ": no se pudo crear el proceso")) }
     sea m = map_nuevo()
     map_fijar(m, "codigo", dyn_entero(__cargar64(r)))
     map_fijar(m, "salida", dyn_texto(__cargar64(r + 8)))

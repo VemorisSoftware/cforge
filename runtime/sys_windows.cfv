@@ -368,9 +368,99 @@ funcion sys_listar(ruta) {
 // Reloj para medir las pausas del recolector: aquí todavía no (0).
 funcion sys_reloj_gc(buf) { retornar 0 }
 
-// Estado de un archivo y ejecutar capturando la salida: por ahora solo en
-// Linux (aquí devuelven 0: archivo_estado da nulo y ejecutar_capturar, un
-// error claro).
+// Estado de un archivo: por ahora solo en Linux (aquí devuelve 0 y
+// archivo_estado da nulo).
 funcion sys_estado_archivo(ruta) { retornar 0 }
-funcion sys_ejecutar_capturando(ruta, argumentos) { retornar 0 }
+
+// Ejecuta un programa (ruta) con argumentos y junta su salida (stdout y
+// stderr): bloque [código][texto], o 0 si no se pudo crear el proceso.
+// CreatePipe + CreateProcessA con las manos heredadas. limite_ms > 0: si no
+// termina en ese tiempo se lo termina y el código es 124.
+funcion sys_ejecutar_capturando(ruta, argumentos, limite_ms) {
+    sea linea = str_nuevo(256)
+    sys_citar(linea, ruta)
+    sea i = 0
+    mientras (i < vec_largo(argumentos)) {
+        str_agregar_byte(linea, 32)
+        sys_citar(linea, vec_obtener(argumentos, i))
+        i = i + 1
+    }
+    sea sa = mem_reservar(24)                                  // SECURITY_ATTRIBUTES
+    mem_llenar(sa, 0, 24)
+    __guardar8(sa, 24)
+    __guardar8(sa + 16, 1)                                     // bInheritHandle
+    sea mlee = mem_reservar(8)
+    sea mescribe = mem_reservar(8)
+    __guardar64(mlee, 0)
+    __guardar64(mescribe, 0)
+    si (__y_bits(__winapi("kernel32.dll", "CreatePipe", mlee, mescribe, sa, 0), 4294967295) == 0) { retornar 0 }
+    sea lee = __cargar64(mlee)
+    sea escribe = __cargar64(mescribe)
+    __winapi("kernel32.dll", "SetHandleInformation", lee, 1, 0)   // la punta de lectura no se hereda
+    sea inicio = mem_reservar(104)                             // STARTUPINFOA
+    mem_llenar(inicio, 0, 104)
+    __guardar8(inicio, 104)
+    __guardar8(inicio + 61, 1)                                 // dwFlags = STARTF_USESTDHANDLES (0x100)
+    __guardar64(inicio + 80, __winapi("kernel32.dll", "GetStdHandle", 0 - 10))
+    __guardar64(inicio + 88, escribe)
+    __guardar64(inicio + 96, escribe)
+    sea info = mem_reservar(24)                                // PROCESS_INFORMATION
+    mem_llenar(info, 0, 24)
+    si (__y_bits(__winapi("kernel32.dll", "CreateProcessA", str_c(ruta), str_c(linea), 0, 0, 1, 0, 0, 0, inicio, info), 4294967295) == 0) {
+        __winapi("kernel32.dll", "CloseHandle", lee)
+        __winapi("kernel32.dll", "CloseHandle", escribe)
+        retornar 0
+    }
+    __winapi("kernel32.dll", "CloseHandle", escribe)
+    sea proceso = __cargar64(info)
+    sea salida = str_nuevo(4096)
+    sea buf = mem_reservar(65536)
+    sea leidos = mem_reservar(8)
+    sea hay = mem_reservar(8)
+    sea seguir = 1
+    sea pasado = 0
+    sea vencido = 0
+    sea terminado = 0
+    mientras (seguir) {
+        // ¿hay algo en la tubería? (sin bloquear)
+        __guardar64(hay, 0)
+        sea ok = __y_bits(__winapi("kernel32.dll", "PeekNamedPipe", lee, 0, 0, 0, hay, 0), 4294967295)
+        sea n = __y_bits(__cargar64(hay), 4294967295)
+        si (ok != 0 y n > 0) {
+            si (n > 65536) { n = 65536 }
+            __guardar64(leidos, 0)
+            si (__y_bits(__winapi("kernel32.dll", "ReadFile", lee, buf, n, leidos, 0), 4294967295) != 0) {
+                str_agregar_memoria(salida, buf, __y_bits(__cargar64(leidos), 4294967295))
+            } sino { seguir = 0 }
+        } sino {
+            // nada que leer: si la tubería se cerró o el proceso ya terminó, listo
+            si (ok == 0 o terminado) { seguir = 0 } sino {
+                si (__y_bits(__winapi("kernel32.dll", "WaitForSingleObject", proceso, 50), 4294967295) == 0) {
+                    terminado = 1                              // una vuelta más para vaciar la tubería
+                } sino {
+                    pasado = pasado + 50
+                    si (limite_ms > 0 y pasado >= limite_ms) {
+                        __winapi("kernel32.dll", "TerminateProcess", proceso, 124)
+                        vencido = 1
+                        seguir = 0
+                    }
+                }
+            }
+        }
+    }
+    __winapi("kernel32.dll", "WaitForSingleObject", proceso, 4294967295)
+    sea codigo = sys_casilla()
+    __guardar64(codigo, 0)
+    __winapi("kernel32.dll", "GetExitCodeProcess", proceso, codigo)
+    sea c = __y_bits(__cargar64(codigo), 4294967295)
+    si (vencido) { c = 124 }
+    __winapi("kernel32.dll", "CloseHandle", proceso)
+    __winapi("kernel32.dll", "CloseHandle", __cargar64(info + 8))
+    __winapi("kernel32.dll", "CloseHandle", lee)
+    mem_liberar(buf)
+    sea r = mem_reservar(16)
+    __guardar64(r, c)
+    __guardar64(r + 8, salida)
+    retornar r
+}
 

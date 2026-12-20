@@ -4,6 +4,8 @@
 # prueba: el informe en español, en inglés y en JSON, el código de salida y
 # que no toque ningún archivo. Uso: sh tests/migrar/prueba.sh [ruta/a/cforge]
 set -eu
+# macOS no trae el comando timeout: sin él, se corre sin límite
+command -v timeout > /dev/null 2>&1 || timeout() { shift; "$@"; }
 CFORGE=${1:-$(dirname "$0")/../../cforge}
 case "$CFORGE" in /*) ;; *) CFORGE="$(pwd)/$CFORGE" ;; esac
 cd "$(dirname "$0")"
@@ -30,9 +32,9 @@ diff -u esperado.en.txt "$T/en.txt" || fallar "el informe en inglés cambió"
 diff -u esperado.json "$T/json.txt" || fallar "el informe en JSON cambió"
 grep -q "nada que cambiar" "$T/limpio.txt" || fallar "el proyecto limpio no dice «nada que cambiar»"
 [ "$antes" = "$(suma)" ] || fallar "--revisar cambió un archivo"
-# Escribir (6.29): sobre copias, para no tocar los casos. Solo donde se puede
-# capturar la salida de un programa (Linux); en los demás, migrar se niega.
-if [ "$(uname -s)" = Linux ]; then
+# Escribir (6.29): sobre copias, para no tocar los casos. La salida de los
+# programas se captura en Linux, macOS y Windows.
+if true; then
     cp -r escribir "$T/esc"; cp -r alias "$T/alias"
     esperada=$(cd "$T/esc" && timeout 60 "$CFORGE" principal.cfv)
     (cd "$T/esc" && timeout 120 "$CFORGE" migrar --diff . > "$T/diff.txt" 2>&1) || true
