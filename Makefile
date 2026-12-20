@@ -11,7 +11,10 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.27.0
+VERSION  := 6.28.0
+# Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
+# prueba tests/migrar/prueba.sh, que lo vuelve a encender).
+export CFORGE_AVISOS_7 ?= 0
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -28,7 +31,7 @@ RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv 
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
 FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
-EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv runtime/propiedad.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv
+EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv runtime/propiedad.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv herramientas/ordenes/migrar.cfv
 SEMILLA := bootstrap/semilla/cforge-linux-x64
 
 
@@ -496,6 +499,7 @@ release-check-serie: build $(GATE)
 ## El revisor de préstamos (--propiedad, vista previa): casos que deben
 ## compilar y casos que deben fallar con su mensaje en español e inglés.
 propiedad-check: build
+	@python3 herramientas/propiedad/tabla_runtime.py --check
 	@sh tests/propiedad/prueba.sh ./$(TARGET)   # (lee ejemplos)
 
 ## Compilar no puede ser más lento que en la 6.24.2 (instrucciones contadas
@@ -526,6 +530,7 @@ ordenes-check: build
 	@sh tests/explicar/prueba.sh ./$(TARGET)
 	@sh tests/expandir/prueba.sh ./$(TARGET)
 	@sh tests/auditar/prueba.sh ./$(TARGET)
+	@sh tests/migrar/prueba.sh ./$(TARGET)
 
 revisar-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-rev.XXXXXX); cp tests/revisar/*.cfv $$dir/; \

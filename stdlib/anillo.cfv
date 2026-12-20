@@ -93,7 +93,7 @@ funcion anillo_disponible() {
     sea ok = falso
     intentar {
         sea r = anillo_nuevo(2)
-        anillo_cerrar(r)
+        anillo_cerrar(&mut r)
         ok = verdadero
     } capturar (e) { ok = falso }
     retornar ok
@@ -134,7 +134,7 @@ funcion _an_u32(v) {
 }
 
 // Toma la siguiente SQE libre (en cero) y la deja apuntada en el arreglo.
-funcion _an_sqe(r, op, fd, op_dato) {
+funcion _an_sqe(&mut r, op, fd, op_dato) {
     sea tail = _an_u32(c_leer32(r["sq"], r["so"]["tail"]))
     sea head = _an_u32(c_leer32(r["sq"], r["so"]["head"]))
     si (tail - head >= r["sq_n"]) { lanzar "anillo: la cola de envío está llena (llama a anillo_enviar)" }
@@ -157,7 +157,7 @@ funcion _an_sqe(r, op, fd, op_dato) {
     retornar [o, id]
 }
 
-funcion _an_publicar(r) {
+funcion _an_publicar(&mut r) {
     sea tail = _an_u32(c_leer32(r["sq"], r["so"]["tail"]))
     c_escribir32(r["sq"], r["so"]["tail"], (tail + 1) % 4294967296)
     r["pendientes"] = r["pendientes"] + 1
@@ -165,9 +165,9 @@ funcion _an_publicar(r) {
 
 /// Las operaciones que se agreguen hasta anillo_fin_cadena van enlazadas
 /// (cada una empieza cuando terminó bien la anterior).
-funcion anillo_cadena(r) { r["enlazar"] = verdadero }
+funcion anillo_cadena(&mut r) { r["enlazar"] = verdadero }
 
-funcion anillo_fin_cadena(r) {
+funcion anillo_fin_cadena(&mut r) {
     // La última de la cadena no lleva la bandera de enlace.
     sea tail = _an_u32(c_leer32(r["sq"], r["so"]["tail"]))
     si (tail > 0) {
@@ -178,122 +178,122 @@ funcion anillo_fin_cadena(r) {
     r["enlazar"] = falso
 }
 
-funcion anillo_nop(r, dato) {
-    _an_sqe(r, "nop", -1, dato)
-    _an_publicar(r)
+funcion anillo_nop(&mut r, dato) {
+    _an_sqe(&mut r, "nop", -1, dato)
+    _an_publicar(&mut r)
 }
 
 /// Lee n bytes de fd desde desplaz (-1: posición actual).
-funcion anillo_leer(r, fd, n, desplaz, dato) {
-    sea s = _an_sqe(r, "read", fd, dato)
+funcion anillo_leer(&mut r, fd, n, desplaz, dato) {
+    sea s = _an_sqe(&mut r, "read", fd, dato)
     sea buf = c_reservar(n + 1)
     c_escribir64(r["sqes"], s[0] + 8, desplaz ?? -1)
     c_escribir64(r["sqes"], s[0] + 16, buf)
     c_escribir32(r["sqes"], s[0] + 24, n)
     r["vuelo"]["" + s[1]]["buf"] = buf
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Escribe datos en fd desde desplaz (-1: posición actual).
-funcion anillo_escribir(r, fd, datos, desplaz, dato) {
-    sea s = _an_sqe(r, "write", fd, dato)
+funcion anillo_escribir(&mut r, fd, datos, desplaz, dato) {
+    sea s = _an_sqe(&mut r, "write", fd, dato)
     sea buf = c_desde_bytes(datos)
     c_escribir64(r["sqes"], s[0] + 8, desplaz ?? -1)
     c_escribir64(r["sqes"], s[0] + 16, buf)
     c_escribir32(r["sqes"], s[0] + 24, longitud(datos))
     r["vuelo"]["" + s[1]]["extra"] = buf
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
-funcion anillo_fsync(r, fd, dato) {
-    _an_sqe(r, "fsync", fd, dato)
-    _an_publicar(r)
+funcion anillo_fsync(&mut r, fd, dato) {
+    _an_sqe(&mut r, "fsync", fd, dato)
+    _an_publicar(&mut r)
 }
 
 /// Abre un archivo (banderas de open: 0 leer, 577 crear+truncar+escribir…).
-funcion anillo_abrir(r, ruta, banderas, modo, dato) {
-    sea s = _an_sqe(r, "openat", -100, dato)
+funcion anillo_abrir(&mut r, ruta, banderas, modo, dato) {
+    sea s = _an_sqe(&mut r, "openat", -100, dato)
     sea buf = c_desde_bytes(ruta)
     c_escribir64(r["sqes"], s[0] + 16, buf)
     c_escribir32(r["sqes"], s[0] + 24, modo ?? 420)
     c_escribir32(r["sqes"], s[0] + 28, banderas ?? 0)
     r["vuelo"]["" + s[1]]["extra"] = buf
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
-funcion anillo_cerrar_fd(r, fd, dato) {
-    _an_sqe(r, "close", fd, dato)
-    _an_publicar(r)
+funcion anillo_cerrar_fd(&mut r, fd, dato) {
+    _an_sqe(&mut r, "close", fd, dato)
+    _an_publicar(&mut r)
 }
 
 /// Espera que fd esté listo (eventos: 1 leer, 4 escribir).
-funcion anillo_poll(r, fd, eventos, dato) {
-    sea s = _an_sqe(r, "poll", fd, dato)
+funcion anillo_poll(&mut r, fd, eventos, dato) {
+    sea s = _an_sqe(&mut r, "poll", fd, dato)
     c_escribir32(r["sqes"], s[0] + 28, eventos ?? 1)
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Temporizador de ms milisegundos (termina con -62, ETIME).
-funcion anillo_temporizador(r, ms, dato) {
-    sea s = _an_sqe(r, "timeout", -1, dato)
+funcion anillo_temporizador(&mut r, ms, dato) {
+    sea s = _an_sqe(&mut r, "timeout", -1, dato)
     sea ts = c_reservar(16)
     c_escribir64(ts, 0, piso(ms / 1000))
     c_escribir64(ts, 8, (ms % 1000) * 1000000)
     c_escribir64(r["sqes"], s[0] + 16, ts)
     c_escribir32(r["sqes"], s[0] + 24, 1)
     r["vuelo"]["" + s[1]]["extra"] = ts
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Acepta una conexión en un socket que escucha.
-funcion anillo_aceptar(r, fd, dato) {
-    _an_sqe(r, "accept", fd, dato)
-    _an_publicar(r)
+funcion anillo_aceptar(&mut r, fd, dato) {
+    _an_sqe(&mut r, "accept", fd, dato)
+    _an_publicar(&mut r)
 }
 
 /// Conecta un socket a host:puerto.
-funcion anillo_conectar(r, fd, host, puerto, dato) {
-    sea s = _an_sqe(r, "connect", fd, dato)
+funcion anillo_conectar(&mut r, fd, host, puerto, dato) {
+    sea s = _an_sqe(&mut r, "connect", fd, dato)
     sea a = _an_dir(host, puerto)
     c_escribir64(r["sqes"], s[0] + 8, 16)
     c_escribir64(r["sqes"], s[0] + 16, a)
     r["vuelo"]["" + s[1]]["extra"] = a
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Recibe hasta n bytes de un socket.
-funcion anillo_recibir(r, fd, n, dato) {
-    sea s = _an_sqe(r, "recv", fd, dato)
+funcion anillo_recibir(&mut r, fd, n, dato) {
+    sea s = _an_sqe(&mut r, "recv", fd, dato)
     sea buf = c_reservar(n + 1)
     c_escribir64(r["sqes"], s[0] + 16, buf)
     c_escribir32(r["sqes"], s[0] + 24, n)
     r["vuelo"]["" + s[1]]["buf"] = buf
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Envía datos por un socket.
-funcion anillo_enviar_datos(r, fd, datos, dato) {
-    sea s = _an_sqe(r, "send", fd, dato)
+funcion anillo_enviar_datos(&mut r, fd, datos, dato) {
+    sea s = _an_sqe(&mut r, "send", fd, dato)
     sea buf = c_desde_bytes(datos)
     c_escribir64(r["sqes"], s[0] + 16, buf)
     c_escribir32(r["sqes"], s[0] + 24, longitud(datos))
     r["vuelo"]["" + s[1]]["extra"] = buf
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Pide cancelar la operación con ese dato (la primera que coincida).
-funcion anillo_cancelar(r, dato_buscado, dato) {
+funcion anillo_cancelar(&mut r, dato_buscado, dato) {
     sea objetivo = nulo
     para k en claves(r["vuelo"]) { si (objetivo == nulo y r["vuelo"][k]["dato"] == dato_buscado) { objetivo = a_numero(k) } }
     si (objetivo == nulo) { lanzar "anillo: no hay operación con ese dato" }
-    sea s = _an_sqe(r, "cancel", -1, dato)
+    sea s = _an_sqe(&mut r, "cancel", -1, dato)
     c_escribir64(r["sqes"], s[0] + 8, 0)
     c_escribir64(r["sqes"], s[0] + 16, objetivo)
-    _an_publicar(r)
+    _an_publicar(&mut r)
 }
 
 /// Envía al núcleo todo lo encolado; devuelve cuántas operaciones.
-funcion anillo_enviar(r) {
+funcion anillo_enviar(&mut r) {
     __anillo_declaraciones()
     sea n = r["pendientes"]
     si (n == 0) { retornar 0 }
@@ -305,9 +305,9 @@ funcion anillo_enviar(r) {
 
 /// Espera al menos "minimo" terminaciones y devuelve todas las que haya:
 /// [{"dato", "op", "res", "datos" (para lecturas)}]. res negativo = -errno.
-funcion anillo_completar(r, minimo = nulo) {
+funcion anillo_completar(&mut r, minimo = nulo) {
     __anillo_declaraciones()
-    si (r["pendientes"] > 0) { anillo_enviar(r) }
+    si (r["pendientes"] > 0) { anillo_enviar(&mut r) }
     sea listas = []
     sea vueltas = 0
     mientras (verdadero) {
@@ -343,7 +343,7 @@ funcion anillo_completar(r, minimo = nulo) {
 /// Operaciones en vuelo.
 funcion anillo_en_vuelo(r) { retornar longitud(claves(r["vuelo"])) }
 
-funcion anillo_cerrar(r) {
+funcion anillo_cerrar(&mut r) {
     si (r["abierto"] == falso) { retornar nulo }
     __anillo_declaraciones()
     r["abierto"] = falso
@@ -355,8 +355,8 @@ funcion anillo_cerrar(r) {
 
 // ---------- atajos ----------
 
-funcion _an_esperar_uno(r) {
-    sea c = anillo_completar(r, 1)
+funcion _an_esperar_uno(&mut r) {
+    sea c = anillo_completar(&mut r, 1)
     retornar c[0]
 }
 
@@ -365,10 +365,10 @@ funcion _an_esperar_uno(r) {
 funcion anillo_leer_archivo(ruta, bloque = nulo) {
     sea b = bloque ?? 65536
     sea r = anillo_nuevo(32)
-    anillo_abrir(r, ruta, 0, 0, "abrir")
-    sea c = _an_esperar_uno(r)
+    anillo_abrir(&mut r, ruta, 0, 0, "abrir")
+    sea c = _an_esperar_uno(&mut r)
     si (c["res"] < 0) {
-        anillo_cerrar(r)
+        anillo_cerrar(&mut r)
         lanzar "anillo: no se pudo abrir " + ruta + " (errno " + (0 - c["res"]) + ")"
     }
     sea fd = c["res"]
@@ -380,19 +380,19 @@ funcion anillo_leer_archivo(ruta, bloque = nulo) {
         // Ocho lecturas a la vez.
         sea k = 0
         mientras (k < 8) {
-            anillo_leer(r, fd, b, desplaz + k * b, desplaz + k * b)
+            anillo_leer(&mut r, fd, b, desplaz + k * b, desplaz + k * b)
             k = k + 1
         }
-        para t en anillo_completar(r, 8) {
+        para t en anillo_completar(&mut r, 8) {
             si (t["res"] < 0) { lanzar "anillo: error al leer (errno " + (0 - t["res"]) + ")" }
             si (t["res"] > 0) { partes["" + t["dato"]] = t["datos"] }
             si (t["res"] < b) { fin = verdadero }
         }
         desplaz = desplaz + 8 * b
     }
-    anillo_cerrar_fd(r, fd, "cerrar")
-    anillo_completar(r, 1)
-    anillo_cerrar(r)
+    anillo_cerrar_fd(&mut r, fd, "cerrar")
+    anillo_completar(&mut r, 1)
+    anillo_cerrar(&mut r)
     sea ks = []
     para k en claves(partes) { ks.agregar(a_numero(k)) }
     sea l = []
@@ -403,21 +403,21 @@ funcion anillo_leer_archivo(ruta, bloque = nulo) {
 /// Escribe un archivo entero (crea o reemplaza) y lo sincroniza.
 funcion anillo_escribir_archivo(ruta, datos) {
     sea r = anillo_nuevo(8)
-    anillo_abrir(r, ruta, 577, 420, "abrir")
-    sea c = _an_esperar_uno(r)
+    anillo_abrir(&mut r, ruta, 577, 420, "abrir")
+    sea c = _an_esperar_uno(&mut r)
     si (c["res"] < 0) {
-        anillo_cerrar(r)
+        anillo_cerrar(&mut r)
         lanzar "anillo: no se pudo crear " + ruta + " (errno " + (0 - c["res"]) + ")"
     }
     sea fd = c["res"]
-    anillo_cadena(r)
-    anillo_escribir(r, fd, datos, 0, "escribir")
-    anillo_fsync(r, fd, "fsync")
-    anillo_fin_cadena(r)
-    sea hechos = anillo_completar(r, 2)
-    anillo_cerrar_fd(r, fd, "cerrar")
-    anillo_completar(r, 1)
-    anillo_cerrar(r)
+    anillo_cadena(&mut r)
+    anillo_escribir(&mut r, fd, datos, 0, "escribir")
+    anillo_fsync(&mut r, fd, "fsync")
+    anillo_fin_cadena(&mut r)
+    sea hechos = anillo_completar(&mut r, 2)
+    anillo_cerrar_fd(&mut r, fd, "cerrar")
+    anillo_completar(&mut r, 1)
+    anillo_cerrar(&mut r)
     para h en hechos { si (h["res"] < 0) { lanzar "anillo: falló " + h["dato"] + " (errno " + (0 - h["res"]) + ")" } }
     retornar longitud(datos)
 }

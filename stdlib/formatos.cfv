@@ -314,25 +314,25 @@ funcion formatos_parche(doc, parche) {
 /// listas se comparan por posición y lo que sobra se agrega o quita).
 funcion formatos_diferencias(a, b) {
     sea ops = []
-    _fm_dif(a, b, "", ops)
+    _fm_dif(a, b, "", &mut ops)
     retornar ops
 }
 
-funcion _fm_dif(a, b, ruta, ops) {
+funcion _fm_dif(a, b, ruta, &mut ops) {
     si (formatos_iguales(a, b)) { retornar nulo }
     si (tipo(a) == "mapa" y tipo(b) == "mapa") {
         para k en claves(a) {
             si (tiene_clave(b, k) == falso) { ops.agregar({"op": "remove", "path": ruta + "/" + _fm_escapar_ptr(k)}) }
         }
         para k en claves(b) {
-            si (tiene_clave(a, k) == falso) { ops.agregar({"op": "add", "path": ruta + "/" + _fm_escapar_ptr(k), "value": _fm_copia(b[k])}) } sino { _fm_dif(a[k], b[k], ruta + "/" + _fm_escapar_ptr(k), ops) }
+            si (tiene_clave(a, k) == falso) { ops.agregar({"op": "add", "path": ruta + "/" + _fm_escapar_ptr(k), "value": _fm_copia(b[k])}) } sino { _fm_dif(a[k], b[k], ruta + "/" + _fm_escapar_ptr(k), &mut ops) }
         }
         retornar nulo
     }
     si (tipo(a) == "lista" y tipo(b) == "lista") {
         sea comun = minimo(longitud(a), longitud(b))
         sea i = 0
-        mientras (i < comun) { _fm_dif(a[i], b[i], ruta + "/" + i, ops)  i = i + 1 }
+        mientras (i < comun) { _fm_dif(a[i], b[i], ruta + "/" + i, &mut ops)  i = i + 1 }
         // Quitar desde el final para que los índices sigan valiendo.
         sea j = longitud(a) - 1
         mientras (j >= comun) { ops.agregar({"op": "remove", "path": ruta + "/" + j})  j = j - 1 }
@@ -370,10 +370,10 @@ funcion formatos_mezcla_diferencias(a, b) {
 
 // ══ JSONPath (RFC 9535) ════════════════════════════════════════════════════
 
-funcion _jp_ws(p) { mientras (p["i"] < longitud(p["s"]) y (subcadena(p["s"], p["i"], p["i"] + 1) == " " o subcadena(p["s"], p["i"], p["i"] + 1) == "\t")) { p["i"] = p["i"] + 1 } }
+funcion _jp_ws(&mut p) { mientras (p["i"] < longitud(p["s"]) y (subcadena(p["s"], p["i"], p["i"] + 1) == " " o subcadena(p["s"], p["i"], p["i"] + 1) == "\t")) { p["i"] = p["i"] + 1 } }
 funcion _jp_c(p) { retornar subcadena(p["s"], p["i"], minimo(longitud(p["s"]), p["i"] + 1)) }
 
-funcion _jp_nombre(p) {
+funcion _jp_nombre(&mut p) {
     sea ini = p["i"]
     mientras (p["i"] < longitud(p["s"])) {
         sea b = byte_en(p["s"], p["i"])
@@ -382,7 +382,7 @@ funcion _jp_nombre(p) {
     retornar subcadena(p["s"], ini, p["i"])
 }
 
-funcion _jp_texto(p) {
+funcion _jp_texto(&mut p) {
     sea q = _jp_c(p)
     p["i"] = p["i"] + 1
     sea r = ""
@@ -401,7 +401,7 @@ funcion _jp_texto(p) {
     retornar r
 }
 
-funcion _jp_entero(p) {
+funcion _jp_entero(&mut p) {
     sea ini = p["i"]
     si (_jp_c(p) == "-") { p["i"] = p["i"] + 1 }
     mientras (texto_indice("0123456789", _jp_c(p)) >= 0 y _jp_c(p) != "") { p["i"] = p["i"] + 1 }
@@ -410,51 +410,51 @@ funcion _jp_entero(p) {
 }
 
 // Segmentos: [{"tipo": "hijo"|"desc", "sel": [selectores]}].
-funcion _jp_ruta(p, dentro) {
+funcion _jp_ruta(&mut p, dentro) {
     sea segs = []
     mientras (verdadero) {
-        _jp_ws(p)
+        _jp_ws(&mut p)
         sea c = _jp_c(p)
         si (c == ".") {
             si (subcadena(p["s"], p["i"], p["i"] + 2) == "..") {
                 p["i"] = p["i"] + 2
-                si (_jp_c(p) == "[") { segs.agregar({"tipo": "desc", "sel": _jp_corchetes(p)}) } sino {
-                    si (_jp_c(p) == "*") { p["i"] = p["i"] + 1  segs.agregar({"tipo": "desc", "sel": [{"t": "todo"}]}) } sino { segs.agregar({"tipo": "desc", "sel": [{"t": "nombre", "v": _jp_nombre(p)}]}) }
+                si (_jp_c(p) == "[") { segs.agregar({"tipo": "desc", "sel": _jp_corchetes(&mut p)}) } sino {
+                    si (_jp_c(p) == "*") { p["i"] = p["i"] + 1  segs.agregar({"tipo": "desc", "sel": [{"t": "todo"}]}) } sino { segs.agregar({"tipo": "desc", "sel": [{"t": "nombre", "v": _jp_nombre(&mut p)}]}) }
                 }
             } sino {
                 p["i"] = p["i"] + 1
-                si (_jp_c(p) == "*") { p["i"] = p["i"] + 1  segs.agregar({"tipo": "hijo", "sel": [{"t": "todo"}]}) } sino { segs.agregar({"tipo": "hijo", "sel": [{"t": "nombre", "v": _jp_nombre(p)}]}) }
+                si (_jp_c(p) == "*") { p["i"] = p["i"] + 1  segs.agregar({"tipo": "hijo", "sel": [{"t": "todo"}]}) } sino { segs.agregar({"tipo": "hijo", "sel": [{"t": "nombre", "v": _jp_nombre(&mut p)}]}) }
             }
         } sino {
-            si (c == "[") { segs.agregar({"tipo": "hijo", "sel": _jp_corchetes(p)}) } sino { retornar segs }
+            si (c == "[") { segs.agregar({"tipo": "hijo", "sel": _jp_corchetes(&mut p)}) } sino { retornar segs }
         }
     }
 }
 
-funcion _jp_corchetes(p) {
+funcion _jp_corchetes(&mut p) {
     p["i"] = p["i"] + 1
     sea sels = []
     mientras (verdadero) {
-        _jp_ws(p)
+        _jp_ws(&mut p)
         sea c = _jp_c(p)
-        si (c == "'" o c == "\"") { sels.agregar({"t": "nombre", "v": _jp_texto(p)}) } sino {
+        si (c == "'" o c == "\"") { sels.agregar({"t": "nombre", "v": _jp_texto(&mut p)}) } sino {
             si (c == "*") { p["i"] = p["i"] + 1  sels.agregar({"t": "todo"}) } sino {
                 si (c == "?") {
                     p["i"] = p["i"] + 1
-                    sels.agregar({"t": "filtro", "e": _jp_o(p)})
+                    sels.agregar({"t": "filtro", "e": _jp_o(&mut p)})
                 } sino {
-                    sea a = _jp_entero(p)
-                    _jp_ws(p)
+                    sea a = _jp_entero(&mut p)
+                    _jp_ws(&mut p)
                     si (_jp_c(p) == ":") {
                         p["i"] = p["i"] + 1
-                        _jp_ws(p)
-                        sea b = _jp_entero(p)
+                        _jp_ws(&mut p)
+                        sea b = _jp_entero(&mut p)
                         sea paso = 1
-                        _jp_ws(p)
+                        _jp_ws(&mut p)
                         si (_jp_c(p) == ":") {
                             p["i"] = p["i"] + 1
-                            _jp_ws(p)
-                            paso = _jp_entero(p) ?? 1
+                            _jp_ws(&mut p)
+                            paso = _jp_entero(&mut p) ?? 1
                         }
                         sels.agregar({"t": "rebanada", "a": a, "b": b, "paso": paso})
                     } sino {
@@ -464,7 +464,7 @@ funcion _jp_corchetes(p) {
                 }
             }
         }
-        _jp_ws(p)
+        _jp_ws(&mut p)
         si (_jp_c(p) == ",") { p["i"] = p["i"] + 1 } sino {
             si (_jp_c(p) != "]") { lanzar "formatos: falta ']' en JSONPath" }
             p["i"] = p["i"] + 1
@@ -475,64 +475,64 @@ funcion _jp_corchetes(p) {
 
 // Expresiones de filtro: ||, &&, !, comparaciones, @..., $..., literales,
 // funciones length() count() match() search() value().
-funcion _jp_o(p) {
-    sea a = _jp_y(p)
+funcion _jp_o(&mut p) {
+    sea a = _jp_y(&mut p)
     mientras (verdadero) {
-        _jp_ws(p)
+        _jp_ws(&mut p)
         si (subcadena(p["s"], p["i"], p["i"] + 2) == "||") {
             p["i"] = p["i"] + 2
-            a = {"op": "o", "a": a, "b": _jp_y(p)}
+            a = {"op": "o", "a": a, "b": _jp_y(&mut p)}
         } sino { retornar a }
     }
 }
 
-funcion _jp_y(p) {
-    sea a = _jp_no(p)
+funcion _jp_y(&mut p) {
+    sea a = _jp_no(&mut p)
     mientras (verdadero) {
-        _jp_ws(p)
+        _jp_ws(&mut p)
         si (subcadena(p["s"], p["i"], p["i"] + 2) == "&&") {
             p["i"] = p["i"] + 2
-            a = {"op": "y", "a": a, "b": _jp_no(p)}
+            a = {"op": "y", "a": a, "b": _jp_no(&mut p)}
         } sino { retornar a }
     }
 }
 
-funcion _jp_no(p) {
-    _jp_ws(p)
+funcion _jp_no(&mut p) {
+    _jp_ws(&mut p)
     si (_jp_c(p) == "!" y subcadena(p["s"], p["i"], p["i"] + 2) != "!=") {
         p["i"] = p["i"] + 1
-        retornar {"op": "no", "a": _jp_no(p)}
+        retornar {"op": "no", "a": _jp_no(&mut p)}
     }
-    retornar _jp_cmp(p)
+    retornar _jp_cmp(&mut p)
 }
 
-funcion _jp_cmp(p) {
-    sea a = _jp_atomo(p)
-    _jp_ws(p)
+funcion _jp_cmp(&mut p) {
+    sea a = _jp_atomo(&mut p)
+    _jp_ws(&mut p)
     para op en ["==", "!=", "<=", ">=", "<", ">"] {
         si (subcadena(p["s"], p["i"], p["i"] + longitud(op)) == op) {
             p["i"] = p["i"] + longitud(op)
-            retornar {"op": op, "a": a, "b": _jp_atomo(p)}
+            retornar {"op": op, "a": a, "b": _jp_atomo(&mut p)}
         }
     }
     retornar {"op": "existe", "a": a}
 }
 
-funcion _jp_atomo(p) {
-    _jp_ws(p)
+funcion _jp_atomo(&mut p) {
+    _jp_ws(&mut p)
     sea c = _jp_c(p)
     si (c == "(") {
         p["i"] = p["i"] + 1
-        sea e = _jp_o(p)
-        _jp_ws(p)
+        sea e = _jp_o(&mut p)
+        _jp_ws(&mut p)
         p["i"] = p["i"] + 1
         retornar {"op": "grupo", "a": e}
     }
     si (c == "@" o c == "$") {
         p["i"] = p["i"] + 1
-        retornar {"op": "ruta", "raiz": c == "$", "segs": _jp_ruta(p, verdadero)}
+        retornar {"op": "ruta", "raiz": c == "$", "segs": _jp_ruta(&mut p, verdadero)}
     }
-    si (c == "'" o c == "\"") { retornar {"op": "lit", "v": _jp_texto(p)} }
+    si (c == "'" o c == "\"") { retornar {"op": "lit", "v": _jp_texto(&mut p)} }
     para w en [["true", verdadero], ["false", falso], ["null", nulo]] {
         si (subcadena(p["s"], p["i"], p["i"] + longitud(w[0])) == w[0]) {
             p["i"] = p["i"] + longitud(w[0])
@@ -545,15 +545,15 @@ funcion _jp_atomo(p) {
         mientras (texto_indice("0123456789.eE+-", _jp_c(p)) >= 0 y _jp_c(p) != "") { p["i"] = p["i"] + 1 }
         retornar {"op": "lit", "v": a_numero(subcadena(p["s"], ini, p["i"]))}
     }
-    sea nom = _jp_nombre(p)
+    sea nom = _jp_nombre(&mut p)
     si (nom != "" y _jp_c(p) == "(") {
         p["i"] = p["i"] + 1
         sea args = []
         mientras (verdadero) {
-            _jp_ws(p)
+            _jp_ws(&mut p)
             si (_jp_c(p) == ")") { p["i"] = p["i"] + 1  retornar {"op": "funcion", "f": nom, "args": args} }
-            args.agregar(_jp_o(p))
-            _jp_ws(p)
+            args.agregar(_jp_o(&mut p))
+            _jp_ws(&mut p)
             si (_jp_c(p) == ",") { p["i"] = p["i"] + 1 }
         }
     }
@@ -566,8 +566,8 @@ funcion _jp_aplicar(segs, nodos, raiz) {
         sea sig = []
         para n en actual {
             si (s["tipo"] == "desc") {
-                para d en _jp_descendientes(n) { _jp_seleccionar(s["sel"], d, sig, raiz) }
-            } sino { _jp_seleccionar(s["sel"], n, sig, raiz) }
+                para d en _jp_descendientes(n) { _jp_seleccionar(s["sel"], d, &mut sig, raiz) }
+            } sino { _jp_seleccionar(s["sel"], n, &mut sig, raiz) }
         }
         actual = sig
     }
@@ -590,7 +590,7 @@ funcion _jp_descendientes(n) {
     retornar r
 }
 
-funcion _jp_seleccionar(sels, n, sig, raiz) {
+funcion _jp_seleccionar(sels, n, &mut sig, raiz) {
     sea v = n[0]
     para s en sels {
         sea t = s["t"]
@@ -749,11 +749,11 @@ funcion formatos_jsonpath(doc, consulta) {
 /// Como formatos_jsonpath, pero con la ruta normalizada: [[valor, "$['a'][0]"]].
 funcion formatos_jsonpath_rutas(doc, consulta) {
     sea p = {"s": "" + consulta, "i": 0}
-    _jp_ws(p)
+    _jp_ws(&mut p)
     si (_jp_c(p) != "$") { lanzar "formatos: JSONPath debe empezar con $" }
     p["i"] = 1
-    sea segs = _jp_ruta(p, falso)
-    _jp_ws(p)
+    sea segs = _jp_ruta(&mut p, falso)
+    _jp_ws(&mut p)
     si (p["i"] < longitud(p["s"])) { lanzar "formatos: sobra texto en JSONPath en la posición " + p["i"] }
     retornar _jp_aplicar(segs, [[doc, "$"]], doc)
 }
@@ -833,7 +833,7 @@ funcion _js_largo(t) { retornar longitud(_fm_puntos(t)) }
 
 // Valida v contra el esquema s; agrega errores a errs. Devuelve las
 // propiedades e ítems evaluados (para unevaluated*).
-funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
+funcion _js_validar(s, v, ruta, raiz, &mut errs, ctx) {
     sea ev = {"props": {}, "items": -1, "todos_items": falso}
     si (s == verdadero) { retornar ev }
     si (s == falso) {
@@ -843,8 +843,8 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
     si (tipo(s) != "mapa") { retornar ev }
     sea n0 = longitud(errs)
     si (tiene_clave(s, "$ref")) {
-        sea r = _js_validar(_js_ref(raiz, s["$ref"]), v, ruta, raiz, errs, ctx)
-        _js_unir_ev(ev, r)
+        sea r = _js_validar(_js_ref(raiz, s["$ref"]), v, ruta, raiz, &mut errs, ctx)
+        _js_unir_ev(&mut ev, r)
     }
     si (tiene_clave(s, "type")) {
         sea ts = s["type"]
@@ -892,13 +892,13 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
         sea pre = s["prefixItems"] ?? []
         sea i = 0
         mientras (i < minimo(longitud(pre), longitud(v))) {
-            _js_validar(pre[i], v[i], ruta + "/" + i, raiz, errs, ctx)
+            _js_validar(pre[i], v[i], ruta + "/" + i, raiz, &mut errs, ctx)
             ev["items"] = maximo(ev["items"], i)
             i = i + 1
         }
         si (tiene_clave(s, "items")) {
             mientras (i < longitud(v)) {
-                _js_validar(s["items"], v[i], ruta + "/" + i, raiz, errs, ctx)
+                _js_validar(s["items"], v[i], ruta + "/" + i, raiz, &mut errs, ctx)
                 i = i + 1
             }
             ev["todos_items"] = verdadero
@@ -908,7 +908,7 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
             sea k = 0
             mientras (k < longitud(v)) {
                 sea e2 = []
-                _js_validar(s["contains"], v[k], ruta + "/" + k, raiz, e2, ctx)
+                _js_validar(s["contains"], v[k], ruta + "/" + k, raiz, &mut e2, ctx)
                 si (longitud(e2) == 0) { cuenta = cuenta + 1 }
                 k = k + 1
             }
@@ -926,38 +926,38 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
             si (tiene_clave(v, k)) { para req en s["dependentRequired"][k] { si (tiene_clave(v, req) == falso) { errs.agregar({"ruta": ruta, "mensaje": "'" + k + "' necesita '" + req + "'"}) } } }
         }
         para k en claves(s["dependentSchemas"] ?? {}) {
-            si (tiene_clave(v, k)) { _js_unir_ev(ev, _js_validar(s["dependentSchemas"][k], v, ruta, raiz, errs, ctx)) }
+            si (tiene_clave(v, k)) { _js_unir_ev(&mut ev, _js_validar(s["dependentSchemas"][k], v, ruta, raiz, &mut errs, ctx)) }
         }
         sea props = s["properties"] ?? {}
         sea pats = s["patternProperties"] ?? {}
         para k en ks {
             sea cubierta = falso
             si (tiene_clave(props, k)) {
-                _js_validar(props[k], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, errs, ctx)
+                _js_validar(props[k], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, &mut errs, ctx)
                 cubierta = verdadero
                 ev["props"][k] = verdadero
             }
             para pt en claves(pats) {
                 si (regex_buscar(pt, k) != nulo) {
-                    _js_validar(pats[pt], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, errs, ctx)
+                    _js_validar(pats[pt], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, &mut errs, ctx)
                     cubierta = verdadero
                     ev["props"][k] = verdadero
                 }
             }
             si (cubierta == falso y tiene_clave(s, "additionalProperties")) {
-                _js_validar(s["additionalProperties"], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, errs, ctx)
+                _js_validar(s["additionalProperties"], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, &mut errs, ctx)
                 ev["props"][k] = verdadero
             }
-            si (tiene_clave(s, "propertyNames")) { _js_validar(s["propertyNames"], k, ruta, raiz, errs, ctx) }
+            si (tiene_clave(s, "propertyNames")) { _js_validar(s["propertyNames"], k, ruta, raiz, &mut errs, ctx) }
         }
     }
-    para sub en s["allOf"] ?? [] { _js_unir_ev(ev, _js_validar(sub, v, ruta, raiz, errs, ctx)) }
+    para sub en s["allOf"] ?? [] { _js_unir_ev(&mut ev, _js_validar(sub, v, ruta, raiz, &mut errs, ctx)) }
     si (tiene_clave(s, "anyOf")) {
         sea ok = 0
         para sub en s["anyOf"] {
             sea e2 = []
-            sea r = _js_validar(sub, v, ruta, raiz, e2, ctx)
-            si (longitud(e2) == 0) { ok = ok + 1  _js_unir_ev(ev, r) }
+            sea r = _js_validar(sub, v, ruta, raiz, &mut e2, ctx)
+            si (longitud(e2) == 0) { ok = ok + 1  _js_unir_ev(&mut ev, r) }
         }
         si (ok == 0) { errs.agregar({"ruta": ruta, "mensaje": "no cumple ninguna opción de anyOf"}) }
     }
@@ -965,28 +965,28 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
         sea ok = 0
         para sub en s["oneOf"] {
             sea e2 = []
-            sea r = _js_validar(sub, v, ruta, raiz, e2, ctx)
-            si (longitud(e2) == 0) { ok = ok + 1  _js_unir_ev(ev, r) }
+            sea r = _js_validar(sub, v, ruta, raiz, &mut e2, ctx)
+            si (longitud(e2) == 0) { ok = ok + 1  _js_unir_ev(&mut ev, r) }
         }
         si (ok != 1) { errs.agregar({"ruta": ruta, "mensaje": "debe cumplir exactamente una opción de oneOf (cumple " + ok + ")"}) }
     }
     si (tiene_clave(s, "not")) {
         sea e2 = []
-        _js_validar(s["not"], v, ruta, raiz, e2, ctx)
+        _js_validar(s["not"], v, ruta, raiz, &mut e2, ctx)
         si (longitud(e2) == 0) { errs.agregar({"ruta": ruta, "mensaje": "no debería cumplir el esquema de not"}) }
     }
     si (tiene_clave(s, "if")) {
         sea e2 = []
-        sea r = _js_validar(s["if"], v, ruta, raiz, e2, ctx)
+        sea r = _js_validar(s["if"], v, ruta, raiz, &mut e2, ctx)
         si (longitud(e2) == 0) {
-            _js_unir_ev(ev, r)
-            si (tiene_clave(s, "then")) { _js_unir_ev(ev, _js_validar(s["then"], v, ruta, raiz, errs, ctx)) }
-        } sino { si (tiene_clave(s, "else")) { _js_unir_ev(ev, _js_validar(s["else"], v, ruta, raiz, errs, ctx)) } }
+            _js_unir_ev(&mut ev, r)
+            si (tiene_clave(s, "then")) { _js_unir_ev(&mut ev, _js_validar(s["then"], v, ruta, raiz, &mut errs, ctx)) }
+        } sino { si (tiene_clave(s, "else")) { _js_unir_ev(&mut ev, _js_validar(s["else"], v, ruta, raiz, &mut errs, ctx)) } }
     }
     si (tipo(v) == "mapa" y tiene_clave(s, "unevaluatedProperties")) {
         para k en claves(v) {
             si (tiene_clave(ev["props"], k) == falso) {
-                _js_validar(s["unevaluatedProperties"], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, errs, ctx)
+                _js_validar(s["unevaluatedProperties"], v[k], ruta + "/" + _fm_escapar_ptr(k), raiz, &mut errs, ctx)
                 ev["props"][k] = verdadero
             }
         }
@@ -994,7 +994,7 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
     si (tipo(v) == "lista" y tiene_clave(s, "unevaluatedItems") y ev["todos_items"] == falso) {
         sea i = ev["items"] + 1
         mientras (i < longitud(v)) {
-            _js_validar(s["unevaluatedItems"], v[i], ruta + "/" + i, raiz, errs, ctx)
+            _js_validar(s["unevaluatedItems"], v[i], ruta + "/" + i, raiz, &mut errs, ctx)
             i = i + 1
         }
         ev["todos_items"] = verdadero
@@ -1002,7 +1002,7 @@ funcion _js_validar(s, v, ruta, raiz, errs, ctx) {
     retornar ev
 }
 
-funcion _js_unir_ev(a, b) {
+funcion _js_unir_ev(&mut a, b) {
     para k en claves(b["props"]) { a["props"][k] = verdadero }
     a["items"] = maximo(a["items"], b["items"])
     si (b["todos_items"]) { a["todos_items"] = verdadero }
@@ -1017,6 +1017,6 @@ funcion _js_unir_ev(a, b) {
 /// {"valido", "errores": [{"ruta", "mensaje"}]}.
 funcion formatos_validar(esquema, doc, opciones = nulo) {
     sea errs = []
-    _js_validar(esquema, doc, "", esquema, errs, opciones ?? {})
+    _js_validar(esquema, doc, "", esquema, &mut errs, opciones ?? {})
     retornar {"valido": longitud(errs) == 0, "errores": errs}
 }

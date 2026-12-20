@@ -31,29 +31,29 @@ funcion _hu_nan(v) {
 
 // ---------- lectura binaria ----------
 
-funcion _hu_u8(st) {
+funcion _hu_u8(&mut st) {
     sea b = byte_en(st["t"], st["p"])
     st["p"] = st["p"] + 1
     retornar b
 }
 
-funcion _hu_uleb(st) {
+funcion _hu_uleb(&mut st) {
     sea v = 0
     sea f = 1
     mientras (verdadero) {
-        sea b = _hu_u8(st)
+        sea b = _hu_u8(&mut st)
         v = v + (b % 128) * f
         si (b < 128) { retornar v }
         f = f * 128
     }
 }
 
-funcion _hu_sleb32(st) {
+funcion _hu_sleb32(&mut st) {
     sea v = 0
     sea f = 1
     sea b = 0
     mientras (verdadero) {
-        b = _hu_u8(st)
+        b = _hu_u8(&mut st)
         v = v + (b % 128) * f
         f = f * 128
         si (b < 128) { romper }
@@ -64,11 +64,11 @@ funcion _hu_sleb32(st) {
 }
 
 // LEB128 con signo de 64 bits como par [alto, bajo].
-funcion _hu_sleb64(st) {
+funcion _hu_sleb64(&mut st) {
     sea grupos = []
     sea b = 0
     mientras (verdadero) {
-        b = _hu_u8(st)
+        b = _hu_u8(&mut st)
         grupos.agregar(b % 128)
         si (b < 128) { romper }
     }
@@ -87,8 +87,8 @@ funcion _hu_sleb64(st) {
     retornar v
 }
 
-funcion _hu_nombre(st) {
-    sea n = _hu_uleb(st)
+funcion _hu_nombre(&mut st) {
+    sea n = _hu_uleb(&mut st)
     sea r = subcadena(st["t"], st["p"], st["p"] + n)
     st["p"] = st["p"] + n
     retornar r
@@ -96,40 +96,40 @@ funcion _hu_nombre(st) {
 
 sea _HU_TIPOS = {"127": "i32", "126": "i64", "125": "f32", "124": "f64", "112": "funcref", "111": "externref", "123": "v128"}
 
-funcion _hu_tipo_valor(st) {
-    sea b = _hu_u8(st)
+funcion _hu_tipo_valor(&mut st) {
+    sea b = _hu_u8(&mut st)
     sea t = _HU_TIPOS["" + b] ?? nulo
     si (t == nulo) { lanzar "wasm: tipo de valor desconocido " + b }
     retornar t
 }
 
-funcion _hu_limites(st) {
-    sea fl = _hu_u8(st)
-    sea mn = _hu_uleb(st)
+funcion _hu_limites(&mut st) {
+    sea fl = _hu_u8(&mut st)
+    sea mn = _hu_uleb(&mut st)
     sea mx = nulo
-    si (fl % 2 == 1) { mx = _hu_uleb(st) }
+    si (fl % 2 == 1) { mx = _hu_uleb(&mut st) }
     retornar {"min": mn, "max": mx}
 }
 
 // Expresión constante (init de globales, desplazamientos).
-funcion _hu_const(st, globales) {
-    sea op = _hu_u8(st)
+funcion _hu_const(&mut st, globales) {
+    sea op = _hu_u8(&mut st)
     sea v = nulo
-    si (op == 65) { v = _hu_sleb32(st) }
-    sino si (op == 66) { v = _hu_sleb64(st) }
+    si (op == 65) { v = _hu_sleb32(&mut st) }
+    sino si (op == 66) { v = _hu_sleb64(&mut st) }
     sino si (op == 67) {
         v = _sc_de_ieee_hu(st["t"], st["p"], 4)
         st["p"] = st["p"] + 4
     } sino si (op == 68) {
         v = _sc_de_ieee_hu(st["t"], st["p"], 8)
         st["p"] = st["p"] + 8
-    } sino si (op == 35) { v = globales[_hu_uleb(st)]["valor"] }
+    } sino si (op == 35) { v = globales[_hu_uleb(&mut st)]["valor"] }
     sino si (op == 208) {
-        _hu_u8(st)
+        _hu_u8(&mut st)
         v = nulo
-    } sino si (op == 210) { v = _hu_uleb(st) }
+    } sino si (op == 210) { v = _hu_uleb(&mut st) }
     sino { lanzar "wasm: expresión constante no soportada " + op }
-    si (_hu_u8(st) != 11) { lanzar "wasm: falta end en expresión constante" }
+    si (_hu_u8(&mut st) != 11) { lanzar "wasm: falta end en expresión constante" }
     retornar v
 }
 
@@ -537,133 +537,133 @@ funcion huesped_modulo(datos) {
     sea m = {"tipos": [], "importaciones": [], "funciones": [], "tablas": [], "memorias": [], "globales": [], "exportaciones": {}, "inicio": nulo, "elementos": [], "datos": [], "cuerpos": [], "personalizadas": {}}
     sea tipos_func = []
     mientras (st["p"] < longitud(datos)) {
-        sea id = _hu_u8(st)
-        sea tam = _hu_uleb(st)
+        sea id = _hu_u8(&mut st)
+        sea tam = _hu_uleb(&mut st)
         sea fin = st["p"] + tam
         si (id == 0) {
-            sea nombre = _hu_nombre(st)
+            sea nombre = _hu_nombre(&mut st)
             m["personalizadas"][nombre] = subcadena(datos, st["p"], fin)
         } sino si (id == 1) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                si (_hu_u8(st) != 96) { lanzar "wasm: tipo de función mal formado" }
-                sea np = _hu_uleb(st)
+                si (_hu_u8(&mut st) != 96) { lanzar "wasm: tipo de función mal formado" }
+                sea np = _hu_uleb(&mut st)
                 sea ps = []
                 sea k = 0
                 mientras (k < np) {
-                    ps.agregar(_hu_tipo_valor(st))
+                    ps.agregar(_hu_tipo_valor(&mut st))
                     k = k + 1
                 }
-                sea nr = _hu_uleb(st)
+                sea nr = _hu_uleb(&mut st)
                 sea rs = []
                 k = 0
                 mientras (k < nr) {
-                    rs.agregar(_hu_tipo_valor(st))
+                    rs.agregar(_hu_tipo_valor(&mut st))
                     k = k + 1
                 }
                 m["tipos"].agregar({"params": ps, "resultados": rs})
                 i = i + 1
             }
         } sino si (id == 2) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea mod = _hu_nombre(st)
-                sea nom = _hu_nombre(st)
-                sea k = _hu_u8(st)
+                sea mod = _hu_nombre(&mut st)
+                sea nom = _hu_nombre(&mut st)
+                sea k = _hu_u8(&mut st)
                 sea imp = {"modulo": mod, "nombre": nom, "clase": k}
-                si (k == 0) { imp["tipo"] = _hu_uleb(st) }
+                si (k == 0) { imp["tipo"] = _hu_uleb(&mut st) }
                 sino si (k == 1) {
-                    imp["ref"] = _hu_u8(st)
-                    imp["limites"] = _hu_limites(st)
-                } sino si (k == 2) { imp["limites"] = _hu_limites(st) }
+                    imp["ref"] = _hu_u8(&mut st)
+                    imp["limites"] = _hu_limites(&mut st)
+                } sino si (k == 2) { imp["limites"] = _hu_limites(&mut st) }
                 sino si (k == 3) {
-                    imp["tipo_valor"] = _hu_tipo_valor(st)
-                    imp["mutable"] = _hu_u8(st) == 1
+                    imp["tipo_valor"] = _hu_tipo_valor(&mut st)
+                    imp["mutable"] = _hu_u8(&mut st) == 1
                 }
                 m["importaciones"].agregar(imp)
                 i = i + 1
             }
         } sino si (id == 3) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                tipos_func.agregar(_hu_uleb(st))
+                tipos_func.agregar(_hu_uleb(&mut st))
                 i = i + 1
             }
         } sino si (id == 4) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea r = _hu_u8(st)
-                m["tablas"].agregar({"ref": r, "limites": _hu_limites(st)})
+                sea r = _hu_u8(&mut st)
+                m["tablas"].agregar({"ref": r, "limites": _hu_limites(&mut st)})
                 i = i + 1
             }
         } sino si (id == 5) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                m["memorias"].agregar(_hu_limites(st))
+                m["memorias"].agregar(_hu_limites(&mut st))
                 i = i + 1
             }
         } sino si (id == 6) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea tv = _hu_tipo_valor(st)
-                sea mut = _hu_u8(st) == 1
+                sea tv = _hu_tipo_valor(&mut st)
+                sea mut = _hu_u8(&mut st) == 1
                 // La expresión se guarda para evaluarla al instanciar.
                 sea ini = st["p"]
-                _hu_saltar_const(st)
+                _hu_saltar_const(&mut st)
                 m["globales"].agregar({"tipo": tv, "mutable": mut, "init": subcadena(datos, ini, st["p"])})
                 i = i + 1
             }
         } sino si (id == 7) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea nom = _hu_nombre(st)
-                sea k = _hu_u8(st)
-                m["exportaciones"][nom] = {"clase": k, "indice": _hu_uleb(st)}
+                sea nom = _hu_nombre(&mut st)
+                sea k = _hu_u8(&mut st)
+                m["exportaciones"][nom] = {"clase": k, "indice": _hu_uleb(&mut st)}
                 i = i + 1
             }
-        } sino si (id == 8) { m["inicio"] = _hu_uleb(st) }
+        } sino si (id == 8) { m["inicio"] = _hu_uleb(&mut st) }
         sino si (id == 9) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea fl = _hu_uleb(st)
+                sea fl = _hu_uleb(&mut st)
                 sea el = {"tabla": 0, "offset": nulo, "funciones": [], "pasivo": falso}
                 si (fl == 0) {
                     sea ini = st["p"]
-                    _hu_saltar_const(st)
+                    _hu_saltar_const(&mut st)
                     el["offset"] = subcadena(datos, ini, st["p"])
-                    sea c = _hu_uleb(st)
+                    sea c = _hu_uleb(&mut st)
                     sea k = 0
                     mientras (k < c) {
-                        el["funciones"].agregar(_hu_uleb(st))
+                        el["funciones"].agregar(_hu_uleb(&mut st))
                         k = k + 1
                     }
                 } sino si (fl == 2) {
-                    el["tabla"] = _hu_uleb(st)
+                    el["tabla"] = _hu_uleb(&mut st)
                     sea ini = st["p"]
-                    _hu_saltar_const(st)
+                    _hu_saltar_const(&mut st)
                     el["offset"] = subcadena(datos, ini, st["p"])
-                    _hu_u8(st)
-                    sea c = _hu_uleb(st)
+                    _hu_u8(&mut st)
+                    sea c = _hu_uleb(&mut st)
                     sea k = 0
                     mientras (k < c) {
-                        el["funciones"].agregar(_hu_uleb(st))
+                        el["funciones"].agregar(_hu_uleb(&mut st))
                         k = k + 1
                     }
                 } sino si (fl == 1 o fl == 3) {
-                    _hu_u8(st)
+                    _hu_u8(&mut st)
                     el["pasivo"] = verdadero
-                    sea c = _hu_uleb(st)
+                    sea c = _hu_uleb(&mut st)
                     sea k = 0
                     mientras (k < c) {
-                        el["funciones"].agregar(_hu_uleb(st))
+                        el["funciones"].agregar(_hu_uleb(&mut st))
                         k = k + 1
                     }
                 } sino { lanzar "wasm: segmento de elementos no soportado " + fl }
@@ -671,17 +671,17 @@ funcion huesped_modulo(datos) {
                 i = i + 1
             }
         } sino si (id == 10) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea tam_c = _hu_uleb(st)
+                sea tam_c = _hu_uleb(&mut st)
                 sea fin_c = st["p"] + tam_c
-                sea grupos = _hu_uleb(st)
+                sea grupos = _hu_uleb(&mut st)
                 sea locales = []
                 sea g = 0
                 mientras (g < grupos) {
-                    sea c = _hu_uleb(st)
-                    sea tv = _hu_tipo_valor(st)
+                    sea c = _hu_uleb(&mut st)
+                    sea tv = _hu_tipo_valor(&mut st)
                     sea k = 0
                     mientras (k < c) {
                         locales.agregar(tv)
@@ -694,24 +694,24 @@ funcion huesped_modulo(datos) {
                 i = i + 1
             }
         } sino si (id == 11) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea i = 0
             mientras (i < n) {
-                sea fl = _hu_uleb(st)
+                sea fl = _hu_uleb(&mut st)
                 sea d = {"memoria": 0, "offset": nulo, "pasivo": falso}
                 si (fl == 1) { d["pasivo"] = verdadero } sino {
-                    si (fl == 2) { d["memoria"] = _hu_uleb(st) }
+                    si (fl == 2) { d["memoria"] = _hu_uleb(&mut st) }
                     sea ini = st["p"]
-                    _hu_saltar_const(st)
+                    _hu_saltar_const(&mut st)
                     d["offset"] = subcadena(datos, ini, st["p"])
                 }
-                sea c = _hu_uleb(st)
+                sea c = _hu_uleb(&mut st)
                 d["bytes"] = subcadena(datos, st["p"], st["p"] + c)
                 st["p"] = st["p"] + c
                 m["datos"].agregar(d)
                 i = i + 1
             }
-        } sino si (id == 12) { _hu_uleb(st) }
+        } sino si (id == 12) { _hu_uleb(&mut st) }
         st["p"] = fin
     }
     sea i = 0
@@ -722,16 +722,16 @@ funcion huesped_modulo(datos) {
     retornar m
 }
 
-funcion _hu_saltar_const(st) {
+funcion _hu_saltar_const(&mut st) {
     mientras (verdadero) {
-        sea op = _hu_u8(st)
+        sea op = _hu_u8(&mut st)
         si (op == 11) { retornar nulo }
-        si (op == 65) { _hu_sleb32(st) }
-        sino si (op == 66) { _hu_sleb64(st) }
+        si (op == 65) { _hu_sleb32(&mut st) }
+        sino si (op == 66) { _hu_sleb64(&mut st) }
         sino si (op == 67) { st["p"] = st["p"] + 4 }
         sino si (op == 68) { st["p"] = st["p"] + 8 }
-        sino si (op == 35 o op == 210) { _hu_uleb(st) }
-        sino si (op == 208) { _hu_u8(st) }
+        sino si (op == 35 o op == 210) { _hu_uleb(&mut st) }
+        sino si (op == 208) { _hu_u8(&mut st) }
     }
 }
 
@@ -739,7 +739,7 @@ funcion _hu_saltar_const(st) {
 // Instrucción: [opcode, inmediato1, inmediato2]. Los bloques llevan el
 // índice del end (y del else) para saltar sin buscar.
 
-funcion _hu_tipo_bloque(st, m) {
+funcion _hu_tipo_bloque(&mut st, m) {
     sea b = byte_en(st["t"], st["p"])
     si (b == 64) {
         st["p"] = st["p"] + 1
@@ -749,7 +749,7 @@ funcion _hu_tipo_bloque(st, m) {
         st["p"] = st["p"] + 1
         retornar [0, 1]
     }
-    sea idx = _hu_sleb32(st)
+    sea idx = _hu_sleb32(&mut st)
     sea t = m["tipos"][idx]
     retornar [longitud(t["params"]), longitud(t["resultados"])]
 }
@@ -759,11 +759,11 @@ funcion _hu_decodificar(m, codigo) {
     sea ins = []
     sea pila = []
     mientras (st["p"] < longitud(codigo)) {
-        sea op = _hu_u8(st)
+        sea op = _hu_u8(&mut st)
         sea a = nulo
         sea b = nulo
         si (op == 2 o op == 3 o op == 4) {
-            a = _hu_tipo_bloque(st, m)
+            a = _hu_tipo_bloque(&mut st, m)
             pila.agregar(longitud(ins))
         } sino si (op == 5) {
             // else: marca el if.
@@ -771,62 +771,62 @@ funcion _hu_decodificar(m, codigo) {
         } sino si (op == 11) {
             si (longitud(pila) > 0) {
                 sea ini = pila[longitud(pila) - 1]
-                pila = _hu_sacar(pila)
+                pila = _hu_sacar(&mut pila)
                 ins[ini].agregar(longitud(ins))
                 // Si hubo else, el else también apunta al end.
                 si (ins[ini][2] != nulo) { ins[ins[ini][2]][1] = longitud(ins) }
             }
-        } sino si (op == 12 o op == 13 o op == 16 o op == 32 o op == 33 o op == 34 o op == 35 o op == 36 o op == 210) { a = _hu_uleb(st) }
+        } sino si (op == 12 o op == 13 o op == 16 o op == 32 o op == 33 o op == 34 o op == 35 o op == 36 o op == 210) { a = _hu_uleb(&mut st) }
         sino si (op == 14) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea l = []
             sea k = 0
             mientras (k < n) {
-                l.agregar(_hu_uleb(st))
+                l.agregar(_hu_uleb(&mut st))
                 k = k + 1
             }
             a = l
-            b = _hu_uleb(st)
+            b = _hu_uleb(&mut st)
         } sino si (op == 17) {
-            a = _hu_uleb(st)
-            b = _hu_uleb(st)
+            a = _hu_uleb(&mut st)
+            b = _hu_uleb(&mut st)
         } sino si (op == 28) {
-            sea n = _hu_uleb(st)
+            sea n = _hu_uleb(&mut st)
             sea k = 0
             mientras (k < n) {
-                _hu_u8(st)
+                _hu_u8(&mut st)
                 k = k + 1
             }
         } sino si (op >= 40 y op <= 62) {
-            a = _hu_uleb(st)
-            b = _hu_uleb(st)
-        } sino si (op == 63 o op == 64) { _hu_u8(st) }
-        sino si (op == 65) { a = _hu_sleb32(st) }
-        sino si (op == 66) { a = _hu_sleb64(st) }
+            a = _hu_uleb(&mut st)
+            b = _hu_uleb(&mut st)
+        } sino si (op == 63 o op == 64) { _hu_u8(&mut st) }
+        sino si (op == 65) { a = _hu_sleb32(&mut st) }
+        sino si (op == 66) { a = _hu_sleb64(&mut st) }
         sino si (op == 67) {
             a = _hu_u32(bytes_leer_entero(codigo, st["p"], 4, 1))
             st["p"] = st["p"] + 4
         } sino si (op == 68) {
             a = _sc_de_ieee_hu(codigo, st["p"], 8)
             st["p"] = st["p"] + 8
-        } sino si (op == 208) { _hu_u8(st) }
+        } sino si (op == 208) { _hu_u8(&mut st) }
         sino si (op == 252) {
-            a = _hu_uleb(st)
+            a = _hu_uleb(&mut st)
             si (a == 10) {
-                _hu_u8(st)
-                _hu_u8(st)
-            } sino si (a == 11) { _hu_u8(st) }
+                _hu_u8(&mut st)
+                _hu_u8(&mut st)
+            } sino si (a == 11) { _hu_u8(&mut st) }
             sino si (a == 8) {
-                b = _hu_uleb(st)
-                _hu_u8(st)
-            } sino si (a == 9) { b = _hu_uleb(st) }
+                b = _hu_uleb(&mut st)
+                _hu_u8(&mut st)
+            } sino si (a == 9) { b = _hu_uleb(&mut st) }
         }
         ins.agregar([op, a, b])
     }
     retornar ins
 }
 
-funcion _hu_sacar(l) {
+funcion _hu_sacar(&mut l) {
     quitar_ultimo(l)
     retornar l
 }
@@ -904,7 +904,7 @@ funcion huesped_instanciar(datos, importaciones = nulo) {
             bytes_copiar_en(mem, off, d["bytes"], 0, longitud(d["bytes"]))
         }
     }
-    si (m["inicio"] != nulo) { _hu_invocar(inst, m["inicio"], []) }
+    si (m["inicio"] != nulo) { _hu_invocar(&mut inst, m["inicio"], []) }
     retornar inst
 }
 
@@ -928,7 +928,7 @@ funcion _hu_leer_mem(mem, d, n) { retornar bytes_leer_entero(mem, d, n, 1) }
 
 funcion _hu_escribir_mem(mem, d, v, n) { bytes_escribir_entero(mem, d, n, piso(v)) }
 
-funcion _hu_invocar(inst, idx, args) {
+funcion _hu_invocar(&mut inst, idx, args) {
     sea fn = inst["funcs"][idx]
     si (tiene_clave(fn, "host")) {
         // Convierte i64 a número para el anfitrión.
@@ -965,7 +965,7 @@ funcion _hu_invocar(inst, idx, args) {
     sea locales = []
     para a en args { locales.agregar(a) }
     para t en f["locales"] { locales.agregar(_hu_valor_inicial(t)) }
-    sea r = _hu_ejecutar(inst, f["decod"], locales, longitud(fn["tipo"]["resultados"]))
+    sea r = _hu_ejecutar(&mut inst, f["decod"], &mut locales, longitud(fn["tipo"]["resultados"]))
     inst["profundidad"] = inst["profundidad"] - 1
     retornar r
 }
@@ -986,7 +986,7 @@ funcion _hu_llamar_host(h, a, inst) {
 }
 
 // Ejecuta un cuerpo decodificado. Devuelve la lista de resultados.
-funcion _hu_ejecutar(inst, ins, locales, n_res) {
+funcion _hu_ejecutar(&mut inst, ins, &mut locales, n_res) {
     sea pila = []
     // Etiquetas: [destino pc, aridad al saltar, altura de pila, es_bucle].
     sea etq = [[longitud(ins), n_res, 0, falso]]
@@ -1001,7 +1001,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
         si (op == 32) { pila.agregar(locales[x[1]]) }
         sino si (op == 33) {
             locales[x[1]] = pila[longitud(pila) - 1]
-            pila = _hu_quitar(pila, 1)
+            pila = _hu_quitar(&mut pila, 1)
         } sino si (op == 34) { locales[x[1]] = pila[longitud(pila) - 1] }
         sino si (op == 65 o op == 66 o op == 68) { pila.agregar(x[1]) }
         sino si (op == 67) { pila.agregar(_hu_f32_de_bits(x[1])) }
@@ -1011,31 +1011,31 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
         } sino si (op == 3) { etq.agregar([pc - 1, x[1][0], longitud(pila) - x[1][0], verdadero]) }
         sino si (op == 4) {
             sea c = pila[longitud(pila) - 1]
-            pila = _hu_quitar(pila, 1)
+            pila = _hu_quitar(&mut pila, 1)
             etq.agregar([x[3], x[1][1], longitud(pila) - x[1][0], falso])
             si (c == 0) {
                 si (x[2] != nulo) { pc = x[2] + 1 } sino {
                     pc = x[3] + 1
-                    etq = _hu_sacar(etq)
+                    etq = _hu_sacar(&mut etq)
                 }
             }
         } sino si (op == 5) {
             // Fin de la rama verdadera: salta al end del if.
             pc = x[1]
         } sino si (op == 11) {
-            si (longitud(etq) > 1) { etq = _hu_sacar(etq) }
+            si (longitud(etq) > 1) { etq = _hu_sacar(&mut etq) }
         } sino si (op == 12 o op == 13 o op == 14 o op == 15) {
             sea prof = 0
             sea saltar = verdadero
             si (op == 12) { prof = x[1] }
             sino si (op == 13) {
                 sea c = pila[longitud(pila) - 1]
-                pila = _hu_quitar(pila, 1)
+                pila = _hu_quitar(&mut pila, 1)
                 saltar = c != 0
                 prof = x[1]
             } sino si (op == 14) {
                 sea c = pila[longitud(pila) - 1]
-                pila = _hu_quitar(pila, 1)
+                pila = _hu_quitar(&mut pila, 1)
                 si (c < longitud(x[1])) { prof = x[1][c] } sino { prof = x[2] }
             } sino { prof = longitud(etq) - 1 }
             si (saltar) {
@@ -1065,7 +1065,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
                 } sino { pc = e[0] + 1 }
                 sea j = 0
                 mientras (j < quitar) {
-                    etq = _hu_sacar(etq)
+                    etq = _hu_sacar(&mut etq)
                     j = j + 1
                 }
             }
@@ -1073,7 +1073,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
             sea idx = 0
             si (op == 16) { idx = x[1] } sino {
                 sea c = pila[longitud(pila) - 1]
-                pila = _hu_quitar(pila, 1)
+                pila = _hu_quitar(&mut pila, 1)
                 sea tab = inst["tablas"][x[2]]["elems"]
                 si (c >= longitud(tab)) { _hu_trampa("índice fuera de la tabla") }
                 idx = tab[c]
@@ -1090,24 +1090,24 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
                 args.agregar(pila[k])
                 k = k + 1
             }
-            pila = _hu_quitar(pila, np)
-            para v en _hu_invocar(inst, idx, args) { pila.agregar(v) }
+            pila = _hu_quitar(&mut pila, np)
+            para v en _hu_invocar(&mut inst, idx, args) { pila.agregar(v) }
             si (inst["memoria"] != nulo) { mem = inst["memoria"]["bytes"] }
-        } sino si (op == 26) { pila = _hu_quitar(pila, 1) }
+        } sino si (op == 26) { pila = _hu_quitar(&mut pila, 1) }
         sino si (op == 27 o op == 28) {
             sea c = pila[longitud(pila) - 1]
             sea b = pila[longitud(pila) - 2]
             sea a = pila[longitud(pila) - 3]
-            pila = _hu_quitar(pila, 3)
+            pila = _hu_quitar(&mut pila, 3)
             si (c != 0) { pila.agregar(a) } sino { pila.agregar(b) }
         } sino si (op == 35) { pila.agregar(inst["globales"][x[1]]["valor"]) }
         sino si (op == 36) {
             inst["globales"][x[1]]["valor"] = pila[longitud(pila) - 1]
-            pila = _hu_quitar(pila, 1)
+            pila = _hu_quitar(&mut pila, 1)
         } sino si (op >= 40 y op <= 53) {
             // Cargas.
             sea base = pila[longitud(pila) - 1]
-            pila = _hu_quitar(pila, 1)
+            pila = _hu_quitar(&mut pila, 1)
             sea off = x[2]
             sea v = nulo
             si (op == 40) { v = _hu_leer_mem(mem, _hu_dir(mem, base, off, 4), 4) }
@@ -1134,7 +1134,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
         } sino si (op >= 54 y op <= 62) {
             sea v = pila[longitud(pila) - 1]
             sea base = pila[longitud(pila) - 2]
-            pila = _hu_quitar(pila, 2)
+            pila = _hu_quitar(&mut pila, 2)
             sea off = x[2]
             si (op == 54) { _hu_escribir_mem(mem, _hu_dir(mem, base, off, 4), v, 4) }
             sino si (op == 55) {
@@ -1155,7 +1155,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
         } sino si (op == 63) { pila.agregar(inst["memoria"]["paginas"]) }
         sino si (op == 64) {
             sea d = pila[longitud(pila) - 1]
-            pila = _hu_quitar(pila, 1)
+            pila = _hu_quitar(&mut pila, 1)
             sea viejo = inst["memoria"]["paginas"]
             si (viejo + d > inst["max_paginas"] o viejo + d > 1024) { pila.agregar(_HU_2_32 - 1) } sino {
                 bytes_crecer(mem, d * 65536)
@@ -1164,8 +1164,8 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
             }
         } sino si (op == 0) { _hu_trampa("unreachable") }
         sino si (op == 1) { }
-        sino si (op == 252) { pila = _hu_ext(inst, x, pila) }
-        sino { pila = _hu_numerica(op, pila) }
+        sino si (op == 252) { pila = _hu_ext(inst, x, &mut pila) }
+        sino { pila = _hu_numerica(op, &mut pila) }
     }
     sea r = []
     sea k = longitud(pila) - n_res
@@ -1176,7 +1176,7 @@ funcion _hu_ejecutar(inst, ins, locales, n_res) {
     retornar r
 }
 
-funcion _hu_quitar(p, n) {
+funcion _hu_quitar(&mut p, n) {
     sea i = 0
     mientras (i < n) {
         quitar_ultimo(p)
@@ -1191,7 +1191,7 @@ funcion _hu_b(v) {
 }
 
 // Instrucciones numéricas (0x45..0xC4).
-funcion _hu_numerica(op, pila) {
+funcion _hu_numerica(op, &mut pila) {
     sea n = longitud(pila)
     // Unarias.
     si (op == 69 o op == 80 o (op >= 103 y op <= 105) o (op >= 121 y op <= 123) o (op >= 139 y op <= 145) o (op >= 153 y op <= 159) o op >= 167) {
@@ -1203,7 +1203,7 @@ funcion _hu_numerica(op, pila) {
     sea b = pila[n - 1]
     sea a = pila[n - 2]
     sea r = _hu_binaria(op, a, b)
-    sea q = _hu_quitar(pila, 1)
+    sea q = _hu_quitar(&mut pila, 1)
     q[n - 2] = r
     retornar q
 }
@@ -1424,7 +1424,7 @@ funcion _hu_float_binaria(k, a, b) {
 }
 
 // Prefijo 0xFC: truncado saturado y memoria masiva.
-funcion _hu_ext(inst, x, pila) {
+funcion _hu_ext(inst, x, &mut pila) {
     sea sub = x[1]
     sea n = longitud(pila)
     si (sub <= 7) {
@@ -1450,7 +1450,7 @@ funcion _hu_ext(inst, x, pila) {
         sea d = pila[n - 3]
         si (s + c > longitud(mem) o d + c > longitud(mem)) { _hu_trampa("memory.copy fuera de la memoria") }
         bytes_copiar_en(mem, d, mem, s, c)
-        retornar _hu_quitar(pila, 3)
+        retornar _hu_quitar(&mut pila, 3)
     }
     si (sub == 11) {
         sea c = pila[n - 1]
@@ -1458,7 +1458,7 @@ funcion _hu_ext(inst, x, pila) {
         sea d = pila[n - 3]
         si (d + c > longitud(mem)) { _hu_trampa("memory.fill fuera de la memoria") }
         bytes_llenar(mem, d, v, c)
-        retornar _hu_quitar(pila, 3)
+        retornar _hu_quitar(&mut pila, 3)
     }
     _hu_trampa("instrucción 0xFC " + sub + " no soportada")
 }
@@ -1528,7 +1528,7 @@ funcion _hu_res(t, v) {
 
 /// Llama una función exportada con números de C-Forge. Devuelve el
 /// resultado (o lista si hay varios, nulo si ninguno). i32 e i64 con signo.
-funcion huesped_llamar(inst, nombre, args = nulo) {
+funcion huesped_llamar(&mut inst, nombre, args = nulo) {
     sea e = inst["m"]["exportaciones"][nombre] ?? nulo
     si (e == nulo o e["clase"] != 0) { lanzar "wasm: no se exporta la función " + nombre }
     sea t = inst["funcs"][e["indice"]]["tipo"]
@@ -1540,7 +1540,7 @@ funcion huesped_llamar(inst, nombre, args = nulo) {
         k = k + 1
     }
     inst["profundidad"] = 0
-    sea r = _hu_invocar(inst, e["indice"], a)
+    sea r = _hu_invocar(&mut inst, e["indice"], a)
     si (longitud(r) == 0) { retornar nulo }
     si (longitud(r) == 1) { retornar _hu_res(t["resultados"][0], r[0]) }
     sea out = []

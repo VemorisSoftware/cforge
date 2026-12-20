@@ -46,10 +46,10 @@ funcion _pr_guardar(m) {
 }
 
 /// Registra un tipo de flujo: fn(ctx, entrada) → resultado.
-funcion proceso_registrar(m, nombre, fn) { m["tipos"][nombre] = fn }
+funcion proceso_registrar(&mut m, nombre, fn) { m["tipos"][nombre] = fn }
 
 /// Inicia un flujo con id único (si ya existe, no lo duplica) y lo avanza.
-funcion proceso_iniciar(m, tipo_flujo, id, entrada) {
+funcion proceso_iniciar(&mut m, tipo_flujo, id, entrada) {
     si (tiene_clave(m["flujos"], id) == falso) {
         m["flujos"][id] = {"id": id, "tipo": tipo_flujo, "entrada": entrada, "estado": "corriendo", "historial": [], "senales": [], "resultado": nulo, "error": nulo, "despertar": nulo, "consultas": {}, "creado": _pr_ahora(m)}
         _pr_guardar(m)
@@ -60,7 +60,7 @@ funcion proceso_iniciar(m, tipo_flujo, id, entrada) {
 funcion _pr_ctx(m, f) { retornar {"m": m, "f": f, "i": 0, "compensar": [], "consultas": {}} }
 
 // Siguiente evento del historial (reproducción) o nulo si es nuevo.
-funcion _pr_evento(ctx, clase, nombre) {
+funcion _pr_evento(&mut ctx, clase, nombre) {
     sea h = ctx["f"]["historial"]
     sea i = ctx["i"]
     ctx["i"] = i + 1
@@ -72,7 +72,7 @@ funcion _pr_evento(ctx, clase, nombre) {
     retornar nulo
 }
 
-funcion _pr_anotar(ctx, e) {
+funcion _pr_anotar(&mut ctx, e) {
     ctx["f"]["historial"].agregar(e)
     _pr_guardar(ctx["m"])
 }
@@ -91,9 +91,9 @@ funcion _pr_llamar(fn, a) {
 /// opciones: "reintentos" (3), "espera_ms" (100), "factor" (2),
 /// "espera_max_ms" (10000), "dormir" (función ms para esperar; por defecto
 /// dormir_ms), "compensar" (función para sagas).
-funcion proceso_actividad(ctx, nombre, fn, args = nulo, opciones = nulo) {
+funcion proceso_actividad(&mut ctx, nombre, fn, args = nulo, opciones = nulo) {
     sea op = opciones ?? {}
-    sea e = _pr_evento(ctx, "actividad", nombre)
+    sea e = _pr_evento(&mut ctx, "actividad", nombre)
     si (e != nulo) {
         si (e["ok"]) {
             si ((op["compensar"] ?? nulo) != nulo) { ctx["compensar"].agregar([op["compensar"], e["valor"]]) }
@@ -113,7 +113,7 @@ funcion proceso_actividad(ctx, nombre, fn, args = nulo, opciones = nulo) {
             ok = verdadero
         } capturar (err) { ultimo = "" + err }
         si (ok) {
-            _pr_anotar(ctx, {"clase": "actividad", "nombre": nombre, "ok": verdadero, "valor": valor, "intentos": k + 1})
+            _pr_anotar(&mut ctx, {"clase": "actividad", "nombre": nombre, "ok": verdadero, "valor": valor, "intentos": k + 1})
             si ((op["compensar"] ?? nulo) != nulo) { ctx["compensar"].agregar([op["compensar"], valor]) }
             retornar valor
         }
@@ -124,28 +124,28 @@ funcion proceso_actividad(ctx, nombre, fn, args = nulo, opciones = nulo) {
             espera = minimo(espera * (op["factor"] ?? 2), op["espera_max_ms"] ?? 10000)
         }
     }
-    _pr_anotar(ctx, {"clase": "actividad", "nombre": nombre, "ok": falso, "error": ultimo, "intentos": k})
+    _pr_anotar(&mut ctx, {"clase": "actividad", "nombre": nombre, "ok": falso, "error": ultimo, "intentos": k})
     lanzar ultimo
 }
 
 /// Efecto lateral no determinista (hora, uuid, azar) registrado una vez.
-funcion proceso_efecto(ctx, fn) {
-    sea e = _pr_evento(ctx, "efecto", "efecto")
+funcion proceso_efecto(&mut ctx, fn) {
+    sea e = _pr_evento(&mut ctx, "efecto", "efecto")
     si (e != nulo) { retornar e["valor"] }
     sea v = fn()
-    _pr_anotar(ctx, {"clase": "efecto", "nombre": "efecto", "valor": v})
+    _pr_anotar(&mut ctx, {"clase": "efecto", "nombre": "efecto", "valor": v})
     retornar v
 }
 
 /// Hora del flujo (determinista al reproducir).
-funcion proceso_ahora(ctx) { retornar proceso_efecto(ctx, funcion() { retornar _pr_ahora(ctx["m"]) }) }
+funcion proceso_ahora(&mut ctx) { retornar proceso_efecto(&mut ctx, funcion() { retornar _pr_ahora(ctx["m"]) }) }
 
 /// Temporizador durable: suspende el flujo hasta que pase el tiempo.
-funcion proceso_dormir(ctx, ms) {
-    sea e = _pr_evento(ctx, "temporizador", "dormir")
+funcion proceso_dormir(&mut ctx, ms) {
+    sea e = _pr_evento(&mut ctx, "temporizador", "dormir")
     si (e == nulo) {
         e = {"clase": "temporizador", "nombre": "dormir", "vence": _pr_ahora(ctx["m"]) + ms}
-        _pr_anotar(ctx, e)
+        _pr_anotar(&mut ctx, e)
     }
     si (_pr_ahora(ctx["m"]) < e["vence"]) {
         ctx["f"]["despertar"] = e["vence"]
@@ -155,13 +155,13 @@ funcion proceso_dormir(ctx, ms) {
 
 /// Espera una señal por nombre. Devuelve su dato. Con tiempo_ms, si vence
 /// antes devuelve nulo.
-funcion proceso_esperar_senal(ctx, nombre, tiempo_ms_max = nulo) {
-    sea e = _pr_evento(ctx, "senal", nombre)
+funcion proceso_esperar_senal(&mut ctx, nombre, tiempo_ms_max = nulo) {
+    sea e = _pr_evento(&mut ctx, "senal", nombre)
     si (e != nulo y e["llego"]) { retornar e["dato"] }
     si (e == nulo) {
         e = {"clase": "senal", "nombre": nombre, "llego": falso, "dato": nulo, "vence": nulo}
         si (tiempo_ms_max != nulo) { e["vence"] = _pr_ahora(ctx["m"]) + tiempo_ms_max }
-        _pr_anotar(ctx, e)
+        _pr_anotar(&mut ctx, e)
     }
     // ¿Hay una señal pendiente con ese nombre?
     sea pend = ctx["f"]["senales"]
@@ -192,24 +192,24 @@ funcion proceso_esperar_senal(ctx, nombre, tiempo_ms_max = nulo) {
 }
 
 /// Publica un valor consultable desde afuera (proceso_consultar).
-funcion proceso_publicar(ctx, nombre, valor) { ctx["f"]["consultas"][nombre] = valor }
+funcion proceso_publicar(&mut ctx, nombre, valor) { ctx["f"]["consultas"][nombre] = valor }
 
 /// Versionado: devuelve la versión con que se grabó este punto la primera
 /// vez (o "maxima" si es nuevo), para cambiar el código sin romper flujos
 /// en curso.
-funcion proceso_version(ctx, id_cambio, maxima) {
-    sea e = _pr_evento(ctx, "version", id_cambio)
+funcion proceso_version(&mut ctx, id_cambio, maxima) {
+    sea e = _pr_evento(&mut ctx, "version", id_cambio)
     si (e != nulo) { retornar e["v"] }
-    _pr_anotar(ctx, {"clase": "version", "nombre": id_cambio, "v": maxima})
+    _pr_anotar(&mut ctx, {"clase": "version", "nombre": id_cambio, "v": maxima})
     retornar maxima
 }
 
 /// Saga: ejecuta las compensaciones registradas en orden inverso.
-funcion proceso_compensar(ctx) {
+funcion proceso_compensar(&mut ctx) {
     sea c = ctx["compensar"]
     sea i = longitud(c) - 1
     mientras (i >= 0) {
-        proceso_actividad(ctx, "compensar_" + i, c[i][0], [c[i][1]], {"reintentos": 3, "espera_ms": 0})
+        proceso_actividad(&mut ctx, "compensar_" + i, c[i][0], [c[i][1]], {"reintentos": 3, "espera_ms": 0})
         i = i - 1
     }
     ctx["compensar"] = []
@@ -239,7 +239,7 @@ funcion proceso_avanzar(m, id) {
 }
 
 /// Envía una señal y avanza el flujo.
-funcion proceso_senal(m, id, nombre, dato) {
+funcion proceso_senal(&mut m, id, nombre, dato) {
     m["flujos"][id]["senales"].agregar({"nombre": nombre, "dato": dato})
     _pr_guardar(m)
     retornar proceso_avanzar(m, id)
@@ -249,7 +249,7 @@ funcion proceso_senal(m, id, nombre, dato) {
 funcion proceso_consultar(m, id, nombre) { retornar m["flujos"][id]["consultas"][nombre] ?? nulo }
 
 /// Cancela un flujo.
-funcion proceso_cancelar(m, id) {
+funcion proceso_cancelar(&mut m, id) {
     m["flujos"][id]["estado"] = "cancelado"
     _pr_guardar(m)
 }

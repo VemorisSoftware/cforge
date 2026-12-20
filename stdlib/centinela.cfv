@@ -600,7 +600,7 @@ funcion _ct_clave_flujo(q) {
 }
 
 // Estado de flujo TCP: quién inició y si terminó el apretón de manos.
-funcion _ct_flujo(motor, q) {
+funcion _ct_flujo(&mut motor, q) {
     si (q["proto"] != "tcp" y q["proto"] != "udp") { retornar nulo }
     sea kf = _ct_clave_flujo(q)
     sea f = motor["flujos"][kf[0]] ?? nulo
@@ -655,7 +655,7 @@ funcion _ct_coincide(motor, r, q, fl, http) {
     retornar verdadero
 }
 
-funcion _ct_umbral(motor, r, q, t) {
+funcion _ct_umbral(&mut motor, r, q, t) {
     sea th = r["umbral"] ?? nulo
     si (th == nulo) { retornar verdadero }
     sea quien = q["origen"]
@@ -679,13 +679,13 @@ funcion _ct_umbral(motor, r, q, t) {
 }
 
 /// Evalúa un paquete decodificado; devuelve las alertas.
-funcion centinela_evaluar(motor, q = nulo, t = nulo) {
+funcion centinela_evaluar(&mut motor, q = nulo, t = nulo) {
     si (q == nulo o q["origen"] == nulo) { retornar [] }
-    sea fl = _ct_flujo(motor, q)
+    sea fl = _ct_flujo(&mut motor, q)
     sea http = _ct_http(q["carga"])
     sea r = []
     para regla en motor["reglas"] {
-        si (_ct_coincide(motor, regla, q, fl, http) y _ct_umbral(motor, regla, q, t ?? 0)) {
+        si (_ct_coincide(motor, regla, q, fl, http) y _ct_umbral(&mut motor, regla, q, t ?? 0)) {
             r.agregar({"sid": regla["sid"], "rev": regla["rev"], "msg": regla["msg"], "accion": regla["accion"], "clase": regla["clase"] ?? nulo, "prioridad": regla["prioridad"] ?? 3,
                 "proto": q["proto"], "origen": q["origen"], "puerto_origen": q["puerto_origen"], "destino": q["destino"], "puerto_destino": q["puerto_destino"], "t": t ?? 0})
         }
@@ -694,11 +694,11 @@ funcion centinela_evaluar(motor, q = nulo, t = nulo) {
 }
 
 /// Analiza una captura entera. Devuelve las alertas en orden.
-funcion centinela_analizar(motor, pcap) {
+funcion centinela_analizar(&mut motor, pcap) {
     sea r = []
     para pk en centinela_pcap(pcap) {
         sea q = centinela_decodificar(pk["datos"], pk["enlace"])
-        para a en centinela_evaluar(motor, q, pk["t"]) { r.agregar(a) }
+        para a en centinela_evaluar(&mut motor, q, pk["t"]) { r.agregar(a) }
     }
     retornar r
 }

@@ -57,9 +57,9 @@ cada bloque sigue valiendo.
 
 | Bloque | Versión | Qué trae | Estado |
 |---|---|---|---|
-| 1 | 6.27 | Propiedad y préstamos, vista previa (`--propiedad`): revisor, vistas, iteradores, `ConstructorTexto` | En curso: ver `PROPIEDAD.md` §15 |
-| 2 | 6.28 | Stdlib al modelo nuevo; `cforge migrar --revisar`; avisos de la 7.0; guía de migración | Pendiente |
-| 2 | 6.29 | `cforge migrar` completo | Pendiente |
+| 1 | 6.27 | Propiedad y préstamos, vista previa (`--propiedad`): revisor, vistas, iteradores, `ConstructorTexto` | Publicada (18 de diciembre de 2026); límites en `PROPIEDAD.md` §15 |
+| 2 | 6.28 | Núcleo de la stdlib al modelo nuevo (386 de 486 módulos pasan el revisor); `cforge migrar --revisar`; tipos deducidos, y lo desconocido como dueño; avisos de la 7.0; guía de migración | Hecho (20 de diciembre de 2026) |
+| 2 | 6.29 | `cforge migrar` completo; los 100 módulos de la stdlib que faltan y el rediseño de `nodos`, `ensayo`, `analitica` y `cosecha`; después, quitar el recolector del runtime | Pendiente |
 | 3 | 6.29 – 6.30 | Sin sistema operativo: freestanding, `nucleo`, 32 bits, `.bin`/`.hex`/`.uf2`, QEMU en el CI; después, licencia MIT OR Apache-2.0 | Pendiente |
 | 4 | 6.31+ | Rendimiento: IR SSA, nivel superior, WASM, callbacks en ARM64 y RISC-V | Pendiente |
 | 5 | — | Concurrencia: tareas M:N, concurrencia estructurada | Pendiente |

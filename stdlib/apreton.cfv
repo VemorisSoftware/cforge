@@ -83,7 +83,7 @@ funcion _ap_nonce(n) {
     retornar r
 }
 
-funcion _ap_cifrar_cs(cs, ad, texto) {
+funcion _ap_cifrar_cs(&mut cs, ad, texto) {
     si (cs["k"] == nulo) { retornar texto }
     si (cs["n"] >= 9007199254740991) { lanzar "apreton: se agotaron los nonces; haz rekey" }
     sea c = chacha20_poly1305_cifrar(cs["k"], _ap_nonce(cs["n"]), texto, ad)
@@ -91,7 +91,7 @@ funcion _ap_cifrar_cs(cs, ad, texto) {
     retornar c
 }
 
-funcion _ap_descifrar_cs(cs, ad, cifrado) {
+funcion _ap_descifrar_cs(&mut cs, ad, cifrado) {
     si (cs["k"] == nulo) { retornar cifrado }
     sea r = nulo
     intentar { r = chacha20_poly1305_descifrar(cs["k"], _ap_nonce(cs["n"]), cifrado, ad) } capturar (err) { lanzar "apreton: mensaje alterado o fuera de orden" }
@@ -99,23 +99,23 @@ funcion _ap_descifrar_cs(cs, ad, cifrado) {
     retornar r
 }
 
-funcion _ap_mezclar_hash(e, datos) { e["h"] = _ap_hash(e, e["h"] + datos) }
+funcion _ap_mezclar_hash(&mut e, datos) { e["h"] = _ap_hash(e, e["h"] + datos) }
 
-funcion _ap_mezclar_clave(e, ikm) {
+funcion _ap_mezclar_clave(&mut e, ikm) {
     sea o = _ap_hkdf(e, e["ck"], ikm, 2)
     e["ck"] = o[0]
     e["cs"] = {"k": subcadena(o[1], 0, 32), "n": 0}
 }
 
-funcion _ap_cifrar_y_hash(e, texto) {
-    sea c = _ap_cifrar_cs(e["cs"], e["h"], texto)
-    _ap_mezclar_hash(e, c)
+funcion _ap_cifrar_y_hash(&mut e, texto) {
+    sea c = _ap_cifrar_cs(&mut e["cs"], e["h"], texto)
+    _ap_mezclar_hash(&mut e, c)
     retornar c
 }
 
-funcion _ap_descifrar_y_hash(e, c) {
-    sea t = _ap_descifrar_cs(e["cs"], e["h"], c)
-    _ap_mezclar_hash(e, c)
+funcion _ap_descifrar_y_hash(&mut e, c) {
+    sea t = _ap_descifrar_cs(&mut e["cs"], e["h"], c)
+    _ap_mezclar_hash(&mut e, c)
     retornar t
 }
 
@@ -145,7 +145,7 @@ funcion apreton_nuevo(patron, iniciador, opciones = nulo) {
         e["h"] = h
     } sino { e["h"] = _ap_hash(e, nombre) }
     e["ck"] = e["h"]
-    _ap_mezclar_hash(e, o["prologo"] ?? (o["prologue"] ?? ""))
+    _ap_mezclar_hash(&mut e, o["prologo"] ?? (o["prologue"] ?? ""))
     // Pre-mensajes: claves que ya se conocen.
     sea pre_i = _AP_PATRONES[p][0]
     sea pre_r = _AP_PATRONES[p][1]
@@ -153,13 +153,13 @@ funcion apreton_nuevo(patron, iniciador, opciones = nulo) {
         sea k = nulo
         si (e["iniciador"]) { k = e["s"] } sino { k = {"publica": e["rs"]} }
         si (k == nulo o k["publica"] == nulo) { lanzar "apreton: el patrón " + p + " necesita la clave estática del iniciador" }
-        _ap_mezclar_hash(e, k["publica"])
+        _ap_mezclar_hash(&mut e, k["publica"])
     }
     para t en pre_r {
         sea k = nulo
         si (e["iniciador"]) { k = {"publica": e["rs"]} } sino { k = e["s"] }
         si (k == nulo o k["publica"] == nulo) { lanzar "apreton: el patrón " + p + " necesita la clave estática del respondedor" }
-        _ap_mezclar_hash(e, k["publica"])
+        _ap_mezclar_hash(&mut e, k["publica"])
     }
     retornar e
 }
@@ -169,7 +169,7 @@ funcion _ap_dh(a, pub) { retornar x25519(a["privada"], pub) }
 funcion _ap_mi_turno(e) { retornar (e["paso"] % 2 == 0) == e["iniciador"] }
 
 /// Escribe el siguiente mensaje del apretón con una carga (puede ser "").
-funcion apreton_escribir(e, carga = nulo) {
+funcion apreton_escribir(&mut e, carga = nulo) {
     si (e["listo"]) { lanzar "apreton: el apretón ya terminó; usa apreton_transporte" }
     si (_ap_mi_turno(e) == falso) { lanzar "apreton: no es tu turno de escribir" }
     sea r = ""
@@ -177,22 +177,22 @@ funcion apreton_escribir(e, carga = nulo) {
         si (t == "e") {
             e["e"] = apreton_claves(e["efimera"])
             r = r + e["e"]["publica"]
-            _ap_mezclar_hash(e, e["e"]["publica"])
+            _ap_mezclar_hash(&mut e, e["e"]["publica"])
         }
         si (t == "s") {
             si (e["s"] == nulo) { lanzar "apreton: falta la clave estática" }
-            r = r + _ap_cifrar_y_hash(e, e["s"]["publica"])
+            r = r + _ap_cifrar_y_hash(&mut e, e["s"]["publica"])
         }
-        si (t == "ee") { _ap_mezclar_clave(e, _ap_dh(e["e"], e["re"])) }
+        si (t == "ee") { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["re"])) }
         si (t == "es") {
-            si (e["iniciador"]) { _ap_mezclar_clave(e, _ap_dh(e["e"], e["rs"])) } sino { _ap_mezclar_clave(e, _ap_dh(e["s"], e["re"])) }
+            si (e["iniciador"]) { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["rs"])) } sino { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["re"])) }
         }
         si (t == "se") {
-            si (e["iniciador"]) { _ap_mezclar_clave(e, _ap_dh(e["s"], e["re"])) } sino { _ap_mezclar_clave(e, _ap_dh(e["e"], e["rs"])) }
+            si (e["iniciador"]) { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["re"])) } sino { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["rs"])) }
         }
-        si (t == "ss") { _ap_mezclar_clave(e, _ap_dh(e["s"], e["rs"])) }
+        si (t == "ss") { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["rs"])) }
     }
-    r = r + _ap_cifrar_y_hash(e, carga ?? "")
+    r = r + _ap_cifrar_y_hash(&mut e, carga ?? "")
     e["paso"] = e["paso"] + 1
     si (e["paso"] >= longitud(e["mensajes"])) { e["listo"] = verdadero }
     si (longitud(r) > 65535) { lanzar "apreton: mensaje de más de 65535 bytes" }
@@ -200,7 +200,7 @@ funcion apreton_escribir(e, carga = nulo) {
 }
 
 /// Lee un mensaje del otro lado; devuelve su carga.
-funcion apreton_leer(e, mensaje) {
+funcion apreton_leer(&mut e, mensaje) {
     si (e["listo"]) { lanzar "apreton: el apretón ya terminó; usa apreton_transporte" }
     si (_ap_mi_turno(e)) { lanzar "apreton: no es tu turno de leer" }
     sea m = mensaje
@@ -210,25 +210,25 @@ funcion apreton_leer(e, mensaje) {
             si (i + 32 > longitud(m)) { lanzar "apreton: mensaje corto" }
             e["re"] = subcadena(m, i, i + 32)
             i = i + 32
-            _ap_mezclar_hash(e, e["re"])
+            _ap_mezclar_hash(&mut e, e["re"])
         }
         si (t == "s") {
             sea n = 32
             si (e["cs"]["k"] != nulo) { n = 48 }
             si (i + n > longitud(m)) { lanzar "apreton: mensaje corto" }
-            e["rs"] = _ap_descifrar_y_hash(e, subcadena(m, i, i + n))
+            e["rs"] = _ap_descifrar_y_hash(&mut e, subcadena(m, i, i + n))
             i = i + n
         }
-        si (t == "ee") { _ap_mezclar_clave(e, _ap_dh(e["e"], e["re"])) }
+        si (t == "ee") { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["re"])) }
         si (t == "es") {
-            si (e["iniciador"]) { _ap_mezclar_clave(e, _ap_dh(e["e"], e["rs"])) } sino { _ap_mezclar_clave(e, _ap_dh(e["s"], e["re"])) }
+            si (e["iniciador"]) { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["rs"])) } sino { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["re"])) }
         }
         si (t == "se") {
-            si (e["iniciador"]) { _ap_mezclar_clave(e, _ap_dh(e["s"], e["re"])) } sino { _ap_mezclar_clave(e, _ap_dh(e["e"], e["rs"])) }
+            si (e["iniciador"]) { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["re"])) } sino { _ap_mezclar_clave(&mut e, _ap_dh(e["e"], e["rs"])) }
         }
-        si (t == "ss") { _ap_mezclar_clave(e, _ap_dh(e["s"], e["rs"])) }
+        si (t == "ss") { _ap_mezclar_clave(&mut e, _ap_dh(e["s"], e["rs"])) }
     }
-    sea carga = _ap_descifrar_y_hash(e, subcadena(m, i, longitud(m)))
+    sea carga = _ap_descifrar_y_hash(&mut e, subcadena(m, i, longitud(m)))
     e["paso"] = e["paso"] + 1
     si (e["paso"] >= longitud(e["mensajes"])) { e["listo"] = verdadero }
     retornar carga
@@ -252,12 +252,12 @@ funcion apreton_transporte(e) {
     retornar {"enviar": c2, "recibir": c1, "hash_": e["hash"]}
 }
 
-funcion apreton_cifrar(t, datos) {
+funcion apreton_cifrar(&mut t, datos) {
     si (longitud(datos) > 65519) { lanzar "apreton: mensaje de transporte de más de 65519 bytes" }
-    retornar _ap_cifrar_cs(t["enviar"], "", datos)
+    retornar _ap_cifrar_cs(&mut t["enviar"], "", datos)
 }
 
-funcion apreton_descifrar(t, datos) { retornar _ap_descifrar_cs(t["recibir"], "", datos) }
+funcion apreton_descifrar(&mut t, datos) { retornar _ap_descifrar_cs(&mut t["recibir"], "", datos) }
 
 /// Rekey (Noise §11.3) de la dirección "enviar" o "recibir".
 funcion apreton_rekey(t, direccion) {

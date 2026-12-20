@@ -126,7 +126,7 @@ funcion _ana_lexico(sql) {
 funcion _ana_p(toks) { retornar {"toks": toks, "i": 0, "params": 0, "pend_vent": []} }
 funcion _ana_ver(p) { retornar p["toks"][p["i"]] }
 funcion _ana_ver2(p) { retornar p["toks"][minimo(p["i"] + 1, longitud(p["toks"]) - 1)] }
-funcion _ana_tomar(p) {
+funcion _ana_tomar(&mut p) {
     sea t = p["toks"][p["i"]]
     si (t["t"] != "fin") { p["i"] = p["i"] + 1 }
     retornar t
@@ -137,21 +137,21 @@ funcion _ana_es(p, tipo_t, v) {
 }
 funcion _ana_kw(p, v) { retornar _ana_es(p, "kw", v) }
 funcion _ana_op(p, v) { retornar _ana_es(p, "op", v) }
-funcion _ana_acepta(p, tipo_t, v) {
+funcion _ana_acepta(&mut p, tipo_t, v) {
     si (_ana_es(p, tipo_t, v)) {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         retornar verdadero
     }
     retornar falso
 }
-funcion _ana_espera(p, tipo_t, v) {
-    si (_ana_acepta(p, tipo_t, v) == falso) {
+funcion _ana_espera(&mut p, tipo_t, v) {
+    si (_ana_acepta(&mut p, tipo_t, v) == falso) {
         sea t = _ana_ver(p)
         lanzar "analitica: se esperaba '" + v + "' y llegó '" + si(t["t"] == "fin", "fin del SQL", "" + t["v"]) + "'"
     }
 }
-funcion _ana_ident(p) {
-    sea t = _ana_tomar(p)
+funcion _ana_ident(&mut p) {
+    sea t = _ana_tomar(&mut p)
     si (t["t"] == "id") { retornar t["v"] }
     // Algunas palabras sirven de nombre (p. ej. una columna "first").
     si (t["t"] == "kw" y lista_contiene(["first", "last", "row", "rows", "range", "replace", "filter", "if", "values", "view", "current"], t["v"])) { retornar t["v"] }
@@ -162,139 +162,139 @@ funcion _ana_sentencias(sql) {
     sea p = _ana_p(_ana_lexico(sql))
     sea r = []
     mientras (_ana_ver(p)["t"] != "fin") {
-        si (_ana_acepta(p, "op", ";") == falso) {
-            r.agregar(_ana_sentencia(p))
+        si (_ana_acepta(&mut p, "op", ";") == falso) {
+            r.agregar(_ana_sentencia(&mut p))
             si (_ana_ver(p)["t"] != "fin" y _ana_op(p, ";") == falso) { lanzar "analitica: sobra texto cerca de '" + _ana_ver(p)["v"] + "'" }
         }
     }
     retornar r
 }
 
-funcion _ana_sentencia(p) {
-    si (_ana_kw(p, "create")) { retornar _ana_create(p) }
-    si (_ana_kw(p, "insert")) { retornar _ana_insert(p) }
+funcion _ana_sentencia(&mut p) {
+    si (_ana_kw(p, "create")) { retornar _ana_create(&mut p) }
+    si (_ana_kw(p, "insert")) { retornar _ana_insert(&mut p) }
     si (_ana_kw(p, "drop")) {
-        _ana_tomar(p)
-        sea que = _ana_tomar(p)["v"]
+        _ana_tomar(&mut p)
+        sea que = _ana_tomar(&mut p)["v"]
         sea si_existe = falso
-        si (_ana_acepta(p, "kw", "if")) {
-            _ana_espera(p, "kw", "exists")
+        si (_ana_acepta(&mut p, "kw", "if")) {
+            _ana_espera(&mut p, "kw", "exists")
             si_existe = verdadero
         }
-        retornar {"t": "drop", "que": que, "nombre": _ana_ident(p), "si_existe": si_existe}
+        retornar {"t": "drop", "que": que, "nombre": _ana_ident(&mut p), "si_existe": si_existe}
     }
     si (_ana_kw(p, "update")) {
-        _ana_tomar(p)
-        sea nombre = _ana_ident(p)
-        _ana_espera(p, "kw", "set")
+        _ana_tomar(&mut p)
+        sea nombre = _ana_ident(&mut p)
+        _ana_espera(&mut p, "kw", "set")
         sea asign = []
         mientras (verdadero) {
-            sea c = _ana_ident(p)
-            _ana_espera(p, "op", "=")
-            asign.agregar([c, _ana_expr(p)])
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            sea c = _ana_ident(&mut p)
+            _ana_espera(&mut p, "op", "=")
+            asign.agregar([c, _ana_expr(&mut p)])
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
         sea donde = nulo
-        si (_ana_acepta(p, "kw", "where")) { donde = _ana_expr(p) }
+        si (_ana_acepta(&mut p, "kw", "where")) { donde = _ana_expr(&mut p) }
         retornar {"t": "update", "nombre": nombre, "asign": asign, "where": donde}
     }
     si (_ana_kw(p, "delete")) {
-        _ana_tomar(p)
-        _ana_espera(p, "kw", "from")
-        sea nombre = _ana_ident(p)
+        _ana_tomar(&mut p)
+        _ana_espera(&mut p, "kw", "from")
+        sea nombre = _ana_ident(&mut p)
         sea donde = nulo
-        si (_ana_acepta(p, "kw", "where")) { donde = _ana_expr(p) }
+        si (_ana_acepta(&mut p, "kw", "where")) { donde = _ana_expr(&mut p) }
         retornar {"t": "delete", "nombre": nombre, "where": donde}
     }
-    retornar _ana_consulta(p)
+    retornar _ana_consulta(&mut p)
 }
 
-funcion _ana_create(p) {
-    _ana_tomar(p)
+funcion _ana_create(&mut p) {
+    _ana_tomar(&mut p)
     sea reemplazar = falso
-    si (_ana_acepta(p, "kw", "or")) {
-        _ana_espera(p, "kw", "replace")
+    si (_ana_acepta(&mut p, "kw", "or")) {
+        _ana_espera(&mut p, "kw", "replace")
         reemplazar = verdadero
     }
-    sea que = _ana_tomar(p)["v"]
+    sea que = _ana_tomar(&mut p)["v"]
     si (que != "table" y que != "view") { lanzar "analitica: CREATE " + que + " no soportado" }
     sea si_no = falso
-    si (_ana_acepta(p, "kw", "if")) {
-        _ana_espera(p, "kw", "not")
-        _ana_espera(p, "kw", "exists")
+    si (_ana_acepta(&mut p, "kw", "if")) {
+        _ana_espera(&mut p, "kw", "not")
+        _ana_espera(&mut p, "kw", "exists")
         si_no = verdadero
     }
-    sea nombre = _ana_ident(p)
+    sea nombre = _ana_ident(&mut p)
     si (que == "view") {
-        _ana_espera(p, "kw", "as")
-        retornar {"t": "create_view", "nombre": nombre, "q": _ana_consulta(p), "reemplazar": reemplazar}
+        _ana_espera(&mut p, "kw", "as")
+        retornar {"t": "create_view", "nombre": nombre, "q": _ana_consulta(&mut p), "reemplazar": reemplazar}
     }
-    si (_ana_acepta(p, "kw", "as")) { retornar {"t": "create_as", "nombre": nombre, "q": _ana_consulta(p), "reemplazar": reemplazar, "si_no": si_no} }
-    _ana_espera(p, "op", "(")
+    si (_ana_acepta(&mut p, "kw", "as")) { retornar {"t": "create_as", "nombre": nombre, "q": _ana_consulta(&mut p), "reemplazar": reemplazar, "si_no": si_no} }
+    _ana_espera(&mut p, "op", "(")
     sea cols = []
     mientras (verdadero) {
-        cols.agregar(_ana_ident(p))
+        cols.agregar(_ana_ident(&mut p))
         // Tipo y restricciones: se saltan hasta la coma o el paréntesis.
         sea nivel = 0
         mientras (nivel > 0 o (_ana_op(p, ",") == falso y _ana_op(p, ")") == falso)) {
             si (_ana_ver(p)["t"] == "fin") { lanzar "analitica: CREATE TABLE incompleto" }
             si (_ana_op(p, "(")) { nivel = nivel + 1 }
             si (_ana_op(p, ")")) { nivel = nivel - 1 }
-            _ana_tomar(p)
+            _ana_tomar(&mut p)
         }
-        si (_ana_acepta(p, "op", ",") == falso) { romper }
+        si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
     }
-    _ana_espera(p, "op", ")")
+    _ana_espera(&mut p, "op", ")")
     retornar {"t": "create", "nombre": nombre, "cols": cols, "reemplazar": reemplazar, "si_no": si_no}
 }
 
-funcion _ana_insert(p) {
-    _ana_tomar(p)
-    _ana_espera(p, "kw", "into")
-    sea nombre = _ana_ident(p)
+funcion _ana_insert(&mut p) {
+    _ana_tomar(&mut p)
+    _ana_espera(&mut p, "kw", "into")
+    sea nombre = _ana_ident(&mut p)
     sea cols = nulo
     si (_ana_op(p, "(") y _ana_ver2(p)["t"] != "kw") {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         cols = []
         mientras (verdadero) {
-            cols.agregar(_ana_ident(p))
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            cols.agregar(_ana_ident(&mut p))
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
-        _ana_espera(p, "op", ")")
+        _ana_espera(&mut p, "op", ")")
     }
-    retornar {"t": "insert", "nombre": nombre, "cols": cols, "q": _ana_consulta(p)}
+    retornar {"t": "insert", "nombre": nombre, "cols": cols, "q": _ana_consulta(&mut p)}
 }
 
 // Consulta completa: WITH, operaciones de conjuntos, ORDER BY y LIMIT.
-funcion _ana_consulta(p) {
+funcion _ana_consulta(&mut p) {
     sea ctes = []
-    si (_ana_acepta(p, "kw", "with")) {
+    si (_ana_acepta(&mut p, "kw", "with")) {
         mientras (verdadero) {
-            sea nombre = _ana_ident(p)
+            sea nombre = _ana_ident(&mut p)
             sea cols = nulo
-            si (_ana_acepta(p, "op", "(")) {
+            si (_ana_acepta(&mut p, "op", "(")) {
                 cols = []
                 mientras (verdadero) {
-                    cols.agregar(_ana_ident(p))
-                    si (_ana_acepta(p, "op", ",") == falso) { romper }
+                    cols.agregar(_ana_ident(&mut p))
+                    si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
                 }
-                _ana_espera(p, "op", ")")
+                _ana_espera(&mut p, "op", ")")
             }
-            _ana_espera(p, "kw", "as")
-            _ana_espera(p, "op", "(")
-            ctes.agregar({"nombre": nombre, "cols": cols, "q": _ana_consulta(p)})
-            _ana_espera(p, "op", ")")
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            _ana_espera(&mut p, "kw", "as")
+            _ana_espera(&mut p, "op", "(")
+            ctes.agregar({"nombre": nombre, "cols": cols, "q": _ana_consulta(&mut p)})
+            _ana_espera(&mut p, "op", ")")
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
     }
-    sea q = _ana_conjunto(p)
+    sea q = _ana_conjunto(&mut p)
     // ORDER BY / LIMIT de toda la consulta.
-    sea orden = _ana_orden(p)
+    sea orden = _ana_orden(&mut p)
     sea limite = nulo
     sea desde = nulo
     mientras (verdadero) {
-        si (_ana_acepta(p, "kw", "limit")) { limite = _ana_expr(p) }
-        sino si (_ana_acepta(p, "kw", "offset")) { desde = _ana_expr(p) }
+        si (_ana_acepta(&mut p, "kw", "limit")) { limite = _ana_expr(&mut p) }
+        sino si (_ana_acepta(&mut p, "kw", "offset")) { desde = _ana_expr(&mut p) }
         sino { romper }
     }
     si (q["t"] == "select" y q["orden"] == nulo y q["limite"] == nulo) {
@@ -306,72 +306,72 @@ funcion _ana_consulta(p) {
     retornar q
 }
 
-funcion _ana_orden(p) {
+funcion _ana_orden(&mut p) {
     si (_ana_kw(p, "order") == falso) { retornar nulo }
-    _ana_tomar(p)
-    _ana_espera(p, "kw", "by")
+    _ana_tomar(&mut p)
+    _ana_espera(&mut p, "kw", "by")
     sea r = []
     mientras (verdadero) {
-        sea e = _ana_expr(p)
+        sea e = _ana_expr(&mut p)
         sea desc = falso
-        si (_ana_acepta(p, "kw", "desc")) { desc = verdadero } sino { _ana_acepta(p, "kw", "asc") }
+        si (_ana_acepta(&mut p, "kw", "desc")) { desc = verdadero } sino { _ana_acepta(&mut p, "kw", "asc") }
         sea nulos = "last"
-        si (_ana_acepta(p, "kw", "nulls")) { nulos = _ana_tomar(p)["v"] }
+        si (_ana_acepta(&mut p, "kw", "nulls")) { nulos = _ana_tomar(&mut p)["v"] }
         r.agregar({"e": e, "desc": desc, "nulos": nulos})
-        si (_ana_acepta(p, "op", ",") == falso) { romper }
+        si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
     }
     retornar r
 }
 
-funcion _ana_conjunto(p) {
-    sea a = _ana_operando(p)
+funcion _ana_conjunto(&mut p) {
+    sea a = _ana_operando(&mut p)
     mientras (_ana_kw(p, "union") o _ana_kw(p, "intersect") o _ana_kw(p, "except")) {
-        sea op = _ana_tomar(p)["v"]
-        sea todo = _ana_acepta(p, "kw", "all")
-        _ana_acepta(p, "kw", "distinct")
-        sea b = _ana_operando(p)
+        sea op = _ana_tomar(&mut p)["v"]
+        sea todo = _ana_acepta(&mut p, "kw", "all")
+        _ana_acepta(&mut p, "kw", "distinct")
+        sea b = _ana_operando(&mut p)
         a = {"t": "setop", "op": op, "todo": todo, "a": a, "b": b}
     }
     retornar a
 }
 
-funcion _ana_operando(p) {
+funcion _ana_operando(&mut p) {
     si (_ana_op(p, "(")) {
-        _ana_tomar(p)
-        sea q = _ana_consulta(p)
-        _ana_espera(p, "op", ")")
+        _ana_tomar(&mut p)
+        sea q = _ana_consulta(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar q
     }
-    si (_ana_kw(p, "values")) { retornar _ana_values(p) }
+    si (_ana_kw(p, "values")) { retornar _ana_values(&mut p) }
     si (_ana_kw(p, "from")) {
         // FROM t … sin SELECT (como en DuckDB): SELECT *.
-        retornar _ana_select_resto(p, {"distinct": falso, "cols": [{"estrella": nulo}]})
+        retornar _ana_select_resto(&mut p, {"distinct": falso, "cols": [{"estrella": nulo}]})
     }
-    _ana_espera(p, "kw", "select")
-    sea distinct = _ana_acepta(p, "kw", "distinct")
-    _ana_acepta(p, "kw", "all")
+    _ana_espera(&mut p, "kw", "select")
+    sea distinct = _ana_acepta(&mut p, "kw", "distinct")
+    _ana_acepta(&mut p, "kw", "all")
     sea cols = []
     mientras (verdadero) {
         si (_ana_op(p, "*")) {
-            _ana_tomar(p)
+            _ana_tomar(&mut p)
             cols.agregar({"estrella": nulo})
         } sino si (_ana_ver(p)["t"] == "id" y _ana_ver2(p)["v"] == "." y p["i"] + 2 < longitud(p["toks"]) y p["toks"][p["i"] + 2]["v"] == "*") {
-            sea t = _ana_ident(p)
-            _ana_tomar(p)
-            _ana_tomar(p)
+            sea t = _ana_ident(&mut p)
+            _ana_tomar(&mut p)
+            _ana_tomar(&mut p)
             cols.agregar({"estrella": t})
         } sino {
-            sea e = _ana_expr(p)
+            sea e = _ana_expr(&mut p)
             sea alias = nulo
-            si (_ana_acepta(p, "kw", "as")) { alias = _ana_ident(p) } sino si (_ana_ver(p)["t"] == "id") { alias = _ana_ident(p) }
+            si (_ana_acepta(&mut p, "kw", "as")) { alias = _ana_ident(&mut p) } sino si (_ana_ver(p)["t"] == "id") { alias = _ana_ident(&mut p) }
             cols.agregar({"e": e, "alias": alias})
         }
-        si (_ana_acepta(p, "op", ",") == falso) { romper }
+        si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
     }
-    retornar _ana_select_resto(p, {"distinct": distinct, "cols": cols})
+    retornar _ana_select_resto(&mut p, {"distinct": distinct, "cols": cols})
 }
 
-funcion _ana_select_resto(p, q) {
+funcion _ana_select_resto(&mut p, &mut q) {
     q["t"] = "select"
     q["from"] = nulo
     q["where"] = nulo
@@ -382,134 +382,134 @@ funcion _ana_select_resto(p, q) {
     q["orden"] = nulo
     q["limite"] = nulo
     q["desde"] = nulo
-    si (_ana_acepta(p, "kw", "from")) { q["from"] = _ana_from(p) }
-    si (_ana_acepta(p, "kw", "where")) { q["where"] = _ana_expr(p) }
+    si (_ana_acepta(&mut p, "kw", "from")) { q["from"] = _ana_from(&mut p) }
+    si (_ana_acepta(&mut p, "kw", "where")) { q["where"] = _ana_expr(&mut p) }
     si (_ana_kw(p, "group")) {
-        _ana_tomar(p)
-        _ana_espera(p, "kw", "by")
-        si (_ana_acepta(p, "kw", "all")) { q["group_all"] = verdadero } sino {
+        _ana_tomar(&mut p)
+        _ana_espera(&mut p, "kw", "by")
+        si (_ana_acepta(&mut p, "kw", "all")) { q["group_all"] = verdadero } sino {
             q["group"] = []
             mientras (verdadero) {
-                q["group"].agregar(_ana_expr(p))
-                si (_ana_acepta(p, "op", ",") == falso) { romper }
+                q["group"].agregar(_ana_expr(&mut p))
+                si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
             }
         }
     }
-    si (_ana_acepta(p, "kw", "having")) { q["having"] = _ana_expr(p) }
-    si (_ana_acepta(p, "kw", "window")) {
+    si (_ana_acepta(&mut p, "kw", "having")) { q["having"] = _ana_expr(&mut p) }
+    si (_ana_acepta(&mut p, "kw", "window")) {
         mientras (verdadero) {
-            sea nombre = _ana_ident(p)
-            _ana_espera(p, "kw", "as")
-            _ana_espera(p, "op", "(")
-            sea v = _ana_espec_ventana(p)
-            _ana_espera(p, "op", ")")
+            sea nombre = _ana_ident(&mut p)
+            _ana_espera(&mut p, "kw", "as")
+            _ana_espera(&mut p, "op", "(")
+            sea v = _ana_espec_ventana(&mut p)
+            _ana_espera(&mut p, "op", ")")
             para f en p["pend_vent"] {
                 si (f["ventana"]["ref"] == nombre) { f["ventana"] = v }
             }
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
     }
-    si (_ana_acepta(p, "kw", "qualify")) { q["qualify"] = _ana_expr(p) }
+    si (_ana_acepta(&mut p, "kw", "qualify")) { q["qualify"] = _ana_expr(&mut p) }
     retornar q
 }
 
-funcion _ana_values(p) {
-    _ana_espera(p, "kw", "values")
+funcion _ana_values(&mut p) {
+    _ana_espera(&mut p, "kw", "values")
     sea filas = []
     mientras (verdadero) {
-        _ana_espera(p, "op", "(")
+        _ana_espera(&mut p, "op", "(")
         sea f = []
         mientras (verdadero) {
-            f.agregar(_ana_expr(p))
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            f.agregar(_ana_expr(&mut p))
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
-        _ana_espera(p, "op", ")")
+        _ana_espera(&mut p, "op", ")")
         filas.agregar(f)
-        si (_ana_acepta(p, "op", ",") == falso) { romper }
+        si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
     }
     retornar {"t": "values", "filas": filas}
 }
 
-funcion _ana_alias_from(p, item) {
-    si (_ana_acepta(p, "kw", "as") o _ana_ver(p)["t"] == "id") {
-        item["alias"] = _ana_ident(p)
-        si (_ana_acepta(p, "op", "(")) {
+funcion _ana_alias_from(&mut p, &mut item) {
+    si (_ana_acepta(&mut p, "kw", "as") o _ana_ver(p)["t"] == "id") {
+        item["alias"] = _ana_ident(&mut p)
+        si (_ana_acepta(&mut p, "op", "(")) {
             item["cols_alias"] = []
             mientras (verdadero) {
-                item["cols_alias"].agregar(_ana_ident(p))
-                si (_ana_acepta(p, "op", ",") == falso) { romper }
+                item["cols_alias"].agregar(_ana_ident(&mut p))
+                si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
             }
-            _ana_espera(p, "op", ")")
+            _ana_espera(&mut p, "op", ")")
         }
     }
     retornar item
 }
 
-funcion _ana_from_item(p) {
+funcion _ana_from_item(&mut p) {
     sea item = nulo
     si (_ana_op(p, "(")) {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         si (_ana_kw(p, "select") o _ana_kw(p, "with") o _ana_kw(p, "values") o _ana_op(p, "(")) {
-            item = {"t": "sub", "q": _ana_consulta(p), "alias": nulo}
-            _ana_espera(p, "op", ")")
+            item = {"t": "sub", "q": _ana_consulta(&mut p), "alias": nulo}
+            _ana_espera(&mut p, "op", ")")
         } sino {
-            item = _ana_from(p)
-            _ana_espera(p, "op", ")")
+            item = _ana_from(&mut p)
+            _ana_espera(&mut p, "op", ")")
             retornar item
         }
     } sino si (_ana_ver(p)["t"] == "txt") {
         // FROM 'archivo.csv'
-        sea ruta = _ana_tomar(p)["v"]
+        sea ruta = _ana_tomar(&mut p)["v"]
         item = {"t": "funcion", "nombre": si(texto_termina_con(texto_minusculas(ruta), ".json"), "read_json", "read_csv"), "args": [{"t": "lit", "v": ruta}], "alias": nulo}
     } sino {
-        sea nombre = _ana_ident(p)
+        sea nombre = _ana_ident(&mut p)
         si (_ana_op(p, "(")) {
-            _ana_tomar(p)
+            _ana_tomar(&mut p)
             sea args = []
             si (_ana_op(p, ")") == falso) {
                 mientras (verdadero) {
                     // Argumentos con nombre (header=true): se aceptan y se guardan.
                     si (_ana_ver(p)["t"] == "id" y _ana_ver2(p)["t"] == "op" y _ana_ver2(p)["v"] == "=") {
-                        sea k = _ana_ident(p)
-                        _ana_tomar(p)
-                        args.agregar({"t": "nombrado", "k": k, "e": _ana_expr(p)})
-                    } sino { args.agregar(_ana_expr(p)) }
-                    si (_ana_acepta(p, "op", ",") == falso) { romper }
+                        sea k = _ana_ident(&mut p)
+                        _ana_tomar(&mut p)
+                        args.agregar({"t": "nombrado", "k": k, "e": _ana_expr(&mut p)})
+                    } sino { args.agregar(_ana_expr(&mut p)) }
+                    si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
                 }
             }
-            _ana_espera(p, "op", ")")
+            _ana_espera(&mut p, "op", ")")
             item = {"t": "funcion", "nombre": nombre, "args": args, "alias": nulo}
         } sino { item = {"t": "tabla", "nombre": nombre, "alias": nulo} }
     }
-    retornar _ana_alias_from(p, item)
+    retornar _ana_alias_from(&mut p, &mut item)
 }
 
-funcion _ana_from(p) {
-    sea a = _ana_from_item(p)
+funcion _ana_from(&mut p) {
+    sea a = _ana_from_item(&mut p)
     mientras (verdadero) {
-        si (_ana_acepta(p, "op", ",")) {
-            a = {"t": "join", "tipo": "cross", "a": a, "b": _ana_from_item(p), "on": nulo, "using": nulo}
+        si (_ana_acepta(&mut p, "op", ",")) {
+            a = {"t": "join", "tipo": "cross", "a": a, "b": _ana_from_item(&mut p), "on": nulo, "using": nulo}
         } sino si (_ana_kw(p, "join") o _ana_kw(p, "inner") o _ana_kw(p, "left") o _ana_kw(p, "right") o _ana_kw(p, "full") o _ana_kw(p, "cross")) {
             sea tipo_j = "inner"
-            si (_ana_acepta(p, "kw", "left")) { tipo_j = "left" }
-            sino si (_ana_acepta(p, "kw", "right")) { tipo_j = "right" }
-            sino si (_ana_acepta(p, "kw", "full")) { tipo_j = "full" }
-            sino si (_ana_acepta(p, "kw", "cross")) { tipo_j = "cross" }
-            sino { _ana_acepta(p, "kw", "inner") }
-            _ana_acepta(p, "kw", "outer")
-            _ana_espera(p, "kw", "join")
-            sea b = _ana_from_item(p)
+            si (_ana_acepta(&mut p, "kw", "left")) { tipo_j = "left" }
+            sino si (_ana_acepta(&mut p, "kw", "right")) { tipo_j = "right" }
+            sino si (_ana_acepta(&mut p, "kw", "full")) { tipo_j = "full" }
+            sino si (_ana_acepta(&mut p, "kw", "cross")) { tipo_j = "cross" }
+            sino { _ana_acepta(&mut p, "kw", "inner") }
+            _ana_acepta(&mut p, "kw", "outer")
+            _ana_espera(&mut p, "kw", "join")
+            sea b = _ana_from_item(&mut p)
             sea on = nulo
             sea using = nulo
-            si (_ana_acepta(p, "kw", "on")) { on = _ana_expr(p) }
-            sino si (_ana_acepta(p, "kw", "using")) {
-                _ana_espera(p, "op", "(")
+            si (_ana_acepta(&mut p, "kw", "on")) { on = _ana_expr(&mut p) }
+            sino si (_ana_acepta(&mut p, "kw", "using")) {
+                _ana_espera(&mut p, "op", "(")
                 using = []
                 mientras (verdadero) {
-                    using.agregar(_ana_ident(p))
-                    si (_ana_acepta(p, "op", ",") == falso) { romper }
+                    using.agregar(_ana_ident(&mut p))
+                    si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
                 }
-                _ana_espera(p, "op", ")")
+                _ana_espera(&mut p, "op", ")")
             }
             a = {"t": "join", "tipo": tipo_j, "a": a, "b": b, "on": on, "using": using}
         } sino { romper }
@@ -518,133 +518,133 @@ funcion _ana_from(p) {
 }
 
 // Expresiones por precedencia.
-funcion _ana_expr(p) { retornar _ana_o(p) }
+funcion _ana_expr(&mut p) { retornar _ana_o(&mut p) }
 
-funcion _ana_o(p) {
-    sea a = _ana_y(p)
-    mientras (_ana_acepta(p, "kw", "or")) { a = {"t": "bin", "op": "or", "a": a, "b": _ana_y(p)} }
+funcion _ana_o(&mut p) {
+    sea a = _ana_y(&mut p)
+    mientras (_ana_acepta(&mut p, "kw", "or")) { a = {"t": "bin", "op": "or", "a": a, "b": _ana_y(&mut p)} }
     retornar a
 }
 
-funcion _ana_y(p) {
-    sea a = _ana_no(p)
-    mientras (_ana_acepta(p, "kw", "and")) { a = {"t": "bin", "op": "and", "a": a, "b": _ana_no(p)} }
+funcion _ana_y(&mut p) {
+    sea a = _ana_no(&mut p)
+    mientras (_ana_acepta(&mut p, "kw", "and")) { a = {"t": "bin", "op": "and", "a": a, "b": _ana_no(&mut p)} }
     retornar a
 }
 
-funcion _ana_no(p) {
+funcion _ana_no(&mut p) {
     si (_ana_kw(p, "not") y _ana_ver2(p)["v"] != "exists") {
-        _ana_tomar(p)
-        retornar {"t": "un", "op": "not", "a": _ana_no(p)}
+        _ana_tomar(&mut p)
+        retornar {"t": "un", "op": "not", "a": _ana_no(&mut p)}
     }
-    retornar _ana_comparacion(p)
+    retornar _ana_comparacion(&mut p)
 }
 
-funcion _ana_comparacion(p) {
-    sea a = _ana_concat(p)
+funcion _ana_comparacion(&mut p) {
+    sea a = _ana_concat(&mut p)
     mientras (verdadero) {
         si (_ana_op(p, "=") o _ana_op(p, "<>") o _ana_op(p, "<") o _ana_op(p, ">") o _ana_op(p, "<=") o _ana_op(p, ">=")) {
-            sea op = _ana_tomar(p)["v"]
-            a = {"t": "bin", "op": op, "a": a, "b": _ana_concat(p)}
+            sea op = _ana_tomar(&mut p)["v"]
+            a = {"t": "bin", "op": op, "a": a, "b": _ana_concat(&mut p)}
         } sino si (_ana_kw(p, "is")) {
-            _ana_tomar(p)
-            sea neg = _ana_acepta(p, "kw", "not")
-            si (_ana_acepta(p, "kw", "null")) { a = {"t": "isnull", "a": a, "no": neg} }
-            sino si (_ana_acepta(p, "kw", "distinct")) {
-                _ana_espera(p, "kw", "from")
-                a = {"t": "distinto", "a": a, "b": _ana_concat(p), "no": neg}
-            } sino si (_ana_acepta(p, "kw", "true")) { a = {"t": "bin", "op": si(neg, "<>", "="), "a": {"t": "fn", "nombre": "coalesce", "args": [a, {"t": "lit", "v": falso}], "distinct": falso, "ventana": nulo, "filtro": nulo, "estrella": falso}, "b": {"t": "lit", "v": verdadero}} }
-            sino si (_ana_acepta(p, "kw", "false")) { a = {"t": "bin", "op": si(neg, "<>", "="), "a": {"t": "fn", "nombre": "coalesce", "args": [a, {"t": "lit", "v": verdadero}], "distinct": falso, "ventana": nulo, "filtro": nulo, "estrella": falso}, "b": {"t": "lit", "v": falso}} }
+            _ana_tomar(&mut p)
+            sea neg = _ana_acepta(&mut p, "kw", "not")
+            si (_ana_acepta(&mut p, "kw", "null")) { a = {"t": "isnull", "a": a, "no": neg} }
+            sino si (_ana_acepta(&mut p, "kw", "distinct")) {
+                _ana_espera(&mut p, "kw", "from")
+                a = {"t": "distinto", "a": a, "b": _ana_concat(&mut p), "no": neg}
+            } sino si (_ana_acepta(&mut p, "kw", "true")) { a = {"t": "bin", "op": si(neg, "<>", "="), "a": {"t": "fn", "nombre": "coalesce", "args": [a, {"t": "lit", "v": falso}], "distinct": falso, "ventana": nulo, "filtro": nulo, "estrella": falso}, "b": {"t": "lit", "v": verdadero}} }
+            sino si (_ana_acepta(&mut p, "kw", "false")) { a = {"t": "bin", "op": si(neg, "<>", "="), "a": {"t": "fn", "nombre": "coalesce", "args": [a, {"t": "lit", "v": verdadero}], "distinct": falso, "ventana": nulo, "filtro": nulo, "estrella": falso}, "b": {"t": "lit", "v": falso}} }
             sino { lanzar "analitica: IS inválido" }
         } sino {
             sea neg = falso
             si (_ana_kw(p, "not") y (_ana_ver2(p)["v"] == "in" o _ana_ver2(p)["v"] == "between" o _ana_ver2(p)["v"] == "like" o _ana_ver2(p)["v"] == "ilike")) {
-                _ana_tomar(p)
+                _ana_tomar(&mut p)
                 neg = verdadero
             }
-            si (_ana_acepta(p, "kw", "in")) {
-                _ana_espera(p, "op", "(")
+            si (_ana_acepta(&mut p, "kw", "in")) {
+                _ana_espera(&mut p, "op", "(")
                 si (_ana_kw(p, "select") o _ana_kw(p, "with")) {
-                    a = {"t": "in", "a": a, "sub": _ana_consulta(p), "lista": nulo, "no": neg}
+                    a = {"t": "in", "a": a, "sub": _ana_consulta(&mut p), "lista": nulo, "no": neg}
                 } sino {
                     sea lista = []
                     mientras (verdadero) {
-                        lista.agregar(_ana_expr(p))
-                        si (_ana_acepta(p, "op", ",") == falso) { romper }
+                        lista.agregar(_ana_expr(&mut p))
+                        si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
                     }
                     a = {"t": "in", "a": a, "sub": nulo, "lista": lista, "no": neg}
                 }
-                _ana_espera(p, "op", ")")
-            } sino si (_ana_acepta(p, "kw", "between")) {
-                sea lo = _ana_concat(p)
-                _ana_espera(p, "kw", "and")
-                a = {"t": "between", "a": a, "lo": lo, "hi": _ana_concat(p), "no": neg}
+                _ana_espera(&mut p, "op", ")")
+            } sino si (_ana_acepta(&mut p, "kw", "between")) {
+                sea lo = _ana_concat(&mut p)
+                _ana_espera(&mut p, "kw", "and")
+                a = {"t": "between", "a": a, "lo": lo, "hi": _ana_concat(&mut p), "no": neg}
             } sino si (_ana_kw(p, "like") o _ana_kw(p, "ilike")) {
-                sea ci = _ana_tomar(p)["v"] == "ilike"
-                a = {"t": "like", "a": a, "patron": _ana_concat(p), "no": neg, "ci": ci}
+                sea ci = _ana_tomar(&mut p)["v"] == "ilike"
+                a = {"t": "like", "a": a, "patron": _ana_concat(&mut p), "no": neg, "ci": ci}
             } sino { retornar a }
         }
     }
     retornar a
 }
 
-funcion _ana_concat(p) {
-    sea a = _ana_suma(p)
+funcion _ana_concat(&mut p) {
+    sea a = _ana_suma(&mut p)
     mientras (_ana_op(p, "||")) {
-        _ana_tomar(p)
-        a = {"t": "bin", "op": "||", "a": a, "b": _ana_suma(p)}
+        _ana_tomar(&mut p)
+        a = {"t": "bin", "op": "||", "a": a, "b": _ana_suma(&mut p)}
     }
     retornar a
 }
 
-funcion _ana_suma(p) {
-    sea a = _ana_mult(p)
+funcion _ana_suma(&mut p) {
+    sea a = _ana_mult(&mut p)
     mientras (_ana_op(p, "+") o _ana_op(p, "-")) {
-        sea op = _ana_tomar(p)["v"]
-        a = {"t": "bin", "op": op, "a": a, "b": _ana_mult(p)}
+        sea op = _ana_tomar(&mut p)["v"]
+        a = {"t": "bin", "op": op, "a": a, "b": _ana_mult(&mut p)}
     }
     retornar a
 }
 
-funcion _ana_mult(p) {
-    sea a = _ana_unario(p)
+funcion _ana_mult(&mut p) {
+    sea a = _ana_unario(&mut p)
     mientras (_ana_op(p, "*") o _ana_op(p, "/") o _ana_op(p, "%") o _ana_op(p, "//")) {
-        sea op = _ana_tomar(p)["v"]
-        a = {"t": "bin", "op": op, "a": a, "b": _ana_unario(p)}
+        sea op = _ana_tomar(&mut p)["v"]
+        a = {"t": "bin", "op": op, "a": a, "b": _ana_unario(&mut p)}
     }
     retornar a
 }
 
-funcion _ana_unario(p) {
-    si (_ana_acepta(p, "op", "-")) { retornar {"t": "un", "op": "-", "a": _ana_unario(p)} }
-    si (_ana_acepta(p, "op", "+")) { retornar _ana_unario(p) }
-    sea a = _ana_primario(p)
-    mientras (_ana_acepta(p, "op", "::")) { a = {"t": "cast", "a": a, "tipo": _ana_tipo(p)} }
+funcion _ana_unario(&mut p) {
+    si (_ana_acepta(&mut p, "op", "-")) { retornar {"t": "un", "op": "-", "a": _ana_unario(&mut p)} }
+    si (_ana_acepta(&mut p, "op", "+")) { retornar _ana_unario(&mut p) }
+    sea a = _ana_primario(&mut p)
+    mientras (_ana_acepta(&mut p, "op", "::")) { a = {"t": "cast", "a": a, "tipo": _ana_tipo(&mut p)} }
     retornar a
 }
 
-funcion _ana_tipo(p) {
-    sea t = _ana_ident(p)
-    si (_ana_acepta(p, "op", "(")) {
-        mientras (_ana_acepta(p, "op", ")") == falso) { _ana_tomar(p) }
+funcion _ana_tipo(&mut p) {
+    sea t = _ana_ident(&mut p)
+    si (_ana_acepta(&mut p, "op", "(")) {
+        mientras (_ana_acepta(&mut p, "op", ")") == falso) { _ana_tomar(&mut p) }
     }
     retornar t
 }
 
 funcion _ana_fn(nombre, args) { retornar {"t": "fn", "nombre": nombre, "args": args, "distinct": falso, "ventana": nulo, "filtro": nulo, "estrella": falso} }
 
-funcion _ana_primario(p) {
+funcion _ana_primario(&mut p) {
     sea t = _ana_ver(p)
     si (t["t"] == "num") {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         retornar {"t": "lit", "v": t["v"]}
     }
     si (t["t"] == "txt") {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         retornar {"t": "lit", "v": t["v"]}
     }
     si (t["t"] == "param") {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         sea i = t["v"]
         si (i < 0) {
             i = p["params"]
@@ -652,161 +652,161 @@ funcion _ana_primario(p) {
         }
         retornar {"t": "param", "i": i}
     }
-    si (_ana_acepta(p, "kw", "null")) { retornar {"t": "lit", "v": nulo} }
-    si (_ana_acepta(p, "kw", "true")) { retornar {"t": "lit", "v": verdadero} }
-    si (_ana_acepta(p, "kw", "false")) { retornar {"t": "lit", "v": falso} }
+    si (_ana_acepta(&mut p, "kw", "null")) { retornar {"t": "lit", "v": nulo} }
+    si (_ana_acepta(&mut p, "kw", "true")) { retornar {"t": "lit", "v": verdadero} }
+    si (_ana_acepta(&mut p, "kw", "false")) { retornar {"t": "lit", "v": falso} }
     si (_ana_op(p, "(")) {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         si (_ana_kw(p, "select") o _ana_kw(p, "with")) {
-            sea q = _ana_consulta(p)
-            _ana_espera(p, "op", ")")
+            sea q = _ana_consulta(&mut p)
+            _ana_espera(&mut p, "op", ")")
             retornar {"t": "subq", "q": q}
         }
-        sea e = _ana_expr(p)
-        _ana_espera(p, "op", ")")
+        sea e = _ana_expr(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar e
     }
     si (_ana_op(p, "[")) {
         // Lista [a, b, c]
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         sea args = []
         si (_ana_op(p, "]") == falso) {
             mientras (verdadero) {
-                args.agregar(_ana_expr(p))
-                si (_ana_acepta(p, "op", ",") == falso) { romper }
+                args.agregar(_ana_expr(&mut p))
+                si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
             }
         }
-        _ana_espera(p, "op", "]")
+        _ana_espera(&mut p, "op", "]")
         retornar _ana_fn("list_value", args)
     }
-    si (_ana_acepta(p, "kw", "exists")) {
-        _ana_espera(p, "op", "(")
-        sea q = _ana_consulta(p)
-        _ana_espera(p, "op", ")")
+    si (_ana_acepta(&mut p, "kw", "exists")) {
+        _ana_espera(&mut p, "op", "(")
+        sea q = _ana_consulta(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar {"t": "exists", "q": q, "no": falso}
     }
     si (_ana_kw(p, "not") y _ana_ver2(p)["v"] == "exists") {
-        _ana_tomar(p)
-        _ana_tomar(p)
-        _ana_espera(p, "op", "(")
-        sea q = _ana_consulta(p)
-        _ana_espera(p, "op", ")")
+        _ana_tomar(&mut p)
+        _ana_tomar(&mut p)
+        _ana_espera(&mut p, "op", "(")
+        sea q = _ana_consulta(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar {"t": "exists", "q": q, "no": verdadero}
     }
-    si (_ana_acepta(p, "kw", "case")) {
+    si (_ana_acepta(&mut p, "kw", "case")) {
         sea base = nulo
-        si (_ana_kw(p, "when") == falso) { base = _ana_expr(p) }
+        si (_ana_kw(p, "when") == falso) { base = _ana_expr(&mut p) }
         sea cuando = []
-        mientras (_ana_acepta(p, "kw", "when")) {
-            sea c = _ana_expr(p)
-            _ana_espera(p, "kw", "then")
-            cuando.agregar([c, _ana_expr(p)])
+        mientras (_ana_acepta(&mut p, "kw", "when")) {
+            sea c = _ana_expr(&mut p)
+            _ana_espera(&mut p, "kw", "then")
+            cuando.agregar([c, _ana_expr(&mut p)])
         }
         sea otro = nulo
-        si (_ana_acepta(p, "kw", "else")) { otro = _ana_expr(p) }
-        _ana_espera(p, "kw", "end")
+        si (_ana_acepta(&mut p, "kw", "else")) { otro = _ana_expr(&mut p) }
+        _ana_espera(&mut p, "kw", "end")
         retornar {"t": "case", "base": base, "cuando": cuando, "sino": otro}
     }
-    si (_ana_acepta(p, "kw", "cast")) {
-        _ana_espera(p, "op", "(")
-        sea e = _ana_expr(p)
-        _ana_espera(p, "kw", "as")
-        sea tipo_c = _ana_tipo(p)
-        _ana_espera(p, "op", ")")
+    si (_ana_acepta(&mut p, "kw", "cast")) {
+        _ana_espera(&mut p, "op", "(")
+        sea e = _ana_expr(&mut p)
+        _ana_espera(&mut p, "kw", "as")
+        sea tipo_c = _ana_tipo(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar {"t": "cast", "a": e, "tipo": tipo_c}
     }
-    si (_ana_acepta(p, "kw", "extract")) {
-        _ana_espera(p, "op", "(")
-        sea parte = _ana_ident(p)
-        _ana_espera(p, "kw", "from")
-        sea e = _ana_expr(p)
-        _ana_espera(p, "op", ")")
+    si (_ana_acepta(&mut p, "kw", "extract")) {
+        _ana_espera(&mut p, "op", "(")
+        sea parte = _ana_ident(&mut p)
+        _ana_espera(&mut p, "kw", "from")
+        sea e = _ana_expr(&mut p)
+        _ana_espera(&mut p, "op", ")")
         retornar _ana_fn("date_part", [{"t": "lit", "v": parte}, e])
     }
     si (_ana_kw(p, "interval")) { lanzar "analitica: INTERVAL no soportado" }
     // Nombres que también son palabras clave y funciones: left, right, replace, first, last, if.
     si (t["t"] == "kw" y lista_contiene(["left", "right", "replace", "first", "last", "if"], t["v"]) y _ana_ver2(p)["v"] == "(") {
-        _ana_tomar(p)
-        retornar _ana_llamada(p, t["v"])
+        _ana_tomar(&mut p)
+        retornar _ana_llamada(&mut p, t["v"])
     }
-    sea nombre = _ana_ident(p)
-    si (_ana_op(p, "(")) { retornar _ana_llamada(p, nombre) }
-    si (_ana_acepta(p, "op", ".")) { retornar {"t": "col", "tabla": nombre, "nombre": _ana_ident(p)} }
+    sea nombre = _ana_ident(&mut p)
+    si (_ana_op(p, "(")) { retornar _ana_llamada(&mut p, nombre) }
+    si (_ana_acepta(&mut p, "op", ".")) { retornar {"t": "col", "tabla": nombre, "nombre": _ana_ident(&mut p)} }
     retornar {"t": "col", "tabla": nulo, "nombre": nombre}
 }
 
-funcion _ana_llamada(p, nombre) {
-    _ana_espera(p, "op", "(")
+funcion _ana_llamada(&mut p, nombre) {
+    _ana_espera(&mut p, "op", "(")
     sea f = _ana_fn(nombre, [])
     si (_ana_op(p, "*")) {
-        _ana_tomar(p)
+        _ana_tomar(&mut p)
         f["estrella"] = verdadero
     } sino si (_ana_op(p, ")") == falso) {
-        f["distinct"] = _ana_acepta(p, "kw", "distinct")
+        f["distinct"] = _ana_acepta(&mut p, "kw", "distinct")
         mientras (verdadero) {
-            f["args"].agregar(_ana_expr(p))
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            f["args"].agregar(_ana_expr(&mut p))
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
         // ORDER BY dentro del agregado (string_agg(x, ',' ORDER BY y)).
-        f["orden_arg"] = _ana_orden(p)
+        f["orden_arg"] = _ana_orden(&mut p)
     }
-    _ana_espera(p, "op", ")")
-    si (_ana_acepta(p, "kw", "filter")) {
-        _ana_espera(p, "op", "(")
-        _ana_espera(p, "kw", "where")
-        f["filtro"] = _ana_expr(p)
-        _ana_espera(p, "op", ")")
+    _ana_espera(&mut p, "op", ")")
+    si (_ana_acepta(&mut p, "kw", "filter")) {
+        _ana_espera(&mut p, "op", "(")
+        _ana_espera(&mut p, "kw", "where")
+        f["filtro"] = _ana_expr(&mut p)
+        _ana_espera(&mut p, "op", ")")
     }
-    si (_ana_acepta(p, "kw", "over")) {
+    si (_ana_acepta(&mut p, "kw", "over")) {
         si (_ana_ver(p)["t"] == "id") {
-            f["ventana"] = {"ref": _ana_ident(p), "particion": [], "orden": nulo, "marco": nulo}
+            f["ventana"] = {"ref": _ana_ident(&mut p), "particion": [], "orden": nulo, "marco": nulo}
             p["pend_vent"].agregar(f)
             retornar f
         }
-        _ana_espera(p, "op", "(")
-        sea v = _ana_espec_ventana(p)
-        _ana_espera(p, "op", ")")
+        _ana_espera(&mut p, "op", "(")
+        sea v = _ana_espec_ventana(&mut p)
+        _ana_espera(&mut p, "op", ")")
         f["ventana"] = v
     }
     retornar f
 }
 
 
-funcion _ana_espec_ventana(p) {
+funcion _ana_espec_ventana(&mut p) {
     sea v = {"particion": [], "orden": nulo, "marco": nulo}
-    si (_ana_acepta(p, "kw", "partition")) {
-        _ana_espera(p, "kw", "by")
+    si (_ana_acepta(&mut p, "kw", "partition")) {
+        _ana_espera(&mut p, "kw", "by")
         mientras (verdadero) {
-            v["particion"].agregar(_ana_expr(p))
-            si (_ana_acepta(p, "op", ",") == falso) { romper }
+            v["particion"].agregar(_ana_expr(&mut p))
+            si (_ana_acepta(&mut p, "op", ",") == falso) { romper }
         }
     }
-    v["orden"] = _ana_orden(p)
+    v["orden"] = _ana_orden(&mut p)
     si (_ana_kw(p, "rows") o _ana_kw(p, "range")) {
-        sea modo = _ana_tomar(p)["v"]
+        sea modo = _ana_tomar(&mut p)["v"]
         sea ini = nulo
         sea fin = {"tipo": "actual"}
-        si (_ana_acepta(p, "kw", "between")) {
-            ini = _ana_limite_marco(p)
-            _ana_espera(p, "kw", "and")
-            fin = _ana_limite_marco(p)
-        } sino { ini = _ana_limite_marco(p) }
+        si (_ana_acepta(&mut p, "kw", "between")) {
+            ini = _ana_limite_marco(&mut p)
+            _ana_espera(&mut p, "kw", "and")
+            fin = _ana_limite_marco(&mut p)
+        } sino { ini = _ana_limite_marco(&mut p) }
         v["marco"] = {"modo": modo, "ini": ini, "fin": fin}
     }
     retornar v
 }
 
-funcion _ana_limite_marco(p) {
-    si (_ana_acepta(p, "kw", "unbounded")) {
-        sea d = _ana_tomar(p)["v"]
+funcion _ana_limite_marco(&mut p) {
+    si (_ana_acepta(&mut p, "kw", "unbounded")) {
+        sea d = _ana_tomar(&mut p)["v"]
         retornar {"tipo": si(d == "preceding", "ilimitado_antes", "ilimitado_despues")}
     }
-    si (_ana_acepta(p, "kw", "current")) {
-        _ana_espera(p, "kw", "row")
+    si (_ana_acepta(&mut p, "kw", "current")) {
+        _ana_espera(&mut p, "kw", "row")
         retornar {"tipo": "actual"}
     }
-    sea n = _ana_tomar(p)["v"]
-    sea d = _ana_tomar(p)["v"]
+    sea n = _ana_tomar(&mut p)["v"]
+    sea d = _ana_tomar(&mut p)["v"]
     retornar {"tipo": si(d == "preceding", "antes", "despues"), "n": n}
 }
 
@@ -904,7 +904,7 @@ funcion _ana_resolver(cols, e) {
     retornar r
 }
 
-funcion _ana_columna(e, ctx) {
+funcion _ana_columna(&mut e, &mut ctx) {
     sea c = ctx
     mientras (c != nulo) {
         sea idx = -1
@@ -925,7 +925,7 @@ funcion _ana_columna(e, ctx) {
             sea a = c["alias"][e["nombre"]]
             c["alias"] = nulo
             sea v = nulo
-            intentar { v = _ana_eval(a, c) } capturar (x) {
+            intentar { v = _ana_eval(a, &mut c) } capturar (x) {
                 c["alias"] = nulo
                 lanzar x
             }
@@ -938,11 +938,11 @@ funcion _ana_columna(e, ctx) {
 
 // ---------- evaluación ----------
 
-funcion _ana_eval(e, ctx) {
+funcion _ana_eval(&mut e, &mut ctx) {
     sea t = e["t"]
     si (t == "lit") { retornar e["v"] }
-    si (t == "col") { retornar _ana_columna(e, ctx) }
-    si (t == "bin") { retornar _ana_binario(e, ctx) }
+    si (t == "col") { retornar _ana_columna(&mut e, &mut ctx) }
+    si (t == "bin") { retornar _ana_binario(&mut e, &mut ctx) }
     si (t == "fn") {
         si (e["ventana"] != nulo) {
             si (ctx["vent"] == nulo) { lanzar "analitica: función de ventana fuera de lugar" }
@@ -950,14 +950,14 @@ funcion _ana_eval(e, ctx) {
         }
         si (_ana_es_agregado(e["nombre"])) {
             si (ctx["grupo"] == nulo) { lanzar "analitica: " + e["nombre"] + "() necesita GROUP BY o una consulta agregada" }
-            retornar _ana_agregado(e, _ana_ctxs_grupo(ctx))
+            retornar _ana_agregado(&mut e, _ana_ctxs_grupo(ctx))
         }
         sea args = []
-        para a en e["args"] { args.agregar(_ana_eval(a, ctx)) }
+        para a en e["args"] { args.agregar(_ana_eval(a, &mut ctx)) }
         retornar _ana_escalar(e["nombre"], args, ctx)
     }
     si (t == "un") {
-        sea v = _ana_eval(e["a"], ctx)
+        sea v = _ana_eval(&mut e["a"], &mut ctx)
         si (v == nulo) { retornar nulo }
         si (e["op"] == "not") { retornar v != verdadero }
         retornar 0 - v
@@ -968,41 +968,41 @@ funcion _ana_eval(e, ctx) {
         retornar ps[e["i"]]
     }
     si (t == "isnull") {
-        sea v = _ana_eval(e["a"], ctx)
+        sea v = _ana_eval(&mut e["a"], &mut ctx)
         retornar (v == nulo) != e["no"]
     }
     si (t == "distinto") {
-        sea a = _ana_eval(e["a"], ctx)
-        sea b = _ana_eval(e["b"], ctx)
+        sea a = _ana_eval(&mut e["a"], &mut ctx)
+        sea b = _ana_eval(&mut e["b"], &mut ctx)
         sea iguales = (a == nulo y b == nulo) o (a != nulo y b != nulo y _ana_cmp(a, b) == 0)
         retornar iguales == e["no"]
     }
     si (t == "case") {
         si (e["base"] != nulo) {
-            sea b = _ana_eval(e["base"], ctx)
+            sea b = _ana_eval(&mut e["base"], &mut ctx)
             para par en e["cuando"] {
-                sea c = _ana_eval(par[0], ctx)
-                si (b != nulo y c != nulo y _ana_cmp(b, c) == 0) { retornar _ana_eval(par[1], ctx) }
+                sea c = _ana_eval(par[0], &mut ctx)
+                si (b != nulo y c != nulo y _ana_cmp(b, c) == 0) { retornar _ana_eval(par[1], &mut ctx) }
             }
         } sino {
             para par en e["cuando"] {
-                si (_ana_verdad(_ana_eval(par[0], ctx))) { retornar _ana_eval(par[1], ctx) }
+                si (_ana_verdad(_ana_eval(par[0], &mut ctx))) { retornar _ana_eval(par[1], &mut ctx) }
             }
         }
-        si (e["sino"] != nulo) { retornar _ana_eval(e["sino"], ctx) }
+        si (e["sino"] != nulo) { retornar _ana_eval(&mut e["sino"], &mut ctx) }
         retornar nulo
     }
-    si (t == "cast") { retornar _ana_convertir(_ana_eval(e["a"], ctx), e["tipo"]) }
+    si (t == "cast") { retornar _ana_convertir(_ana_eval(&mut e["a"], &mut ctx), e["tipo"]) }
     si (t == "between") {
-        sea v = _ana_eval(e["a"], ctx)
-        sea lo = _ana_eval(e["lo"], ctx)
-        sea hi = _ana_eval(e["hi"], ctx)
+        sea v = _ana_eval(&mut e["a"], &mut ctx)
+        sea lo = _ana_eval(&mut e["lo"], &mut ctx)
+        sea hi = _ana_eval(&mut e["hi"], &mut ctx)
         si (v == nulo o lo == nulo o hi == nulo) { retornar nulo }
         retornar (_ana_cmp(v, lo) >= 0 y _ana_cmp(v, hi) <= 0) != e["no"]
     }
     si (t == "like") {
-        sea v = _ana_eval(e["a"], ctx)
-        sea pat = _ana_eval(e["patron"], ctx)
+        sea v = _ana_eval(&mut e["a"], &mut ctx)
+        sea pat = _ana_eval(&mut e["patron"], &mut ctx)
         si (v == nulo o pat == nulo) { retornar nulo }
         sea x = _ana_texto(v)
         sea w = _ana_texto(pat)
@@ -1013,13 +1013,13 @@ funcion _ana_eval(e, ctx) {
         retornar _ana_like(x, w) != e["no"]
     }
     si (t == "in") {
-        sea v = _ana_eval(e["a"], ctx)
+        sea v = _ana_eval(&mut e["a"], &mut ctx)
         si (v == nulo) { retornar nulo }
         sea vals = []
         si (e["sub"] != nulo) {
-            para f en _ana_sub(e, e["sub"], ctx)["filas"] { vals.agregar(f[0]) }
+            para f en _ana_sub(&mut e, &mut e["sub"], ctx)["filas"] { vals.agregar(f[0]) }
         } sino {
-            para x en e["lista"] { vals.agregar(_ana_eval(x, ctx)) }
+            para x en e["lista"] { vals.agregar(_ana_eval(x, &mut ctx)) }
         }
         sea hay_nulo = falso
         para x en vals {
@@ -1029,21 +1029,21 @@ funcion _ana_eval(e, ctx) {
         retornar e["no"]
     }
     si (t == "subq") {
-        sea r = _ana_sub(e, e["q"], ctx)
+        sea r = _ana_sub(&mut e, &mut e["q"], ctx)
         si (longitud(r["filas"]) == 0) { retornar nulo }
         si (longitud(r["filas"]) > 1) { lanzar "analitica: la subconsulta escalar devolvió más de una fila" }
         retornar r["filas"][0][0]
     }
-    si (t == "exists") { retornar (longitud(_ana_sub(e, e["q"], ctx)["filas"]) > 0) != e["no"] }
+    si (t == "exists") { retornar (longitud(_ana_sub(&mut e, &mut e["q"], ctx)["filas"]) > 0) != e["no"] }
     lanzar "analitica: expresión no soportada " + t
 }
 
 // Subconsulta: se guarda el resultado si no usó columnas de afuera.
-funcion _ana_sub(nodo, q, ctx) {
+funcion _ana_sub(&mut nodo, &mut q, ctx) {
     sea est = _ana_raiz(ctx["db"])["_estado"]
     si ((nodo["_cache_ej"] ?? -1) == est["ejecucion"]) { retornar nodo["_cache"] }
     sea antes = est["ext_usos"]
-    sea r = _ana_ejecutar_q(q, ctx["db"], ctx["params"], ctx)
+    sea r = _ana_ejecutar_q(&mut q, ctx["db"], ctx["params"], ctx)
     si (est["ext_usos"] == antes) {
         nodo["_cache"] = r
         nodo["_cache_ej"] = est["ejecucion"]
@@ -1071,26 +1071,26 @@ funcion _ana_like(x, pat) {
     retornar fila[m]
 }
 
-funcion _ana_binario(e, ctx) {
+funcion _ana_binario(&mut e, &mut ctx) {
     sea op = e["op"]
     si (op == "and") {
-        sea a = _ana_eval(e["a"], ctx)
+        sea a = _ana_eval(&mut e["a"], &mut ctx)
         si (a == falso) { retornar falso }
-        sea b = _ana_eval(e["b"], ctx)
+        sea b = _ana_eval(&mut e["b"], &mut ctx)
         si (b == falso) { retornar falso }
         si (a == nulo o b == nulo) { retornar nulo }
         retornar verdadero
     }
     si (op == "or") {
-        sea a = _ana_eval(e["a"], ctx)
+        sea a = _ana_eval(&mut e["a"], &mut ctx)
         si (a == verdadero) { retornar verdadero }
-        sea b = _ana_eval(e["b"], ctx)
+        sea b = _ana_eval(&mut e["b"], &mut ctx)
         si (b == verdadero) { retornar verdadero }
         si (a == nulo o b == nulo) { retornar nulo }
         retornar falso
     }
-    sea a = _ana_eval(e["a"], ctx)
-    sea b = _ana_eval(e["b"], ctx)
+    sea a = _ana_eval(&mut e["a"], &mut ctx)
+    sea b = _ana_eval(&mut e["b"], &mut ctx)
     si (a == nulo o b == nulo) { retornar nulo }
     si (op == "||") { retornar _ana_texto(a) + _ana_texto(b) }
     si (op == "=") { retornar _ana_cmp(a, b) == 0 }
@@ -1391,20 +1391,20 @@ funcion _ana_ordenar_estable(lista, cmp) {
 }
 
 // Agregado de la función f evaluada sobre cada contexto de la lista.
-funcion _ana_agregado(f, ctxs) {
+funcion _ana_agregado(&mut f, ctxs) {
     sea nombre = f["nombre"]
     si (nombre == "count" y f["estrella"]) {
         si (f["filtro"] == nulo) { retornar longitud(ctxs) }
         sea k = 0
         para c en ctxs {
-            si (_ana_verdad(_ana_eval(f["filtro"], c))) { k = k + 1 }
+            si (_ana_verdad(_ana_eval(&mut f["filtro"], c))) { k = k + 1 }
         }
         retornar k
     }
     // Filas: [argumentos…] con FILTER y ORDER BY.
     sea tuplas = []
     para c en ctxs {
-        si (f["filtro"] == nulo o _ana_verdad(_ana_eval(f["filtro"], c))) {
+        si (f["filtro"] == nulo o _ana_verdad(_ana_eval(&mut f["filtro"], c))) {
             sea t = []
             para a en f["args"] { t.agregar(_ana_eval(a, c)) }
             si ((f["orden_arg"] ?? nulo) != nulo) {
@@ -1582,26 +1582,26 @@ funcion _ana_tiene_agregado(e) {
 }
 
 // Nodos de funciones de ventana dentro de la expresión.
-funcion _ana_ventanas(e, r) {
+funcion _ana_ventanas(e, &mut r) {
     si (e == nulo o tipo(e) != "mapa") { retornar r }
     sea t = e["t"]
     si (t == "subq" o t == "exists") { retornar r }
     si (t == "fn") {
         si (e["ventana"] != nulo) { r.agregar(e) }
-        para a en e["args"] { _ana_ventanas(a, r) }
+        para a en e["args"] { _ana_ventanas(a, &mut r) }
         retornar r
     }
     para k en ["a", "b", "lo", "hi", "patron", "base", "sino"] {
-        si (tiene_clave(e, k)) { _ana_ventanas(e[k], r) }
+        si (tiene_clave(e, k)) { _ana_ventanas(e[k], &mut r) }
     }
     si (t == "case") {
         para par en e["cuando"] {
-            _ana_ventanas(par[0], r)
-            _ana_ventanas(par[1], r)
+            _ana_ventanas(par[0], &mut r)
+            _ana_ventanas(par[1], &mut r)
         }
     }
     si (t == "in" y e["lista"] != nulo) {
-        para x en e["lista"] { _ana_ventanas(x, r) }
+        para x en e["lista"] { _ana_ventanas(x, &mut r) }
     }
     retornar r
 }
@@ -1786,7 +1786,7 @@ funcion _ana_renombrar(rel, alias, cols_alias) {
     retornar _ana_rel(cols, rel["filas"])
 }
 
-funcion _ana_from_eval(item, db, params, ext) {
+funcion _ana_from_eval(&mut item, db, params, ext) {
     sea t = item["t"]
     sea alias = item["alias"] ?? nulo
     sea cols_alias = item["cols_alias"] ?? nulo
@@ -1794,16 +1794,16 @@ funcion _ana_from_eval(item, db, params, ext) {
         sea x = _ana_buscar(db, item["nombre"])
         si (x == nulo) { lanzar "analitica: la tabla " + item["nombre"] + " no existe" }
         sea rel = x
-        si (tiene_clave(x, "vista")) { rel = _ana_ejecutar_q(x["vista"], db, params, nulo) }
+        si (tiene_clave(x, "vista")) { rel = _ana_ejecutar_q(&mut x["vista"], db, params, nulo) }
         retornar _ana_renombrar(rel, alias ?? item["nombre"], cols_alias)
     }
-    si (t == "sub") { retornar _ana_renombrar(_ana_ejecutar_q(item["q"], db, params, ext), alias, cols_alias) }
+    si (t == "sub") { retornar _ana_renombrar(_ana_ejecutar_q(&mut item["q"], db, params, ext), alias, cols_alias) }
     si (t == "funcion") {
         sea ctx = {"cols": [], "fila": [], "grupo": nulo, "vent": nulo, "ext": ext, "db": db, "params": params, "alias": nulo}
         sea args = []
         sea opciones = {}
         para a en item["args"] {
-            si (a["t"] == "nombrado") { opciones[a["k"]] = _ana_eval(a["e"], ctx) } sino { args.agregar(_ana_eval(a, ctx)) }
+            si (a["t"] == "nombrado") { opciones[a["k"]] = _ana_eval(a["e"], &mut ctx) } sino { args.agregar(_ana_eval(a, &mut ctx)) }
         }
         sea n = item["nombre"]
         sea rel = nulo
@@ -1842,14 +1842,14 @@ funcion _ana_from_eval(item, db, params, ext) {
         } sino { lanzar "analitica: función de tabla desconocida " + n }
         retornar _ana_renombrar(rel, alias ?? n, cols_alias)
     }
-    si (t == "join") { retornar _ana_join(item, db, params, ext) }
+    si (t == "join") { retornar _ana_join(&mut item, db, params, ext) }
     lanzar "analitica: FROM no soportado"
 }
 
 // ¿Qué lados usa la expresión? "a", "b", "ambos" o "ninguno".
 funcion _ana_lados(e, ca, cb) {
     sea cols = []
-    _ana_columnas_de(e, cols)
+    _ana_columnas_de(e, &mut cols)
     sea a = falso
     sea b = falso
     para c en cols {
@@ -1865,7 +1865,7 @@ funcion _ana_lados(e, ca, cb) {
     retornar "ninguno"
 }
 
-funcion _ana_columnas_de(e, r) {
+funcion _ana_columnas_de(e, &mut r) {
     si (e == nulo o tipo(e) != "mapa") { retornar r }
     si (e["t"] == "col") {
         r.agregar(e)
@@ -1877,35 +1877,35 @@ funcion _ana_columnas_de(e, r) {
         retornar r
     }
     si (e["t"] == "fn") {
-        para a en e["args"] { _ana_columnas_de(a, r) }
+        para a en e["args"] { _ana_columnas_de(a, &mut r) }
         retornar r
     }
     para k en ["a", "b", "lo", "hi", "patron", "base", "sino"] {
-        si (tiene_clave(e, k)) { _ana_columnas_de(e[k], r) }
+        si (tiene_clave(e, k)) { _ana_columnas_de(e[k], &mut r) }
     }
     si (e["t"] == "case") {
         para par en e["cuando"] {
-            _ana_columnas_de(par[0], r)
-            _ana_columnas_de(par[1], r)
+            _ana_columnas_de(par[0], &mut r)
+            _ana_columnas_de(par[1], &mut r)
         }
     }
     si (e["t"] == "in" y e["lista"] != nulo) {
-        para x en e["lista"] { _ana_columnas_de(x, r) }
+        para x en e["lista"] { _ana_columnas_de(x, &mut r) }
     }
     retornar r
 }
 
-funcion _ana_conjunciones(e, r) {
+funcion _ana_conjunciones(e, &mut r) {
     si (e != nulo y e["t"] == "bin" y e["op"] == "and") {
-        _ana_conjunciones(e["a"], r)
-        _ana_conjunciones(e["b"], r)
+        _ana_conjunciones(e["a"], &mut r)
+        _ana_conjunciones(e["b"], &mut r)
     } sino si (e != nulo) { r.agregar(e) }
     retornar r
 }
 
-funcion _ana_join(item, db, params, ext) {
-    sea ra = _ana_from_eval(item["a"], db, params, ext)
-    sea rb = _ana_from_eval(item["b"], db, params, ext)
+funcion _ana_join(&mut item, db, params, ext) {
+    sea ra = _ana_from_eval(&mut item["a"], db, params, ext)
+    sea rb = _ana_from_eval(&mut item["b"], db, params, ext)
     sea tipo_j = item["tipo"]
     sea on = item["on"]
     sea pares_using = []
@@ -2005,7 +2005,7 @@ funcion _ana_join(item, db, params, ext) {
             si (tipo_j != "cross") {
                 ctx_ab["fila"] = fila
                 para c en resto {
-                    si (ok y _ana_verdad(_ana_eval(c, ctx_ab)) == falso) { ok = falso }
+                    si (ok y _ana_verdad(_ana_eval(c, &mut ctx_ab)) == falso) { ok = falso }
                 }
             }
             si (ok) {
@@ -2056,15 +2056,15 @@ funcion _ana_nombre_expr(e) {
     retornar e["t"]
 }
 
-funcion _ana_ejecutar_q(q, db, params, ext) {
+funcion _ana_ejecutar_q(&mut q, db, params, ext) {
     sea t = q["t"]
-    si (t == "select") { retornar _ana_select(q, db, params, ext) }
+    si (t == "select") { retornar _ana_select(&mut q, db, params, ext) }
     si (t == "values") {
         sea ctx = {"cols": [], "fila": [], "grupo": nulo, "vent": nulo, "ext": ext, "db": db, "params": params, "alias": nulo}
         sea filas = []
         para f en q["filas"] {
             sea r = []
-            para e en f { r.agregar(_ana_eval(e, ctx)) }
+            para e en f { r.agregar(_ana_eval(e, &mut ctx)) }
             filas.agregar(r)
         }
         sea cols = []
@@ -2077,11 +2077,11 @@ funcion _ana_ejecutar_q(q, db, params, ext) {
             sea r = _ana_ejecutar_q(c["q"], local, params, ext)
             local["tablas"][c["nombre"]] = _ana_renombrar(r, nulo, c["cols"])
         }
-        retornar _ana_ejecutar_q(q["q"], local, params, ext)
+        retornar _ana_ejecutar_q(&mut q["q"], local, params, ext)
     }
     si (t == "setop") {
-        sea a = _ana_ejecutar_q(q["a"], db, params, ext)
-        sea b = _ana_ejecutar_q(q["b"], db, params, ext)
+        sea a = _ana_ejecutar_q(&mut q["a"], db, params, ext)
+        sea b = _ana_ejecutar_q(&mut q["b"], db, params, ext)
         si (longitud(a["cols"]) != longitud(b["cols"])) { lanzar "analitica: " + texto_mayusculas(q["op"]) + " con distinta cantidad de columnas" }
         sea filas = []
         si (q["op"] == "union") {
@@ -2109,13 +2109,13 @@ funcion _ana_ejecutar_q(q, db, params, ext) {
         retornar _ana_rel(cols, filas)
     }
     si (t == "envoltura") {
-        sea r = _ana_ejecutar_q(q["q"], db, params, ext)
+        sea r = _ana_ejecutar_q(&mut q["q"], db, params, ext)
         sea cols = []
         para c en r["cols"] { cols.agregar({"tabla": nulo, "nombre": c["nombre"]}) }
         sea ambito = {"ext": ext, "db": db, "params": params}
         sea items = []
         para f en r["filas"] { items.agregar({"ctx": _ana_ctx(cols, f, ambito), "salida": f}) }
-        retornar _ana_rel(cols, _ana_ordenar_limitar(items, q, cols, nulo, {"ext": ext, "db": db, "params": params}))
+        retornar _ana_rel(cols, _ana_ordenar_limitar(items, &mut q, cols, nulo, {"ext": ext, "db": db, "params": params}))
     }
     lanzar "analitica: consulta no soportada " + t
 }
@@ -2135,10 +2135,10 @@ funcion _ana_distintas(filas) {
 
 funcion _ana_entero_lit(e) { retornar e["t"] == "lit" y _ana_es_num(e["v"]) y piso(e["v"]) == e["v"] }
 
-funcion _ana_select(q, db, params, ext) {
+funcion _ana_select(&mut q, db, params, ext) {
     sea ambito = {"ext": ext, "db": db, "params": params}
     sea rel = nulo
-    si (q["from"] == nulo) { rel = _ana_rel([], [[]]) } sino { rel = _ana_from_eval(q["from"], db, params, ext) }
+    si (q["from"] == nulo) { rel = _ana_rel([], [[]]) } sino { rel = _ana_from_eval(&mut q["from"], db, params, ext) }
     sea cols = rel["cols"]
     // Alias del SELECT, usables en WHERE, GROUP BY y HAVING.
     sea alias = {}
@@ -2153,7 +2153,7 @@ funcion _ana_select(q, db, params, ext) {
         para f en filas {
             ctx["fila"] = f
             ctx["alias"] = alias
-            si (_ana_verdad(_ana_eval(q["where"], ctx))) { f2.agregar(f) }
+            si (_ana_verdad(_ana_eval(&mut q["where"], &mut ctx))) { f2.agregar(f) }
         }
         filas = f2
     }
@@ -2185,7 +2185,7 @@ funcion _ana_select(q, db, params, ext) {
             ctx["fila"] = f
             ctx["alias"] = alias
             sea vals = []
-            para g en claves_g { vals.agregar(_ana_eval(g, ctx)) }
+            para g en claves_g { vals.agregar(_ana_eval(g, &mut ctx)) }
             sea k = _ana_clave(vals)
             si (tiene_clave(grupos, k) == falso) {
                 grupos[k] = []
@@ -2209,7 +2209,7 @@ funcion _ana_select(q, db, params, ext) {
         si (q["having"] != nulo) {
             sea i2 = []
             para it en items {
-                si (_ana_verdad(_ana_eval(q["having"], it["ctx"]))) { i2.agregar(it) }
+                si (_ana_verdad(_ana_eval(&mut q["having"], it["ctx"]))) { i2.agregar(it) }
             }
             items = i2
         }
@@ -2223,11 +2223,11 @@ funcion _ana_select(q, db, params, ext) {
     // Ventanas.
     sea vents = []
     para c en q["cols"] {
-        si (tiene_clave(c, "e")) { _ana_ventanas(c["e"], vents) }
+        si (tiene_clave(c, "e")) { _ana_ventanas(c["e"], &mut vents) }
     }
-    _ana_ventanas(q["qualify"], vents)
+    _ana_ventanas(q["qualify"], &mut vents)
     si (q["orden"] != nulo) {
-        para o en q["orden"] { _ana_ventanas(o["e"], vents) }
+        para o en q["orden"] { _ana_ventanas(o["e"], &mut vents) }
     }
     si (longitud(vents) > 0) {
         para it en items { it["ctx"]["vent"] = {} }
@@ -2243,7 +2243,7 @@ funcion _ana_select(q, db, params, ext) {
     si (q["qualify"] != nulo) {
         sea i2 = []
         para it en items {
-            si (_ana_verdad(_ana_eval(q["qualify"], it["ctx"]))) { i2.agregar(it) }
+            si (_ana_verdad(_ana_eval(&mut q["qualify"], it["ctx"]))) { i2.agregar(it) }
         }
         items = i2
     }
@@ -2270,12 +2270,12 @@ funcion _ana_select(q, db, params, ext) {
     }
     sea cols_finales = []
     para cs en cols_sal { cols_finales.agregar({"tabla": nulo, "nombre": cs["nombre"]}) }
-    sea filas_sal = _ana_ordenar_limitar(items, q, cols_finales, q["distinct"], ambito)
+    sea filas_sal = _ana_ordenar_limitar(items, &mut q, cols_finales, q["distinct"], ambito)
     retornar _ana_rel(cols_finales, filas_sal)
 }
 
 // ORDER BY (alias, posiciones o expresiones), DISTINCT, OFFSET y LIMIT.
-funcion _ana_ordenar_limitar(items, q, cols_sal, distinct, ambito) {
+funcion _ana_ordenar_limitar(items, &mut q, cols_sal, distinct, ambito) {
     sea lista = items
     si (distinct == verdadero) {
         sea vistos = {}
@@ -2319,9 +2319,9 @@ funcion _ana_ordenar_limitar(items, q, cols_sal, distinct, ambito) {
     }
     sea ctx0 = {"cols": [], "fila": [], "grupo": nulo, "vent": nulo, "ext": ambito["ext"], "db": ambito["db"], "params": ambito["params"], "alias": nulo}
     sea desde = 0
-    si (q["desde"] != nulo) { desde = _ana_num(_ana_eval(q["desde"], ctx0)) }
+    si (q["desde"] != nulo) { desde = _ana_num(_ana_eval(&mut q["desde"], &mut ctx0)) }
     sea hasta = longitud(lista)
-    si (q["limite"] != nulo) { hasta = minimo(hasta, desde + _ana_num(_ana_eval(q["limite"], ctx0))) }
+    si (q["limite"] != nulo) { hasta = minimo(hasta, desde + _ana_num(_ana_eval(&mut q["limite"], &mut ctx0))) }
     sea r = []
     sea i = desde
     mientras (i < hasta) {
@@ -2333,7 +2333,7 @@ funcion _ana_ordenar_limitar(items, q, cols_sal, distinct, ambito) {
 
 // ---------- ventanas ----------
 
-funcion _ana_calcular_ventana(w, items) {
+funcion _ana_calcular_ventana(&mut w, items) {
     sea v = w["ventana"]
     sea parts = {}
     sea orden_p = []
@@ -2358,7 +2358,7 @@ funcion _ana_calcular_ventana(w, items) {
             }
             p = _ana_ordenar_estable(p, funcion(a, b) { retornar _ana_cmp_claves(a["_ko"], b["_ko"], ord) })
         }
-        _ana_ventana_particion(w, p)
+        _ana_ventana_particion(&mut w, &mut p)
     }
 }
 
@@ -2413,7 +2413,7 @@ funcion _ana_marco(w, p, i) {
     retornar [a, maximo(a, b)]
 }
 
-funcion _ana_ventana_particion(w, p) {
+funcion _ana_ventana_particion(&mut w, &mut p) {
     sea nombre = w["nombre"]
     sea id = w["_id"]
     sea n = longitud(p)
@@ -2439,7 +2439,7 @@ funcion _ana_ventana_particion(w, p) {
         retornar nulo
     }
     si (nombre == "ntile") {
-        sea k = _ana_num(_ana_eval(w["args"][0], p[0]["ctx"]))
+        sea k = _ana_num(_ana_eval(&mut w["args"][0], &mut p[0]["ctx"]))
         sea base = cociente(n, k)
         sea extra = n % k
         sea i = 0
@@ -2460,10 +2460,10 @@ funcion _ana_ventana_particion(w, p) {
         para i en lista_rango(0, n) {
             sea c = p[i]["ctx"]
             sea desp = 1
-            si (longitud(w["args"]) > 1) { desp = _ana_num(_ana_eval(w["args"][1], c)) }
+            si (longitud(w["args"]) > 1) { desp = _ana_num(_ana_eval(&mut w["args"][1], c)) }
             sea j = si(nombre == "lag", i - desp, i + desp)
             sea val = nulo
-            si (j >= 0 y j < n) { val = _ana_eval(w["args"][0], p[j]["ctx"]) } sino si (longitud(w["args"]) > 2) { val = _ana_eval(w["args"][2], c) }
+            si (j >= 0 y j < n) { val = _ana_eval(&mut w["args"][0], &mut p[j]["ctx"]) } sino si (longitud(w["args"]) > 2) { val = _ana_eval(&mut w["args"][2], c) }
             c["vent"][id] = val
         }
         retornar nulo
@@ -2475,8 +2475,8 @@ funcion _ana_ventana_particion(w, p) {
         si (nombre == "first_value" o nombre == "last_value" o nombre == "nth_value") {
             sea j = fr[0]
             si (nombre == "last_value") { j = fr[1] - 1 }
-            si (nombre == "nth_value") { j = fr[0] + _ana_num(_ana_eval(w["args"][1], p[i]["ctx"])) - 1 }
-            si (j >= fr[0] y j < fr[1]) { val = _ana_eval(w["args"][0], p[j]["ctx"]) }
+            si (nombre == "nth_value") { j = fr[0] + _ana_num(_ana_eval(&mut w["args"][1], &mut p[i]["ctx"])) - 1 }
+            si (j >= fr[0] y j < fr[1]) { val = _ana_eval(&mut w["args"][0], &mut p[j]["ctx"]) }
         } sino si (_ana_es_agregado(nombre)) {
             sea ctxs = []
             sea j = fr[0]
@@ -2487,7 +2487,7 @@ funcion _ana_ventana_particion(w, p) {
             sea sin_v = {}
             para k en claves(w) { sin_v[k] = w[k] }
             sin_v["ventana"] = nulo
-            val = _ana_agregado(sin_v, ctxs)
+            val = _ana_agregado(&mut sin_v, ctxs)
         } sino { lanzar "analitica: función de ventana desconocida " + nombre }
         p[i]["ctx"]["vent"][id] = val
     }
@@ -2500,7 +2500,7 @@ funcion _ana_ventana_particion(w, p) {
 funcion analitica_abrir() { retornar {"tablas": {}, "padre": nulo, "_estado": {"ext_usos": 0, "ejecucion": 0, "ids": 0}} }
 
 /// Registra una tabla desde una lista de mapas (o una tabla de "tabla").
-funcion analitica_registrar(db, nombre, datos) {
+funcion analitica_registrar(&mut db, nombre, datos) {
     sea filas = datos
     si (tipo(datos) == "mapa" y tiene_clave(datos, "filas")) { filas = datos["filas"] }
     db["tablas"][texto_minusculas(nombre)] = _ana_de_mapas(filas)
@@ -2509,7 +2509,7 @@ funcion analitica_registrar(db, nombre, datos) {
 /// Tablas y vistas existentes.
 funcion analitica_tablas(db) { retornar ordenar(claves(db["tablas"]), funcion(a, b) { retornar si(a < b, -1, si(a > b, 1, 0)) }) }
 
-funcion _ana_sentencia_ejecutar(db, s, params) {
+funcion _ana_sentencia_ejecutar(&mut db, &mut s, params) {
     sea est = db["_estado"]
     est["ejecucion"] = est["ejecucion"] + 1
     sea t = s["t"]
@@ -2519,7 +2519,7 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
             si (s["reemplazar"] == falso) { lanzar "analitica: la tabla " + s["nombre"] + " ya existe" }
         }
         si (t == "create_view") {
-            sea cols = _ana_ejecutar_q(s["q"], db, params, nulo)["cols"]
+            sea cols = _ana_ejecutar_q(&mut s["q"], db, params, nulo)["cols"]
             db["tablas"][s["nombre"]] = {"vista": s["q"], "cols": cols, "filas": []}
             retornar {"columnas": [], "filas": [], "cambios": 0}
         }
@@ -2529,7 +2529,7 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
             db["tablas"][s["nombre"]] = _ana_rel(cols, [])
             retornar {"columnas": [], "filas": [], "cambios": 0}
         }
-        sea r = _ana_ejecutar_q(s["q"], db, params, nulo)
+        sea r = _ana_ejecutar_q(&mut s["q"], db, params, nulo)
         db["tablas"][s["nombre"]] = _ana_renombrar(r, nulo, nulo)
         retornar {"columnas": [], "filas": [], "cambios": longitud(r["filas"])}
     }
@@ -2544,7 +2544,7 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
     si (t == "insert") {
         sea tb = _ana_buscar(db, s["nombre"])
         si (tb == nulo o tiene_clave(tb, "vista")) { lanzar "analitica: la tabla " + s["nombre"] + " no existe" }
-        sea r = _ana_ejecutar_q(s["q"], db, params, nulo)
+        sea r = _ana_ejecutar_q(&mut s["q"], db, params, nulo)
         sea destino = []
         si (s["cols"] == nulo) { destino = lista_rango(0, longitud(tb["cols"])) } sino {
             para c en s["cols"] {
@@ -2574,14 +2574,14 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
         sea cambios = 0
         para f en tb["filas"] {
             ctx["fila"] = f
-            sea toca = s["where"] == nulo o _ana_verdad(_ana_eval(s["where"], ctx))
+            sea toca = s["where"] == nulo o _ana_verdad(_ana_eval(&mut s["where"], &mut ctx))
             si (toca) { cambios = cambios + 1 }
             si (t == "delete") {
                 si (toca == falso) { quedan.agregar(f) }
             } sino {
                 si (toca) {
                     sea nuevos = []
-                    para a en s["asign"] { nuevos.agregar([_ana_resolver(tb["cols"], {"tabla": nulo, "nombre": a[0]}), _ana_eval(a[1], ctx)]) }
+                    para a en s["asign"] { nuevos.agregar([_ana_resolver(tb["cols"], {"tabla": nulo, "nombre": a[0]}), _ana_eval(a[1], &mut ctx)]) }
                     para nv en nuevos {
                         si (nv[0] < 0) { lanzar "analitica: columna desconocida en UPDATE" }
                         f[nv[0]] = nv[1]
@@ -2593,7 +2593,7 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
         tb["filas"] = quedan
         retornar {"columnas": [], "filas": [], "cambios": cambios}
     }
-    sea r = _ana_ejecutar_q(s, db, params, nulo)
+    sea r = _ana_ejecutar_q(&mut s, db, params, nulo)
     sea nombres = []
     para c en r["cols"] { nombres.agregar(c["nombre"]) }
     retornar {"columnas": nombres, "filas": r["filas"], "cambios": 0}
@@ -2601,19 +2601,19 @@ funcion _ana_sentencia_ejecutar(db, s, params) {
 
 /// Ejecuta una o varias sentencias (separadas por ;). Devuelve el resultado
 /// de la última: {"columnas", "filas" (listas), "cambios"}.
-funcion analitica_consulta(db, sql, params = nulo) {
+funcion analitica_consulta(&mut db, sql, params = nulo) {
     sea r = nulo
-    para s en _ana_sentencias(sql) { r = _ana_sentencia_ejecutar(db, s, params ?? []) }
+    para s en _ana_sentencias(sql) { r = _ana_sentencia_ejecutar(&mut db, s, params ?? []) }
     si (r == nulo) { retornar {"columnas": [], "filas": [], "cambios": 0} }
     retornar r
 }
 
 /// Ejecuta sentencias sin resultado (CREATE, INSERT…); devuelve las filas afectadas.
-funcion analitica_ejecutar(db, sql) { retornar analitica_consulta(db, sql, nulo)["cambios"] }
+funcion analitica_ejecutar(&mut db, sql) { retornar analitica_consulta(&mut db, sql, nulo)["cambios"] }
 
 /// Resultado como lista de mapas columna → valor.
-funcion analitica_filas(db, sql, params = nulo) {
-    sea r = analitica_consulta(db, sql, params)
+funcion analitica_filas(&mut db, sql, params = nulo) {
+    sea r = analitica_consulta(&mut db, sql, params)
     sea lista = []
     para f en r["filas"] {
         sea m = {}
@@ -2628,8 +2628,8 @@ funcion analitica_filas(db, sql, params = nulo) {
 }
 
 /// Primer valor de la primera fila (o nulo).
-funcion analitica_valor(db, sql, params = nulo) {
-    sea r = analitica_consulta(db, sql, params)
+funcion analitica_valor(&mut db, sql, params = nulo) {
+    sea r = analitica_consulta(&mut db, sql, params)
     si (longitud(r["filas"]) == 0) { retornar nulo }
     retornar r["filas"][0][0]
 }

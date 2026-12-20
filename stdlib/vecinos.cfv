@@ -53,7 +53,7 @@ funcion _vc_etiquetas(nombre) {
 funcion _vc_escapar(e) { retornar texto_reemplazar(texto_reemplazar(e, "\\", "\\\\"), ".", "\\.") }
 
 // Codifica un nombre con compresión (tabla: sufijo en minúsculas → posición).
-funcion _vc_nombre(nombre, pos, tabla) {
+funcion _vc_nombre(nombre, pos, &mut tabla) {
     sea et = _vc_etiquetas(nombre)
     sea r = []
     sea p = pos
@@ -221,21 +221,21 @@ funcion _vc_leer_txt(t, p, n) {
 }
 
 // Codifica un registro.
-funcion _vc_registro(r, pos, tabla) {
+funcion _vc_registro(r, pos, &mut tabla) {
     sea t = r["tipo"]
     sea num = _VC_NUM[t] ?? r["tipo_num"]
     sea clase = r["clase"] ?? 1
     si (r["flush"] ?? falso) { clase = clase + 32768 }
-    sea cab = _vc_nombre(r["nombre"], pos, tabla)
+    sea cab = _vc_nombre(r["nombre"], pos, &mut tabla)
     sea inicio_datos = pos + longitud(cab) + 10
     sea datos = ""
     si (t == "A") { datos = _vc_ip4(r["datos"]) }
     sino si (t == "AAAA") { datos = _vc_ip6(r["datos"]) }
-    sino si (t == "PTR" o t == "CNAME" o t == "NS") { datos = _vc_nombre(r["datos"], inicio_datos, tabla) }
+    sino si (t == "PTR" o t == "CNAME" o t == "NS") { datos = _vc_nombre(r["datos"], inicio_datos, &mut tabla) }
     sino si (t == "SRV") {
         sea d = r["datos"]
         // El objetivo de SRV no se comprime al escribir (RFC 2782), pero mDNS lo permite; se comprime.
-        datos = _vc_u16(d["prioridad"] ?? 0) + _vc_u16(d["peso"] ?? 0) + _vc_u16(d["puerto"]) + _vc_nombre(d["objetivo"], inicio_datos + 6, tabla)
+        datos = _vc_u16(d["prioridad"] ?? 0) + _vc_u16(d["peso"] ?? 0) + _vc_u16(d["puerto"]) + _vc_nombre(d["objetivo"], inicio_datos + 6, &mut tabla)
     } sino si (t == "TXT") { datos = vecinos_txt(r["datos"]) }
     sino si (t == "HINFO") { datos = _vc_b(longitud(r["datos"][0])) + r["datos"][0] + _vc_b(longitud(r["datos"][1])) + r["datos"][1] }
     sino { datos = "" + (r["crudo"] ?? "") }
@@ -260,13 +260,13 @@ funcion vecinos_codificar(m) {
     para q en qs {
         sea clase = q["clase"] ?? 1
         si (q["unicast"] ?? falso) { clase = clase + 32768 }
-        sea x = _vc_nombre(q["nombre"], pos, tabla) + _vc_u16(_VC_NUM[q["tipo"] ?? "ANY"]) + _vc_u16(clase)
+        sea x = _vc_nombre(q["nombre"], pos, &mut tabla) + _vc_u16(_VC_NUM[q["tipo"] ?? "ANY"]) + _vc_u16(clase)
         partes.agregar(x)
         pos = pos + longitud(x)
     }
     para lista en [an, ns, ad] {
         para r en lista {
-            sea x = _vc_registro(r, pos, tabla)
+            sea x = _vc_registro(r, pos, &mut tabla)
             partes.agregar(x)
             pos = pos + longitud(x)
         }

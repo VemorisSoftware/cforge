@@ -154,7 +154,7 @@ funcion _kv_bloom_nuevo(n, bits_por_clave) {
     retornar {"m": piso((m + 7) / 8) * 8, "k": maximo(1, minimo(30, redondear(bits_por_clave * 0.69))), "b": bytes_}
 }
 
-funcion _kv_bloom_poner(f, clave) {
+funcion _kv_bloom_poner(&mut f, clave) {
     sea h1 = _kv_hash(clave, 0)
     sea h2 = _kv_hash(clave, 1)
     sea i = 0
@@ -195,7 +195,7 @@ funcion _kv_escribir_tabla(ruta, entradas, tam_bloque) {
     sea primera = nulo
     sea bloom = _kv_bloom_nuevo(longitud(entradas), 10)
     para e en entradas {
-        _kv_bloom_poner(bloom, e["clave"])
+        _kv_bloom_poner(&mut bloom, e["clave"])
         si (primera == nulo) { primera = e["clave"] }
         sea x = _kv_entrada(e["tipo"], e["sec"], e["clave"], e["valor"])
         bloque.agregar(x)
@@ -259,7 +259,7 @@ funcion _kv_abrir_tabla(ruta) {
     retornar {"ruta": ruta, "bloques": bloques, "ultima": subcadena(idx, ul[1], ul[1] + ul[0]), "bloom": _kv_leer_rango(ruta, pb, lb), "k": k, "cache": {}}
 }
 
-funcion _kv_bloque(t, i) {
+funcion _kv_bloque(&mut t, i) {
     si (tiene_clave(t["cache"], "" + i)) { retornar t["cache"]["" + i] }
     sea b = t["bloques"][i]
     sea crudo = _kv_leer_rango(t["ruta"], b["pos"], b["largo"])
@@ -279,7 +279,7 @@ funcion _kv_bloque(t, i) {
 }
 
 // Versiones de una clave en la tabla (más nueva primero), hasta sec_max.
-funcion _kv_tabla_buscar(t, clave, sec_max) {
+funcion _kv_tabla_buscar(&mut t, clave, sec_max) {
     si (longitud(t["bloques"]) == 0) { retornar nulo }
     si (clave < t["bloques"][0]["primera"] o clave > t["ultima"]) { retornar nulo }
     si (_kv_bloom_quizas(t["bloom"], t["k"], clave) == falso) { retornar nulo }
@@ -296,17 +296,17 @@ funcion _kv_tabla_buscar(t, clave, sec_max) {
     mientras (i > 0 y t["bloques"][i]["primera"] == clave) { i = i - 1 }
     mientras (i < longitud(t["bloques"])) {
         si (t["bloques"][i]["primera"] > clave) { retornar nulo }
-        para e en _kv_bloque(t, i) { si (e["clave"] == clave y e["sec"] <= sec_max) { retornar e } }
+        para e en _kv_bloque(&mut t, i) { si (e["clave"] == clave y e["sec"] <= sec_max) { retornar e } }
         i = i + 1
     }
     retornar nulo
 }
 
-funcion _kv_tabla_todas(t) {
+funcion _kv_tabla_todas(&mut t) {
     sea r = []
     sea i = 0
     mientras (i < longitud(t["bloques"])) {
-        para e en _kv_bloque(t, i) { r.agregar(e) }
+        para e en _kv_bloque(&mut t, i) { r.agregar(e) }
         i = i + 1
     }
     retornar r
@@ -367,7 +367,7 @@ funcion kv_abrir(ruta, opciones = nulo) {
             sea q = 0
             mientras (q < longitud(reg)) {
                 sea x = _kv_leer_entrada(reg, q)
-                _kv_mem_poner(db, x[0])
+                _kv_mem_poner(&mut db, x[0])
                 si (x[0]["sec"] > db["sec"]) { db["sec"] = x[0]["sec"] }
                 q = x[1]
             }
@@ -378,7 +378,7 @@ funcion kv_abrir(ruta, opciones = nulo) {
     retornar db
 }
 
-funcion _kv_mem_poner(db, e) {
+funcion _kv_mem_poner(&mut db, e) {
     sea l = db["mem"][e["clave"]] ?? nulo
     si (l == nulo) {
         l = []
@@ -393,7 +393,7 @@ funcion _kv_mem_poner(db, e) {
 
 /// Aplica un lote atómico: lista de ["poner", clave, valor] |
 /// ["borrar", clave] | ["combinar", clave, operando].
-funcion kv_lote(db, ops) {
+funcion kv_lote(&mut db, ops) {
     si (db["abierta"] == falso) { lanzar "kv: base cerrada" }
     sea es = []
     para o en ops {
@@ -405,7 +405,7 @@ funcion kv_lote(db, ops) {
             sea fn = db["op"]["combinar"] ?? nulo
             si (fn == nulo) { lanzar "kv: falta la opción combinar" }
             // Lee el valor visible (incluye las entradas previas del mismo lote).
-            sea actual = kv_obtener(db, c)
+            sea actual = kv_obtener(&mut db, c)
             para x en es { si (x["clave"] == c) { si (x["tipo"] == 1) { actual = x["valor"] } sino { actual = nulo } } }
             es.agregar({"tipo": 1, "sec": db["sec"], "clave": c, "valor": "" + fn(c, actual, o[2])})
         } sino { lanzar "kv: operación desconocida " + o[0] }
@@ -416,14 +416,14 @@ funcion kv_lote(db, ops) {
     sea marco = _kv_u32(longitud(reg)) + _kv_u32(_kv_crc(reg)) + reg
     write(db["fd_wal"], marco, longitud(marco))
     si (db["op"]["sincronizar"] ?? falso) { fsync(db["fd_wal"]) }
-    para e en es { _kv_mem_poner(db, e) }
+    para e en es { _kv_mem_poner(&mut db, e) }
     db["estadisticas"]["escrituras"] = db["estadisticas"]["escrituras"] + longitud(es)
-    si (db["mem_bytes"] >= (db["op"]["memtable_bytes"] ?? 4194304)) { kv_vaciar(db) }
+    si (db["mem_bytes"] >= (db["op"]["memtable_bytes"] ?? 4194304)) { kv_vaciar(&mut db) }
 }
 
-funcion kv_poner(db, clave, valor) { kv_lote(db, [["poner", clave, valor]]) }
-funcion kv_borrar(db, clave) { kv_lote(db, [["borrar", clave]]) }
-funcion kv_combinar(db, clave, operando) { kv_lote(db, [["combinar", clave, operando]]) }
+funcion kv_poner(&mut db, clave, valor) { kv_lote(&mut db, [["poner", clave, valor]]) }
+funcion kv_borrar(&mut db, clave) { kv_lote(&mut db, [["borrar", clave]]) }
+funcion kv_combinar(&mut db, clave, operando) { kv_lote(&mut db, [["combinar", clave, operando]]) }
 
 funcion _kv_buscar(db, clave, sec_max) {
     sea l = db["mem"][clave] ?? nulo
@@ -446,7 +446,7 @@ funcion _kv_buscar(db, clave, sec_max) {
 }
 
 /// Valor de una clave o nulo. instantanea: de kv_instantanea.
-funcion kv_obtener(db, clave, instantanea = nulo) {
+funcion kv_obtener(&mut db, clave, instantanea = nulo) {
     db["estadisticas"]["lecturas"] = db["estadisticas"]["lecturas"] + 1
     sea sec_max = db["sec"]
     si (instantanea != nulo) { sec_max = instantanea["sec"] }
@@ -455,10 +455,10 @@ funcion kv_obtener(db, clave, instantanea = nulo) {
     retornar e["valor"]
 }
 
-funcion kv_existe(db, clave) { retornar kv_obtener(db, clave, nulo) != nulo }
+funcion kv_existe(&mut db, clave) { retornar kv_obtener(&mut db, clave, nulo) != nulo }
 
 /// Instantánea: lecturas consistentes aunque sigan las escrituras.
-funcion kv_instantanea(db) {
+funcion kv_instantanea(&mut db) {
     sea s = {"sec": db["sec"], "id": "" + db["sec"] + "-" + longitud(claves(db["instantaneas"]))}
     db["instantaneas"][s["id"]] = s["sec"]
     retornar s
@@ -473,7 +473,7 @@ funcion _kv_min_instantanea(db) {
 }
 
 // Ordena entradas por (clave asc, sec desc).
-funcion _kv_ordenar(es) {
+funcion _kv_ordenar(&mut es) {
     retornar ordenar(es, funcion(a, b) {
         si (a["clave"] < b["clave"]) { retornar -1 }
         si (a["clave"] > b["clave"]) { retornar 1 }
@@ -502,7 +502,7 @@ funcion _kv_podar(db, es, fondo) {
     retornar r
 }
 
-funcion _kv_nueva_tabla(db, es, nivel) {
+funcion _kv_nueva_tabla(&mut db, es, nivel) {
     sea nombre = "t" + db["siguiente"] + ".sst"
     db["siguiente"] = db["siguiente"] + 1
     sea ruta = _kv_unir(db["dir"], nombre)
@@ -513,12 +513,12 @@ funcion _kv_nueva_tabla(db, es, nivel) {
 }
 
 /// Pasa la memtable a una tabla de nivel 0 y vacía el WAL.
-funcion kv_vaciar(db) {
+funcion kv_vaciar(&mut db) {
     si (longitud(claves(db["mem"])) == 0) { retornar nulo }
     sea es = []
     para k en claves(db["mem"]) { para e en db["mem"][k] { es.agregar(e) } }
-    es = _kv_podar(db, _kv_ordenar(es), falso)
-    _kv_nueva_tabla(db, es, 0)
+    es = _kv_podar(db, _kv_ordenar(&mut es), falso)
+    _kv_nueva_tabla(&mut db, es, 0)
     _kv_manifiesto(db)
     db["mem"] = {}
     db["mem_bytes"] = 0
@@ -526,7 +526,7 @@ funcion kv_vaciar(db) {
     unlink(_kv_unir(db["dir"], "wal.log"))
     db["fd_wal"] = open(_kv_unir(db["dir"], "wal.log"), _kv_banderas_anexar(), 420)
     db["estadisticas"]["vaciados"] = db["estadisticas"]["vaciados"] + 1
-    si (longitud(db["niveles"][0]) >= (db["op"]["tablas_l0"] ?? 4)) { kv_compactar(db, 0) }
+    si (longitud(db["niveles"][0]) >= (db["op"]["tablas_l0"] ?? 4)) { kv_compactar(&mut db, 0) }
 }
 
 funcion _kv_bytes_nivel(nivel) {
@@ -536,12 +536,12 @@ funcion _kv_bytes_nivel(nivel) {
 }
 
 /// Compacta el nivel n con el n+1 (todo junto si n es nulo).
-funcion kv_compactar(db, n = nulo) {
+funcion kv_compactar(&mut db, n = nulo) {
     si (n == nulo) {
-        kv_vaciar(db)
+        kv_vaciar(&mut db)
         sea k = 0
         mientras (k < longitud(db["niveles"]) - 1) {
-            si (longitud(db["niveles"][k]) > 0) { kv_compactar(db, k) }
+            si (longitud(db["niveles"][k]) > 0) { kv_compactar(&mut db, k) }
             k = k + 1
         }
         retornar nulo
@@ -559,7 +559,7 @@ funcion kv_compactar(db, n = nulo) {
         si (longitud(db["niveles"][k]) > 0) { fondo = falso }
         k = k + 1
     }
-    es = _kv_podar(db, _kv_ordenar(es), fondo)
+    es = _kv_podar(db, _kv_ordenar(&mut es), fondo)
     db["niveles"][n] = []
     db["niveles"][destino] = []
     // Divide en tablas de hasta ~2 MB sin partir una clave.
@@ -571,19 +571,19 @@ funcion kv_compactar(db, n = nulo) {
         actual.agregar(es[i])
         tam = tam + longitud(es[i]["clave"]) + longitud(es[i]["valor"]) + 8
         si (tam >= lim y (i + 1 == longitud(es) o es[i + 1]["clave"] != es[i]["clave"])) {
-            _kv_nueva_tabla(db, actual, destino)
+            _kv_nueva_tabla(&mut db, actual, destino)
             actual = []
             tam = 0
         }
         i = i + 1
     }
-    si (longitud(actual) > 0) { _kv_nueva_tabla(db, actual, destino) }
+    si (longitud(actual) > 0) { _kv_nueva_tabla(&mut db, actual, destino) }
     _kv_manifiesto(db)
     para t en fuentes { unlink(t["ruta"]) }
     db["estadisticas"]["compactaciones"] = db["estadisticas"]["compactaciones"] + 1
     // Si el nivel destino creció demasiado, baja otra vez.
     sea limite = 10485760 * potencia(db["op"]["factor_nivel"] ?? 10, destino - 1)
-    si (destino < longitud(db["niveles"]) - 1 y _kv_bytes_nivel(db["niveles"][destino]) > limite) { kv_compactar(db, destino) }
+    si (destino < longitud(db["niveles"]) - 1 y _kv_bytes_nivel(db["niveles"][destino]) > limite) { kv_compactar(&mut db, destino) }
 }
 
 /// Pares [clave, valor] ordenados. opciones: "desde" (incluido), "hasta"
@@ -654,16 +654,16 @@ funcion kv_estado(db) {
 }
 
 /// Cierra: vacía la memtable a disco y cierra el WAL.
-funcion kv_cerrar(db) {
+funcion kv_cerrar(&mut db) {
     si (db["abierta"]) {
-        kv_vaciar(db)
+        kv_vaciar(&mut db)
         close(db["fd_wal"])
         db["abierta"] = falso
     }
 }
 
 /// Cierra sin vaciar (simula una caída, para pruebas).
-funcion kv_soltar_sin_vaciar(db) {
+funcion kv_soltar_sin_vaciar(&mut db) {
     close(db["fd_wal"])
     db["abierta"] = falso
 }

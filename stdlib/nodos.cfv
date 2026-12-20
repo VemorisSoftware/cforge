@@ -57,11 +57,11 @@ funcion nodos_nuevo(nombre, tipo_c = nulo, props = nulo) {
 // ---------- árbol ----------
 
 /// Árbol de escena con su raíz. opciones: "fisica_hz" (60).
-funcion nodos_arbol(raiz, opciones = nulo) {
+funcion nodos_arbol(&mut raiz, opciones = nulo) {
     sea op = opciones ?? {}
     sea a = {"raiz": raiz, "pausado": falso, "grupos": {}, "diferidas": [], "por_liberar": [], "tiempo": 0, "acumulado": 0, "paso_fisica": 1 / (op["fisica_hz"] ?? 60), "cuadros": 0}
-    _nd_entrar(a, raiz)
-    _nd_listo(raiz)
+    _nd_entrar(&mut a, &mut raiz)
+    _nd_listo(&mut raiz)
     retornar a
 }
 
@@ -74,34 +74,34 @@ funcion _nd_llamar(n, metodo, args) {
     retornar f(n, args[0], args[1], args[2])
 }
 
-funcion _nd_entrar(a, n) {
+funcion _nd_entrar(&mut a, &mut n) {
     n["arbol"] = a
-    para g en claves(n["grupos"]) { _nd_grupo_alta(a, g, n) }
+    para g en claves(n["grupos"]) { _nd_grupo_alta(&mut a, g, n) }
     _nd_llamar(n, "_entrar_arbol", [])
-    nodos_emitir(n, "entro_arbol", [])
-    para h en n["hijos"] { _nd_entrar(a, h) }
+    nodos_emitir(&mut n, "entro_arbol", [])
+    para h en n["hijos"] { _nd_entrar(&mut a, h) }
 }
 
-funcion _nd_listo(n) {
+funcion _nd_listo(&mut n) {
     para h en n["hijos"] { _nd_listo(h) }
     si (n["listo"] == falso) {
         n["listo"] = verdadero
         _nd_llamar(n, "_listo", [])
-        nodos_emitir(n, "listo", [])
+        nodos_emitir(&mut n, "listo", [])
     }
 }
 
-funcion _nd_salir(n) {
+funcion _nd_salir(&mut n) {
     para h en n["hijos"] { _nd_salir(h) }
     _nd_llamar(n, "_salir_arbol", [])
-    nodos_emitir(n, "salio_arbol", [])
+    nodos_emitir(&mut n, "salio_arbol", [])
     sea a = n["arbol"]
     para g en claves(n["grupos"]) { _nd_grupo_baja(a, g, n) }
     n["arbol"] = nulo
 }
 
 /// Agrega un hijo (si el padre está en un árbol, el hijo entra y queda listo).
-funcion nodos_agregar_hijo(padre, hijo) {
+funcion nodos_agregar_hijo(&mut padre, &mut hijo) {
     si (hijo["padre"] != nulo) { lanzar "nodos: " + hijo["nombre"] + " ya tiene padre" }
     // Nombres únicos entre hermanos (como Godot: Nombre2, Nombre3…).
     sea base = hijo["nombre"]
@@ -113,16 +113,16 @@ funcion nodos_agregar_hijo(padre, hijo) {
     hijo["padre"] = padre
     padre["hijos"].agregar(hijo)
     si (padre["arbol"] != nulo) {
-        _nd_entrar(padre["arbol"], hijo)
-        _nd_listo(hijo)
+        _nd_entrar(&mut padre["arbol"], &mut hijo)
+        _nd_listo(&mut hijo)
     }
-    nodos_emitir(padre, "hijo_agregado", [hijo])
+    nodos_emitir(&mut padre, "hijo_agregado", [hijo])
     retornar hijo
 }
 
 /// Quita un hijo (sale del árbol pero no se libera).
-funcion nodos_quitar_hijo(padre, hijo) {
-    si (hijo["arbol"] != nulo) { _nd_salir(hijo) }
+funcion nodos_quitar_hijo(&mut padre, &mut hijo) {
+    si (hijo["arbol"] != nulo) { _nd_salir(&mut hijo) }
     sea r = []
     para h en padre["hijos"] { si (h["id"] != hijo["id"]) { r.agregar(h) } }
     padre["hijos"] = r
@@ -130,7 +130,7 @@ funcion nodos_quitar_hijo(padre, hijo) {
 }
 
 /// Libera el nodo al final del cuadro (seguro durante el recorrido).
-funcion nodos_liberar(n) {
+funcion nodos_liberar(&mut n) {
     si (n["liberado"]) { retornar nulo }
     n["liberado"] = verdadero
     sea a = n["arbol"]
@@ -197,7 +197,7 @@ funcion nodos_buscar(n, nombre) {
 
 /// Conecta una señal: destino es una función(args…) o [nodo, "metodo"].
 /// opciones: "una_vez", "diferida", "ligados" (argumentos extra al final).
-funcion nodos_conectar(emisor, senal, destino, opciones = nulo) {
+funcion nodos_conectar(&mut emisor, senal, destino, opciones = nulo) {
     sea op = opciones ?? {}
     si (tiene_clave(emisor["conexiones"], senal) == falso) { emisor["conexiones"][senal] = [] }
     para c en emisor["conexiones"][senal] { si (_nd_mismo(c["destino"], destino)) { lanzar "nodos: la señal " + senal + " ya está conectada a ese destino" } }
@@ -209,7 +209,7 @@ funcion _nd_mismo(a, b) {
     retornar falso
 }
 
-funcion nodos_desconectar(emisor, senal, destino) {
+funcion nodos_desconectar(&mut emisor, senal, destino) {
     sea r = []
     para c en emisor["conexiones"][senal] ?? [] { si (_nd_mismo(c["destino"], destino) == falso) { r.agregar(c) } }
     emisor["conexiones"][senal] = r
@@ -233,7 +233,7 @@ funcion _nd_invocar(destino, args) {
 }
 
 /// Emite una señal con sus argumentos.
-funcion nodos_emitir(n, senal, args = nulo) {
+funcion nodos_emitir(&mut n, senal, args = nulo) {
     sea cs = n["conexiones"][senal] ?? []
     si (longitud(cs) == 0) { retornar nulo }
     sea quedan = []
@@ -246,33 +246,33 @@ funcion nodos_emitir(n, senal, args = nulo) {
 }
 
 /// Llama un método (o función) al final del cuadro.
-funcion nodos_diferir(n, destino, args = nulo) {
+funcion nodos_diferir(&mut n, destino, args = nulo) {
     si (n["arbol"] == nulo) { lanzar "nodos: diferir necesita un nodo dentro de un árbol" }
     n["arbol"]["diferidas"].agregar([destino, args ?? []])
 }
 
 // ---------- grupos ----------
 
-funcion _nd_grupo_alta(a, g, n) {
+funcion _nd_grupo_alta(&mut a, g, n) {
     si (tiene_clave(a["grupos"], g) == falso) { a["grupos"][g] = [] }
     a["grupos"][g].agregar(n)
 }
 
-funcion _nd_grupo_baja(a, g, n) {
+funcion _nd_grupo_baja(&mut a, g, n) {
     sea r = []
     para x en a["grupos"][g] ?? [] { si (x["id"] != n["id"]) { r.agregar(x) } }
     a["grupos"][g] = r
 }
 
-funcion nodos_agregar_grupo(n, g) {
+funcion nodos_agregar_grupo(&mut n, g) {
     si (tiene_clave(n["grupos"], g)) { retornar nulo }
     n["grupos"][g] = verdadero
-    si (n["arbol"] != nulo) { _nd_grupo_alta(n["arbol"], g, n) }
+    si (n["arbol"] != nulo) { _nd_grupo_alta(&mut n["arbol"], g, n) }
 }
 
-funcion nodos_quitar_grupo(n, g) {
+funcion nodos_quitar_grupo(&mut n, g) {
     quitar_clave(n["grupos"], g)
-    si (n["arbol"] != nulo) { _nd_grupo_baja(n["arbol"], g, n) }
+    si (n["arbol"] != nulo) { _nd_grupo_baja(&mut n["arbol"], g, n) }
 }
 
 funcion nodos_en_grupo(n, g) { retornar tiene_clave(n["grupos"], g) }
@@ -288,9 +288,9 @@ funcion nodos_llamar_grupo(a, g, metodo, args = nulo) {
 // ---------- cuadros ----------
 
 /// Modo de pausa: "heredar", "pausable", "siempre", "cuando_pausado" o "nunca".
-funcion nodos_modo_pausa(n, modo) { n["pausa"] = modo }
+funcion nodos_modo_pausa(&mut n, modo) { n["pausa"] = modo }
 
-funcion nodos_pausar(a, pausado) { a["pausado"] = pausado }
+funcion nodos_pausar(&mut a, pausado) { a["pausado"] = pausado }
 
 funcion _nd_modo(n) {
     sea x = n
@@ -310,13 +310,13 @@ funcion _nd_procesa(a, n) {
 }
 
 // Lista del árbol en orden (padre antes que hijos), por prioridad estable.
-funcion _nd_orden(n, r) {
+funcion _nd_orden(n, &mut r) {
     r.agregar(n)
-    para h en n["hijos"] { _nd_orden(h, r) }
+    para h en n["hijos"] { _nd_orden(h, &mut r) }
     retornar r
 }
 
-funcion _nd_por_prioridad(l) {
+funcion _nd_por_prioridad(&mut l) {
     retornar ordenar(l, funcion(x, z) {
         si (x[1]["prioridad"] != z[1]["prioridad"]) { retornar x[1]["prioridad"] - z[1]["prioridad"] }
         retornar x[0] - z[0]
@@ -330,7 +330,7 @@ funcion _nd_recorrer(a, metodo, delta) {
         l.agregar([i, n])
         i = i + 1
     }
-    para par en _nd_por_prioridad(l) {
+    para par en _nd_por_prioridad(&mut l) {
         sea n = par[1]
         si (n["liberado"] == falso y n["arbol"] != nulo y _nd_procesa(a, n)) {
             si (n["tipo"] == "Temporizador" y metodo == "_proceso") { _nd_temporizador(n, delta) }
@@ -341,7 +341,7 @@ funcion _nd_recorrer(a, metodo, delta) {
 
 /// Avanza un cuadro: física en pasos fijos, _proceso, llamadas diferidas
 /// y liberaciones.
-funcion nodos_cuadro(a, delta) {
+funcion nodos_cuadro(&mut a, delta) {
     a["tiempo"] = a["tiempo"] + delta
     a["acumulado"] = a["acumulado"] + delta
     sea pasos = 0
@@ -351,11 +351,11 @@ funcion nodos_cuadro(a, delta) {
         pasos = pasos + 1
     }
     _nd_recorrer(a, "_proceso", delta)
-    _nd_vaciar(a)
+    _nd_vaciar(&mut a)
     a["cuadros"] = a["cuadros"] + 1
 }
 
-funcion _nd_vaciar(a) {
+funcion _nd_vaciar(&mut a) {
     sea vueltas = 0
     mientras ((longitud(a["diferidas"]) > 0 o longitud(a["por_liberar"]) > 0) y vueltas < 16) {
         sea ds = a["diferidas"]
@@ -419,18 +419,18 @@ funcion nodos_temporizador(nombre, espera, una_vez = nulo, autoarranque = nulo) 
     retornar nodos_nuevo(nombre, "Temporizador", {"espera": espera, "una_vez": una_vez ?? falso, "restante": espera, "activo": autoarranque ?? verdadero})
 }
 
-funcion nodos_iniciar_temporizador(n) {
+funcion nodos_iniciar_temporizador(&mut n) {
     n["props"]["restante"] = n["props"]["espera"]
     n["props"]["activo"] = verdadero
 }
 
-funcion _nd_temporizador(n, delta) {
+funcion _nd_temporizador(&mut n, delta) {
     sea p = n["props"]
     si (p["activo"] == falso) { retornar nulo }
     p["restante"] = p["restante"] - delta
     mientras (p["activo"] y p["restante"] <= 0.0000001) {
         si (p["una_vez"]) { p["activo"] = falso } sino { p["restante"] = p["restante"] + p["espera"] }
-        nodos_emitir(n, "tiempo_cumplido", [])
+        nodos_emitir(&mut n, "tiempo_cumplido", [])
     }
 }
 
@@ -450,7 +450,7 @@ funcion nodos_instanciar(pq) {
     sea n = nodos_nuevo(pq["nombre"], pq["tipo"], pq["props"])
     para g en pq["grupos"] ?? [] { n["grupos"][g] = verdadero }
     n["pausa"] = pq["pausa"] ?? "heredar"
-    para h en pq["hijos"] ?? [] { nodos_agregar_hijo(n, nodos_instanciar(h)) }
+    para h en pq["hijos"] ?? [] { nodos_agregar_hijo(&mut n, nodos_instanciar(h)) }
     retornar n
 }
 
@@ -464,11 +464,11 @@ funcion nodos_contar(n) {
 /// Árbol como texto con sangría (para depurar).
 funcion nodos_imprimir(n) {
     sea l = []
-    _nd_imprimir(n, 0, l)
+    _nd_imprimir(n, 0, &mut l)
     retornar unir(l, "\n")
 }
 
-funcion _nd_imprimir(n, nivel, l) {
+funcion _nd_imprimir(n, nivel, &mut l) {
     sea s = ""
     sea i = 0
     mientras (i < nivel) {
@@ -476,5 +476,5 @@ funcion _nd_imprimir(n, nivel, l) {
         i = i + 1
     }
     l.agregar(s + n["nombre"] + " (" + n["tipo"] + ")")
-    para h en n["hijos"] { _nd_imprimir(h, nivel + 1, l) }
+    para h en n["hijos"] { _nd_imprimir(h, nivel + 1, &mut l) }
 }

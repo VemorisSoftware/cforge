@@ -258,7 +258,7 @@ funcion _na_suma_tramo(t, desde, cuantos, espacio) {
     retornar s + espacio * maximo(0, cuantos - 1)
 }
 
-funcion _na_rejilla(ctx, w, max_w, max_h) {
+funcion _na_rejilla(&mut ctx, w, max_w, max_h) {
     sea ancho = _na_resolver(w["ancho"], max_w, max_w)
     sea alto = _na_resolver(w["alto"], max_h, max_h)
     sea nc = longitud(w["columnas"])
@@ -273,7 +273,7 @@ funcion _na_rejilla(ctx, w, max_w, max_h) {
     }
     para h en w["hijos"] {
         sea c = h["_celda"] ?? [0, 0, 1, 1]
-        si (c[3] == 1 y c[1] < nc) { med_c[c[1]] = maximo(med_c[c[1]], _na_medir_natural(ctx, h, ancho, alto)["r"][2]) }
+        si (c[3] == 1 y c[1] < nc) { med_c[c[1]] = maximo(med_c[c[1]], _na_medir_natural(&mut ctx, h, ancho, alto)["r"][2]) }
     }
     sea cols = _na_tramos(w["columnas"], ancho, esp, med_c, w["ancho"] != "ajustar" y _NA_INTRINSECO[0] == 0)
     sea med_f = []
@@ -284,7 +284,7 @@ funcion _na_rejilla(ctx, w, max_w, max_h) {
     }
     para h en w["hijos"] {
         sea c = h["_celda"] ?? [0, 0, 1, 1]
-        si (c[2] == 1 y c[0] < nf) { med_f[c[0]] = maximo(med_f[c[0]], _na_medir_natural(ctx, h, _na_suma_tramo(cols, c[1], c[3], esp), alto)["r"][3]) }
+        si (c[2] == 1 y c[0] < nf) { med_f[c[0]] = maximo(med_f[c[0]], _na_medir_natural(&mut ctx, h, _na_suma_tramo(cols, c[1], c[3], esp), alto)["r"][3]) }
     }
     sea filas = _na_tramos(w["filas"], alto, esp, med_f, w["alto"] != "ajustar" y _NA_INTRINSECO[0] == 0)
     sea nodos = []
@@ -292,7 +292,7 @@ funcion _na_rejilla(ctx, w, max_w, max_h) {
         sea c = h["_celda"] ?? [0, 0, 1, 1]
         sea cw = _na_suma_tramo(cols, c[1], c[3], esp)
         sea chh = _na_suma_tramo(filas, c[0], c[2], esp)
-        sea nd = _na_disponer(ctx, h, cw, chh)
+        sea nd = _na_disponer(&mut ctx, h, cw, chh)
         nd["r"][0] = _na_suma_tramo(cols, 0, c[1], esp) + esp * minimo(1, c[1])
         nd["r"][1] = _na_suma_tramo(filas, 0, c[0], esp) + esp * minimo(1, c[0])
         nodos.agregar(nd)
@@ -306,18 +306,18 @@ funcion _na_rejilla(ctx, w, max_w, max_h) {
 
 funcion _na_tam(ctx, w) { retornar w["tam"] ?? ctx["tam"] }
 
-funcion _na_medir(ctx, t, tam) { retornar texto_medir(ctx["fuente"], t, tam)["ancho"] }
+funcion _na_medir(&mut ctx, t, tam) { retornar texto_medir(&mut ctx["fuente"], t, tam)["ancho"] }
 
 // Parte el texto en líneas que caben en ancho_max.
-funcion _na_lineas(ctx, t, tam, ancho_max, ajustar) {
+funcion _na_lineas(&mut ctx, t, tam, ancho_max, ajustar) {
     sea r = []
     para parrafo en separar(t, "\n") {
-        si (ajustar == falso o ancho_max == nulo o _na_medir(ctx, parrafo, tam) <= ancho_max) { r.agregar(parrafo) } sino {
+        si (ajustar == falso o ancho_max == nulo o _na_medir(&mut ctx, parrafo, tam) <= ancho_max) { r.agregar(parrafo) } sino {
             sea actual = ""
             para palabra en separar(parrafo, " ") {
                 sea prueba = palabra
                 si (actual != "") { prueba = actual + " " + palabra }
-                si (_na_medir(ctx, prueba, tam) <= ancho_max o actual == "") { actual = prueba } sino {
+                si (_na_medir(&mut ctx, prueba, tam) <= ancho_max o actual == "") { actual = prueba } sino {
                     r.agregar(actual)
                     actual = palabra
                 }
@@ -332,10 +332,10 @@ funcion _na_lineas(ctx, t, tam, ancho_max, ajustar) {
 // llena se comporta como si se ajustara al contenido.
 sea _NA_INTRINSECO = [0]
 
-funcion _na_medir_natural(ctx, w, max_w, max_h) {
+funcion _na_medir_natural(&mut ctx, w, max_w, max_h) {
     _NA_INTRINSECO[0] = _NA_INTRINSECO[0] + 1
     sea r = nulo
-    intentar { r = _na_disponer(ctx, w, max_w, max_h) } capturar (e) {
+    intentar { r = _na_disponer(&mut ctx, w, max_w, max_h) } capturar (e) {
         _NA_INTRINSECO[0] = _NA_INTRINSECO[0] - 1
         lanzar e
     }
@@ -360,23 +360,23 @@ funcion _na_porcion(l) {
 
 // Disposición: devuelve un nodo {"w", "r": [x, y, ancho, alto], "hijos"}
 // con posiciones relativas al padre.
-funcion _na_disponer(ctx, w, max_w, max_h) {
+funcion _na_disponer(&mut ctx, w, max_w, max_h) {
     sea t = w["w"]
     sea tam = ctx["tam"]
     si (t == "texto") {
         sea tt = _na_tam(ctx, w)
         sea lim = max_w
         si (tipo(w["ancho"]) == "numero") { lim = minimo(lim, w["ancho"]) }
-        sea lineas = _na_lineas(ctx, w["texto"], tt, lim, w["ajustar_lineas"])
+        sea lineas = _na_lineas(&mut ctx, w["texto"], tt, lim, w["ajustar_lineas"])
         sea ancho = 0
-        para l en lineas { ancho = maximo(ancho, _na_medir(ctx, l, tt)) }
+        para l en lineas { ancho = maximo(ancho, _na_medir(&mut ctx, l, tt)) }
         retornar {"w": w, "r": [0, 0, _na_resolver(w["ancho"], ancho, max_w), _na_resolver(w["alto"], longitud(lineas) * tt * 1.3, max_h)], "hijos": [], "lineas": lineas}
     }
     si (t == "boton" o t == "contenedor") {
         sea p = w["relleno"]
         sea interior_w = _na_resolver(w["ancho"], max_w, max_w) - p[1] - p[3]
         sea interior_h = _na_resolver(w["alto"], max_h, max_h) - p[0] - p[2]
-        sea h = _na_disponer(ctx, w["hijo"], maximo(0, interior_w), maximo(0, interior_h))
+        sea h = _na_disponer(&mut ctx, w["hijo"], maximo(0, interior_w), maximo(0, interior_h))
         sea ancho = _na_resolver(w["ancho"], h["r"][2] + p[1] + p[3], max_w)
         sea alto = _na_resolver(w["alto"], h["r"][3] + p[0] + p[2], max_h)
         sea libre_x = ancho - p[1] - p[3] - h["r"][2]
@@ -387,8 +387,8 @@ funcion _na_disponer(ctx, w, max_w, max_h) {
         h["r"][1] = p[0] + _na_alinear(ay, libre_y)
         retornar {"w": w, "r": [0, 0, ancho, alto], "hijos": [h]}
     }
-    si (t == "columna" o t == "fila") { retornar _na_flex(ctx, w, max_w, max_h, t == "columna") }
-    si (t == "rejilla") { retornar _na_rejilla(ctx, w, max_w, max_h) }
+    si (t == "columna" o t == "fila") { retornar _na_flex(&mut ctx, w, max_w, max_h, t == "columna") }
+    si (t == "rejilla") { retornar _na_rejilla(&mut ctx, w, max_w, max_h) }
     si (t == "entrada") {
         retornar {"w": w, "r": [0, 0, _na_resolver(w["ancho"], 200, max_w), minimo(max_h, tam * 1.3 + 12)], "hijos": []}
     }
@@ -397,7 +397,7 @@ funcion _na_disponer(ctx, w, max_w, max_h) {
         si (t == "interruptor") { caja = (tam + 4) * 2 }
         sea et = w["etiqueta"] ?? ""
         sea ancho = caja
-        si (et != "") { ancho = caja + 8 + _na_medir(ctx, et, tam) }
+        si (et != "") { ancho = caja + 8 + _na_medir(&mut ctx, et, tam) }
         retornar {"w": w, "r": [0, 0, minimo(ancho, max_w), minimo(max_h, maximo(caja, tam * 1.3))], "hijos": []}
     }
     si (t == "deslizador") { retornar {"w": w, "r": [0, 0, _na_resolver(w["ancho"], 200, max_w), minimo(max_h, 22)], "hijos": []} }
@@ -407,13 +407,13 @@ funcion _na_disponer(ctx, w, max_w, max_h) {
     si (t == "desplazable") {
         sea ancho = _na_resolver(w["ancho"], max_w, max_w)
         sea alto = _na_resolver(w["alto"], max_h, max_h)
-        sea h = _na_disponer(ctx, w["hijo"], ancho - 10, 1000000)
+        sea h = _na_disponer(&mut ctx, w["hijo"], ancho - 10, 1000000)
         retornar {"w": w, "r": [0, 0, ancho, alto], "hijos": [h], "contenido": h["r"][3]}
     }
     si (t == "selector") {
         sea ancho = 0
-        para o en w["lista"] { ancho = maximo(ancho, _na_medir(ctx, "" + o, tam)) }
-        ancho = maximo(ancho, _na_medir(ctx, w["marcador"], tam))
+        para o en w["lista"] { ancho = maximo(ancho, _na_medir(&mut ctx, "" + o, tam)) }
+        ancho = maximo(ancho, _na_medir(&mut ctx, w["marcador"], tam))
         retornar {"w": w, "r": [0, 0, _na_resolver(w["ancho"], ancho + 34, max_w), minimo(max_h, tam * 1.3 + 12)], "hijos": []}
     }
     lanzar "nativa: widget desconocido " + t
@@ -426,7 +426,7 @@ funcion _na_alinear(a, libre) {
 }
 
 // Flex: primero los hijos que no llenan, después se reparte lo que sobra.
-funcion _na_flex(ctx, w, max_w, max_h, vertical) {
+funcion _na_flex(&mut ctx, w, max_w, max_h, vertical) {
     sea p = w["relleno"]
     sea total_w = _na_resolver(w["ancho"], max_w, max_w)
     sea total_h = _na_resolver(w["alto"], max_h, max_h)
@@ -447,7 +447,7 @@ funcion _na_flex(ctx, w, max_w, max_h, vertical) {
             nodos.agregar(nulo)
         } sino {
             sea nd = nulo
-            si (vertical) { nd = _na_disponer(ctx, h, disp_w, maximo(0, disp_h - usado)) } sino { nd = _na_disponer(ctx, h, maximo(0, disp_w - usado), disp_h) }
+            si (vertical) { nd = _na_disponer(&mut ctx, h, disp_w, maximo(0, disp_h - usado)) } sino { nd = _na_disponer(&mut ctx, h, maximo(0, disp_w - usado), disp_h) }
             si (vertical) { usado = usado + nd["r"][3] } sino { usado = usado + nd["r"][2] }
             nodos.agregar(nd)
         }
@@ -466,10 +466,10 @@ funcion _na_flex(ctx, w, max_w, max_h, vertical) {
             si (me_ajusto == falso) { parte = libre * _na_porcion(l) / porciones }
             sea nd = nulo
             si (vertical) {
-                nd = _na_disponer(ctx, h, disp_w, parte)
+                nd = _na_disponer(&mut ctx, h, disp_w, parte)
                 nd["r"][3] = parte
             } sino {
-                nd = _na_disponer(ctx, h, parte, disp_h)
+                nd = _na_disponer(&mut ctx, h, parte, disp_h)
                 nd["r"][2] = parte
             }
             nodos[i] = nd
@@ -515,7 +515,7 @@ funcion _na_flex(ctx, w, max_w, max_h, vertical) {
 }
 
 // Posiciones absolutas, claves de estado y lista plana para buscar.
-funcion _na_absolutos(nd, ox, oy, camino, plano) {
+funcion _na_absolutos(&mut nd, ox, oy, camino, &mut plano) {
     nd["r"][0] = nd["r"][0] + ox
     nd["r"][1] = nd["r"][1] + oy
     nd["clave"] = nd["w"]["id"] ?? camino
@@ -526,7 +526,7 @@ funcion _na_absolutos(nd, ox, oy, camino, plano) {
     para h en nd["hijos"] {
         h["dentro_de"] = nd["dentro_de"] ?? nulo
         si (nd["w"]["w"] == "desplazable") { h["dentro_de"] = nd }
-        _na_absolutos(h, nd["r"][0], nd["r"][1] - dy, camino + "/" + i, plano)
+        _na_absolutos(h, nd["r"][0], nd["r"][1] - dy, camino + "/" + i, &mut plano)
         i = i + 1
     }
 }
@@ -550,7 +550,7 @@ funcion nativa_app(opciones = nulo) {
 /// Estado actual de la app.
 funcion nativa_estado(app) { retornar app["estado"] }
 
-funcion _na_ui(app, clave) {
+funcion _na_ui(&mut app, clave) {
     sea u = app["ui"][clave] ?? nulo
     si (u == nulo) {
         u = {"cursor": -1, "ancla": -1, "desplazamiento": 0}
@@ -560,31 +560,31 @@ funcion _na_ui(app, clave) {
 }
 
 /// Rehace la vista y la disposición para un tamaño de ventana.
-funcion nativa_disponer(app, ancho, alto) {
+funcion nativa_disponer(&mut app, ancho, alto) {
     app["ancho"] = ancho
     app["alto"] = alto
     sea w = app["vista"](app["estado"])
-    sea raiz = _na_disponer(app, w, ancho, alto)
+    sea raiz = _na_disponer(&mut app, w, ancho, alto)
     // Desplazamientos guardados (se aplican antes de absolutizar).
-    _na_marcar_desplazables(app, raiz, "r")
+    _na_marcar_desplazables(&mut app, &mut raiz, "r")
     sea plano = []
-    _na_absolutos(raiz, 0, 0, "r", plano)
+    _na_absolutos(&mut raiz, 0, 0, "r", &mut plano)
     app["arbol"] = raiz
     app["plano"] = plano
     retornar raiz
 }
 
-funcion _na_marcar_desplazables(app, nd, camino) {
+funcion _na_marcar_desplazables(&mut app, &mut nd, camino) {
     sea clave = nd["w"]["id"] ?? camino
     si (nd["w"]["w"] == "desplazable") {
-        sea u = _na_ui(app, clave)
+        sea u = _na_ui(&mut app, clave)
         sea maximo_d = maximo(0, nd["contenido"] - nd["r"][3])
         u["desplazamiento"] = minimo(maximo(0, u["desplazamiento"]), maximo_d)
         nd["desplazamiento"] = u["desplazamiento"]
     }
     sea i = 0
     para h en nd["hijos"] {
-        _na_marcar_desplazables(app, h, camino + "/" + i)
+        _na_marcar_desplazables(&mut app, h, camino + "/" + i)
         i = i + 1
     }
 }
@@ -606,16 +606,16 @@ funcion _na_bajo(app, p) {
     retornar r
 }
 
-funcion _na_emitir(app, m) { si (m != nulo) { app["mensajes"].agregar(m) } }
+funcion _na_emitir(&mut app, m) { si (m != nulo) { app["mensajes"].agregar(m) } }
 
 // Aplica los mensajes pendientes y rehace la vista.
-funcion _na_procesar(app) {
+funcion _na_procesar(&mut app) {
     mientras (longitud(app["mensajes"]) > 0) {
         sea m = eliminar(app["mensajes"], 0)
         sea r = app["actualizar"](app["estado"], m)
         si (r != nulo) { app["estado"] = r }
     }
-    nativa_disponer(app, app["ancho"], app["alto"])
+    nativa_disponer(&mut app, app["ancho"], app["alto"])
 }
 
 funcion _na_valor_deslizador(nd, x) {
@@ -633,17 +633,17 @@ funcion _na_buscar_clave(app, clave) {
 }
 
 // Posición del cursor más cercana a x dentro de una entrada.
-funcion _na_cursor_en(app, nd, x) {
+funcion _na_cursor_en(&mut app, nd, x) {
     sea v = _na_mostrar_valor(nd["w"])
     sea n = longitud(texto_codigos(v))
     sea mejor = n
     sea k = 0
     mientras (k <= n) {
-        sea px = nd["r"][0] + 6 + _na_medir(app, _na_prefijo(v, k), app["tam"])
+        sea px = nd["r"][0] + 6 + _na_medir(&mut app, _na_prefijo(v, k), app["tam"])
         si (px >= x) {
             mejor = k
             si (k > 0) {
-                sea antes = nd["r"][0] + 6 + _na_medir(app, _na_prefijo(v, k - 1), app["tam"])
+                sea antes = nd["r"][0] + 6 + _na_medir(&mut app, _na_prefijo(v, k - 1), app["tam"])
                 si (x - antes < px - x) { mejor = k - 1 }
             }
             romper
@@ -680,24 +680,24 @@ funcion _na_mostrar_valor(w) {
 // ---------- eventos ----------
 
 /// Mueve el ratón.
-funcion nativa_mover(app, x, py) {
+funcion nativa_mover(&mut app, x, py) {
     app["raton"] = [x, py]
     sea a = app["arrastre"]
     si (a != nulo) {
         sea nd = _na_buscar_clave(app, a)
         si (nd != nulo y nd["w"]["w"] == "deslizador") {
             sea v = _na_valor_deslizador(nd, x)
-            si (v != nd["w"]["valor"]) { _na_emitir(app, nd["w"]["al_cambiar"](v)) }
+            si (v != nd["w"]["valor"]) { _na_emitir(&mut app, nd["w"]["al_cambiar"](v)) }
         } sino si (nd != nulo y nd["w"]["w"] == "entrada") {
-            sea u = _na_ui(app, a)
-            u["cursor"] = _na_cursor_en(app, nd, x)
+            sea u = _na_ui(&mut app, a)
+            u["cursor"] = _na_cursor_en(&mut app, nd, x)
         }
-        _na_procesar(app)
+        _na_procesar(&mut app)
     }
 }
 
 /// Presiona el botón izquierdo en (x, y).
-funcion nativa_presionar(app, x, py) {
+funcion nativa_presionar(&mut app, x, py) {
     app["raton"] = [x, py]
     // Primero, la lista abierta de un selector (va encima de todo).
     si (app["abierto"] != nulo) {
@@ -708,14 +708,14 @@ funcion nativa_presionar(app, x, py) {
             sea i = 0
             para r en op {
                 si (_na_dentro([x, py], r)) {
-                    _na_emitir(app, sel["w"]["al_elegir"](sel["w"]["lista"][i]))
-                    _na_procesar(app)
+                    _na_emitir(&mut app, sel["w"]["al_elegir"](sel["w"]["lista"][i]))
+                    _na_procesar(&mut app)
                     retornar nulo
                 }
                 i = i + 1
             }
             si (_na_dentro([x, py], sel["r"])) {
-                _na_procesar(app)
+                _na_procesar(&mut app)
                 retornar nulo
             }
         }
@@ -729,22 +729,22 @@ funcion nativa_presionar(app, x, py) {
     app["presionado"] = nd["clave"]
     si (t == "entrada") {
         app["foco"] = nd["clave"]
-        sea u = _na_ui(app, nd["clave"])
-        u["cursor"] = _na_cursor_en(app, nd, x)
+        sea u = _na_ui(&mut app, nd["clave"])
+        u["cursor"] = _na_cursor_en(&mut app, nd, x)
         u["ancla"] = u["cursor"]
         app["arrastre"] = nd["clave"]
     } sino si (t == "deslizador") {
         app["arrastre"] = nd["clave"]
         sea v = _na_valor_deslizador(nd, x)
-        si (v != w["valor"]) { _na_emitir(app, w["al_cambiar"](v)) }
-        _na_procesar(app)
+        si (v != w["valor"]) { _na_emitir(&mut app, w["al_cambiar"](v)) }
+        _na_procesar(&mut app)
     } sino si (t == "selector") {
         app["abierto"] = nd["clave"]
     }
 }
 
 /// Suelta el botón izquierdo en (x, y).
-funcion nativa_soltar(app, x, py) {
+funcion nativa_soltar(&mut app, x, py) {
     app["raton"] = [x, py]
     sea pres = app["presionado"]
     app["presionado"] = nulo
@@ -754,27 +754,27 @@ funcion nativa_soltar(app, x, py) {
     si (nd == nulo o nd["clave"] != pres) { retornar nulo }
     sea w = nd["w"]
     sea t = w["w"]
-    si (t == "boton") { _na_emitir(app, w["mensaje"]) }
-    sino si (t == "casilla" o t == "interruptor") { _na_emitir(app, w["al_cambiar"](w["marcado"] == falso)) }
-    sino si (t == "radio") { _na_emitir(app, w["al_elegir"](w["valor"])) }
-    _na_procesar(app)
+    si (t == "boton") { _na_emitir(&mut app, w["mensaje"]) }
+    sino si (t == "casilla" o t == "interruptor") { _na_emitir(&mut app, w["al_cambiar"](w["marcado"] == falso)) }
+    sino si (t == "radio") { _na_emitir(&mut app, w["al_elegir"](w["valor"])) }
+    _na_procesar(&mut app)
 }
 
 /// Clic completo (presionar y soltar) en (x, y).
-funcion nativa_clic(app, x, py) {
-    nativa_presionar(app, x, py)
-    nativa_soltar(app, x, py)
+funcion nativa_clic(&mut app, x, py) {
+    nativa_presionar(&mut app, x, py)
+    nativa_soltar(&mut app, x, py)
 }
 
 /// Rueda del ratón (positivo: hacia abajo) en la posición actual.
-funcion nativa_rueda(app, delta) {
+funcion nativa_rueda(&mut app, delta) {
     sea p = app["raton"]
     sea mejor = nulo
     para nd en app["plano"] { si (nd["w"]["w"] == "desplazable" y _na_dentro(p, nd["r"])) { mejor = nd } }
     si (mejor == nulo) { retornar nulo }
-    sea u = _na_ui(app, mejor["clave"])
+    sea u = _na_ui(&mut app, mejor["clave"])
     u["desplazamiento"] = u["desplazamiento"] + delta * 20
-    nativa_disponer(app, app["ancho"], app["alto"])
+    nativa_disponer(&mut app, app["ancho"], app["alto"])
 }
 
 funcion _na_entrada_foco(app) {
@@ -782,7 +782,7 @@ funcion _na_entrada_foco(app) {
     retornar _na_buscar_clave(app, app["foco"])
 }
 
-funcion _na_reemplazar_seleccion(app, nd, u, nuevo) {
+funcion _na_reemplazar_seleccion(app, nd, &mut u, nuevo) {
     sea cs = texto_codigos(nd["w"]["valor"])
     si (u["cursor"] < 0 o u["cursor"] > longitud(cs)) { u["cursor"] = longitud(cs) }
     si (u["ancla"] < 0 o u["ancla"] > longitud(cs)) { u["ancla"] = u["cursor"] }
@@ -805,19 +805,19 @@ funcion _na_sufijo(cs, b) {
 }
 
 /// Escribe texto en la entrada que tiene el foco.
-funcion nativa_escribir(app, texto) {
+funcion nativa_escribir(&mut app, texto) {
     sea nd = _na_entrada_foco(app)
     si (nd == nulo) { retornar nulo }
-    sea u = _na_ui(app, nd["clave"])
-    sea nuevo = _na_reemplazar_seleccion(app, nd, u, texto)
-    _na_emitir(app, nd["w"]["al_cambiar"](nuevo))
-    _na_procesar(app)
+    sea u = _na_ui(&mut app, nd["clave"])
+    sea nuevo = _na_reemplazar_seleccion(app, nd, &mut u, texto)
+    _na_emitir(&mut app, nd["w"]["al_cambiar"](nuevo))
+    _na_procesar(&mut app)
 }
 
 /// Tecla especial: "enter", "tab", "borrar" (retroceso), "suprimir",
 /// "izquierda", "derecha", "inicio", "fin", "escape". Con mayus verdadero,
 /// las flechas extienden la selección.
-funcion nativa_tecla(app, tecla_dada, mayus = nulo) {
+funcion nativa_tecla(&mut app, tecla_dada, mayus = nulo) {
     sea con_mayus = mayus ?? falso
     sea tecla = {"backspace": "borrar", "delete": "suprimir", "left": "izquierda", "right": "derecha", "home": "inicio", "end": "fin"}[tecla_dada] ?? tecla_dada
     si (tecla == "escape") {
@@ -837,7 +837,7 @@ funcion nativa_tecla(app, tecla_dada, mayus = nulo) {
             i = i + 1
         }
         app["foco"] = siguiente
-        sea u = _na_ui(app, siguiente)
+        sea u = _na_ui(&mut app, siguiente)
         sea nd = _na_buscar_clave(app, siguiente)
         u["cursor"] = longitud(texto_codigos(nd["w"]["valor"]))
         u["ancla"] = 0
@@ -846,13 +846,13 @@ funcion nativa_tecla(app, tecla_dada, mayus = nulo) {
     sea nd = _na_entrada_foco(app)
     si (nd == nulo) { retornar nulo }
     sea w = nd["w"]
-    sea u = _na_ui(app, nd["clave"])
+    sea u = _na_ui(&mut app, nd["clave"])
     sea n = longitud(texto_codigos(w["valor"]))
     si (u["cursor"] < 0 o u["cursor"] > n) { u["cursor"] = n }
     si (u["ancla"] < 0 o u["ancla"] > n) { u["ancla"] = u["cursor"] }
     si (tecla == "enter") {
-        _na_emitir(app, w["al_enviar"])
-        _na_procesar(app)
+        _na_emitir(&mut app, w["al_enviar"])
+        _na_procesar(&mut app)
         retornar nulo
     }
     si (tecla == "borrar" o tecla == "suprimir") {
@@ -861,8 +861,8 @@ funcion nativa_tecla(app, tecla_dada, mayus = nulo) {
             si (tecla == "suprimir" y u["cursor"] < n) { u["ancla"] = u["cursor"] + 1 }
         }
         si (u["cursor"] != u["ancla"]) {
-            _na_emitir(app, w["al_cambiar"](_na_reemplazar_seleccion(app, nd, u, "")))
-            _na_procesar(app)
+            _na_emitir(&mut app, w["al_cambiar"](_na_reemplazar_seleccion(app, nd, &mut u, "")))
+            _na_procesar(&mut app)
         }
         retornar nulo
     }
@@ -876,15 +876,15 @@ funcion nativa_tecla(app, tecla_dada, mayus = nulo) {
 }
 
 /// Selección de la entrada con foco: [desde, hasta] o nulo.
-funcion nativa_seleccion(app) {
+funcion nativa_seleccion(&mut app) {
     sea nd = _na_entrada_foco(app)
     si (nd == nulo) { retornar nulo }
-    sea u = _na_ui(app, nd["clave"])
+    sea u = _na_ui(&mut app, nd["clave"])
     retornar [minimo(u["cursor"], u["ancla"]), maximo(u["cursor"], u["ancla"])]
 }
 
 /// Avanza el reloj ms milisegundos y dispara las suscripciones.
-funcion nativa_avanzar(app, ms) {
+funcion nativa_avanzar(&mut app, ms) {
     app["tiempo"] = app["tiempo"] + ms
     si (app["suscripciones"] == nulo) { retornar nulo }
     sea i = 0
@@ -894,25 +894,25 @@ funcion nativa_avanzar(app, ms) {
         sea ultimo = app["relojes"][clave] ?? 0
         mientras (app["tiempo"] - ultimo >= s["cada"]) {
             ultimo = ultimo + s["cada"]
-            _na_emitir(app, s["mensaje"])
+            _na_emitir(&mut app, s["mensaje"])
         }
         app["relojes"][clave] = ultimo
         i = i + 1
     }
-    _na_procesar(app)
+    _na_procesar(&mut app)
 }
 
 /// Envía un mensaje como si viniera de un widget.
-funcion nativa_enviar(app, mensaje = nulo) {
-    _na_emitir(app, mensaje)
-    _na_procesar(app)
+funcion nativa_enviar(&mut app, mensaje = nulo) {
+    _na_emitir(&mut app, mensaje)
+    _na_procesar(&mut app)
 }
 
 // ---------- dibujo ----------
 
-funcion _na_cmd_rect(l, r, c, radio, rc) { l.agregar({"t": "rect", "r": [r[0], r[1], r[2], r[3]], "c": c, "radio": radio, "recorte": rc}) }
-funcion _na_cmd_borde(l, r, c, rc) { l.agregar({"t": "borde", "r": [r[0], r[1], r[2], r[3]], "c": c, "recorte": rc}) }
-funcion _na_cmd_texto(l, x, py, t, c, rc, tam = nulo) {
+funcion _na_cmd_rect(&mut l, r, c, radio, rc) { l.agregar({"t": "rect", "r": [r[0], r[1], r[2], r[3]], "c": c, "radio": radio, "recorte": rc}) }
+funcion _na_cmd_borde(&mut l, r, c, rc) { l.agregar({"t": "borde", "r": [r[0], r[1], r[2], r[3]], "c": c, "recorte": rc}) }
+funcion _na_cmd_texto(&mut l, x, py, t, c, rc, tam = nulo) {
     sea cmd = {"t": "texto", "x": x, "y": py, "texto": t, "c": c, "recorte": rc}
     si (tam != nulo) { cmd["tam"] = tam }
     l.agregar(cmd)
@@ -959,7 +959,7 @@ funcion _na_opciones_rect(app, nd) {
     retornar r
 }
 
-funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
+funcion _na_dibujar_nodo(&mut app, nd, &mut l, rc, color_texto) {
     sea w = nd["w"]
     sea t = w["w"]
     sea r = nd["r"]
@@ -971,8 +971,8 @@ funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
         sea py = r[1] + tt * 0.15
         sea c = w["color"] ?? color_texto
         para linea en nd["lineas"] {
-            sea x = r[0] + _na_alinear(w["alinear"], r[2] - _na_medir(app, linea, tt))
-            _na_cmd_texto(l, x, py, linea, c, rc, w["tam"])
+            sea x = r[0] + _na_alinear(w["alinear"], r[2] - _na_medir(&mut app, linea, tt))
+            _na_cmd_texto(&mut l, x, py, linea, c, rc, w["tam"])
             py = py + tt * 1.3
         }
         retornar nulo
@@ -981,45 +981,45 @@ funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
         sea cols = _na_colores_boton(tema, w["estilo"], caliente, app["presionado"] == nd["clave"], w["mensaje"] == nulo)
         si (w["fondo"] != nulo) { cols[0] = w["fondo"] }
         si (w["color"] != nulo) { cols[1] = w["color"] }
-        si (cols[0][3] > 0) { _na_cmd_rect(l, r, cols[0], w["radio"], rc) }
-        para h en nd["hijos"] { _na_dibujar_nodo(app, h, l, rc, cols[1]) }
+        si (cols[0][3] > 0) { _na_cmd_rect(&mut l, r, cols[0], w["radio"], rc) }
+        para h en nd["hijos"] { _na_dibujar_nodo(&mut app, h, &mut l, rc, cols[1]) }
         retornar nulo
     }
     si (t == "contenedor") {
-        si (w["fondo"] != nulo) { _na_cmd_rect(l, r, w["fondo"], w["radio"], rc) }
-        si (w["borde"] != nulo) { _na_cmd_borde(l, r, w["borde"], rc) }
-        para h en nd["hijos"] { _na_dibujar_nodo(app, h, l, rc, color_texto) }
+        si (w["fondo"] != nulo) { _na_cmd_rect(&mut l, r, w["fondo"], w["radio"], rc) }
+        si (w["borde"] != nulo) { _na_cmd_borde(&mut l, r, w["borde"], rc) }
+        para h en nd["hijos"] { _na_dibujar_nodo(&mut app, h, &mut l, rc, color_texto) }
         retornar nulo
     }
     si (t == "columna" o t == "fila" o t == "rejilla") {
-        para h en nd["hijos"] { _na_dibujar_nodo(app, h, l, rc, color_texto) }
+        para h en nd["hijos"] { _na_dibujar_nodo(&mut app, h, &mut l, rc, color_texto) }
         retornar nulo
     }
     si (t == "entrada") {
         sea foco = app["foco"] == nd["clave"]
-        _na_cmd_rect(l, r, tema["fondo"], 3, rc)
+        _na_cmd_rect(&mut l, r, tema["fondo"], 3, rc)
         sea cb = tema["borde"]
         si (foco) { cb = tema["borde_foco"] }
-        _na_cmd_borde(l, r, cb, rc)
+        _na_cmd_borde(&mut l, r, cb, rc)
         sea rci = _na_interseccion(rc, [r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4])
         sea v = _na_mostrar_valor(w)
         sea ty = r[1] + (r[3] - tam) / 2
         si (foco) {
-            sea u = _na_ui(app, nd["clave"])
+            sea u = _na_ui(&mut app, nd["clave"])
             sea n = longitud(texto_codigos(v))
             sea cur = u["cursor"]
             si (cur < 0 o cur > n) { cur = n }
             sea an = u["ancla"]
             si (an < 0 o an > n) { an = cur }
             si (an != cur) {
-                sea xa = r[0] + 6 + _na_medir(app, _na_prefijo(v, minimo(an, cur)), tam)
-                sea xb = r[0] + 6 + _na_medir(app, _na_prefijo(v, maximo(an, cur)), tam)
-                _na_cmd_rect(l, [xa, r[1] + 4, xb - xa, r[3] - 8], tema["seleccion"], 0, rci)
+                sea xa = r[0] + 6 + _na_medir(&mut app, _na_prefijo(v, minimo(an, cur)), tam)
+                sea xb = r[0] + 6 + _na_medir(&mut app, _na_prefijo(v, maximo(an, cur)), tam)
+                _na_cmd_rect(&mut l, [xa, r[1] + 4, xb - xa, r[3] - 8], tema["seleccion"], 0, rci)
             }
-            sea xc = r[0] + 6 + _na_medir(app, _na_prefijo(v, cur), tam)
-            _na_cmd_rect(l, [xc, r[1] + 4, 1, r[3] - 8], tema["texto"], 0, rci)
+            sea xc = r[0] + 6 + _na_medir(&mut app, _na_prefijo(v, cur), tam)
+            _na_cmd_rect(&mut l, [xc, r[1] + 4, 1, r[3] - 8], tema["texto"], 0, rci)
         }
-        si (v == "") { _na_cmd_texto(l, r[0] + 6, ty, w["marcador"], tema["apagado"], rci) } sino { _na_cmd_texto(l, r[0] + 6, ty, v, tema["texto"], rci) }
+        si (v == "") { _na_cmd_texto(&mut l, r[0] + 6, ty, w["marcador"], tema["apagado"], rci) } sino { _na_cmd_texto(&mut l, r[0] + 6, ty, v, tema["texto"], rci) }
         retornar nulo
     }
     si (t == "casilla" o t == "radio") {
@@ -1028,16 +1028,16 @@ funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
         sea cr = [r[0], by, caja, caja]
         sea radio = 3
         si (t == "radio") { radio = caja / 2 }
-        si (w["marcado"]) { _na_cmd_rect(l, cr, tema["primario"], radio, rc) } sino {
-            _na_cmd_rect(l, cr, tema["fondo"], radio, rc)
-            _na_cmd_borde(l, cr, tema["borde"], rc)
+        si (w["marcado"]) { _na_cmd_rect(&mut l, cr, tema["primario"], radio, rc) } sino {
+            _na_cmd_rect(&mut l, cr, tema["fondo"], radio, rc)
+            _na_cmd_borde(&mut l, cr, tema["borde"], rc)
         }
         si (w["marcado"] y t == "casilla") {
             l.agregar({"t": "linea", "p": [cr[0] + 4, cr[1] + caja / 2, cr[0] + caja / 2 - 1, cr[1] + caja - 5], "c": tema["sobre_primario"], "recorte": rc})
             l.agregar({"t": "linea", "p": [cr[0] + caja / 2 - 1, cr[1] + caja - 5, cr[0] + caja - 4, cr[1] + 4], "c": tema["sobre_primario"], "recorte": rc})
         }
-        si (w["marcado"] y t == "radio") { _na_cmd_rect(l, [cr[0] + 5, cr[1] + 5, caja - 10, caja - 10], tema["sobre_primario"], (caja - 10) / 2, rc) }
-        _na_cmd_texto(l, r[0] + caja + 8, r[1] + (r[3] - tam) / 2, w["etiqueta"], color_texto, rc)
+        si (w["marcado"] y t == "radio") { _na_cmd_rect(&mut l, [cr[0] + 5, cr[1] + 5, caja - 10, caja - 10], tema["sobre_primario"], (caja - 10) / 2, rc) }
+        _na_cmd_texto(&mut l, r[0] + caja + 8, r[1] + (r[3] - tam) / 2, w["etiqueta"], color_texto, rc)
         retornar nulo
     }
     si (t == "interruptor") {
@@ -1046,52 +1046,52 @@ funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
         sea by = r[1] + (r[3] - alto_i) / 2
         sea fondo = tema["borde"]
         si (w["marcado"]) { fondo = tema["primario"] }
-        _na_cmd_rect(l, [r[0], by, ancho_i, alto_i], fondo, alto_i / 2, rc)
+        _na_cmd_rect(&mut l, [r[0], by, ancho_i, alto_i], fondo, alto_i / 2, rc)
         sea px = r[0] + 2
         si (w["marcado"]) { px = r[0] + ancho_i - alto_i + 2 }
-        _na_cmd_rect(l, [px, by + 2, alto_i - 4, alto_i - 4], [255, 255, 255, 255], (alto_i - 4) / 2, rc)
-        si (w["etiqueta"] != "") { _na_cmd_texto(l, r[0] + ancho_i + 8, r[1] + (r[3] - tam) / 2, w["etiqueta"], color_texto, rc) }
+        _na_cmd_rect(&mut l, [px, by + 2, alto_i - 4, alto_i - 4], [255, 255, 255, 255], (alto_i - 4) / 2, rc)
+        si (w["etiqueta"] != "") { _na_cmd_texto(&mut l, r[0] + ancho_i + 8, r[1] + (r[3] - tam) / 2, w["etiqueta"], color_texto, rc) }
         retornar nulo
     }
     si (t == "deslizador") {
         sea cy = r[1] + r[3] / 2
         sea u = (w["valor"] - w["min"]) / maximo(0.000001, w["max"] - w["min"])
         sea x = r[0] + 7 + u * (r[2] - 14)
-        _na_cmd_rect(l, [r[0] + 7, cy - 2, r[2] - 14, 4], tema["borde"], 2, rc)
-        _na_cmd_rect(l, [r[0] + 7, cy - 2, x - r[0] - 7, 4], tema["primario"], 2, rc)
-        _na_cmd_rect(l, [x - 7, cy - 7, 14, 14], tema["primario"], 7, rc)
+        _na_cmd_rect(&mut l, [r[0] + 7, cy - 2, r[2] - 14, 4], tema["borde"], 2, rc)
+        _na_cmd_rect(&mut l, [r[0] + 7, cy - 2, x - r[0] - 7, 4], tema["primario"], 2, rc)
+        _na_cmd_rect(&mut l, [x - 7, cy - 7, 14, 14], tema["primario"], 7, rc)
         retornar nulo
     }
     si (t == "progreso") {
         sea u = minimo(1, maximo(0, (w["valor"] - w["min"]) / maximo(0.000001, w["max"] - w["min"])))
-        _na_cmd_rect(l, r, tema["superficie_caliente"], r[3] / 2, rc)
-        si (u > 0) { _na_cmd_rect(l, [r[0], r[1], r[2] * u, r[3]], tema["primario"], r[3] / 2, rc) }
+        _na_cmd_rect(&mut l, r, tema["superficie_caliente"], r[3] / 2, rc)
+        si (u > 0) { _na_cmd_rect(&mut l, [r[0], r[1], r[2] * u, r[3]], tema["primario"], r[3] / 2, rc) }
         retornar nulo
     }
     si (t == "separador") {
-        _na_cmd_rect(l, r, tema["borde"], 0, rc)
+        _na_cmd_rect(&mut l, r, tema["borde"], 0, rc)
         retornar nulo
     }
     si (t == "desplazable") {
         sea rci = _na_interseccion(rc, r)
-        para h en nd["hijos"] { _na_dibujar_nodo(app, h, l, rci, color_texto) }
+        para h en nd["hijos"] { _na_dibujar_nodo(&mut app, h, &mut l, rci, color_texto) }
         si (nd["contenido"] > r[3]) {
             sea alto_barra = maximo(20, r[3] * r[3] / nd["contenido"])
             sea py = r[1] + (r[3] - alto_barra) * nd["desplazamiento"] / maximo(1, nd["contenido"] - r[3])
-            _na_cmd_rect(l, [r[0] + r[2] - 6, py, 4, alto_barra], tema["apagado"], 2, rc)
+            _na_cmd_rect(&mut l, [r[0] + r[2] - 6, py, 4, alto_barra], tema["apagado"], 2, rc)
         }
         retornar nulo
     }
     si (t == "selector") {
-        _na_cmd_rect(l, r, tema["fondo"], 3, rc)
-        _na_cmd_borde(l, r, tema["borde"], rc)
+        _na_cmd_rect(&mut l, r, tema["fondo"], 3, rc)
+        _na_cmd_borde(&mut l, r, tema["borde"], rc)
         sea txt = w["marcador"]
         sea c = tema["apagado"]
         si (w["seleccionada"] != nulo) {
             txt = "" + w["seleccionada"]
             c = tema["texto"]
         }
-        _na_cmd_texto(l, r[0] + 8, r[1] + (r[3] - tam) / 2, txt, c, rc)
+        _na_cmd_texto(&mut l, r[0] + 8, r[1] + (r[3] - tam) / 2, txt, c, rc)
         sea ax = r[0] + r[2] - 16
         sea ay = r[1] + r[3] / 2 - 2
         l.agregar({"t": "tri", "p": [ax - 4, ay, ax + 4, ay, ax, ay + 5], "c": tema["texto"], "recorte": rc})
@@ -1100,12 +1100,12 @@ funcion _na_dibujar_nodo(app, nd, l, rc, color_texto) {
 }
 
 /// Lista de comandos de dibujo (formato de "panel") de la vista actual.
-funcion nativa_comandos(app) {
+funcion nativa_comandos(&mut app) {
     si (app["arbol"] == nulo) { retornar [] }
     sea l = []
     sea pantalla = [0, 0, app["ancho"], app["alto"]]
-    _na_cmd_rect(l, pantalla, app["tema"]["fondo"], 0, pantalla)
-    _na_dibujar_nodo(app, app["arbol"], l, pantalla, app["tema"]["texto"])
+    _na_cmd_rect(&mut l, pantalla, app["tema"]["fondo"], 0, pantalla)
+    _na_dibujar_nodo(&mut app, app["arbol"], &mut l, pantalla, app["tema"]["texto"])
     // La lista abierta de un selector va encima.
     si (app["abierto"] != nulo) {
         sea sel = _na_buscar_clave(app, app["abierto"])
@@ -1119,9 +1119,9 @@ funcion nativa_comandos(app) {
                     fondo = app["tema"]["primario"]
                     c = app["tema"]["sobre_primario"]
                 }
-                _na_cmd_rect(l, r, fondo, 0, pantalla)
-                _na_cmd_borde(l, r, app["tema"]["borde"], pantalla)
-                _na_cmd_texto(l, r[0] + 8, r[1] + (r[3] - app["tam"]) / 2, "" + o, c, pantalla)
+                _na_cmd_rect(&mut l, r, fondo, 0, pantalla)
+                _na_cmd_borde(&mut l, r, app["tema"]["borde"], pantalla)
+                _na_cmd_texto(&mut l, r[0] + 8, r[1] + (r[3] - app["tam"]) / 2, "" + o, c, pantalla)
                 i = i + 1
             }
         }
@@ -1130,13 +1130,13 @@ funcion nativa_comandos(app) {
 }
 
 /// Dibuja la vista en un lienzo de "graficos".
-funcion nativa_dibujar(app, lienzo) {
-    retornar panel_dibujar(lienzo, {"fuente": app["fuente"], "tam": app["tam"]}, nativa_comandos(app))
+funcion nativa_dibujar(&mut app, lienzo) {
+    retornar panel_dibujar(lienzo, {"fuente": app["fuente"], "tam": app["tam"]}, nativa_comandos(&mut app))
 }
 
 /// Prepara la app sin ventana (para pruebas o para dibujar en un lienzo).
-funcion nativa_simular(app, ancho, alto) {
-    nativa_disponer(app, ancho, alto)
+funcion nativa_simular(&mut app, ancho, alto) {
+    nativa_disponer(&mut app, ancho, alto)
     retornar app
 }
 
@@ -1154,10 +1154,10 @@ funcion nativa_buscar(app, texto_o_id) {
 }
 
 /// Clic en el centro del widget que muestra ese texto (o con ese "id").
-funcion nativa_clic_en(app, texto_o_id) {
+funcion nativa_clic_en(&mut app, texto_o_id) {
     sea r = nativa_buscar(app, texto_o_id)
     si (r == nulo) { lanzar "nativa_clic_en: no encontré " + texto_o_id }
-    nativa_clic(app, r[0] + r[2] / 2, r[1] + r[3] / 2)
+    nativa_clic(&mut app, r[0] + r[2] / 2, r[1] + r[3] / 2)
 }
 
 // ---------- ventana ----------
@@ -1180,29 +1180,29 @@ funcion _na_tecla_sdl(sc) {
 }
 
 /// Abre una ventana SDL y corre la app hasta que se cierre.
-funcion nativa_ejecutar(app, ancho, alto) {
+funcion nativa_ejecutar(&mut app, ancho, alto) {
     sea j = motor_crear(app["titulo"], ancho, alto, 60)
-    nativa_disponer(app, ancho, alto)
+    nativa_disponer(&mut app, ancho, alto)
     sea lienzo = lienzo_crear(ancho, alto)
     sea antes = sdl_ticks()
     mientras (j["corriendo"]) {
         para e en sdl_eventos() {
             si (e["salir"] ?? falso) { j["corriendo"] = falso }
             sea tp = e["tipo"]
-            si (tp == 1024) { nativa_mover(app, e["x"], e["y"]) }
-            si (tp == 1025) { nativa_presionar(app, e["x"], e["y"]) }
-            si (tp == 1026) { nativa_soltar(app, e["x"], e["y"]) }
+            si (tp == 1024) { nativa_mover(&mut app, e["x"], e["y"]) }
+            si (tp == 1025) { nativa_presionar(&mut app, e["x"], e["y"]) }
+            si (tp == 1026) { nativa_soltar(&mut app, e["x"], e["y"]) }
             si (tp == 768) {
                 sea k = _na_tecla_sdl(e["tecla"])
-                si (k != nulo y k[0] == "texto") { nativa_escribir(app, k[1]) }
-                si (k != nulo y k[0] == "tecla") { nativa_tecla(app, k[1], falso) }
+                si (k != nulo y k[0] == "texto") { nativa_escribir(&mut app, k[1]) }
+                si (k != nulo y k[0] == "tecla") { nativa_tecla(&mut app, k[1], falso) }
             }
         }
         sea ahora = sdl_ticks()
-        nativa_avanzar(app, ahora - antes)
+        nativa_avanzar(&mut app, ahora - antes)
         antes = ahora
-        nativa_dibujar(app, lienzo)
-        motor_dibujar_lienzo(j, lienzo, 0, 0)
+        nativa_dibujar(&mut app, lienzo)
+        motor_dibujar_lienzo(&mut j, lienzo, 0, 0)
         motor_presentar(j)
         sdl_esperar(16)
     }

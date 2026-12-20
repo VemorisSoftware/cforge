@@ -24,7 +24,7 @@ funcion _mt_nombre_ok(n) {
     retornar b0 < 48 o b0 > 57
 }
 
-funcion _mt_nueva(r, tipo_m, nombre, ayuda, etiquetas, extra) {
+funcion _mt_nueva(&mut r, tipo_m, nombre, ayuda, etiquetas, extra) {
     si (_mt_nombre_ok(nombre) == falso) { lanzar "metricas: nombre inválido " + nombre }
     si (tiene_clave(r["nombres"], nombre)) { lanzar "metricas: " + nombre + " ya está registrada" }
     para e en etiquetas ?? [] { si (_mt_nombre_ok(e) == falso o texto_empieza_con(e, "__")) { lanzar "metricas: etiqueta inválida " + e } }
@@ -34,22 +34,22 @@ funcion _mt_nueva(r, tipo_m, nombre, ayuda, etiquetas, extra) {
     retornar m
 }
 
-funcion metricas_contador(r, nombre, ayuda = nulo, etiquetas = nulo) { retornar _mt_nueva(r, "counter", nombre, ayuda, etiquetas, nulo) }
-funcion metricas_medidor(r, nombre, ayuda, etiquetas = nulo) { retornar _mt_nueva(r, "gauge", nombre, ayuda, etiquetas, nulo) }
+funcion metricas_contador(&mut r, nombre, ayuda = nulo, etiquetas = nulo) { retornar _mt_nueva(&mut r, "counter", nombre, ayuda, etiquetas, nulo) }
+funcion metricas_medidor(&mut r, nombre, ayuda, etiquetas = nulo) { retornar _mt_nueva(&mut r, "gauge", nombre, ayuda, etiquetas, nulo) }
 
 /// Histograma con límites de cubetas (por defecto los de Prometheus).
-funcion metricas_histograma(r, nombre, ayuda, etiquetas = nulo, cubetas = nulo) {
+funcion metricas_histograma(&mut r, nombre, ayuda, etiquetas = nulo, cubetas = nulo) {
     sea c = cubetas ?? [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
     sea ordenadas = ordenar(c, funcion(a, b) { retornar a - b })
-    retornar _mt_nueva(r, "histogram", nombre, ayuda, etiquetas, ordenadas)
+    retornar _mt_nueva(&mut r, "histogram", nombre, ayuda, etiquetas, ordenadas)
 }
 
 /// Resumen con cuantiles calculados sobre las últimas "ventana" observaciones.
-funcion metricas_resumen(r, nombre, ayuda, etiquetas, cuantiles = nulo, ventana = nulo) {
-    retornar _mt_nueva(r, "summary", nombre, ayuda, etiquetas, {"cuantiles": cuantiles ?? [0.5, 0.9, 0.99], "ventana": ventana ?? 1000})
+funcion metricas_resumen(&mut r, nombre, ayuda, etiquetas, cuantiles = nulo, ventana = nulo) {
+    retornar _mt_nueva(&mut r, "summary", nombre, ayuda, etiquetas, {"cuantiles": cuantiles ?? [0.5, 0.9, 0.99], "ventana": ventana ?? 1000})
 }
 
-funcion _mt_clave(m, valores) {
+funcion _mt_clave(&mut m, valores) {
     sea v = valores ?? {}
     sea partes = []
     para e en m["etiquetas"] {
@@ -71,24 +71,24 @@ funcion _mt_clave(m, valores) {
     retornar m["series"][k]
 }
 
-funcion metricas_sumar(m, n = nulo, etiquetas = nulo) {
+funcion metricas_sumar(&mut m, n = nulo, etiquetas = nulo) {
     sea x = n ?? 1
     si (m["tipo"] == "counter" y x < 0) { lanzar "metricas: un contador no puede bajar" }
     si (m["tipo"] != "counter" y m["tipo"] != "gauge") { lanzar "metricas: sumar es para contadores y medidores" }
-    sea s = _mt_clave(m, etiquetas)
+    sea s = _mt_clave(&mut m, etiquetas)
     s["valor"] = s["valor"] + x
     retornar m
 }
 
-funcion metricas_fijar(m, v, etiquetas = nulo) {
+funcion metricas_fijar(&mut m, v, etiquetas = nulo) {
     si (m["tipo"] != "gauge") { lanzar "metricas: fijar es para medidores" }
-    sea s = _mt_clave(m, etiquetas)
+    sea s = _mt_clave(&mut m, etiquetas)
     s["valor"] = v
     retornar m
 }
 
-funcion metricas_observar(m, v, etiquetas = nulo) {
-    sea s = _mt_clave(m, etiquetas)
+funcion metricas_observar(&mut m, v, etiquetas = nulo) {
+    sea s = _mt_clave(&mut m, etiquetas)
     si (m["tipo"] == "histogram") {
         sea i = 0
         mientras (i < longitud(m["extra"])) {
@@ -111,14 +111,14 @@ funcion metricas_observar(m, v, etiquetas = nulo) {
 }
 
 /// Mide la duración de f() en segundos y la observa.
-funcion metricas_cronometrar(m, f, etiquetas = nulo) {
+funcion metricas_cronometrar(&mut m, f, etiquetas = nulo) {
     sea t = cfv_fecha_ahora_ms()
     sea r = f()
-    metricas_observar(m, (cfv_fecha_ahora_ms() - t) / 1000, etiquetas)
+    metricas_observar(&mut m, (cfv_fecha_ahora_ms() - t) / 1000, etiquetas)
     retornar r
 }
 
-funcion metricas_valor(m, etiquetas = nulo) { retornar _mt_clave(m, etiquetas)["valor"] }
+funcion metricas_valor(&mut m, etiquetas = nulo) { retornar _mt_clave(&mut m, etiquetas)["valor"] }
 
 funcion _mt_escapar(v) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar("" + v, "\\", "\\\\"), "\n", "\\n"), "\"", "\\\"") }
 

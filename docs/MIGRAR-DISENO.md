@@ -2,10 +2,25 @@
 
 (English summary at the end.)
 
-**Estado:** diseño, sin código. Depende de [`PROPIEDAD.md`](PROPIEDAD.md),
-con las decisiones de §14 aprobadas el 17 de diciembre de 2026 (2A, 3A, 4A,
-5B y E0043). La guía
-para usuarios (`docs/MIGRAR-A-7.md`) se escribe cuando salga la 7.0.
+**Estado:** `cforge migrar --revisar` y `--json` existen desde la 6.28
+(`herramientas/ordenes/migrar.cfv`, guía en
+[`guias/migrar-a-7.md`](guias/migrar-a-7.md)); escribir los cambios y
+`--diff` llegan en la 6.29. Depende de [`PROPIEDAD.md`](PROPIEDAD.md), con
+las decisiones de §14 aprobadas el 17 de diciembre de 2026 (2A, 3A, 4A, 5B
+y E0043).
+
+**Cómo quedó en la 6.28** (lo que cambió respecto de este diseño):
+
+- Los arreglos salen de `cforge check --propiedad --todos --informe ruta`:
+  una línea por error y, debajo, una línea `=> archivo:línea:columna<TAB>texto`
+  por cada inserción. Todos los arreglos son inserciones (`&mut `, `mover `,
+  `copiar(` y `)`); la columna cuenta bytes.
+- `--revisar` ya hace las vueltas (hasta 8) sobre una copia temporal del
+  proyecto y devuelve las posiciones del archivo original.
+- Códigos de salida: 0, 1 y 2, como en §2.
+- Falta para la 6.29: escribir, `--diff`, comparar la salida antes y
+  después, los comentarios `// migrar:` junto a cada `copiar`, y pasar
+  `cforge revisar --arreglar` a este formato.
 
 ## 1. Qué promete
 

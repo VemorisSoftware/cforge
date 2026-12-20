@@ -34,7 +34,7 @@ funcion _cj_ahora(c) {
     retornar tiempo_ms()
 }
 
-funcion _cj_desenlazar(c, k) {
+funcion _cj_desenlazar(&mut c, k) {
     sea a = c["ant"][k] ?? nulo
     sea s = c["sig"][k] ?? nulo
     si (a != nulo) { c["sig"][a] = s } sino { c["cabeza"] = s }
@@ -44,7 +44,7 @@ funcion _cj_desenlazar(c, k) {
 }
 
 // Al final = usado más recientemente.
-funcion _cj_al_final(c, k) {
+funcion _cj_al_final(&mut c, k) {
     c["ant"][k] = c["cola"]
     c["sig"][k] = nulo
     si (c["cola"] != nulo) { c["sig"][c["cola"]] = k } sino { c["cabeza"] = k }
@@ -52,15 +52,15 @@ funcion _cj_al_final(c, k) {
 }
 
 // LFU: cubetas {frecuencia: {"cabeza", "cola", "ant", "sig"}}.
-funcion _cj_cubeta(c, f) {
+funcion _cj_cubeta(&mut c, f) {
     sea kf = "" + f
     si (tiene_clave(c["cubetas"], kf) == falso) { c["cubetas"][kf] = {"cabeza": nulo, "cola": nulo, "ant": {}, "sig": {}, "n": 0} }
     retornar c["cubetas"][kf]
 }
 
-funcion _cj_lfu_quitar(c, k) {
+funcion _cj_lfu_quitar(&mut c, k) {
     sea f = c["frec"][k]
-    sea b = _cj_cubeta(c, f)
+    sea b = _cj_cubeta(&mut c, f)
     sea a = b["ant"][k] ?? nulo
     sea s = b["sig"][k] ?? nulo
     si (a != nulo) { b["sig"][a] = s } sino { b["cabeza"] = s }
@@ -74,9 +74,9 @@ funcion _cj_lfu_quitar(c, k) {
     }
 }
 
-funcion _cj_lfu_poner(c, k, f) {
+funcion _cj_lfu_poner(&mut c, k, f) {
     c["frec"][k] = f
-    sea b = _cj_cubeta(c, f)
+    sea b = _cj_cubeta(&mut c, f)
     b["ant"][k] = b["cola"]
     b["sig"][k] = nulo
     si (b["cola"] != nulo) { b["sig"][b["cola"]] = k } sino { b["cabeza"] = k }
@@ -86,24 +86,24 @@ funcion _cj_lfu_poner(c, k, f) {
 
 funcion _cj_lfu(c) { retornar (c["o"]["politica"] ?? "lru") == "lfu" }
 
-funcion _cj_tocar(c, k) {
+funcion _cj_tocar(&mut c, k) {
     si (_cj_lfu(c)) {
         sea f = c["frec"][k]
-        _cj_lfu_quitar(c, k)
-        _cj_lfu_poner(c, k, f + 1)
+        _cj_lfu_quitar(&mut c, k)
+        _cj_lfu_poner(&mut c, k, f + 1)
     } sino {
-        _cj_desenlazar(c, k)
-        _cj_al_final(c, k)
+        _cj_desenlazar(&mut c, k)
+        _cj_al_final(&mut c, k)
     }
 }
 
-funcion _cj_sacar(c, k, causa) {
+funcion _cj_sacar(&mut c, k, causa) {
     si (tiene_clave(c["datos"], k) == falso) { retornar nulo }
     sea v = c["datos"][k]
     si (_cj_lfu(c)) {
-        _cj_lfu_quitar(c, k)
+        _cj_lfu_quitar(&mut c, k)
         quitar_clave(c["frec"], k)
-    } sino { _cj_desenlazar(c, k) }
+    } sino { _cj_desenlazar(&mut c, k) }
     quitar_clave(c["datos"], k)
     c["n"] = c["n"] - 1
     quitar_clave(c["escrito"], k)
@@ -116,7 +116,7 @@ funcion _cj_sacar(c, k, causa) {
     retornar v
 }
 
-funcion _cj_victima(c) {
+funcion _cj_victima(&mut c) {
     si (_cj_lfu(c)) {
         // La de menor frecuencia; entre iguales, la más antigua.
         mientras (tiene_clave(c["cubetas"], "" + c["min_frec"]) == falso) { c["min_frec"] = c["min_frec"] + 1 }
@@ -133,17 +133,17 @@ funcion _cj_vencido(c, k, ahora) {
     retornar falso
 }
 
-funcion _cj_ajustar(c) {
+funcion _cj_ajustar(&mut c) {
     sea max = c["o"]["maximo"] ?? nulo
     sea pmax = c["o"]["peso_maximo"] ?? nulo
     mientras ((max != nulo y c["n"] > max) o (pmax != nulo y c["peso_total"] > pmax)) {
-        sea v = _cj_victima(c)
+        sea v = _cj_victima(&mut c)
         si (v == nulo) { retornar nulo }
-        _cj_sacar(c, v, "tamano")
+        _cj_sacar(&mut c, v, "tamano")
     }
 }
 
-funcion _cj_k(c, k) {
+funcion _cj_k(&mut c, k) {
     sea s = "" + k
     si (tipo(k) != "texto") {
         si (tiene_clave(c, "claves_orig") == falso) { c["claves_orig"] = {} }
@@ -153,10 +153,10 @@ funcion _cj_k(c, k) {
 }
 
 /// Guarda un valor (reemplaza el anterior).
-funcion caja_poner(c, clave, valor) {
-    sea k = _cj_k(c, clave)
-    sea ahora = _cj_ahora(c)
-    si (tiene_clave(c["datos"], k)) { _cj_sacar(c, k, "reemplazo") }
+funcion caja_poner(&mut c, clave, valor) {
+    sea k = _cj_k(&mut c, clave)
+    sea ahora: numero = _cj_ahora(c)
+    si (tiene_clave(c["datos"], k)) { _cj_sacar(&mut c, k, "reemplazo") }
     c["datos"][k] = valor
     c["n"] = c["n"] + 1
     c["escrito"][k] = ahora
@@ -167,32 +167,32 @@ funcion caja_poner(c, clave, valor) {
     c["pesos"][k] = p
     c["peso_total"] = c["peso_total"] + p
     si (_cj_lfu(c)) {
-        _cj_lfu_poner(c, k, 1)
+        _cj_lfu_poner(&mut c, k, 1)
         c["min_frec"] = 1
-    } sino { _cj_al_final(c, k) }
-    _cj_ajustar(c)
+    } sino { _cj_al_final(&mut c, k) }
+    _cj_ajustar(&mut c)
 }
 
 /// Valor si está y no venció (sin cargar), o nulo.
-funcion caja_si_esta(c, clave) {
-    sea k = _cj_k(c, clave)
+funcion caja_si_esta(&mut c, clave) {
+    sea k = _cj_k(&mut c, clave)
     si (tiene_clave(c["datos"], k) == falso) {
         c["fallos"] = c["fallos"] + 1
         retornar nulo
     }
-    sea ahora = _cj_ahora(c)
+    sea ahora: numero = _cj_ahora(c)
     si (_cj_vencido(c, k, ahora)) {
-        _cj_sacar(c, k, "vencido")
+        _cj_sacar(&mut c, k, "vencido")
         c["fallos"] = c["fallos"] + 1
         retornar nulo
     }
     c["aciertos"] = c["aciertos"] + 1
     c["leido"][k] = ahora
-    _cj_tocar(c, k)
+    _cj_tocar(&mut c, k)
     retornar c["datos"][k]
 }
 
-funcion _cj_cargar(c, clave, f) {
+funcion _cj_cargar(&mut c, clave, f) {
     sea t0 = _cj_ahora(c)
     sea v = nulo
     intentar { v = f(clave) } capturar (e) {
@@ -201,54 +201,54 @@ funcion _cj_cargar(c, clave, f) {
     }
     c["cargas"] = c["cargas"] + 1
     c["tiempo_carga_ms"] = c["tiempo_carga_ms"] + (_cj_ahora(c) - t0)
-    si (v != nulo) { caja_poner(c, clave, v) }
+    si (v != nulo) { caja_poner(&mut c, clave, v) }
     retornar v
 }
 
 /// Valor de la caché; si falta o venció lo calcula con cargador (o con la
 /// opción cargar) y lo guarda. Un cargador que devuelve nulo no se guarda.
-funcion caja_obtener(c, clave, cargador = nulo) {
-    sea k = _cj_k(c, clave)
+funcion caja_obtener(&mut c, clave, cargador = nulo) {
+    sea k = _cj_k(&mut c, clave)
     sea f = cargador ?? (c["o"]["cargar"] ?? nulo)
-    sea ahora = _cj_ahora(c)
+    sea ahora: numero = _cj_ahora(c)
     sea r = c["o"]["refrescar_ms"] ?? nulo
     si (tiene_clave(c["datos"], k) y _cj_vencido(c, k, ahora) == falso) {
         si (r != nulo y f != nulo y ahora - c["escrito"][k] >= r) {
             // Refresco: se recarga; si falla se mantiene el valor viejo.
             sea viejo = c["datos"][k]
             c["aciertos"] = c["aciertos"] + 1
-            intentar { _cj_cargar(c, clave, f) } capturar (e) { retornar viejo }
+            intentar { _cj_cargar(&mut c, clave, f) } capturar (e) { retornar viejo }
             retornar c["datos"][k] ?? viejo
         }
     }
-    sea v = caja_si_esta(c, clave)
+    sea v = caja_si_esta(&mut c, clave)
     si (v != nulo o f == nulo) { retornar v }
-    retornar _cj_cargar(c, clave, f)
+    retornar _cj_cargar(&mut c, clave, f)
 }
 
 /// Varios a la vez: {clave: valor} (carga los que falten).
-funcion caja_obtener_varios(c, claves_, cargador = nulo) {
+funcion caja_obtener_varios(&mut c, claves_, cargador = nulo) {
     sea r = {}
-    para k en claves_ { r["" + k] = caja_obtener(c, k, cargador) }
+    para k en claves_ { r["" + k] = caja_obtener(&mut c, k, cargador) }
     retornar r
 }
 
-funcion caja_invalidar(c, clave) {
-    sea k = _cj_k(c, clave)
-    retornar _cj_sacar(c, k, "explicito") != nulo
+funcion caja_invalidar(&mut c, clave) {
+    sea k = _cj_k(&mut c, clave)
+    retornar _cj_sacar(&mut c, k, "explicito") != nulo
 }
 
-funcion caja_invalidar_todo(c) {
-    para k en claves(c["datos"]) { _cj_sacar(c, k, "explicito") }
+funcion caja_invalidar_todo(&mut c) {
+    para k en claves(c["datos"]) { _cj_sacar(&mut c, k, "explicito") }
 }
 
 /// Quita los vencidos (normalmente se hace solo, al leer).
-funcion caja_limpiar(c) {
-    sea ahora = _cj_ahora(c)
+funcion caja_limpiar(&mut c) {
+    sea ahora: numero = _cj_ahora(c)
     sea n = 0
     para k en claves(c["datos"]) {
         si (_cj_vencido(c, k, ahora)) {
-            _cj_sacar(c, k, "vencido")
+            _cj_sacar(&mut c, k, "vencido")
             n = n + 1
         }
     }
@@ -290,14 +290,14 @@ funcion caja_estadisticas(c) {
 /// Envuelve una función de un argumento con una caché (memoización).
 funcion caja_memo(f, opciones = nulo) {
     sea c = caja_cache(opciones)
-    retornar funcion(x) { retornar caja_obtener(c, x, f) }
+    retornar funcion(x) { retornar caja_obtener(&mut c, x, f) }
 }
 
 // ══ Multimapa: clave → varios valores ══════════════════════════════════════
 
 funcion caja_multimapa() { retornar {"m": {}, "n": 0} }
 
-funcion caja_mm_poner(mm, k, v) {
+funcion caja_mm_poner(&mut mm, k, v) {
     sea kk = "" + k
     si (tiene_clave(mm["m"], kk) == falso) { mm["m"][kk] = [] }
     mm["m"][kk].agregar(v)
@@ -306,7 +306,7 @@ funcion caja_mm_poner(mm, k, v) {
 
 funcion caja_mm_obtener(mm, k) { retornar mm["m"]["" + k] ?? [] }
 
-funcion caja_mm_quitar(mm, k, v) {
+funcion caja_mm_quitar(&mut mm, k, v) {
     sea kk = "" + k
     si (tiene_clave(mm["m"], kk) == falso) { retornar falso }
     sea r = []
@@ -317,7 +317,7 @@ funcion caja_mm_quitar(mm, k, v) {
     retornar quitado
 }
 
-funcion caja_mm_quitar_todos(mm, k) {
+funcion caja_mm_quitar_todos(&mut mm, k) {
     sea kk = "" + k
     sea r = mm["m"][kk] ?? []
     mm["n"] = mm["n"] - longitud(r)
@@ -331,7 +331,7 @@ funcion caja_mm_cantidad(mm) { retornar mm["n"] }
 /// Invierte: valor → [claves].
 funcion caja_mm_invertir(mm) {
     sea r = caja_multimapa()
-    para k en claves(mm["m"]) { para v en mm["m"][k] { caja_mm_poner(r, v, k) } }
+    para k en claves(mm["m"]) { para v en mm["m"][k] { caja_mm_poner(&mut r, v, k) } }
     retornar r
 }
 
@@ -340,7 +340,7 @@ funcion caja_mm_invertir(mm) {
 funcion caja_bimapa() { retornar {"ida": {}, "vuelta": {}} }
 
 /// Lanza si el valor ya pertenece a otra clave (forzar: verdadero lo mueve).
-funcion caja_bm_poner(bm, k, v, forzar = nulo) {
+funcion caja_bm_poner(&mut bm, k, v, forzar = nulo) {
     sea kk = "" + k
     sea vv = "" + v
     si (tiene_clave(bm["vuelta"], vv) y bm["vuelta"][vv] != kk) {
@@ -356,7 +356,7 @@ funcion caja_bm_valor(bm, k) { retornar bm["ida"]["" + k] ?? nulo }
 funcion caja_bm_clave(bm, v) { retornar bm["vuelta"]["" + v] ?? nulo }
 funcion caja_bm_inverso(bm) {
     sea r = caja_bimapa()
-    para k en claves(bm["ida"]) { caja_bm_poner(r, bm["ida"][k], k, falso) }
+    para k en claves(bm["ida"]) { caja_bm_poner(&mut r, bm["ida"][k], k, falso) }
     retornar r
 }
 
@@ -364,11 +364,11 @@ funcion caja_bm_inverso(bm) {
 
 funcion caja_multiconjunto(lista) {
     sea mc = {"c": {}, "n": 0}
-    para x en (lista ?? []) { caja_mc_agregar(mc, x, 1) }
+    para x en (lista ?? []) { caja_mc_agregar(&mut mc, x, 1) }
     retornar mc
 }
 
-funcion caja_mc_agregar(mc, x, n = nulo) {
+funcion caja_mc_agregar(&mut mc, x, n = nulo) {
     sea k = "" + x
     sea veces = n ?? 1
     mc["c"][k] = (mc["c"][k] ?? 0) + veces
@@ -379,7 +379,7 @@ funcion caja_mc_agregar(mc, x, n = nulo) {
     }
 }
 
-funcion caja_mc_quitar(mc, x, n = nulo) { caja_mc_agregar(mc, x, -(n ?? 1)) }
+funcion caja_mc_quitar(&mut mc, x, n = nulo) { caja_mc_agregar(&mut mc, x, -(n ?? 1)) }
 funcion caja_mc_contar(mc, x) { retornar mc["c"]["" + x] ?? 0 }
 funcion caja_mc_total(mc) { retornar mc["n"] }
 
@@ -403,7 +403,7 @@ funcion caja_mc_mas_comunes(mc, n = nulo) {
 
 funcion caja_tabla() { retornar {"f": {}, "c": {}} }
 
-funcion caja_tb_poner(t, fila, col, v) {
+funcion caja_tb_poner(&mut t, fila, col, v) {
     sea f = "" + fila
     sea c = "" + col
     si (tiene_clave(t["f"], f) == falso) { t["f"][f] = {} }
@@ -438,7 +438,7 @@ funcion caja_tb_columnas(t) { retornar claves(t["c"]) }
 funcion caja_rangos() { retornar {"r": []} }
 
 /// Agrega [desde, hasta): une con los que se toquen.
-funcion caja_rg_agregar(rs, desde, hasta) {
+funcion caja_rg_agregar(&mut rs, desde, hasta) {
     si (hasta <= desde) { retornar nulo }
     sea a = desde
     sea b = hasta
@@ -460,7 +460,7 @@ funcion caja_rg_agregar(rs, desde, hasta) {
 }
 
 /// Quita [desde, hasta) (puede partir un rango en dos).
-funcion caja_rg_quitar(rs, desde, hasta) {
+funcion caja_rg_quitar(&mut rs, desde, hasta) {
     sea r = []
     para x en rs["r"] {
         si (x[1] <= desde o x[0] >= hasta) { r.agregar(x) } sino {
@@ -490,8 +490,8 @@ funcion caja_rg_lista(rs) { retornar rs["r"] }
 /// Huecos dentro de [desde, hasta) que no cubre el conjunto.
 funcion caja_rg_complemento(rs, desde, hasta) {
     sea r = caja_rangos()
-    caja_rg_agregar(r, desde, hasta)
-    para x en rs["r"] { caja_rg_quitar(r, x[0], x[1]) }
+    caja_rg_agregar(&mut r, desde, hasta)
+    para x en rs["r"] { caja_rg_quitar(&mut r, x[0], x[1]) }
     retornar r
 }
 
@@ -530,7 +530,7 @@ funcion _cj_pot2(n) {
     retornar r
 }
 
-funcion caja_bloom_agregar(b, x) {
+funcion caja_bloom_agregar(&mut b, x) {
     para pos en _cj_bloom_pos(b, x) {
         sea w = cociente(pos, 30)
         sea bit = _cj_pot2(pos % 30)
@@ -564,16 +564,16 @@ funcion _cj_reloj_lim(l) {
     retornar tiempo_ms()
 }
 
-funcion _cj_recargar(l) {
+funcion _cj_recargar(&mut l) {
     sea ahora = _cj_reloj_lim(l)
     l["fichas"] = minimo(l["cap"], l["fichas"] + (ahora - l["ultimo"]) * l["tasa"] / 1000)
     l["ultimo"] = ahora
 }
 
 /// ¿Se puede ahora? (gasta n fichas si es así).
-funcion caja_permitir(l, n = nulo) {
+funcion caja_permitir(&mut l, n = nulo) {
     sea k = n ?? 1
-    _cj_recargar(l)
+    _cj_recargar(&mut l)
     si (l["fichas"] >= k) {
         l["fichas"] = l["fichas"] - k
         retornar verdadero
@@ -582,8 +582,8 @@ funcion caja_permitir(l, n = nulo) {
 }
 
 /// Milisegundos a esperar para tener n fichas (0 si ya hay).
-funcion caja_espera_ms(l, n = nulo) {
-    _cj_recargar(l)
+funcion caja_espera_ms(&mut l, n = nulo) {
+    _cj_recargar(&mut l)
     sea falta = (n ?? 1) - l["fichas"]
     si (falta <= 0) { retornar 0 }
     retornar techo(falta * 1000 / l["tasa"])

@@ -307,7 +307,7 @@ funcion _bj_cuerpo(texto) {
     retornar ""
 }
 
-funcion _bj_parte(texto, r, prof) {
+funcion _bj_parte(texto, &mut r, prof) {
     si (prof > 20) { retornar nulo }
     sea cabs = bandeja_cabeceras(texto)
     sea ct = bandeja_parametros(_bj_cab(cabs, "content-type") ?? "text/plain; charset=us-ascii")
@@ -324,7 +324,7 @@ funcion _bj_parte(texto, r, prof) {
             si (texto_empieza_con(p, "--")) { i = longitud(partes) } sino {
                 si (texto_empieza_con(p, "\r\n")) { p = subcadena(p, 2, longitud(p)) } sino { si (texto_empieza_con(p, "\n")) { p = subcadena(p, 1, longitud(p)) } }
                 si (texto_termina_con(p, "\r\n")) { p = subcadena(p, 0, longitud(p) - 2) } sino { si (texto_termina_con(p, "\n")) { p = subcadena(p, 0, longitud(p) - 1) } }
-                _bj_parte(p, r, prof + 1)
+                _bj_parte(p, &mut r, prof + 1)
                 i = i + 1
             }
         }
@@ -359,7 +359,7 @@ funcion _bj_parte(texto, r, prof) {
 funcion bandeja_mime(texto) {
     sea cabs = bandeja_cabeceras(texto)
     sea r = {"cabeceras": cabs, "asunto": bandeja_palabras(_bj_cab(cabs, "subject") ?? ""), "de": bandeja_direcciones(_bj_cab(cabs, "from")), "para": bandeja_direcciones(_bj_cab(cabs, "to")), "cc": bandeja_direcciones(_bj_cab(cabs, "cc")), "responder_a": bandeja_direcciones(_bj_cab(cabs, "reply-to")), "fecha_ms": bandeja_fecha(_bj_cab(cabs, "date")), "id": _bj_cab(cabs, "message-id"), "en_respuesta_a": _bj_cab(cabs, "in-reply-to"), "texto": nulo, "html": nulo, "adjuntos": []}
-    _bj_parte(texto, r, 0)
+    _bj_parte(texto, &mut r, 0)
     retornar r
 }
 
@@ -442,22 +442,22 @@ funcion bandeja_imap_cadena(t) {
 funcion bandeja_imap_nueva() { retornar {"n": 0} }
 
 /// Comando con etiqueta: devuelve {"etiqueta", "linea"} (con \r\n).
-funcion bandeja_imap_comando(st, comando) {
+funcion bandeja_imap_comando(&mut st, comando) {
     st["n"] = st["n"] + 1
     sea e = "A" + st["n"]
     retornar {"etiqueta": e, "linea": e + " " + comando + "\r\n"}
 }
 
-funcion bandeja_imap_login(st, usuario, clave) { retornar bandeja_imap_comando(st, "LOGIN " + bandeja_imap_cadena(usuario) + " " + bandeja_imap_cadena(clave)) }
+funcion bandeja_imap_login(&mut st, usuario, clave) { retornar bandeja_imap_comando(&mut st, "LOGIN " + bandeja_imap_cadena(usuario) + " " + bandeja_imap_cadena(clave)) }
 
 /// Separa una respuesta IMAP en valores: átomos, "cadenas", {literales},
 /// (listas) y NIL. Devuelve la lista de valores de la línea.
 funcion bandeja_imap_valores(t) {
     sea st = {"s": "" + t, "i": 0}
-    retornar _bj_lista(st, falso)
+    retornar _bj_lista(&mut st, falso)
 }
 
-funcion _bj_lista(st, hasta_parentesis) {
+funcion _bj_lista(&mut st, hasta_parentesis) {
     sea r = []
     sea s = st["s"]
     mientras (st["i"] < longitud(s)) {
@@ -469,7 +469,7 @@ funcion _bj_lista(st, hasta_parentesis) {
             } sino {
                 si (c == "(") {
                     st["i"] = st["i"] + 1
-                    r.agregar(_bj_lista(st, verdadero))
+                    r.agregar(_bj_lista(&mut st, verdadero))
                 } sino {
                     si (c == "\"") {
                         sea v = ""

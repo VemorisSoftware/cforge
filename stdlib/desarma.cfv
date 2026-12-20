@@ -635,7 +635,7 @@ funcion _dsm_operando(t) {
 }
 
 // Bytes de ModRM/SIB/desplazamiento para reg (campo) y operando E.
-funcion _dsm_codificar_e(reg, e, rex) {
+funcion _dsm_codificar_e(reg, e, &mut rex) {
     si (e["t"] == "reg") {
         si (e["n"] >= 8) { rex["b"] = 1 }
         retornar char_de(192 + (reg % 8) * 8 + e["n"] % 8)
@@ -674,7 +674,7 @@ funcion _dsm_codificar_e(reg, e, rex) {
     retornar r
 }
 
-funcion _dsm_armar(prefijos, tam, rex, opcodes, cuerpo, reg_campo, forzar_rex) {
+funcion _dsm_armar(prefijos, tam, &mut rex, opcodes, cuerpo, reg_campo, forzar_rex) {
     sea p = prefijos
     si (tam == 16) { p = p + char_de(102) }
     si (reg_campo >= 8) { rex["r"] = 1 }
@@ -746,15 +746,15 @@ funcion _dsm_x86_asm(linea, dir, etiquetas) {
             sea v = b["v"]
             si (tam == 8) {
                 si (a["t"] == "reg" y a["n"] == 0) { retornar char_de(alu * 8 + 4) + char_de((v + 256) % 256) }
-                retornar _dsm_armar("", 8, rex, char_de(128), _dsm_codificar_e(alu, a, rex) + char_de((v + 256) % 256), 0, _dsm_rex8(a, nulo))
+                retornar _dsm_armar("", 8, &mut rex, char_de(128), _dsm_codificar_e(alu, a, &mut rex) + char_de((v + 256) % 256), 0, _dsm_rex8(a, nulo))
             }
-            si (v >= -128 y v <= 127) { retornar _dsm_armar("", tam, rex, char_de(131), _dsm_codificar_e(alu, a, rex) + char_de((v + 256) % 256), 0, falso) }
+            si (v >= -128 y v <= 127) { retornar _dsm_armar("", tam, &mut rex, char_de(131), _dsm_codificar_e(alu, a, &mut rex) + char_de((v + 256) % 256), 0, falso) }
             sea n = si(tam == 16, 2, 4)
-            si (a["t"] == "reg" y a["n"] == 0) { retornar _dsm_armar("", tam, rex, char_de(alu * 8 + 5), _dsm_imm_bytes(v, n), 0, falso) }
-            retornar _dsm_armar("", tam, rex, char_de(129), _dsm_codificar_e(alu, a, rex) + _dsm_imm_bytes(v, n), 0, falso)
+            si (a["t"] == "reg" y a["n"] == 0) { retornar _dsm_armar("", tam, &mut rex, char_de(alu * 8 + 5), _dsm_imm_bytes(v, n), 0, falso) }
+            retornar _dsm_armar("", tam, &mut rex, char_de(129), _dsm_codificar_e(alu, a, &mut rex) + _dsm_imm_bytes(v, n), 0, falso)
         }
-        si (b["t"] == "reg") { retornar _dsm_armar("", tam, rex, char_de(alu * 8 + si(tam == 8, 0, 1)), _dsm_codificar_e(b["n"], a, rex), b["n"], _dsm_rex8(a, b)) }
-        retornar _dsm_armar("", tam, rex, char_de(alu * 8 + si(tam == 8, 2, 3)), _dsm_codificar_e(a["n"], b, rex), a["n"], _dsm_rex8(a, b))
+        si (b["t"] == "reg") { retornar _dsm_armar("", tam, &mut rex, char_de(alu * 8 + si(tam == 8, 0, 1)), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], _dsm_rex8(a, b)) }
+        retornar _dsm_armar("", tam, &mut rex, char_de(alu * 8 + si(tam == 8, 2, 3)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], _dsm_rex8(a, b))
     }
     si (mn == "push" o mn == "pop") {
         si (a["t"] == "reg") {
@@ -765,8 +765,8 @@ funcion _dsm_x86_asm(linea, dir, etiquetas) {
             si (a["v"] >= -128 y a["v"] <= 127) { retornar char_de(106) + char_de((a["v"] + 256) % 256) }
             retornar char_de(104) + bytes_entero(a["v"], 4, 1)
         }
-        si (mn == "push") { retornar _dsm_armar("", 32, rex, char_de(255), _dsm_codificar_e(6, a, rex), 0, falso) }
-        retornar _dsm_armar("", 32, rex, char_de(143), _dsm_codificar_e(0, a, rex), 0, falso)
+        si (mn == "push") { retornar _dsm_armar("", 32, &mut rex, char_de(255), _dsm_codificar_e(6, a, &mut rex), 0, falso) }
+        retornar _dsm_armar("", 32, &mut rex, char_de(143), _dsm_codificar_e(0, a, &mut rex), 0, falso)
     }
     si (mn == "mov" o mn == "movabs") {
         sea tam = _dsm_tam_ops(a, b)
@@ -775,92 +775,92 @@ funcion _dsm_x86_asm(linea, dir, etiquetas) {
             si (a["t"] == "reg") {
                 si (tam == 8) {
                     si (a["n"] >= 8) { rex["b"] = 1 }
-                    retornar _dsm_armar("", 8, rex, char_de(176 + a["n"] % 8), char_de((v + 256) % 256), 0, a["rex8"])
+                    retornar _dsm_armar("", 8, &mut rex, char_de(176 + a["n"] % 8), char_de((v + 256) % 256), 0, a["rex8"])
                 }
                 si (tam == 64 y (mn == "movabs" o v > 2147483647 o v < -2147483648)) {
                     si (a["n"] >= 8) { rex["b"] = 1 }
-                    retornar _dsm_armar("", 64, rex, char_de(184 + a["n"] % 8), bytes_entero(v, 8, 1), 0, falso)
+                    retornar _dsm_armar("", 64, &mut rex, char_de(184 + a["n"] % 8), bytes_entero(v, 8, 1), 0, falso)
                 }
-                si (tam == 64) { retornar _dsm_armar("", 64, rex, char_de(199), _dsm_codificar_e(0, a, rex) + bytes_entero(v, 4, 1), 0, falso) }
+                si (tam == 64) { retornar _dsm_armar("", 64, &mut rex, char_de(199), _dsm_codificar_e(0, a, &mut rex) + bytes_entero(v, 4, 1), 0, falso) }
                 si (a["n"] >= 8) { rex["b"] = 1 }
-                retornar _dsm_armar("", tam, rex, char_de(184 + a["n"] % 8), bytes_entero(v, si(tam == 16, 2, 4), 1), 0, falso)
+                retornar _dsm_armar("", tam, &mut rex, char_de(184 + a["n"] % 8), bytes_entero(v, si(tam == 16, 2, 4), 1), 0, falso)
             }
-            si (tam == 8) { retornar _dsm_armar("", 8, rex, char_de(198), _dsm_codificar_e(0, a, rex) + char_de((v + 256) % 256), 0, falso) }
-            retornar _dsm_armar("", tam, rex, char_de(199), _dsm_codificar_e(0, a, rex) + bytes_entero(v, si(tam == 16, 2, 4), 1), 0, falso)
+            si (tam == 8) { retornar _dsm_armar("", 8, &mut rex, char_de(198), _dsm_codificar_e(0, a, &mut rex) + char_de((v + 256) % 256), 0, falso) }
+            retornar _dsm_armar("", tam, &mut rex, char_de(199), _dsm_codificar_e(0, a, &mut rex) + bytes_entero(v, si(tam == 16, 2, 4), 1), 0, falso)
         }
-        si (b["t"] == "reg") { retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 136, 137)), _dsm_codificar_e(b["n"], a, rex), b["n"], _dsm_rex8(a, b)) }
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 138, 139)), _dsm_codificar_e(a["n"], b, rex), a["n"], _dsm_rex8(a, b))
+        si (b["t"] == "reg") { retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 136, 137)), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], _dsm_rex8(a, b)) }
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 138, 139)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], _dsm_rex8(a, b))
     }
-    si (mn == "lea") { retornar _dsm_armar("", a["tam"], rex, char_de(141), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
+    si (mn == "lea") { retornar _dsm_armar("", a["tam"], &mut rex, char_de(141), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
     si (mn == "test") {
         sea tam = _dsm_tam_ops(a, b)
         si (b["t"] == "imm") {
             si (tam == 8) {
                 si (a["t"] == "reg" y a["n"] == 0) { retornar char_de(168) + char_de((b["v"] + 256) % 256) }
-                retornar _dsm_armar("", 8, rex, char_de(246), _dsm_codificar_e(0, a, rex) + char_de((b["v"] + 256) % 256), 0, _dsm_rex8(a, nulo))
+                retornar _dsm_armar("", 8, &mut rex, char_de(246), _dsm_codificar_e(0, a, &mut rex) + char_de((b["v"] + 256) % 256), 0, _dsm_rex8(a, nulo))
             }
-            si (a["t"] == "reg" y a["n"] == 0) { retornar _dsm_armar("", tam, rex, char_de(169), bytes_entero(b["v"], si(tam == 16, 2, 4), 1), 0, falso) }
-            retornar _dsm_armar("", tam, rex, char_de(247), _dsm_codificar_e(0, a, rex) + bytes_entero(b["v"], si(tam == 16, 2, 4), 1), 0, falso)
+            si (a["t"] == "reg" y a["n"] == 0) { retornar _dsm_armar("", tam, &mut rex, char_de(169), bytes_entero(b["v"], si(tam == 16, 2, 4), 1), 0, falso) }
+            retornar _dsm_armar("", tam, &mut rex, char_de(247), _dsm_codificar_e(0, a, &mut rex) + bytes_entero(b["v"], si(tam == 16, 2, 4), 1), 0, falso)
         }
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 132, 133)), _dsm_codificar_e(b["n"], a, rex), b["n"], _dsm_rex8(a, b))
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 132, 133)), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], _dsm_rex8(a, b))
     }
     si (mn == "xchg") {
         sea tam = _dsm_tam_ops(a, b)
         si (tam != 8 y a["t"] == "reg" y b["t"] == "reg" y (a["n"] == 0 o b["n"] == 0)) {
             sea otro = si(a["n"] == 0, b, a)
             si (otro["n"] >= 8) { rex["b"] = 1 }
-            retornar _dsm_armar("", tam, rex, char_de(144 + otro["n"] % 8), "", 0, falso)
+            retornar _dsm_armar("", tam, &mut rex, char_de(144 + otro["n"] % 8), "", 0, falso)
         }
-        si (a["t"] == "reg") { retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 134, 135)), _dsm_codificar_e(a["n"], b, rex), a["n"], _dsm_rex8(a, b)) }
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 134, 135)), _dsm_codificar_e(b["n"], a, rex), b["n"], _dsm_rex8(a, b))
+        si (a["t"] == "reg") { retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 134, 135)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], _dsm_rex8(a, b)) }
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 134, 135)), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], _dsm_rex8(a, b))
     }
     sea grupo3 = _dsm_indice(["test", "test", "not", "neg", "mul", "imul", "div", "idiv"], mn)
     si (grupo3 >= 2 y longitud(ops) == 1) {
         sea tam = a["tam"]
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 246, 247)), _dsm_codificar_e(grupo3, a, rex), 0, _dsm_rex8(a, nulo))
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 246, 247)), _dsm_codificar_e(grupo3, a, &mut rex), 0, _dsm_rex8(a, nulo))
     }
     si (mn == "imul") {
-        si (longitud(ops) == 2) { retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(175), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
+        si (longitud(ops) == 2) { retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(175), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
         sea v = c3["v"]
-        si (v >= -128 y v <= 127) { retornar _dsm_armar("", a["tam"], rex, char_de(107), _dsm_codificar_e(a["n"], b, rex) + char_de((v + 256) % 256), a["n"], falso) }
-        retornar _dsm_armar("", a["tam"], rex, char_de(105), _dsm_codificar_e(a["n"], b, rex) + bytes_entero(v, 4, 1), a["n"], falso)
+        si (v >= -128 y v <= 127) { retornar _dsm_armar("", a["tam"], &mut rex, char_de(107), _dsm_codificar_e(a["n"], b, &mut rex) + char_de((v + 256) % 256), a["n"], falso) }
+        retornar _dsm_armar("", a["tam"], &mut rex, char_de(105), _dsm_codificar_e(a["n"], b, &mut rex) + bytes_entero(v, 4, 1), a["n"], falso)
     }
     si (mn == "inc" o mn == "dec") {
         sea tam = a["tam"]
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 254, 255)), _dsm_codificar_e(si(mn == "inc", 0, 1), a, rex), 0, _dsm_rex8(a, nulo))
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 254, 255)), _dsm_codificar_e(si(mn == "inc", 0, 1), a, &mut rex), 0, _dsm_rex8(a, nulo))
     }
     sea rot = _dsm_indice(_DSM_ROT, mn)
     si (rot >= 0) {
         sea tam = a["tam"]
-        si (b["t"] == "reg") { retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 210, 211)), _dsm_codificar_e(rot, a, rex), 0, _dsm_rex8(a, nulo)) }
-        si (b["v"] == 1) { retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 208, 209)), _dsm_codificar_e(rot, a, rex), 0, _dsm_rex8(a, nulo)) }
-        retornar _dsm_armar("", tam, rex, char_de(si(tam == 8, 192, 193)), _dsm_codificar_e(rot, a, rex) + char_de(b["v"] % 256), 0, _dsm_rex8(a, nulo))
+        si (b["t"] == "reg") { retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 210, 211)), _dsm_codificar_e(rot, a, &mut rex), 0, _dsm_rex8(a, nulo)) }
+        si (b["v"] == 1) { retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 208, 209)), _dsm_codificar_e(rot, a, &mut rex), 0, _dsm_rex8(a, nulo)) }
+        retornar _dsm_armar("", tam, &mut rex, char_de(si(tam == 8, 192, 193)), _dsm_codificar_e(rot, a, &mut rex) + char_de(b["v"] % 256), 0, _dsm_rex8(a, nulo))
     }
     si (mn == "movzx" o mn == "movsx") {
         sea t2 = b["tam"]
         sea op = si(mn == "movzx", 182, 190) + si(t2 == 16, 1, 0)
-        retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(op), _dsm_codificar_e(a["n"], b, rex), a["n"], _dsm_rex8(nulo, b))
+        retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(op), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], _dsm_rex8(nulo, b))
     }
-    si (mn == "movsxd") { retornar _dsm_armar("", 64, rex, char_de(99), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
-    si (texto_empieza_con(mn, "cmov")) { retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(64 + _dsm_cc(subtexto(mn, 4, longitud(mn)))), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
-    si (texto_empieza_con(mn, "set")) { retornar _dsm_armar("", 32, rex, char_de(15) + char_de(144 + _dsm_cc(subtexto(mn, 3, longitud(mn)))), _dsm_codificar_e(0, a, rex), 0, _dsm_rex8(a, nulo)) }
-    si ((mn == "call" o mn == "jmp") y longitud(ops) == 1) { retornar _dsm_armar("", 32, rex, char_de(255), _dsm_codificar_e(si(mn == "call", 2, 4), a, rex), 0, falso) }
+    si (mn == "movsxd") { retornar _dsm_armar("", 64, &mut rex, char_de(99), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
+    si (texto_empieza_con(mn, "cmov")) { retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(64 + _dsm_cc(subtexto(mn, 4, longitud(mn)))), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
+    si (texto_empieza_con(mn, "set")) { retornar _dsm_armar("", 32, &mut rex, char_de(15) + char_de(144 + _dsm_cc(subtexto(mn, 3, longitud(mn)))), _dsm_codificar_e(0, a, &mut rex), 0, _dsm_rex8(a, nulo)) }
+    si ((mn == "call" o mn == "jmp") y longitud(ops) == 1) { retornar _dsm_armar("", 32, &mut rex, char_de(255), _dsm_codificar_e(si(mn == "call", 2, 4), a, &mut rex), 0, falso) }
     si (mn == "ret" y a["t"] == "imm") { retornar char_de(194) + bytes_entero(a["v"], 2, 1) }
     si (mn == "int") { retornar char_de(205) + char_de(a["v"]) }
     si (mn == "bswap") {
         si (a["n"] >= 8) { rex["b"] = 1 }
-        retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(200 + a["n"] % 8), "", 0, falso)
+        retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(200 + a["n"] % 8), "", 0, falso)
     }
     si (mn == "popcnt" o mn == "tzcnt" o mn == "lzcnt") {
         sea op = {"popcnt": 184, "tzcnt": 188, "lzcnt": 189}[mn]
-        retornar _dsm_armar(char_de(243), a["tam"], rex, char_de(15) + char_de(op), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
+        retornar _dsm_armar(char_de(243), a["tam"], &mut rex, char_de(15) + char_de(op), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso)
     }
     si (mn == "bt" o mn == "bts" o mn == "btr" o mn == "btc") {
         sea op = {"bt": 163, "bts": 171, "btr": 179, "btc": 187}[mn]
-        retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(op), _dsm_codificar_e(b["n"], a, rex), b["n"], falso)
+        retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(op), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], falso)
     }
-    si (mn == "bsf" o mn == "bsr") { retornar _dsm_armar("", a["tam"], rex, char_de(15) + char_de(si(mn == "bsf", 188, 189)), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
-    retornar _dsm_x86_asm_sse(mn, a, b, rex)
+    si (mn == "bsf" o mn == "bsr") { retornar _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(si(mn == "bsf", 188, 189)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
+    retornar _dsm_x86_asm_sse(mn, a, b, &mut rex)
 }
 
 funcion _dsm_cc(t) {
@@ -871,40 +871,40 @@ funcion _dsm_cc(t) {
     retornar i
 }
 
-funcion _dsm_x86_asm_sse(mn, a, b, rex) {
+funcion _dsm_x86_asm_sse(mn, a, b, &mut rex) {
     sea pref = {"ss": char_de(243), "sd": char_de(242), "pd": char_de(102), "ps": ""}
     sea suf = subtexto(mn, longitud(mn) - 2, longitud(mn))
     sea raiz = subtexto(mn, 0, longitud(mn) - 2)
     sea aritm = {"sqrt": 81, "and": 84, "andn": 85, "or": 86, "xor": 87, "add": 88, "mul": 89, "sub": 92, "min": 93, "div": 94, "max": 95}
-    si (tiene_clave(aritm, raiz) y tiene_clave(pref, suf) y b != nulo) { retornar pref[suf] + _dsm_armar("", 32, rex, char_de(15) + char_de(aritm[raiz]), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
+    si (tiene_clave(aritm, raiz) y tiene_clave(pref, suf) y b != nulo) { retornar pref[suf] + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(aritm[raiz]), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
     si (mn == "movss" o mn == "movsd" o mn == "movups" o mn == "movupd" o mn == "movaps" o mn == "movapd") {
         sea p = pref[suf]
         sea base = si(texto_empieza_con(mn, "mova"), 40, 16)
-        si (a["t"] == "reg") { retornar p + _dsm_armar("", 32, rex, char_de(15) + char_de(base), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
-        retornar p + _dsm_armar("", 32, rex, char_de(15) + char_de(base + 1), _dsm_codificar_e(b["n"], a, rex), b["n"], falso)
+        si (a["t"] == "reg") { retornar p + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(base), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
+        retornar p + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(base + 1), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], falso)
     }
     si (mn == "cvtsi2sd" o mn == "cvtsi2ss") {
         sea p = si(mn == "cvtsi2sd", char_de(242), char_de(243))
         sea t2 = si(b["t"] == "reg", b["tam"], b["tam"])
-        retornar p + _dsm_armar("", si(t2 == 64, 64, 32), rex, char_de(15) + char_de(42), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
+        retornar p + _dsm_armar("", si(t2 == 64, 64, 32), &mut rex, char_de(15) + char_de(42), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso)
     }
     si (mn == "cvttsd2si" o mn == "cvttss2si" o mn == "cvtsd2si" o mn == "cvtss2si") {
         sea p = si(texto_contiene(mn, "sd2"), char_de(242), char_de(243))
-        retornar p + _dsm_armar("", a["tam"], rex, char_de(15) + char_de(si(texto_empieza_con(mn, "cvtt"), 44, 45)), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
+        retornar p + _dsm_armar("", a["tam"], &mut rex, char_de(15) + char_de(si(texto_empieza_con(mn, "cvtt"), 44, 45)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso)
     }
-    si (mn == "cvtss2sd" o mn == "cvtsd2ss") { retornar si(mn == "cvtss2sd", char_de(243), char_de(242)) + _dsm_armar("", 32, rex, char_de(15) + char_de(90), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
+    si (mn == "cvtss2sd" o mn == "cvtsd2ss") { retornar si(mn == "cvtss2sd", char_de(243), char_de(242)) + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(90), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
     si (mn == "ucomisd" o mn == "ucomiss" o mn == "comisd" o mn == "comiss") {
         sea p = si(texto_termina_con(mn, "sd"), char_de(102), "")
-        retornar p + _dsm_armar("", 32, rex, char_de(15) + char_de(si(texto_empieza_con(mn, "u"), 46, 47)), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
+        retornar p + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(si(texto_empieza_con(mn, "u"), 46, 47)), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso)
     }
     si (mn == "movd" o mn == "movq") {
-        si (a["t"] == "reg" y a["tam"] == 128 y b["t"] == "reg" y b["tam"] == 128) { retornar char_de(243) + _dsm_armar("", 32, rex, char_de(15) + char_de(126), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
+        si (a["t"] == "reg" y a["tam"] == 128 y b["t"] == "reg" y b["tam"] == 128) { retornar char_de(243) + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(126), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
         si (a["t"] == "reg" y a["tam"] == 128) {
-            si (b["t"] == "mem" y mn == "movq") { retornar char_de(243) + _dsm_armar("", 32, rex, char_de(15) + char_de(126), _dsm_codificar_e(a["n"], b, rex), a["n"], falso) }
-            retornar char_de(102) + _dsm_armar("", si(mn == "movq", 64, 32), rex, char_de(15) + char_de(110), _dsm_codificar_e(a["n"], b, rex), a["n"], falso)
+            si (b["t"] == "mem" y mn == "movq") { retornar char_de(243) + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(126), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso) }
+            retornar char_de(102) + _dsm_armar("", si(mn == "movq", 64, 32), &mut rex, char_de(15) + char_de(110), _dsm_codificar_e(a["n"], b, &mut rex), a["n"], falso)
         }
-        si (a["t"] == "mem" y mn == "movq") { retornar char_de(102) + _dsm_armar("", 32, rex, char_de(15) + char_de(214), _dsm_codificar_e(b["n"], a, rex), b["n"], falso) }
-        retornar char_de(102) + _dsm_armar("", si(mn == "movq", 64, 32), rex, char_de(15) + char_de(126), _dsm_codificar_e(b["n"], a, rex), b["n"], falso)
+        si (a["t"] == "mem" y mn == "movq") { retornar char_de(102) + _dsm_armar("", 32, &mut rex, char_de(15) + char_de(214), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], falso) }
+        retornar char_de(102) + _dsm_armar("", si(mn == "movq", 64, 32), &mut rex, char_de(15) + char_de(126), _dsm_codificar_e(b["n"], a, &mut rex), b["n"], falso)
     }
     lanzar "desarma: instrucción x86-64 no soportada: " + mn
 }

@@ -55,9 +55,9 @@ still holds.
 
 | Block | Version | What it brings | Status |
 |---|---|---|---|
-| 1 | 6.27 | Ownership and borrowing preview (`--propiedad`): checker, views, iterators, `ConstructorTexto` | In progress: see `PROPIEDAD.en.md` §15 |
-| 2 | 6.28 | Stdlib on the new model; `cforge migrar --revisar`; 7.0 warnings; migration guide | Pending |
-| 2 | 6.29 | Full `cforge migrar` | Pending |
+| 1 | 6.27 | Ownership and borrowing preview (`--propiedad`): checker, views, iterators, `ConstructorTexto` | Released (December 18, 2026); limits in `PROPIEDAD.en.md` §15 |
+| 2 | 6.28 | Stdlib core on the new model (386 of 486 modules pass the checker); `cforge migrate --check`; inferred types, unknown values as owners; 7.0 warnings; migration guide | Done (December 20, 2026) |
+| 2 | 6.29 | Full `cforge migrate`; the 100 remaining stdlib modules and the redesign of `nodos`, `ensayo`, `analitica` and `cosecha`; then remove the collector from the runtime | Pending |
 | 3 | 6.29 – 6.30 | No operating system: freestanding, `nucleo`, 32-bit, `.bin`/`.hex`/`.uf2`, QEMU in CI; then the MIT OR Apache-2.0 license | Pending |
 | 4 | 6.31+ | Performance: SSA IR, top level, WASM, callbacks on ARM64 and RISC-V | Pending |
 | 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |

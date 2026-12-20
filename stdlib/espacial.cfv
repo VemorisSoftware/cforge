@@ -55,12 +55,12 @@ funcion espacial_contexto(opciones = nulo) {
     sea ctx = {"tasa": op["tasa"] ?? 44100, "modelo": op["modelo"] ?? "inversa_limitada", "doppler": op["doppler"] ?? 1, "velocidad_sonido": op["velocidad_sonido"] ?? 343.3,
         "itd": op["itd"] ?? verdadero, "sombra": op["sombra"] ?? verdadero, "fuentes": [],
         "oyente": {"posicion": [0, 0, 0], "velocidad": [0, 0, 0], "adelante": [0, 0, 0 - 1], "arriba": [0, 1, 0], "ganancia": 1}, "reverb": nulo}
-    si ((op["reverb"] ?? nulo) != nulo) { espacial_reverb(ctx, op["reverb"]) }
+    si ((op["reverb"] ?? nulo) != nulo) { espacial_reverb(&mut ctx, op["reverb"]) }
     retornar ctx
 }
 
 /// Configura el oyente: "posicion", "velocidad", "adelante", "arriba", "ganancia".
-funcion espacial_oyente(ctx, valores) { para k en claves(valores) { ctx["oyente"][k] = valores[k] } }
+funcion espacial_oyente(&mut ctx, valores) { para k en claves(valores) { ctx["oyente"][k] = valores[k] } }
 
 // Convierte un sonido {"tasa", "canales", "pcm"} o una lista de muestras
 // (-1..1) a una lista mono de flotantes.
@@ -89,7 +89,7 @@ funcion _es_muestras(s, tasa_ctx) {
 /// "distancia_ref" (1), "distancia_max" (infinita), "rolloff" (1),
 /// "cono_interno" (360), "cono_externo" (360), "ganancia_externa" (0),
 /// "envio_reverb" (0..1).
-funcion espacial_fuente(ctx, sonido, opciones = nulo) {
+funcion espacial_fuente(&mut ctx, sonido, opciones = nulo) {
     sea op = opciones ?? {}
     sea d = _es_muestras(sonido, ctx["tasa"])
     sea f = {"muestras": d["m"], "tasa": d["tasa"], "pos": 0, "estado": "inicial", "retardo": [], "filtro": [0, 0], "ganancia_previa": nulo,
@@ -103,21 +103,21 @@ funcion espacial_fuente(ctx, sonido, opciones = nulo) {
 }
 
 /// Cambia propiedades de una fuente (las mismas claves de espacial_fuente).
-funcion espacial_ajustar(f, valores) { para k en claves(valores) { f[k] = valores[k] } }
+funcion espacial_ajustar(&mut f, valores) { para k en claves(valores) { f[k] = valores[k] } }
 
-funcion espacial_reproducir(f) {
+funcion espacial_reproducir(&mut f) {
     si (f["estado"] == "detenida" o f["estado"] == "inicial") { f["pos"] = 0 }
     f["estado"] = "sonando"
 }
-funcion espacial_pausar(f) { si (f["estado"] == "sonando") { f["estado"] = "pausada" } }
-funcion espacial_detener(f) {
+funcion espacial_pausar(&mut f) { si (f["estado"] == "sonando") { f["estado"] = "pausada" } }
+funcion espacial_detener(&mut f) {
     f["estado"] = "detenida"
     f["pos"] = 0
 }
 funcion espacial_estado(f) { retornar f["estado"] }
 
 /// Quita fuentes detenidas del contexto.
-funcion espacial_limpiar(ctx) {
+funcion espacial_limpiar(&mut ctx) {
     sea r = []
     para f en ctx["fuentes"] { si (f["estado"] != "detenida") { r.agregar(f) } }
     ctx["fuentes"] = r
@@ -212,7 +212,7 @@ funcion espacial_calcular(ctx, f) {
 
 /// Reverberación Schroeder (4 peines + 2 pasatodo). opciones: "ganancia"
 /// (0.3), "tamano" (0.5), "amortiguar" (0.3). nulo la desactiva.
-funcion espacial_reverb(ctx, opciones = nulo) {
+funcion espacial_reverb(&mut ctx, opciones = nulo) {
     si (opciones == nulo) {
         ctx["reverb"] = nulo
         retornar nulo

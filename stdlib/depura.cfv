@@ -67,7 +67,7 @@ funcion depura_conectar(host, puerto, opciones = nulo) {
     retornar {"t": t, "seq": 0, "respuestas": {}, "eventos": [], "inversas": op["inversas"] ?? {}, "capacidades": {}, "salida": [], "abierta": verdadero}
 }
 
-funcion _dp_mandar(c, m) {
+funcion _dp_mandar(&mut c, &mut m) {
     c["seq"] = c["seq"] + 1
     m["seq"] = c["seq"]
     c["t"]["enviar"](depura_codificar(m))
@@ -75,7 +75,7 @@ funcion _dp_mandar(c, m) {
 }
 
 // Lee un mensaje y lo reparte: respuestas, eventos o peticiones inversas.
-funcion _dp_procesar(c) {
+funcion _dp_procesar(&mut c) {
     sea m = _dp_leer(c)
     sea t = m["type"] ?? ""
     si (t == "response") { c["respuestas"]["" + m["request_seq"]] = m }
@@ -85,28 +85,28 @@ funcion _dp_procesar(c) {
     } sino si (t == "request") {
         sea h = c["inversas"][m["command"]] ?? nulo
         si (h == nulo) {
-            _dp_mandar(c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": falso, "message": "no soportado"})
+            _dp_mandar(&mut c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": falso, "message": "no soportado"})
         } sino {
             sea cuerpo = nulo
             sea err = nulo
             intentar { cuerpo = h(m["arguments"] ?? {}) } capturar (e) { err = "" + e }
-            si (err != nulo) { _dp_mandar(c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": falso, "message": err}) } sino { _dp_mandar(c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": verdadero, "body": cuerpo ?? {}}) }
+            si (err != nulo) { _dp_mandar(&mut c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": falso, "message": err}) } sino { _dp_mandar(&mut c, {"type": "response", "request_seq": m["seq"], "command": m["command"], "success": verdadero, "body": cuerpo ?? {}}) }
         }
     }
     retornar m
 }
 
 /// Envía una petición sin esperar; devuelve su número de secuencia.
-funcion depura_enviar(c, comando, argumentos = nulo) {
+funcion depura_enviar(&mut c, comando, argumentos = nulo) {
     sea m = {"type": "request", "command": comando}
     si (argumentos != nulo) { m["arguments"] = argumentos }
-    retornar _dp_mandar(c, m)
+    retornar _dp_mandar(&mut c, &mut m)
 }
 
 /// Espera la respuesta de una petición; devuelve su cuerpo o lanza
 /// {"comando", "mensaje", "cuerpo"} si falló.
-funcion depura_respuesta(c, seq) {
-    mientras (tiene_clave(c["respuestas"], "" + seq) == falso) { _dp_procesar(c) }
+funcion depura_respuesta(&mut c, seq) {
+    mientras (tiene_clave(c["respuestas"], "" + seq) == falso) { _dp_procesar(&mut c) }
     sea r = c["respuestas"]["" + seq]
     quitar_clave(c["respuestas"], "" + seq)
     si ((r["success"] ?? falso) == falso) { lanzar {"comando": r["command"], "mensaje": r["message"] ?? "falló", "cuerpo": r["body"] ?? nulo} }
@@ -114,7 +114,7 @@ funcion depura_respuesta(c, seq) {
 }
 
 /// Petición y respuesta.
-funcion depura_pedir(c, comando, argumentos = nulo) { retornar depura_respuesta(c, depura_enviar(c, comando, argumentos)) }
+funcion depura_pedir(&mut c, comando, argumentos = nulo) { retornar depura_respuesta(&mut c, depura_enviar(&mut c, comando, argumentos)) }
 
 /// Texto de un error de depura.
 funcion depura_error_texto(e) {
@@ -129,7 +129,7 @@ funcion depura_error_texto(e) {
 
 /// Espera un evento por nombre (y que cumpla filtro(cuerpo), opcional).
 /// Los demás eventos quedan en la cola.
-funcion depura_esperar_evento(c, nombre, filtro = nulo) {
+funcion depura_esperar_evento(&mut c, nombre, filtro = nulo) {
     mientras (verdadero) {
         sea i = 0
         mientras (i < longitud(c["eventos"])) {
@@ -146,7 +146,7 @@ funcion depura_esperar_evento(c, nombre, filtro = nulo) {
             }
             i = i + 1
         }
-        _dp_procesar(c)
+        _dp_procesar(&mut c)
     }
 }
 
@@ -161,51 +161,51 @@ funcion depura_salida(c, categoria = nulo) {
 
 /// initialize. opciones se mezclan con los argumentos por defecto.
 /// Devuelve las capacidades del adaptador.
-funcion depura_inicializar(c, opciones = nulo) {
+funcion depura_inicializar(&mut c, opciones = nulo) {
     sea a = {"clientID": "c-forge", "clientName": "C-Forge", "adapterID": "c-forge", "locale": "es", "linesStartAt1": verdadero, "columnsStartAt1": verdadero, "pathFormat": "path", "supportsVariableType": verdadero, "supportsRunInTerminalRequest": tiene_clave(c["inversas"], "runInTerminal")}
     para k en claves(opciones ?? {}) { a[k] = opciones[k] }
-    c["capacidades"] = depura_pedir(c, "initialize", a)
+    c["capacidades"] = depura_pedir(&mut c, "initialize", a)
     retornar c["capacidades"]
 }
 
 /// Puntos de interrupción de un archivo. lineas: [n] o [{"line", "condition",
 /// "hitCondition", "logMessage"}]. Devuelve los puntos verificados.
-funcion depura_puntos(c, ruta, lineas) {
+funcion depura_puntos(&mut c, ruta, lineas) {
     sea bp = []
     para l en lineas {
         si (tipo(l) == "mapa") { bp.agregar(l) } sino { bp.agregar({"line": l}) }
     }
-    retornar depura_pedir(c, "setBreakpoints", {"source": {"path": ruta}, "breakpoints": bp})["breakpoints"] ?? []
+    retornar depura_pedir(&mut c, "setBreakpoints", {"source": {"path": ruta}, "breakpoints": bp})["breakpoints"] ?? []
 }
 
 /// Puntos de interrupción por nombre de función.
-funcion depura_puntos_funcion(c, nombres) {
+funcion depura_puntos_funcion(&mut c, nombres) {
     sea bp = []
     para n en nombres { bp.agregar({"name": n}) }
-    retornar depura_pedir(c, "setFunctionBreakpoints", {"breakpoints": bp})["breakpoints"] ?? []
+    retornar depura_pedir(&mut c, "setFunctionBreakpoints", {"breakpoints": bp})["breakpoints"] ?? []
 }
 
 /// Interrumpir en excepciones: filtros como ["raised"] o ["uncaught"].
-funcion depura_excepciones(c, filtros) { retornar depura_pedir(c, "setExceptionBreakpoints", {"filters": filtros}) }
+funcion depura_excepciones(&mut c, filtros) { retornar depura_pedir(&mut c, "setExceptionBreakpoints", {"filters": filtros}) }
 
-funcion depura_configuracion_lista(c) { retornar depura_pedir(c, "configurationDone", nulo) }
+funcion depura_configuracion_lista(&mut c) { retornar depura_pedir(&mut c, "configurationDone", nulo) }
 
-funcion depura_hilos(c) { retornar depura_pedir(c, "threads", nulo)["threads"] ?? [] }
+funcion depura_hilos(&mut c) { retornar depura_pedir(&mut c, "threads", nulo)["threads"] ?? [] }
 
 /// Marcos de la pila de un hilo: [{"id", "name", "line", "column", "source"}].
-funcion depura_pila(c, hilo) { retornar depura_pedir(c, "stackTrace", {"threadId": hilo, "startFrame": 0, "levels": 50})["stackFrames"] ?? [] }
+funcion depura_pila(&mut c, hilo) { retornar depura_pedir(&mut c, "stackTrace", {"threadId": hilo, "startFrame": 0, "levels": 50})["stackFrames"] ?? [] }
 
-funcion depura_ambitos(c, marco) { retornar depura_pedir(c, "scopes", {"frameId": marco})["scopes"] ?? [] }
+funcion depura_ambitos(&mut c, marco) { retornar depura_pedir(&mut c, "scopes", {"frameId": marco})["scopes"] ?? [] }
 
-funcion depura_variables(c, referencia) { retornar depura_pedir(c, "variables", {"variablesReference": referencia})["variables"] ?? [] }
+funcion depura_variables(&mut c, referencia) { retornar depura_pedir(&mut c, "variables", {"variablesReference": referencia})["variables"] ?? [] }
 
 /// Variables locales del marco como mapa {nombre: valor (texto)}.
-funcion depura_locales(c, marco) {
+funcion depura_locales(&mut c, marco) {
     sea r = {}
-    para a en depura_ambitos(c, marco) {
+    para a en depura_ambitos(&mut c, marco) {
         sea n = texto_minusculas(a["name"])
         si (n == "locals" o n == "local" o n == "locales") {
-            para v en depura_variables(c, a["variablesReference"]) {
+            para v en depura_variables(&mut c, a["variablesReference"]) {
                 si (texto_empieza_con(v["name"], "(") == falso y texto_empieza_con(v["name"], "special") == falso y v["name"] != "function variables" y v["name"] != "class variables") { r[v["name"]] = v["value"] }
             }
         }
@@ -214,31 +214,31 @@ funcion depura_locales(c, marco) {
 }
 
 /// Evalúa una expresión en un marco: {"result", "type", "variablesReference"}.
-funcion depura_evaluar(c, expresion, marco = nulo, contexto = nulo) {
+funcion depura_evaluar(&mut c, expresion, marco = nulo, contexto = nulo) {
     sea a = {"expression": expresion, "context": contexto ?? "repl"}
     si (marco != nulo) { a["frameId"] = marco }
-    retornar depura_pedir(c, "evaluate", a)
+    retornar depura_pedir(&mut c, "evaluate", a)
 }
 
-funcion depura_continuar(c, hilo) { retornar depura_pedir(c, "continue", {"threadId": hilo}) }
-funcion depura_siguiente(c, hilo) { retornar depura_pedir(c, "next", {"threadId": hilo}) }
-funcion depura_entrar(c, hilo) { retornar depura_pedir(c, "stepIn", {"threadId": hilo}) }
-funcion depura_salir(c, hilo) { retornar depura_pedir(c, "stepOut", {"threadId": hilo}) }
-funcion depura_pausar(c, hilo) { retornar depura_pedir(c, "pause", {"threadId": hilo}) }
+funcion depura_continuar(&mut c, hilo) { retornar depura_pedir(&mut c, "continue", {"threadId": hilo}) }
+funcion depura_siguiente(&mut c, hilo) { retornar depura_pedir(&mut c, "next", {"threadId": hilo}) }
+funcion depura_entrar(&mut c, hilo) { retornar depura_pedir(&mut c, "stepIn", {"threadId": hilo}) }
+funcion depura_salir(&mut c, hilo) { retornar depura_pedir(&mut c, "stepOut", {"threadId": hilo}) }
+funcion depura_pausar(&mut c, hilo) { retornar depura_pedir(&mut c, "pause", {"threadId": hilo}) }
 
 /// Hace un paso y espera la siguiente parada; devuelve el marco superior.
-funcion depura_paso(c, hilo, tipo_paso = nulo) {
+funcion depura_paso(&mut c, hilo, tipo_paso = nulo) {
     sea nombres = {"siguiente": "next", "entrar": "stepIn", "salir": "stepOut", "continuar": "continue"}
     sea cmd = nombres[tipo_paso ?? "siguiente"] ?? tipo_paso
-    depura_pedir(c, cmd, {"threadId": hilo})
-    sea p = depura_esperar_evento(c, "stopped", nulo)
-    retornar depura_pila(c, p["threadId"] ?? hilo)[0]
+    depura_pedir(&mut c, cmd, {"threadId": hilo})
+    sea p = depura_esperar_evento(&mut c, "stopped", nulo)
+    retornar depura_pila(&mut c, p["threadId"] ?? hilo)[0]
 }
 
 /// Desconecta (terminar: también termina el programa depurado).
-funcion depura_desconectar(c, terminar = nulo) {
+funcion depura_desconectar(&mut c, terminar = nulo) {
     si (c["abierta"] == falso) { retornar nulo }
-    intentar { depura_pedir(c, "disconnect", {"terminateDebuggee": terminar ?? verdadero}) } capturar (e) { nulo }
+    intentar { depura_pedir(&mut c, "disconnect", {"terminateDebuggee": terminar ?? verdadero}) } capturar (e) { nulo }
     c["abierta"] = falso
     intentar { c["t"]["cerrar"]() } capturar (e) { nulo }
 }

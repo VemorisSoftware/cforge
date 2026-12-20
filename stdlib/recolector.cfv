@@ -90,7 +90,7 @@ funcion recolector_campo(e, ruta) {
     retornar v
 }
 
-funcion _rc_poner(e, ruta, valor) {
+funcion _rc_poner(&mut e, ruta, valor) {
     sea r = ruta
     si (texto_empieza_con(r, ".")) { r = subcadena(r, 1, longitud(r)) }
     sea partes = texto_dividir(r, ".")
@@ -344,61 +344,61 @@ funcion _rc_lex(t) {
     retornar r
 }
 
-funcion _rc_expr(p) { retornar _rc_o(p) }
+funcion _rc_expr(&mut p) { retornar _rc_o(&mut p) }
 
 funcion _rc_ver(p) {
     si (p["i"] < longitud(p["t"])) { retornar p["t"][p["i"]] }
     retornar ["fin", ""]
 }
 
-funcion _rc_o(p) {
-    sea a = _rc_y(p)
+funcion _rc_o(&mut p) {
+    sea a = _rc_y(&mut p)
     mientras (_rc_ver(p)[1] == "||" o _rc_ver(p)[1] == "??") {
         sea op = _rc_ver(p)[1]
         p["i"] = p["i"] + 1
-        a = [op, a, _rc_y(p)]
+        a = [op, a, _rc_y(&mut p)]
     }
     retornar a
 }
 
-funcion _rc_y(p) {
-    sea a = _rc_cmp(p)
+funcion _rc_y(&mut p) {
+    sea a = _rc_cmp(&mut p)
     mientras (_rc_ver(p)[1] == "&&") {
         p["i"] = p["i"] + 1
-        a = ["&&", a, _rc_cmp(p)]
+        a = ["&&", a, _rc_cmp(&mut p)]
     }
     retornar a
 }
 
-funcion _rc_cmp(p) {
-    sea a = _rc_suma(p)
+funcion _rc_cmp(&mut p) {
+    sea a = _rc_suma(&mut p)
     sea op = _rc_ver(p)
     si (op[0] == "op" y (op[1] == "==" o op[1] == "!=" o op[1] == "<" o op[1] == ">" o op[1] == "<=" o op[1] == ">=")) {
         p["i"] = p["i"] + 1
-        retornar [op[1], a, _rc_suma(p)]
+        retornar [op[1], a, _rc_suma(&mut p)]
     }
     retornar a
 }
 
-funcion _rc_suma(p) {
-    sea a = _rc_unario(p)
+funcion _rc_suma(&mut p) {
+    sea a = _rc_unario(&mut p)
     mientras (_rc_ver(p)[1] == "+" o _rc_ver(p)[1] == "-" o _rc_ver(p)[1] == "*" o _rc_ver(p)[1] == "/") {
         sea op = _rc_ver(p)[1]
         p["i"] = p["i"] + 1
-        a = [op, a, _rc_unario(p)]
+        a = [op, a, _rc_unario(&mut p)]
     }
     retornar a
 }
 
-funcion _rc_unario(p) {
+funcion _rc_unario(&mut p) {
     sea t = _rc_ver(p)
     si (t[1] == "!" y t[0] == "op") {
         p["i"] = p["i"] + 1
-        retornar ["!", _rc_unario(p)]
+        retornar ["!", _rc_unario(&mut p)]
     }
     si (t[1] == "(") {
         p["i"] = p["i"] + 1
-        sea e = _rc_expr(p)
+        sea e = _rc_expr(&mut p)
         p["i"] = p["i"] + 1
         retornar e
     }
@@ -415,7 +415,7 @@ funcion _rc_unario(p) {
             p["i"] = p["i"] + 1
             sea args = []
             mientras (_rc_ver(p)[1] != ")") {
-                args.agregar(_rc_expr(p))
+                args.agregar(_rc_expr(&mut p))
                 si (_rc_ver(p)[1] == ",") { p["i"] = p["i"] + 1 }
                 si (_rc_ver(p)[0] == "fin") { lanzar "recolector: falta ')'" }
             }
@@ -428,7 +428,7 @@ funcion _rc_unario(p) {
 
 funcion recolector_compilar(texto) {
     sea p = {"t": _rc_lex(texto), "i": 0}
-    sea e = _rc_expr(p)
+    sea e = _rc_expr(&mut p)
     si (p["i"] < longitud(p["t"])) { lanzar "recolector: sobra texto en la expresión" }
     retornar e
 }
@@ -521,7 +521,7 @@ funcion _rc_remap_compilar(fuente) {
     retornar r
 }
 
-funcion _rc_remap(prog, e) {
+funcion _rc_remap(prog, &mut e) {
     para ins en prog {
         si (ins[0] == "abort") { retornar nulo }
         si (ins[0] == "del") { _rc_borrar(e, ins[1]) }
@@ -531,7 +531,7 @@ funcion _rc_remap(prog, e) {
                 si (tipo(v) != "mapa") { lanzar "recolector: . debe ser un mapa" }
                 para k en claves(e) { quitar_clave(e, k) }
                 para k en claves(v) { e[k] = v[k] }
-            } sino { _rc_poner(e, ins[1], v) }
+            } sino { _rc_poner(&mut e, ins[1], v) }
         }
     }
     retornar e
@@ -586,7 +586,7 @@ funcion recolector_nuevo(config = nulo) {
     retornar p
 }
 
-funcion _rc_leer_fuente(p, nombre, f) {
+funcion _rc_leer_fuente(&mut p, nombre, f) {
     sea t = f["type"]
     sea ev = []
     si (t == "lista" o t == "memoria") {
@@ -653,7 +653,7 @@ funcion _rc_ultimo(t, s) {
     retornar -1
 }
 
-funcion _rc_transformar(p, nombre, t, evs) {
+funcion _rc_transformar(&mut p, nombre, t, evs) {
     sea st = p["estado"][nombre]
     sea tipo_ = t["type"]
     sea r = []
@@ -667,7 +667,7 @@ funcion _rc_transformar(p, nombre, t, evs) {
                 si ((t["target"] ?? nulo) != nulo) { _rc_poner(e, t["target"], v) } sino { para k en claves(v) { e[k] = v[k] } }
                 si (t["drop_field"] ?? falso) { _rc_borrar(e, campo) }
                 r.agregar(e)
-            } sino { si ((t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(p, nombre) } }
+            } sino { si ((t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(&mut p, nombre) } }
         }
         retornar r
     }
@@ -686,7 +686,7 @@ funcion _rc_transformar(p, nombre, t, evs) {
                 sea v = recolector_syslog("" + recolector_campo(e, t["field"] ?? "message"))
                 para k en claves(v) { e[k] = v[k] }
             } capturar (err) { ok = falso }
-            si (ok o (t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(p, nombre) }
+            si (ok o (t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(&mut p, nombre) }
         }
         retornar r
     }
@@ -697,7 +697,7 @@ funcion _rc_transformar(p, nombre, t, evs) {
             si (v != nulo) {
                 para k en claves(v) { e[k] = v[k] }
                 r.agregar(e)
-            } sino { si ((t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(p, nombre) } }
+            } sino { si ((t["drop_invalid"] ?? falso) == falso) { r.agregar(e) } sino { _rc_error(&mut p, nombre) } }
         }
         retornar r
     }
@@ -711,7 +711,7 @@ funcion _rc_transformar(p, nombre, t, evs) {
             sea ok = verdadero
             intentar { x = _rc_remap(st["prog"], e) } capturar (err) { ok = falso }
             si (ok == falso) {
-                _rc_error(p, nombre)
+                _rc_error(&mut p, nombre)
                 si ((t["drop_on_error"] ?? falso) == falso) { r.agregar(e) }
             } sino { si (x != nulo) { r.agregar(x) } }
         }
@@ -790,7 +790,7 @@ funcion _rc_transformar(p, nombre, t, evs) {
     lanzar "recolector: transformación desconocida " + tipo_
 }
 
-funcion _rc_error(p, nombre) { p["metricas"]["errores"][nombre] = (p["metricas"]["errores"][nombre] ?? 0) + 1 }
+funcion _rc_error(&mut p, nombre) { p["metricas"]["errores"][nombre] = (p["metricas"]["errores"][nombre] ?? 0) + 1 }
 
 funcion _rc_codificar(d, e) {
     sea enc = d["encoding"] ?? "json"
@@ -808,7 +808,7 @@ funcion _rc_codificar(d, e) {
     retornar json_texto(e)
 }
 
-funcion _rc_enviar(p, nombre, d, evs) {
+funcion _rc_enviar(&mut p, nombre, d, evs) {
     si (longitud(evs) == 0) { retornar nulo }
     sea t = d["type"]
     si (t == "memoria" o t == "memory") {
@@ -873,11 +873,11 @@ funcion recolector_loki(evs, etiquetas) {
 /// Procesa lo disponible en las fuentes y lo lleva a los destinos.
 /// opciones: una_vez (verdadero: una pasada; falso: sigue cada
 /// intervalo_ms). Devuelve las métricas {"eventos": {destino: n}, "errores"}.
-funcion recolector_ejecutar(p, opciones = nulo) {
+funcion recolector_ejecutar(&mut p, opciones = nulo) {
     sea o = opciones ?? {}
     mientras (verdadero) {
         sea flujos = {}
-        para f en claves(p["fuentes"]) { flujos[f] = _rc_leer_fuente(p, f, p["fuentes"][f]) }
+        para f en claves(p["fuentes"]) { flujos[f] = _rc_leer_fuente(&mut p, f, p["fuentes"][f]) }
         para k en p["orden"] {
             sea t = p["transformaciones"][k]
             sea entrada = []
@@ -896,12 +896,12 @@ funcion recolector_ejecutar(p, opciones = nulo) {
                     }
                     si (alguna == falso) { flujos[k + "._unmatched"].agregar(e) }
                 }
-            } sino { flujos[k] = _rc_transformar(p, k, t, entrada) }
+            } sino { flujos[k] = _rc_transformar(&mut p, k, t, entrada) }
         }
         para d en claves(p["destinos"]) {
             sea entrada = []
             para i en p["destinos"][d]["inputs"] ?? [] { para e en flujos[i] ?? [] { entrada.agregar(e) } }
-            _rc_enviar(p, d, p["destinos"][d], entrada)
+            _rc_enviar(&mut p, d, p["destinos"][d], entrada)
         }
         si (o["una_vez"] ?? verdadero) { retornar p["metricas"] }
         dormir(o["intervalo_ms"] ?? 500)

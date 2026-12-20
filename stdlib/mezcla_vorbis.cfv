@@ -107,7 +107,7 @@ funcion ogg_paquetes(datos) {
 
 funcion _vb_lector(d) { retornar {"d": d, "p": 0, "n": longitud(d) * 8} }
 
-funcion _vb_bits(r, n) {
+funcion _vb_bits(&mut r, n) {
     sea v = 0
     sea k = 0
     sea p = r["p"]
@@ -136,7 +136,7 @@ funcion _vb_bits(r, n) {
     retornar v
 }
 
-funcion _vb_bit(r) {
+funcion _vb_bit(&mut r) {
     sea p = r["p"]
     r["p"] = p + 1
     si (p >= r["n"]) {
@@ -176,17 +176,17 @@ funcion _vb_lookup1(entradas, dim) {
     retornar r
 }
 
-funcion _vb_libro(r) {
-    si (_vb_bits(r, 24) != 5653314) { lanzar "vorbis: libro de códigos dañado" }
-    sea dim = _vb_bits(r, 16)
-    sea entradas = _vb_bits(r, 24)
+funcion _vb_libro(&mut r) {
+    si (_vb_bits(&mut r, 24) != 5653314) { lanzar "vorbis: libro de códigos dañado" }
+    sea dim = _vb_bits(&mut r, 16)
+    sea entradas = _vb_bits(&mut r, 24)
     sea largos = []
-    si (_vb_bit(r) == 1) {
+    si (_vb_bit(&mut r) == 1) {
         // Ordenado.
         sea actual = 0
-        sea largo = _vb_bits(r, 5) + 1
+        sea largo = _vb_bits(&mut r, 5) + 1
         mientras (actual < entradas) {
-            sea num = _vb_bits(r, _vb_ilog(entradas - actual))
+            sea num = _vb_bits(&mut r, _vb_ilog(entradas - actual))
             sea i = 0
             mientras (i < num) {
                 largos.agregar(largo)
@@ -196,29 +196,29 @@ funcion _vb_libro(r) {
             largo = largo + 1
         }
     } sino {
-        sea disperso = _vb_bit(r) == 1
+        sea disperso = _vb_bit(&mut r) == 1
         sea i = 0
         mientras (i < entradas) {
             si (disperso) {
-                si (_vb_bit(r) == 1) { largos.agregar(_vb_bits(r, 5) + 1) } sino { largos.agregar(0) }
-            } sino { largos.agregar(_vb_bits(r, 5) + 1) }
+                si (_vb_bit(&mut r) == 1) { largos.agregar(_vb_bits(&mut r, 5) + 1) } sino { largos.agregar(0) }
+            } sino { largos.agregar(_vb_bits(&mut r, 5) + 1) }
             i = i + 1
         }
     }
     sea libro = {"dim": dim, "entradas": entradas, "largos": largos, "tipo": 0}
-    sea tipo_vq = _vb_bits(r, 4)
+    sea tipo_vq = _vb_bits(&mut r, 4)
     libro["tipo"] = tipo_vq
     si (tipo_vq == 1 o tipo_vq == 2) {
-        sea minimo_ = _vb_float32(_vb_bits(r, 32))
-        sea delta = _vb_float32(_vb_bits(r, 32))
-        sea bits_valor = _vb_bits(r, 4) + 1
-        sea secuencia = _vb_bit(r) == 1
+        sea minimo_ = _vb_float32(_vb_bits(&mut r, 32))
+        sea delta = _vb_float32(_vb_bits(&mut r, 32))
+        sea bits_valor = _vb_bits(&mut r, 4) + 1
+        sea secuencia = _vb_bit(&mut r) == 1
         sea nvalores = entradas * dim
         si (tipo_vq == 1) { nvalores = _vb_lookup1(entradas, dim) }
         sea mult = []
         sea i = 0
         mientras (i < nvalores) {
-            mult.agregar(_vb_bits(r, bits_valor))
+            mult.agregar(_vb_bits(&mut r, bits_valor))
             i = i + 1
         }
         // Vectores de cada entrada.
@@ -243,12 +243,12 @@ funcion _vb_libro(r) {
         }
         libro["vecs"] = vecs
     } sino si (tipo_vq != 0) { lanzar "vorbis: tipo de búsqueda " + tipo_vq + " no válido" }
-    _vb_arbol(libro)
+    _vb_arbol(&mut libro)
     retornar libro
 }
 
 // Árbol de Huffman a partir de los largos (asignación del estándar).
-funcion _vb_arbol(libro) {
+funcion _vb_arbol(&mut libro) {
     sea disponible = []
     sea i = 0
     mientras (i < 33) {
@@ -312,17 +312,17 @@ funcion _vb_arbol(libro) {
     si (usadas == 1) { libro["unica"] = unica }
 }
 
-funcion _vb_decodificar(r, libro) {
+funcion _vb_decodificar(&mut r, libro) {
     si (libro["unica"] != nulo) {
         // Un solo código: se lee un bit y vale esa entrada.
-        _vb_bit(r)
+        _vb_bit(&mut r)
         retornar libro["unica"]
     }
     sea nodos = libro["nodos"]
     sea nodo = 0
     sea vueltas = 0
     mientras (vueltas < 33) {
-        sea sig = nodos[nodo][_vb_bit(r)]
+        sea sig = nodos[nodo][_vb_bit(&mut r)]
         si (sig < 0) { retornar 0 - sig - 1 }
         si (sig == 0) { retornar -1 }
         nodo = sig
@@ -371,31 +371,31 @@ funcion _vb_config(d, ident) {
     sea r = _vb_lector(d)
     r["p"] = 56
     sea c = {"libros": [], "pisos": [], "residuos": [], "mapeos": [], "modos": []}
-    sea n = _vb_bits(r, 8) + 1
+    sea n = _vb_bits(&mut r, 8) + 1
     sea i = 0
     mientras (i < n) {
-        c["libros"].agregar(_vb_libro(r))
+        c["libros"].agregar(_vb_libro(&mut r))
         i = i + 1
     }
-    n = _vb_bits(r, 6) + 1
+    n = _vb_bits(&mut r, 6) + 1
     i = 0
     mientras (i < n) {
-        si (_vb_bits(r, 16) != 0) { lanzar "vorbis: transformada de tiempo no válida" }
+        si (_vb_bits(&mut r, 16) != 0) { lanzar "vorbis: transformada de tiempo no válida" }
         i = i + 1
     }
     // Pisos.
-    n = _vb_bits(r, 6) + 1
+    n = _vb_bits(&mut r, 6) + 1
     i = 0
     mientras (i < n) {
-        sea t = _vb_bits(r, 16)
+        sea t = _vb_bits(&mut r, 16)
         si (t == 0) { lanzar "vorbis: el piso de tipo 0 (LSP) no está soportado" }
         si (t != 1) { lanzar "vorbis: tipo de piso " + t + " no válido" }
-        sea nparts = _vb_bits(r, 5)
+        sea nparts = _vb_bits(&mut r, 5)
         sea clases_part = []
         sea maxc = -1
         sea k = 0
         mientras (k < nparts) {
-            sea cl = _vb_bits(r, 4)
+            sea cl = _vb_bits(&mut r, 4)
             clases_part.agregar(cl)
             maxc = maximo(maxc, cl)
             k = k + 1
@@ -403,23 +403,23 @@ funcion _vb_config(d, ident) {
         sea clases = []
         k = 0
         mientras (k <= maxc) {
-            sea cl = {"dim": _vb_bits(r, 3) + 1, "sub": _vb_bits(r, 2), "maestro": -1, "libros": []}
-            si (cl["sub"] > 0) { cl["maestro"] = _vb_bits(r, 8) }
+            sea cl = {"dim": _vb_bits(&mut r, 3) + 1, "sub": _vb_bits(&mut r, 2), "maestro": -1, "libros": []}
+            si (cl["sub"] > 0) { cl["maestro"] = _vb_bits(&mut r, 8) }
             sea j = 0
             mientras (j < potencia(2, cl["sub"])) {
-                cl["libros"].agregar(_vb_bits(r, 8) - 1)
+                cl["libros"].agregar(_vb_bits(&mut r, 8) - 1)
                 j = j + 1
             }
             clases.agregar(cl)
             k = k + 1
         }
-        sea mult = _vb_bits(r, 2) + 1
-        sea rbits = _vb_bits(r, 4)
+        sea mult = _vb_bits(&mut r, 2) + 1
+        sea rbits = _vb_bits(&mut r, 4)
         sea xs = [0, potencia(2, rbits)]
         para cl en clases_part {
             sea j = 0
             mientras (j < clases[cl]["dim"]) {
-                xs.agregar(_vb_bits(r, rbits))
+                xs.agregar(_vb_bits(&mut r, rbits))
                 j = j + 1
             }
         }
@@ -470,18 +470,18 @@ funcion _vb_config(d, ident) {
         i = i + 1
     }
     // Residuos.
-    n = _vb_bits(r, 6) + 1
+    n = _vb_bits(&mut r, 6) + 1
     i = 0
     mientras (i < n) {
-        sea t = _vb_bits(r, 16)
+        sea t = _vb_bits(&mut r, 16)
         si (t > 2) { lanzar "vorbis: tipo de residuo " + t + " no válido" }
-        sea res = {"tipo": t, "inicio": _vb_bits(r, 24), "fin": _vb_bits(r, 24), "tam": _vb_bits(r, 24) + 1, "clases": _vb_bits(r, 6) + 1, "libro_clase": _vb_bits(r, 8)}
+        sea res = {"tipo": t, "inicio": _vb_bits(&mut r, 24), "fin": _vb_bits(&mut r, 24), "tam": _vb_bits(&mut r, 24) + 1, "clases": _vb_bits(&mut r, 6) + 1, "libro_clase": _vb_bits(&mut r, 8)}
         sea cascada = []
         sea k = 0
         mientras (k < res["clases"]) {
-            sea bajo = _vb_bits(r, 3)
+            sea bajo = _vb_bits(&mut r, 3)
             sea alto = 0
-            si (_vb_bit(r) == 1) { alto = _vb_bits(r, 5) }
+            si (_vb_bit(&mut r) == 1) { alto = _vb_bits(&mut r, 5) }
             cascada.agregar(alto * 8 + bajo)
             k = k + 1
         }
@@ -491,7 +491,7 @@ funcion _vb_config(d, ident) {
             sea fila = []
             sea j = 0
             mientras (j < 8) {
-                si (piso(cascada[k] / potencia(2, j)) % 2 == 1) { fila.agregar(_vb_bits(r, 8)) } sino { fila.agregar(-1) }
+                si (piso(cascada[k] / potencia(2, j)) % 2 == 1) { fila.agregar(_vb_bits(&mut r, 8)) } sino { fila.agregar(-1) }
                 j = j + 1
             }
             libros.agregar(fila)
@@ -502,48 +502,48 @@ funcion _vb_config(d, ident) {
         i = i + 1
     }
     // Mapeos.
-    n = _vb_bits(r, 6) + 1
+    n = _vb_bits(&mut r, 6) + 1
     i = 0
     mientras (i < n) {
-        si (_vb_bits(r, 16) != 0) { lanzar "vorbis: tipo de mapeo no válido" }
+        si (_vb_bits(&mut r, 16) != 0) { lanzar "vorbis: tipo de mapeo no válido" }
         sea m = {"submapas": 1, "acople": [], "mux": [], "pisos": [], "residuos": []}
-        si (_vb_bit(r) == 1) { m["submapas"] = _vb_bits(r, 4) + 1 }
-        si (_vb_bit(r) == 1) {
-            sea pasos = _vb_bits(r, 8) + 1
+        si (_vb_bit(&mut r) == 1) { m["submapas"] = _vb_bits(&mut r, 4) + 1 }
+        si (_vb_bit(&mut r) == 1) {
+            sea pasos = _vb_bits(&mut r, 8) + 1
             sea bitsc = _vb_ilog(ident["canales"] - 1)
             sea k = 0
             mientras (k < pasos) {
-                m["acople"].agregar([_vb_bits(r, bitsc), _vb_bits(r, bitsc)])
+                m["acople"].agregar([_vb_bits(&mut r, bitsc), _vb_bits(&mut r, bitsc)])
                 k = k + 1
             }
         }
-        si (_vb_bits(r, 2) != 0) { lanzar "vorbis: mapeo dañado" }
+        si (_vb_bits(&mut r, 2) != 0) { lanzar "vorbis: mapeo dañado" }
         sea k = 0
         mientras (k < ident["canales"]) {
-            si (m["submapas"] > 1) { m["mux"].agregar(_vb_bits(r, 4)) } sino { m["mux"].agregar(0) }
+            si (m["submapas"] > 1) { m["mux"].agregar(_vb_bits(&mut r, 4)) } sino { m["mux"].agregar(0) }
             k = k + 1
         }
         k = 0
         mientras (k < m["submapas"]) {
-            _vb_bits(r, 8)
-            m["pisos"].agregar(_vb_bits(r, 8))
-            m["residuos"].agregar(_vb_bits(r, 8))
+            _vb_bits(&mut r, 8)
+            m["pisos"].agregar(_vb_bits(&mut r, 8))
+            m["residuos"].agregar(_vb_bits(&mut r, 8))
             k = k + 1
         }
         c["mapeos"].agregar(m)
         i = i + 1
     }
     // Modos.
-    n = _vb_bits(r, 6) + 1
+    n = _vb_bits(&mut r, 6) + 1
     i = 0
     mientras (i < n) {
-        sea bandera = _vb_bit(r)
-        _vb_bits(r, 16)
-        _vb_bits(r, 16)
-        c["modos"].agregar({"largo": bandera == 1, "mapeo": _vb_bits(r, 8)})
+        sea bandera = _vb_bit(&mut r)
+        _vb_bits(&mut r, 16)
+        _vb_bits(&mut r, 16)
+        c["modos"].agregar({"largo": bandera == 1, "mapeo": _vb_bits(&mut r, 8)})
         i = i + 1
     }
-    si (_vb_bit(r) != 1) { lanzar "vorbis: falta el bit de cierre de la configuración" }
+    si (_vb_bit(&mut r) != 1) { lanzar "vorbis: falta el bit de cierre de la configuración" }
     retornar c
 }
 
@@ -558,7 +558,7 @@ funcion _vb_punto(x0, y0, x1, y1, x) {
     retornar y0 + off
 }
 
-funcion _vb_linea(x0, y0, x1, y1, v, n) {
+funcion _vb_linea(x0, y0, x1, y1, &mut v, n) {
     sea dy = y1 - y0
     sea adx = x1 - x0
     sea ady = absoluto(dy)
@@ -584,22 +584,22 @@ funcion _vb_linea(x0, y0, x1, y1, v, n) {
 }
 
 // Lee el piso de un canal: lista de Y o nulo si el canal no se usa.
-funcion _vb_piso_leer(r, piso_, libros) {
-    si (_vb_bit(r) == 0) { retornar nulo }
+funcion _vb_piso_leer(&mut r, piso_, libros) {
+    si (_vb_bit(&mut r) == 0) { retornar nulo }
     sea rango = [256, 128, 86, 64][piso_["mult"] - 1]
     sea b = _vb_ilog(rango - 1)
-    sea ys = [_vb_bits(r, b), _vb_bits(r, b)]
+    sea ys = [_vb_bits(&mut r, b), _vb_bits(&mut r, b)]
     para cl en piso_["partes"] {
         sea clase = piso_["clases"][cl]
         sea cbits = clase["sub"]
         sea csub = potencia(2, cbits) - 1
         sea cval = 0
-        si (cbits > 0) { cval = _vb_decodificar(r, libros[clase["maestro"]]) }
+        si (cbits > 0) { cval = _vb_decodificar(&mut r, libros[clase["maestro"]]) }
         sea j = 0
         mientras (j < clase["dim"]) {
             sea libro = clase["libros"][cval % (csub + 1)]
             cval = piso(cval / (csub + 1))
-            si (libro >= 0) { ys.agregar(_vb_decodificar(r, libros[libro])) } sino { ys.agregar(0) }
+            si (libro >= 0) { ys.agregar(_vb_decodificar(&mut r, libros[libro])) } sino { ys.agregar(0) }
             j = j + 1
         }
     }
@@ -654,13 +654,13 @@ funcion _vb_piso_curva(piso_, ys, n2) {
         si (paso2[j]) {
             hy = final[j] * piso_["mult"]
             hx = xs[j]
-            _vb_linea(lx, ly, hx, hy, v, n2)
+            _vb_linea(lx, ly, hx, hy, &mut v, n2)
             lx = hx
             ly = hy
         }
         k = k + 1
     }
-    si (hx < n2) { _vb_linea(hx, hy, n2, hy, v, n2) }
+    si (hx < n2) { _vb_linea(hx, hy, n2, hy, &mut v, n2) }
     sea curva = []
     i = 0
     mientras (i < n2) {
@@ -678,7 +678,7 @@ funcion _vb_limitar(v, a, b) {
 
 // ---------- residuo ----------
 
-funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
+funcion _vb_residuo(&mut r, res, libros, &mut vectores, no_decodificar, n2) {
     sea nch = longitud(vectores)
     sea tipo_r = res["tipo"]
     sea objetivos = vectores
@@ -704,7 +704,7 @@ funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
     sea tam = res["tam"]
     sea total = piso((fin - inicio) / tam)
     si (total <= 0) {
-        si (tipo_r == 2) { _vb_desentrelazar(objetivos[0], vectores, n2) }
+        si (tipo_r == 2) { _vb_desentrelazar(objetivos[0], &mut vectores, n2) }
         retornar nulo
     }
     sea libro_clase = libros[res["libro_clase"]]
@@ -729,7 +729,7 @@ funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
                 c = 0
                 mientras (c < ncanal) {
                     si (no_decodificar[c] == falso) {
-                        sea temp = _vb_decodificar(r, libro_clase)
+                        sea temp = _vb_decodificar(&mut r, libro_clase)
                         si (temp < 0) { retornar nulo }
                         sea i = por_palabra - 1
                         mientras (i >= 0) {
@@ -756,7 +756,7 @@ funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
                                 sea paso = piso(tam / dim)
                                 sea j = 0
                                 mientras (j < paso) {
-                                    sea e = _vb_decodificar(r, libro)
+                                    sea e = _vb_decodificar(&mut r, libro)
                                     si (e < 0) { retornar nulo }
                                     sea vec = libro["vecs"][e]
                                     sea q = 0
@@ -769,7 +769,7 @@ funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
                             } sino {
                                 sea j = 0
                                 mientras (j < tam) {
-                                    sea e = _vb_decodificar(r, libro)
+                                    sea e = _vb_decodificar(&mut r, libro)
                                     si (e < 0) { retornar nulo }
                                     sea vec = libro["vecs"][e]
                                     sea q = 0
@@ -790,10 +790,10 @@ funcion _vb_residuo(r, res, libros, vectores, no_decodificar, n2) {
         }
         pasada = pasada + 1
     }
-    si (tipo_r == 2) { _vb_desentrelazar(objetivos[0], vectores, n2) }
+    si (tipo_r == 2) { _vb_desentrelazar(objetivos[0], &mut vectores, n2) }
 }
 
-funcion _vb_desentrelazar(plano, vectores, n2) {
+funcion _vb_desentrelazar(plano, &mut vectores, n2) {
     sea nch = longitud(vectores)
     sea i = 0
     mientras (i < n2) {
@@ -808,7 +808,7 @@ funcion _vb_desentrelazar(plano, vectores, n2) {
 
 // ---------- IMDCT con FFT ----------
 
-funcion _vb_fft(re, im) {
+funcion _vb_fft(&mut re, &mut im) {
     sea n = longitud(re)
     // Permutación por inversión de bits.
     sea j = 0
@@ -898,7 +898,7 @@ funcion _vb_imdct(x) {
         im.agregar(a * w[1] + b * w[0])
         n = n + 1
     }
-    _vb_fft(re, im)
+    _vb_fft(&mut re, &mut im)
     sea u = []
     n = 0
     mientras (n < m) {
@@ -974,15 +974,15 @@ funcion _vb_paquete_audio(d, est) {
     sea id = est["ident"]
     sea cfg = est["cfg"]
     sea r = _vb_lector(d)
-    si (_vb_bit(r) != 0) { retornar nulo }
-    sea modo = cfg["modos"][_vb_bits(r, _vb_ilog(longitud(cfg["modos"]) - 1))]
+    si (_vb_bit(&mut r) != 0) { retornar nulo }
+    sea modo = cfg["modos"][_vb_bits(&mut r, _vb_ilog(longitud(cfg["modos"]) - 1))]
     sea n = id["bs0"]
     sea previo = falso
     sea sig = falso
     si (modo["largo"]) {
         n = id["bs1"]
-        previo = _vb_bit(r) == 1
-        sig = _vb_bit(r) == 1
+        previo = _vb_bit(&mut r) == 1
+        sig = _vb_bit(&mut r) == 1
     }
     sea n2 = piso(n / 2)
     sea mapeo = cfg["mapeos"][modo["mapeo"]]
@@ -992,7 +992,7 @@ funcion _vb_paquete_audio(d, est) {
     sea c = 0
     mientras (c < nch) {
         sea sm = mapeo["mux"][c]
-        sea p = _vb_piso_leer(r, cfg["pisos"][mapeo["pisos"][sm]], cfg["libros"])
+        sea p = _vb_piso_leer(&mut r, cfg["pisos"][mapeo["pisos"][sm]], cfg["libros"])
         pisos.agregar(p)
         no_dec.agregar(p == nulo)
         c = c + 1
@@ -1030,7 +1030,7 @@ funcion _vb_paquete_audio(d, est) {
             }
             c = c + 1
         }
-        _vb_residuo(r, cfg["residuos"][mapeo["residuos"][sm]], cfg["libros"], vecs, nd, n2)
+        _vb_residuo(&mut r, cfg["residuos"][mapeo["residuos"][sm]], cfg["libros"], &mut vecs, nd, n2)
         sm = sm + 1
     }
     // Desacople (en orden inverso).

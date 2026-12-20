@@ -97,7 +97,7 @@ funcion _es_arbitrario(t) {
 }
 
 // Valor de espaciado: número, px, fracción o arbitrario. ctx registra vars.
-funcion _es_espacio(v, ctx, negativo, permite_fraccion) {
+funcion _es_espacio(v, &mut ctx, negativo, permite_fraccion) {
     sea arb = _es_arbitrario(v)
     si (arb != nulo) {
         si (negativo) { retornar "calc(" + arb + " * -1)" }
@@ -112,7 +112,7 @@ funcion _es_espacio(v, ctx, negativo, permite_fraccion) {
         retornar "0px"
     }
     si (_es_num(v)) {
-        _es_usar(ctx, "spacing")
+        _es_usar(&mut ctx, "spacing")
         si (negativo) { retornar "calc(var(--spacing) * -" + v + ")" }
         si (v == "1") { retornar "var(--spacing)" }
         retornar "calc(var(--spacing) * " + v + ")"
@@ -126,12 +126,12 @@ funcion _es_espacio(v, ctx, negativo, permite_fraccion) {
     retornar nulo
 }
 
-funcion _es_usar(ctx, var_) { si (tiene_clave(ctx["vars"], var_) == falso) { ctx["vars"][var_] = verdadero } }
+funcion _es_usar(&mut ctx, var_) { si (tiene_clave(ctx["vars"], var_) == falso) { ctx["vars"][var_] = verdadero } }
 
-funcion _es_prop(ctx, nombre) { ctx["props"][nombre] = verdadero }
+funcion _es_prop(&mut ctx, nombre) { ctx["props"][nombre] = verdadero }
 
 // Color: nombre del tema, especiales, arbitrario, con /opacidad.
-funcion _es_color(v, ctx) {
+funcion _es_color(v, &mut ctx) {
     sea alfa = nulo
     sea base = v
     sea barra = texto_indice(v, "/")
@@ -153,7 +153,7 @@ funcion _es_color(v, ctx) {
         si (tiene_clave(t, "color-" + base) == falso) { retornar nulo }
         valor = "var(--color-" + base + ")"
         literal = t["color-" + base]
-        _es_usar(ctx, "color-" + base)
+        _es_usar(&mut ctx, "color-" + base)
     }
     si (alfa == nulo) { retornar [valor, nulo] }
     sea pct = alfa
@@ -257,7 +257,7 @@ funcion _es_lado(base) {
 }
 
 // Declaraciones de una utilidad (sin variantes) o nulo si no se reconoce.
-funcion _es_utilidad(u, ctx) {
+funcion _es_utilidad(u, &mut ctx) {
     sea neg = falso
     sea x = u
     si (texto_empieza_con(x, "-")) {
@@ -285,7 +285,7 @@ funcion _es_utilidad(u, ctx) {
             sea val = nulo
             si (letra == "m" y v == "auto") { val = "auto" } sino {
                 si (letra == "p" y neg) { retornar nulo }
-                val = _es_espacio(v, ctx, neg, falso)
+                val = _es_espacio(v, &mut ctx, neg, falso)
             }
             si (val == nulo) { retornar nulo }
             sea prop = "padding"
@@ -309,10 +309,10 @@ funcion _es_utilidad(u, ctx) {
             si (v == "min" o v == "max" o v == "fit") { val = v + "-content" }
             si (v == "none" y texto_empieza_con(par[0], "max-")) { val = "none" }
             si (val == nulo y (par[0] == "max-w-" o par[0] == "w-" o par[0] == "min-w-") y tiene_clave(t, "container-" + v)) {
-                _es_usar(ctx, "container-" + v)
+                _es_usar(&mut ctx, "container-" + v)
                 val = "var(--container-" + v + ")"
             }
-            si (val == nulo) { val = _es_espacio(v, ctx, falso, verdadero) }
+            si (val == nulo) { val = _es_espacio(v, &mut ctx, falso, verdadero) }
             si (val == nulo) { retornar nulo }
             sea r = []
             para p en par[1] { r.agregar([p, val]) }
@@ -328,7 +328,7 @@ funcion _es_utilidad(u, ctx) {
             si (v == "full") {
                 si (neg) { val = "-100%" } sino { val = "100%" }
             }
-            si (val == nulo) { val = _es_espacio(v, ctx, neg, verdadero) }
+            si (val == nulo) { val = _es_espacio(v, &mut ctx, neg, verdadero) }
             si (val == nulo) { retornar nulo }
             retornar [[par[1], val]]
         }
@@ -339,13 +339,13 @@ funcion _es_utilidad(u, ctx) {
         sea prop = "gap"
         si (texto_empieza_con(v, "x-")) { prop = "column-gap"  v = subcadena(v, 2, longitud(v)) }
         si (texto_empieza_con(v, "y-")) { prop = "row-gap"  v = subcadena(v, 2, longitud(v)) }
-        sea val = _es_espacio(v, ctx, falso, falso)
+        sea val = _es_espacio(v, &mut ctx, falso, falso)
         si (val == nulo o neg) { retornar nulo }
         retornar [[prop, val]]
     }
     si (texto_empieza_con(x, "space-x-") o texto_empieza_con(x, "space-y-")) {
         sea eje = subcadena(x, 6, 7)
-        sea val = _es_espacio(subcadena(x, 8, longitud(x)), ctx, neg, falso)
+        sea val = _es_espacio(subcadena(x, 8, longitud(x)), &mut ctx, neg, falso)
         si (val == nulo) { retornar nulo }
         ctx["hijos"] = ":where(" + _ES_LL + "sel" + _ES_RR + " > :not(:last-child))"
         ctx["propiedades_tw"]["--tw-space-" + eje + "-reverse"] = verdadero
@@ -402,26 +402,26 @@ funcion _es_utilidad(u, ctx) {
     si (texto_empieza_con(x, "text-")) {
         sea v = subcadena(x, 5, longitud(x))
         si (tiene_clave(t, "text-" + v)) {
-            _es_usar(ctx, "text-" + v)
-            _es_usar(ctx, "text-" + v + "--line-height")
+            _es_usar(&mut ctx, "text-" + v)
+            _es_usar(&mut ctx, "text-" + v + "--line-height")
             ctx["propiedades_tw"]["--tw-leading"] = verdadero
             retornar [["font-size", "var(--text-" + v + ")"], ["line-height", "var(--tw-leading, var(--text-" + v + "--line-height))"]]
         }
         sea a = _es_arbitrario(v)
         si (a != nulo y (texto_termina_con(a, "px") o texto_termina_con(a, "rem") o texto_termina_con(a, "em") o texto_termina_con(a, "%"))) { retornar [["font-size", a]] }
-        sea col = _es_color(v, ctx)
+        sea col = _es_color(v, &mut ctx)
         si (col != nulo) { retornar _es_con_color("color", col) }
         retornar nulo
     }
     si (texto_empieza_con(x, "font-")) {
         sea v = subcadena(x, 5, longitud(x))
         si (tiene_clave(t, "font-weight-" + v)) {
-            _es_usar(ctx, "font-weight-" + v)
+            _es_usar(&mut ctx, "font-weight-" + v)
             ctx["propiedades_tw"]["--tw-font-weight"] = verdadero
             retornar [["--tw-font-weight", "var(--font-weight-" + v + ")"], ["font-weight", "var(--font-weight-" + v + ")"]]
         }
         si (tiene_clave(t, "font-" + v)) {
-            _es_usar(ctx, "font-" + v)
+            _es_usar(&mut ctx, "font-" + v)
             retornar [["font-family", "var(--font-" + v + ")"]]
         }
         retornar nulo
@@ -431,9 +431,9 @@ funcion _es_utilidad(u, ctx) {
         sea val = nulo
         si (v == "none") { val = "1" } sino {
             si (tiene_clave(t, "leading-" + v)) {
-                _es_usar(ctx, "leading-" + v)
+                _es_usar(&mut ctx, "leading-" + v)
                 val = "var(--leading-" + v + ")"
-            } sino { val = _es_espacio(v, ctx, falso, falso) }
+            } sino { val = _es_espacio(v, &mut ctx, falso, falso) }
         }
         si (val == nulo) { retornar nulo }
         ctx["propiedades_tw"]["--tw-leading"] = verdadero
@@ -442,7 +442,7 @@ funcion _es_utilidad(u, ctx) {
     si (texto_empieza_con(x, "tracking-")) {
         sea v = subcadena(x, 9, longitud(x))
         si (tiene_clave(t, "tracking-" + v) == falso) { retornar nulo }
-        _es_usar(ctx, "tracking-" + v)
+        _es_usar(&mut ctx, "tracking-" + v)
         ctx["propiedades_tw"]["--tw-tracking"] = verdadero
         retornar [["--tw-tracking", "var(--tracking-" + v + ")"], ["letter-spacing", "var(--tracking-" + v + ")"]]
     }
@@ -453,7 +453,7 @@ funcion _es_utilidad(u, ctx) {
     }
     // Fondo.
     si (texto_empieza_con(x, "bg-")) {
-        sea col = _es_color(subcadena(x, 3, longitud(x)), ctx)
+        sea col = _es_color(subcadena(x, 3, longitud(x)), &mut ctx)
         si (col != nulo) { retornar _es_con_color("background-color", col) }
         retornar nulo
     }
@@ -483,7 +483,7 @@ funcion _es_utilidad(u, ctx) {
                 retornar [["--tw-border-style", st], ["border-style", st]]
             }
         }
-        sea col = _es_color(resto, ctx)
+        sea col = _es_color(resto, &mut ctx)
         si (col != nulo) { retornar _es_con_color("border" + lado + "-color", col) }
         retornar nulo
     }
@@ -505,7 +505,7 @@ funcion _es_utilidad(u, ctx) {
         si (resto == "none") { val = "0" }
         si (resto == "full") { val = "calc(infinity * 1px)" }
         si (val == nulo y tiene_clave(t, "radius-" + resto)) {
-            _es_usar(ctx, "radius-" + resto)
+            _es_usar(&mut ctx, "radius-" + resto)
             val = "var(--radius-" + resto + ")"
         }
         si (val == nulo) { val = _es_arbitrario(resto) }
@@ -538,7 +538,7 @@ funcion _es_utilidad(u, ctx) {
             s = texto_reemplazar(s, "rgb(0 0 0 / 0.25)", "var(--tw-shadow-color, rgb(0 0 0 / 0.25))")
         }
         si (s == nulo) {
-            sea col = _es_color(v, ctx)
+            sea col = _es_color(v, &mut ctx)
             si (col == nulo) { retornar nulo }
             ctx["propiedades_tw"]["--tw-shadow-color"] = verdadero
             retornar [["--tw-shadow-color", col[0]]]
@@ -553,7 +553,7 @@ funcion _es_utilidad(u, ctx) {
             para pv en ["--tw-shadow", "--tw-shadow-color", "--tw-shadow-alpha", "--tw-inset-shadow", "--tw-inset-shadow-color", "--tw-inset-shadow-alpha", "--tw-ring-color", "--tw-ring-shadow", "--tw-inset-ring-color", "--tw-inset-ring-shadow", "--tw-ring-inset", "--tw-ring-offset-width", "--tw-ring-offset-color", "--tw-ring-offset-shadow"] { ctx["propiedades_tw"][pv] = verdadero }
             retornar [["--tw-ring-shadow", "var(--tw-ring-inset,) 0 0 0 calc(" + v + "px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor)"], ["box-shadow", "var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow)"]]
         }
-        sea col = _es_color(v, ctx)
+        sea col = _es_color(v, &mut ctx)
         si (col != nulo) {
             ctx["propiedades_tw"]["--tw-ring-color"] = verdadero
             retornar _es_con_color("--tw-ring-color", col)
@@ -564,8 +564,8 @@ funcion _es_utilidad(u, ctx) {
         sea grupos = {"transition": "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events", "transition-all": "all", "transition-colors": "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to", "transition-opacity": "opacity", "transition-shadow": "box-shadow", "transition-transform": "transform, translate, scale, rotate"}
         si (x == "transition-none") { retornar [["transition-property", "none"]] }
         si (tiene_clave(grupos, x) == falso) { retornar nulo }
-        _es_usar(ctx, "default-transition-timing-function")
-        _es_usar(ctx, "default-transition-duration")
+        _es_usar(&mut ctx, "default-transition-timing-function")
+        _es_usar(&mut ctx, "default-transition-duration")
         retornar [["transition-property", grupos[x]], ["transition-timing-function", "var(--tw-ease, var(--default-transition-timing-function))"], ["transition-duration", "var(--tw-duration, var(--default-transition-duration))"]]
     }
     si (texto_empieza_con(x, "duration-")) {
@@ -577,7 +577,7 @@ funcion _es_utilidad(u, ctx) {
     si (texto_empieza_con(x, "aspect-")) {
         sea v = subcadena(x, 7, longitud(x))
         si (tiene_clave(t, "aspect-" + v)) {
-            _es_usar(ctx, "aspect-" + v)
+            _es_usar(&mut ctx, "aspect-" + v)
             retornar [["aspect-ratio", "var(--aspect-" + v + ")"]]
         }
         si (_es_fraccion(v)) { retornar [["aspect-ratio", texto_reemplazar(v, "/", " / ")]] }
@@ -677,8 +677,8 @@ funcion estilos_regla(clase, ctx_ = nulo) {
         k0 = k0 + 1
     }
     sea ctx2 = {"vars": {}, "props": {}, "propiedades_tw": {}, "hijos": nulo}
-    si (_es_utilidad(u, ctx2) == nulo) { retornar nulo }
-    sea decl = _es_utilidad(u, ctx)
+    si (_es_utilidad(u, &mut ctx2) == nulo) { retornar nulo }
+    sea decl = _es_utilidad(u, &mut ctx)
     si (decl == nulo) { retornar nulo }
     sea sel = "." + _es_escapar(clase)
     sea medios = []

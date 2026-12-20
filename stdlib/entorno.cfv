@@ -55,7 +55,7 @@ funcion entorno_esperar_salud() { retornar {"tipo": "salud"} }
 /// Todas las esperas, en orden.
 funcion entorno_esperar_todas(lista) { retornar {"tipo": "todas", "lista": lista} }
 
-funcion _en_cumple(e, w) {
+funcion _en_cumple(&mut e, w) {
     sea d = e["cliente"]
     si (w["tipo"] == "log") {
         sea l = contenedor_logs(d, e["id"], nulo)
@@ -72,7 +72,7 @@ funcion _en_cumple(e, w) {
     si (w["tipo"] == "puerto") {
         sea ok = falso
         intentar {
-            sea s = net_conectar(entorno_host(e), entorno_puerto(e, w["puerto"]))
+            sea s = net_conectar(entorno_host(e), entorno_puerto(&mut e, w["puerto"]))
             net_cerrar(s)
             ok = verdadero
         } capturar (x) { ok = falso }
@@ -80,13 +80,13 @@ funcion _en_cumple(e, w) {
     }
     si (w["tipo"] == "http") {
         sea ok = falso
-        intentar { ok = http_solicitud("GET", "http://" + entorno_host(e) + ":" + entorno_puerto(e, w["puerto"]) + w["ruta"], {})["estado"] == w["estado"] } capturar (x) { ok = falso }
+        intentar { ok = http_solicitud("GET", "http://" + entorno_host(e) + ":" + entorno_puerto(&mut e, w["puerto"]) + w["ruta"], {})["estado"] == w["estado"] } capturar (x) { ok = falso }
         retornar ok
     }
     si (w["tipo"] == "comando") { retornar contenedor_ejecutar(d, e["id"], w["cmd"], nulo)["codigo"] == 0 }
     si (w["tipo"] == "salud") { retornar contenedor_estado(d, e["id"])["salud"] == "healthy" }
     si (w["tipo"] == "todas") {
-        para x en w["lista"] { si (_en_cumple(e, x) == falso) { retornar falso } }
+        para x en w["lista"] { si (_en_cumple(&mut e, x) == falso) { retornar falso } }
         retornar verdadero
     }
     lanzar "entorno: espera desconocida " + w["tipo"]
@@ -144,7 +144,7 @@ funcion entorno_iniciar(dc) {
             sea limite = _en_ahora() + (dc["tiempo_ms"] ?? 60000)
             sea listo = falso
             mientras (listo == falso) {
-                listo = _en_cumple(e, w)
+                listo = _en_cumple(&mut e, w)
                 si (listo == falso) {
                     sea st = contenedor_estado(d, id)
                     si (st["corriendo"] == falso y st["estado"] == "exited") {
@@ -173,14 +173,14 @@ funcion entorno_host(e) {
 }
 
 /// Puerto del host publicado para un puerto del contenedor.
-funcion entorno_puerto(e, puerto) {
+funcion entorno_puerto(&mut e, puerto) {
     sea k = "" + puerto
     si (tiene_clave(e["puertos"], k) == falso) { e["puertos"][k] = contenedor_puerto(e["cliente"], e["id"], k) }
     retornar e["puertos"][k]
 }
 
 /// "host:puerto" listo para conectar.
-funcion entorno_direccion(e, puerto) { retornar entorno_host(e) + ":" + entorno_puerto(e, puerto) }
+funcion entorno_direccion(&mut e, puerto) { retornar entorno_host(e) + ":" + entorno_puerto(&mut e, puerto) }
 
 /// Ejecuta un comando dentro: {"codigo", "stdout", "stderr"}.
 funcion entorno_ejecutar(e, cmd) { retornar contenedor_ejecutar(e["cliente"], e["id"], cmd, nulo) }
@@ -191,7 +191,7 @@ funcion entorno_logs(e) {
 }
 
 /// Para y borra el contenedor (con sus volúmenes anónimos).
-funcion entorno_parar(e) {
+funcion entorno_parar(&mut e) {
     si (e["parado"] == verdadero) { retornar nulo }
     e["parado"] = verdadero
     contenedor_borrar(e["cliente"], e["id"], verdadero, verdadero)
@@ -204,7 +204,7 @@ funcion entorno_con(dc, fn) {
     sea r = nulo
     sea err = nulo
     intentar { r = fn(e) } capturar (x) { err = x }
-    entorno_parar(e)
+    entorno_parar(&mut e)
     si (err != nulo) { lanzar err }
     retornar r
 }
@@ -225,14 +225,14 @@ funcion entorno_grupo(defs) {
             g["servicios"][alias] = entorno_iniciar(dc)
         }
     } capturar (x) {
-        entorno_parar_grupo(g)
+        entorno_parar_grupo(&mut g)
         lanzar x
     }
     retornar g
 }
 
-funcion entorno_parar_grupo(g) {
-    para k en claves(g["servicios"]) { intentar { entorno_parar(g["servicios"][k]) } capturar (x) { nulo } }
+funcion entorno_parar_grupo(&mut g) {
+    para k en claves(g["servicios"]) { intentar { entorno_parar(&mut g["servicios"][k]) } capturar (x) { nulo } }
     intentar { contenedor_borrar_red(entorno_cliente(nulo), g["red"]) } capturar (x) { nulo }
 }
 
@@ -281,6 +281,6 @@ funcion entorno_nats(opciones = nulo) { retornar _en_receta("nats:2", {"puertos"
 funcion entorno_rabbitmq(opciones = nulo) { retornar _en_receta("rabbitmq:3-alpine", {"puertos": [5672], "esperar": entorno_esperar_log("Server startup complete", 1), "tiempo_ms": 120000}, opciones) }
 
 /// URL de conexión típica para una receta.
-funcion entorno_url(e, esquema, puerto, ruta = nulo) {
-    retornar esquema + "://" + entorno_direccion(e, puerto) + (ruta ?? "")
+funcion entorno_url(&mut e, esquema, puerto, ruta = nulo) {
+    retornar esquema + "://" + entorno_direccion(&mut e, puerto) + (ruta ?? "")
 }

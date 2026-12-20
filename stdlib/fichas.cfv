@@ -309,7 +309,7 @@ funcion _fc_pretok(pt, palabras) {
 
 // ══ Modelos ════════════════════════════════════════════════════════════════
 
-funcion _fc_bpe_palabra(m, w) {
+funcion _fc_bpe_palabra(&mut m, w) {
     si (tiene_clave(m["cache"], w)) { retornar m["cache"][w] }
     sea partes = []
     para c en unicode_puntos(w) { partes.agregar(caracter(c)) }
@@ -355,11 +355,11 @@ funcion _fc_bpe_palabra(m, w) {
     retornar partes
 }
 
-funcion _fc_modelo_fichas(m, w) {
+funcion _fc_modelo_fichas(&mut m, w) {
     si (m["tipo"] == "BPE") {
         sea r = []
         sea pendiente_unk = falso
-        para p en _fc_bpe_palabra(m, w) {
+        para p en _fc_bpe_palabra(&mut m, w) {
             si (tiene_clave(m["vocab"], p)) {
                 r.agregar(p)
                 pendiente_unk = falso
@@ -466,7 +466,7 @@ funcion _fc_id(t, ficha) {
     retornar nulo
 }
 
-funcion _fc_codificar_uno(t, texto) {
+funcion _fc_codificar_uno(&mut t, texto) {
     sea fichas_ = []
     sea palabras = []
     sea nw = 0
@@ -477,7 +477,7 @@ funcion _fc_codificar_uno(t, texto) {
         } sino {
             sea norm = _fc_normalizar(t["normalizador"], trozo[1])
             para w en _fc_pretok(t["pretok"], [norm]) {
-                para f en _fc_modelo_fichas(t["modelo"], w) {
+                para f en _fc_modelo_fichas(&mut t["modelo"], w) {
                     fichas_.agregar(f)
                     palabras.agregar(nw)
                 }
@@ -544,11 +544,11 @@ funcion _fc_plantilla(t, a, b) {
 /// opciones: especiales (verdadero: aplica la plantilla [CLS] … [SEP]),
 /// largo_maximo (trunca), rellenar_hasta (agrega [PAD]).
 /// Devuelve {"ids", "fichas", "palabras", "tipos", "atencion"}.
-funcion fichas_codificar(t, texto, par = nulo, opciones = nulo) {
+funcion fichas_codificar(&mut t, texto, par = nulo, opciones = nulo) {
     sea o = opciones ?? {}
-    sea a = _fc_codificar_uno(t, "" + texto)
+    sea a = _fc_codificar_uno(&mut t, "" + texto)
     sea b = nulo
-    si (par != nulo) { b = _fc_codificar_uno(t, "" + par) }
+    si (par != nulo) { b = _fc_codificar_uno(&mut t, "" + par) }
     sea r = [a[0], a[1], []]
     si (o["especiales"] ?? verdadero) { r = _fc_plantilla(t, a, b) } sino {
         r = _fc_plantilla({"post": nulo}, a, b)
@@ -581,10 +581,10 @@ funcion fichas_codificar(t, texto, par = nulo, opciones = nulo) {
 }
 
 /// Codifica varios textos; con rellenar: verdadero, todos al largo del mayor.
-funcion fichas_codificar_lote(t, textos, opciones = nulo) {
+funcion fichas_codificar_lote(&mut t, textos, opciones = nulo) {
     sea o = opciones ?? {}
     sea r = []
-    para x en textos { r.agregar(fichas_codificar(t, x, nulo, o)) }
+    para x en textos { r.agregar(fichas_codificar(&mut t, x, nulo, o)) }
     si (o["rellenar"] ?? falso) {
         sea max = 0
         para e en r { max = maximo(max, longitud(e["ids"])) }
@@ -592,7 +592,7 @@ funcion fichas_codificar_lote(t, textos, opciones = nulo) {
         para k en claves(o) { o2[k] = o[k] }
         o2["rellenar_hasta"] = max
         sea r2 = []
-        para x en textos { r2.agregar(fichas_codificar(t, x, nulo, o2)) }
+        para x en textos { r2.agregar(fichas_codificar(&mut t, x, nulo, o2)) }
         retornar r2
     }
     retornar r

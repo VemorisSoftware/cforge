@@ -372,7 +372,7 @@ funcion certifica_cliente(directorio, opciones = nulo) {
     retornar c
 }
 
-funcion _ce_nonce(c) {
+funcion _ce_nonce(&mut c) {
     si (c["nonce"] != nulo) {
         sea n = c["nonce"]
         c["nonce"] = nulo
@@ -385,10 +385,10 @@ funcion _ce_nonce(c) {
 }
 
 // POST firmado; carga nulo = POST-as-GET. Reintenta una vez con badNonce.
-funcion _ce_post(c, url, carga, con_jwk) {
+funcion _ce_post(&mut c, url, carga, con_jwk) {
     sea intento = 0
     mientras (verdadero) {
-        sea prot = "{" + _ce_comillas("alg") + ":" + _ce_comillas("ES256") + "," + _ce_comillas("nonce") + ":" + _ce_comillas(_ce_nonce(c)) + "," + _ce_comillas("url") + ":" + _ce_comillas(url) + ","
+        sea prot = "{" + _ce_comillas("alg") + ":" + _ce_comillas("ES256") + "," + _ce_comillas("nonce") + ":" + _ce_comillas(_ce_nonce(&mut c)) + "," + _ce_comillas("url") + ":" + _ce_comillas(url) + ","
         si (con_jwk o c["kid"] == nulo) { prot = prot + _ce_comillas("jwk") + ":" + certifica_jwk(c["clave"]) + "}" }
         sino { prot = prot + _ce_comillas("kid") + ":" + _ce_comillas(c["kid"]) + "}" }
         sea texto_carga = nulo
@@ -416,21 +416,21 @@ funcion _ce_post(c, url, carga, con_jwk) {
 
 /// Crea (o recupera) la cuenta. opciones: "contacto" (lista de mailto:),
 /// "aceptar_terminos" (verdadero por defecto), "solo_existente".
-funcion certifica_cuenta(c, opciones = nulo) {
+funcion certifica_cuenta(&mut c, opciones = nulo) {
     sea op = opciones ?? {}
     sea carga = {"termsOfServiceAgreed": op["aceptar_terminos"] ?? verdadero}
     si ((op["contacto"] ?? nulo) != nulo) { carga["contact"] = op["contacto"] }
     si ((op["solo_existente"] ?? falso) == verdadero) { carga["onlyReturnExisting"] = verdadero }
-    sea r = _ce_post(c, c["dir"]["newAccount"], carga, verdadero)
+    sea r = _ce_post(&mut c, c["dir"]["newAccount"], carga, verdadero)
     c["kid"] = r["ubicacion"]
     retornar {"url": r["ubicacion"], "estado": r["cuerpo"]["status"] ?? nulo, "nueva": r["estado"] == 201}
 }
 
 /// Pide un certificado para los dominios. Devuelve el pedido.
-funcion certifica_pedido(c, dominios) {
+funcion certifica_pedido(&mut c, dominios) {
     sea ids = []
     para d en dominios { ids.agregar({"type": "dns", "value": d}) }
-    sea r = _ce_post(c, c["dir"]["newOrder"], {"identifiers": ids}, falso)
+    sea r = _ce_post(&mut c, c["dir"]["newOrder"], {"identifiers": ids}, falso)
     sea ped = r["cuerpo"]
     ped["url"] = r["ubicacion"]
     retornar ped
@@ -439,10 +439,10 @@ funcion certifica_pedido(c, dominios) {
 /// Desafíos por resolver del pedido: [{"dominio", "tipo", "url", "token",
 /// "clave_autorizacion", "ruta" (http-01), "valor_dns" (dns-01),
 /// "nombre_dns", "autorizacion"}].
-funcion certifica_desafios(c, pedido) {
+funcion certifica_desafios(&mut c, pedido) {
     sea r = []
     para az en pedido["authorizations"] {
-        sea a = _ce_post(c, az, nulo, falso)["cuerpo"]
+        sea a = _ce_post(&mut c, az, nulo, falso)["cuerpo"]
         si (a["status"] == "pending") {
             sea dom = a["identifier"]["value"]
             para d en a["challenges"] {
@@ -461,15 +461,15 @@ funcion certifica_desafios(c, pedido) {
 }
 
 /// Avisa al servidor que el desafío está listo.
-funcion certifica_responder(c, desafio) { retornar _ce_post(c, desafio["url"], {}, falso)["cuerpo"] }
+funcion certifica_responder(&mut c, desafio) { retornar _ce_post(&mut c, desafio["url"], {}, falso)["cuerpo"] }
 
 /// Consulta un recurso (pedido, autorización…) hasta que su estado esté en
 /// "listos" o falle. Devuelve el recurso.
-funcion certifica_esperar(c, url, listos, intentos = nulo) {
+funcion certifica_esperar(&mut c, url, listos, intentos = nulo) {
     sea n = intentos ?? 30
     sea i = 0
     mientras (i < n) {
-        sea r = _ce_post(c, url, nulo, falso)["cuerpo"]
+        sea r = _ce_post(&mut c, url, nulo, falso)["cuerpo"]
         si (contiene(listos, r["status"])) { retornar r }
         si (r["status"] == "invalid") {
             sea detalle = ""
@@ -484,51 +484,51 @@ funcion certifica_esperar(c, url, listos, intentos = nulo) {
 }
 
 /// Envía la CSR. Devuelve el pedido actualizado.
-funcion certifica_finalizar(c, pedido, clave_cert, dominios) {
+funcion certifica_finalizar(&mut c, pedido, clave_cert, dominios) {
     sea csr = _ce_b64u(certifica_csr(clave_cert, dominios))
-    sea r = _ce_post(c, pedido["finalize"], {"csr": csr}, falso)["cuerpo"]
+    sea r = _ce_post(&mut c, pedido["finalize"], {"csr": csr}, falso)["cuerpo"]
     r["url"] = pedido["url"]
     retornar r
 }
 
 /// Baja la cadena de certificados (PEM).
-funcion certifica_bajar(c, pedido) {
+funcion certifica_bajar(&mut c, pedido) {
     si ((pedido["certificate"] ?? nulo) == nulo) { lanzar "certifica: el pedido todavía no tiene certificado" }
-    retornar _ce_post(c, pedido["certificate"], nulo, falso)["texto"]
+    retornar _ce_post(&mut c, pedido["certificate"], nulo, falso)["texto"]
 }
 
 /// Todo junto: pedido, desafíos (publicar(desafio) los deja disponibles; se
 /// usa el tipo de "opciones.tipo", http-01 por defecto), finalizar y bajar.
 /// Devuelve {"certificado" (PEM), "clave" , "clave_pem", "pedido"}.
-funcion certifica_emitir(c, dominios, publicar, opciones = nulo) {
+funcion certifica_emitir(&mut c, dominios, publicar, opciones = nulo) {
     sea op = opciones ?? {}
     sea tipo_d = op["tipo"] ?? "http-01"
-    si (c["kid"] == nulo) { certifica_cuenta(c, {"contacto": op["contacto"] ?? nulo}) }
-    sea pedido = certifica_pedido(c, dominios)
-    para d en certifica_desafios(c, pedido) {
+    si (c["kid"] == nulo) { certifica_cuenta(&mut c, {"contacto": op["contacto"] ?? nulo}) }
+    sea pedido = certifica_pedido(&mut c, dominios)
+    para d en certifica_desafios(&mut c, pedido) {
         si (d["tipo"] == tipo_d) {
             publicar(d)
-            certifica_responder(c, d)
-            certifica_esperar(c, d["autorizacion"], ["valid"], op["intentos"] ?? 30)
+            certifica_responder(&mut c, d)
+            certifica_esperar(&mut c, d["autorizacion"], ["valid"], op["intentos"] ?? 30)
         }
     }
     sea url = pedido["url"]
-    pedido = certifica_esperar(c, url, ["ready", "valid"], op["intentos"] ?? 30)
+    pedido = certifica_esperar(&mut c, url, ["ready", "valid"], op["intentos"] ?? 30)
     sea kc = op["clave_certificado"] ?? certifica_claves(nulo)
     si (tipo(kc) == "texto") { kc = certifica_leer_clave(kc) }
     si (pedido["status"] == "ready") {
         pedido["url"] = url
-        certifica_finalizar(c, pedido, kc, dominios)
+        certifica_finalizar(&mut c, pedido, kc, dominios)
     }
-    pedido = certifica_esperar(c, url, ["valid"], op["intentos"] ?? 30)
+    pedido = certifica_esperar(&mut c, url, ["valid"], op["intentos"] ?? 30)
     pedido["url"] = url
-    retornar {"certificado": certifica_bajar(c, pedido), "clave": kc, "clave_pem": certifica_clave_pem(kc), "pedido": pedido}
+    retornar {"certificado": certifica_bajar(&mut c, pedido), "clave": kc, "clave_pem": certifica_clave_pem(kc), "pedido": pedido}
 }
 
 /// Revoca un certificado (PEM). motivo: código RFC 5280 (0 por defecto).
-funcion certifica_revocar(c, cert_pem, motivo = nulo) {
+funcion certifica_revocar(&mut c, cert_pem, motivo = nulo) {
     sea der = _ce_de_pem(cert_pem)
-    _ce_post(c, c["dir"]["revokeCert"], {"certificate": _ce_b64u(der), "reason": motivo ?? 0}, falso)
+    _ce_post(&mut c, c["dir"]["revokeCert"], {"certificate": _ce_b64u(der), "reason": motivo ?? 0}, falso)
     retornar verdadero
 }
 

@@ -267,7 +267,7 @@ sea _M3_CACHE = {}
 
 funcion _m3_lector(d) { retornar {"d": d, "p": 0} }
 
-funcion _m3_bits(r, n) {
+funcion _m3_bits(&mut r, n) {
     sea v = 0
     sea k = 0
     sea p = r["p"]
@@ -284,7 +284,7 @@ funcion _m3_bits(r, n) {
     retornar v
 }
 
-funcion _m3_bit(r) {
+funcion _m3_bit(&mut r) {
     sea p = r["p"]
     r["p"] = p + 1
     retornar piso(byte_en(r["d"], piso(p / 8)) / _M3_POT[7 - p % 8]) % 2
@@ -334,25 +334,25 @@ funcion _m3_cabecera(d, pos) {
 
 // ---------- información lateral ----------
 
-funcion _m3_lateral(h, r) {
+funcion _m3_lateral(h, &mut r) {
     sea nc = h["canales"]
     sea s = {"granulos": []}
     sea scfsi = [[0, 0, 0, 0], [0, 0, 0, 0]]
     si (h["mpeg1"]) {
-        s["inicio"] = _m3_bits(r, 9)
-        si (nc == 1) { _m3_bits(r, 5) } sino { _m3_bits(r, 3) }
+        s["inicio"] = _m3_bits(&mut r, 9)
+        si (nc == 1) { _m3_bits(&mut r, 5) } sino { _m3_bits(&mut r, 3) }
         sea ch = 0
         mientras (ch < nc) {
             sea b = 0
             mientras (b < 4) {
-                scfsi[ch][b] = _m3_bits(r, 1)
+                scfsi[ch][b] = _m3_bits(&mut r, 1)
                 b = b + 1
             }
             ch = ch + 1
         }
     } sino {
-        s["inicio"] = _m3_bits(r, 8)
-        si (nc == 1) { _m3_bits(r, 1) } sino { _m3_bits(r, 2) }
+        s["inicio"] = _m3_bits(&mut r, 8)
+        si (nc == 1) { _m3_bits(&mut r, 1) } sino { _m3_bits(&mut r, 2) }
     }
     sea gr = 0
     mientras (gr < h["granulos"]) {
@@ -360,40 +360,40 @@ funcion _m3_lateral(h, r) {
         sea ch = 0
         mientras (ch < nc) {
             sea g = {"scfsi": scfsi[ch]}
-            g["largo23"] = _m3_bits(r, 12)
-            g["grandes"] = _m3_bits(r, 9)
+            g["largo23"] = _m3_bits(&mut r, 12)
+            g["grandes"] = _m3_bits(&mut r, 9)
             si (g["grandes"] > 288) { lanzar "mp3: big_values inválido" }
-            g["ganancia"] = _m3_bits(r, 8)
-            si (h["mpeg1"]) { g["compresion"] = _m3_bits(r, 4) } sino { g["compresion"] = _m3_bits(r, 9) }
+            g["ganancia"] = _m3_bits(&mut r, 8)
+            si (h["mpeg1"]) { g["compresion"] = _m3_bits(&mut r, 4) } sino { g["compresion"] = _m3_bits(&mut r, 9) }
             g["tipo"] = 0
             g["mixto"] = 0
             g["subganancia"] = [0, 0, 0]
             g["tablas"] = [0, 0, 0]
-            si (_m3_bits(r, 1) == 1) {
-                g["tipo"] = _m3_bits(r, 2)
+            si (_m3_bits(&mut r, 1) == 1) {
+                g["tipo"] = _m3_bits(&mut r, 2)
                 si (g["tipo"] == 0) { lanzar "mp3: tipo de bloque inválido" }
-                g["mixto"] = _m3_bits(r, 1)
-                g["tablas"][0] = _m3_bits(r, 5)
-                g["tablas"][1] = _m3_bits(r, 5)
+                g["mixto"] = _m3_bits(&mut r, 1)
+                g["tablas"][0] = _m3_bits(&mut r, 5)
+                g["tablas"][1] = _m3_bits(&mut r, 5)
                 sea w = 0
                 mientras (w < 3) {
-                    g["subganancia"][w] = _m3_bits(r, 3)
+                    g["subganancia"][w] = _m3_bits(&mut r, 3)
                     w = w + 1
                 }
                 g["region0"] = 7
                 si (g["tipo"] == 2 y g["mixto"] == 0) { g["region0"] = 8 }
                 g["region1"] = 255
             } sino {
-                g["tablas"][0] = _m3_bits(r, 5)
-                g["tablas"][1] = _m3_bits(r, 5)
-                g["tablas"][2] = _m3_bits(r, 5)
-                g["region0"] = _m3_bits(r, 4)
-                g["region1"] = _m3_bits(r, 3)
+                g["tablas"][0] = _m3_bits(&mut r, 5)
+                g["tablas"][1] = _m3_bits(&mut r, 5)
+                g["tablas"][2] = _m3_bits(&mut r, 5)
+                g["region0"] = _m3_bits(&mut r, 4)
+                g["region1"] = _m3_bits(&mut r, 3)
             }
-            si (h["mpeg1"]) { g["preflag"] = _m3_bits(r, 1) } sino { g["preflag"] = 0 }
+            si (h["mpeg1"]) { g["preflag"] = _m3_bits(&mut r, 1) } sino { g["preflag"] = 0 }
             si (h["mpeg1"] == falso y g["compresion"] >= 500) { g["preflag"] = 1 }
-            g["escala"] = _m3_bits(r, 1)
-            g["count1"] = _m3_bits(r, 1)
+            g["escala"] = _m3_bits(&mut r, 1)
+            g["count1"] = _m3_bits(&mut r, 1)
             // Tabla de bandas de este gránulo.
             sea t = h["tabla"]
             g["n_largas"] = 22
@@ -437,7 +437,7 @@ funcion _m3_lateral(h, r) {
 // ---------- factores de escala ----------
 
 // Devuelve {"scf": exponentes por banda (en cuartos de potencia de 2), "is": posiciones de intensidad}.
-funcion _m3_factores(h, g, r, ch, previo, gr) {
+funcion _m3_factores(h, g, &mut r, ch, previo, gr) {
     sea fila_part = 0
     si (g["n_cortas"] > 0 y g["n_largas"] > 0) { fila_part = 1 }
     si (g["n_cortas"] > 0 y g["n_largas"] == 0) { fila_part = 2 }
@@ -485,7 +485,7 @@ funcion _m3_factores(h, g, r, ch, previo, gr) {
                 scf.agregar(0)
                 pos_is.agregar(0)
             } sino {
-                sea v = _m3_bits(r, tam[k])
+                sea v = _m3_bits(&mut r, tam[k])
                 scf.agregar(v)
                 si (h["mpeg1"] == falso y v == potencia(2, tam[k]) - 1) { pos_is.agregar(-1) } sino { pos_is.agregar(v) }
             }
@@ -502,7 +502,7 @@ funcion _m3_factores(h, g, r, ch, previo, gr) {
 
 // ---------- Huffman ----------
 
-funcion _m3_huff(r, h, tabla, fin) {
+funcion _m3_huff(&mut r, h, tabla, fin) {
     sea t = _M3_TABLAS[tabla]
     si (t[1] == 0) { retornar [0, 0] }
     sea base = t[0]
@@ -517,7 +517,7 @@ funcion _m3_huff(r, h, tabla, fin) {
             y_ = e % 16
             romper
         }
-        si (_m3_bit(r) == 1) {
+        si (_m3_bit(&mut r) == 1) {
             mientras (h[base + punto] % 256 >= 250) { punto = punto + h[base + punto] % 256 }
             punto = punto + h[base + punto] % 256
         } sino {
@@ -532,21 +532,21 @@ funcion _m3_huff(r, h, tabla, fin) {
         sea w = piso(y_ / 4) % 2
         sea xx = piso(y_ / 2) % 2
         sea yy = y_ % 2
-        si (v > 0 y _m3_bit(r) == 1) { v = 0 - v }
-        si (w > 0 y _m3_bit(r) == 1) { w = 0 - w }
-        si (xx > 0 y _m3_bit(r) == 1) { xx = 0 - xx }
-        si (yy > 0 y _m3_bit(r) == 1) { yy = 0 - yy }
+        si (v > 0 y _m3_bit(&mut r) == 1) { v = 0 - v }
+        si (w > 0 y _m3_bit(&mut r) == 1) { w = 0 - w }
+        si (xx > 0 y _m3_bit(&mut r) == 1) { xx = 0 - xx }
+        si (yy > 0 y _m3_bit(&mut r) == 1) { yy = 0 - yy }
         retornar [v, w, xx, yy]
     }
-    si (t[2] > 0 y x == 15) { x = x + _m3_bits(r, t[2]) }
-    si (x > 0 y _m3_bit(r) == 1) { x = 0 - x }
-    si (t[2] > 0 y y_ == 15) { y_ = y_ + _m3_bits(r, t[2]) }
-    si (y_ > 0 y _m3_bit(r) == 1) { y_ = 0 - y_ }
+    si (t[2] > 0 y x == 15) { x = x + _m3_bits(&mut r, t[2]) }
+    si (x > 0 y _m3_bit(&mut r) == 1) { x = 0 - x }
+    si (t[2] > 0 y y_ == 15) { y_ = y_ + _m3_bits(&mut r, t[2]) }
+    si (y_ > 0 y _m3_bit(&mut r) == 1) { y_ = 0 - y_ }
     retornar [x, y_]
 }
 
 // Devuelve las 576 líneas cuantizadas y cuántas no son cero.
-funcion _m3_lineas(r, g, h, fin) {
+funcion _m3_lineas(&mut r, g, h, fin) {
     sea xs = []
     sea i = 0
     mientras (i < 576) {
@@ -576,14 +576,14 @@ funcion _m3_lineas(r, g, h, fin) {
         sea tabla = g["tablas"][0]
         si (pos >= r1) { tabla = g["tablas"][1] }
         si (pos >= r2) { tabla = g["tablas"][2] }
-        sea par = _m3_huff(r, h, tabla, fin)
+        sea par = _m3_huff(&mut r, h, tabla, fin)
         xs[pos] = par[0]
         xs[pos + 1] = par[1]
         pos = pos + 2
     }
     sea tq = 32 + g["count1"]
     mientras (pos + 4 <= 576 y r["p"] < fin) {
-        sea q = _m3_huff(r, h, tq, fin)
+        sea q = _m3_huff(&mut r, h, tq, fin)
         si (r["p"] > fin) { romper }
         xs[pos] = q[0]
         xs[pos + 1] = q[1]
@@ -676,7 +676,7 @@ funcion _m3_reordenar(g, xr) {
 
 // ---------- estéreo ----------
 
-funcion _m3_estereo(h, g0, g1, x0, x1, nz1, scf1) {
+funcion _m3_estereo(h, g0, g1, &mut x0, &mut x1, nz1, scf1) {
     sea ms = h["modo"] == 1 y bits_y(h["ext"], 2) != 0
     sea intensidad = h["modo"] == 1 y h["ext"] % 2 == 1
     sea r2 = 0.7071067811865476
@@ -828,7 +828,7 @@ funcion _m3_estereo(h, g0, g1, x0, x1, nz1, scf1) {
 
 // ---------- antialias, IMDCT y síntesis ----------
 
-funcion _m3_antialias(g, xr) {
+funcion _m3_antialias(g, &mut xr) {
     si (g["tipo"] == 2 y g["mixto"] == 0) { retornar nulo }
     sea lim = 32
     si (g["tipo"] == 2) { lim = 2 }
@@ -848,7 +848,7 @@ funcion _m3_antialias(g, xr) {
     }
 }
 
-funcion _m3_hibrida(t, g, xr, guardado) {
+funcion _m3_hibrida(t, g, &mut xr, &mut guardado) {
     sea c36 = t["cos36"]
     sea c12 = t["cos12"]
     sea ven = t["ventanas"]
@@ -920,7 +920,7 @@ funcion _m3_hibrida(t, g, xr, guardado) {
     }
 }
 
-funcion _m3_sintesis(t, xr, estado, salida, nmuestras) {
+funcion _m3_sintesis(t, xr, &mut estado, &mut salida, nmuestras) {
     sea nwin = t["sintesis"]
     sea d = t["ventana_d"]
     sea v = estado["v"]
@@ -1112,7 +1112,7 @@ funcion mp3_decodificar(datos, opciones = nulo) {
             si (h["mpeg1"] == falso y nc == 2) { lat_tam = 17 }
             si (h["mpeg1"] == falso y nc == 1) { lat_tam = 9 }
             sea rl = _m3_lector(subtexto(datos, q, q + lat_tam))
-            sea lat = _m3_lateral(h, rl)
+            sea lat = _m3_lateral(h, &mut rl)
             sea principal = subtexto(datos, q + lat_tam, p + h["largo"])
             sea decodificable = lat["inicio"] <= longitud(reserva)
             sea buf = subtexto(reserva, longitud(reserva) - lat["inicio"], longitud(reserva)) + principal
@@ -1129,9 +1129,9 @@ funcion mp3_decodificar(datos, opciones = nulo) {
                     sea g = lat["granulos"][gr][ch]
                     si (decodificable) {
                         sea inicio_bits = r["p"]
-                        sea f = _m3_factores(h, g, r, ch, previos[ch], gr)
+                        sea f = _m3_factores(h, g, &mut r, ch, previos[ch], gr)
                         previos[ch] = f["scf"]
-                        sea lin = _m3_lineas(r, g, huff, inicio_bits + g["largo23"])
+                        sea lin = _m3_lineas(&mut r, g, huff, inicio_bits + g["largo23"])
                         nzs.agregar(lin[1])
                         factores.agregar(f)
                         xs.agregar(_m3_reordenar(g, _m3_recuantizar(h, g, lin[0], f)))
@@ -1148,13 +1148,13 @@ funcion mp3_decodificar(datos, opciones = nulo) {
                     }
                     ch = ch + 1
                 }
-                si (nc == 2 y h["modo"] == 1) { _m3_estereo(h, lat["granulos"][gr][0], lat["granulos"][gr][1], xs[0], xs[1], nzs[1], factores[1]) }
+                si (nc == 2 y h["modo"] == 1) { _m3_estereo(h, lat["granulos"][gr][0], lat["granulos"][gr][1], &mut xs[0], &mut xs[1], nzs[1], factores[1]) }
                 ch = 0
                 mientras (ch < nc) {
                     sea g = lat["granulos"][gr][ch]
-                    _m3_antialias(g, xs[ch])
-                    _m3_hibrida(t, g, xs[ch], guardado[ch])
-                    _m3_sintesis(t, xs[ch], sintesis[ch], canales[ch], 18)
+                    _m3_antialias(g, &mut xs[ch])
+                    _m3_hibrida(t, g, &mut xs[ch], &mut guardado[ch])
+                    _m3_sintesis(t, xs[ch], &mut sintesis[ch], &mut canales[ch], 18)
                     ch = ch + 1
                 }
                 gr = gr + 1

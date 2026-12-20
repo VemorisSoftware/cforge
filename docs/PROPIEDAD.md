@@ -437,7 +437,7 @@ Los tiempos de esta máquina varían hasta un 20 % entre tandas, así que «ante
    índice de caracteres para textos largos (§4.1). «Textos» y «Vistas» se
    miden también con texto en español.
 
-## 15. La vista previa (6.27): qué hace y qué falta
+## 15. La vista previa (6.27 y 6.28): qué hace y qué falta
 
 Se activa con `--propiedad` (en inglés, `--ownership`) o con
 `memoria = "propiedad"` en `[paquete]` de `cforge.toml`. Sin eso, el
@@ -465,26 +465,73 @@ lenguaje sigue igual que en la 6.26.
 - `&mut` es un error (E0037).
 - Las vistas de texto no copian nunca: los textos son inmutables.
 
-**Qué falta** (cada punto es una limitación real de la 6.27):
+**Qué agrega la 6.28** (20 de diciembre de 2026):
+
+- **Todos los errores de una vez:** `cforge check --propiedad --todos`
+  no para en el primero. Cada error sale en una línea con su arreglo
+  (archivo, línea, columna y el texto a insertar), el formato que usan
+  `cforge migrar` y, más adelante, el editor.
+- **`cforge migrar --revisar`** ([guía](guias/migrar-a-7.md)): dice qué
+  cambia solo y qué hay que ver a mano, probando los arreglos por vueltas
+  en una copia. No toca archivos.
+- **La stdlib entra al modelo:** las funciones que modifican lo que
+  reciben llevan `&mut` (10.004 marcas, entre definiciones y llamadas), y
+  con `--propiedad` las llamadas del programa también. El núcleo (44
+  módulos de memoria, texto, colecciones, E/S, hilos y red) pasa el
+  revisor completo; en total pasan 386 de 486. Los 100 que faltan y sus
+  465 errores están en [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md), y el
+  gate no deja que el número suba.
+- **Tipos deducidos:** el revisor mira los `retornar` de cada función
+  (también las de la stdlib) para saber si devuelve un número, un texto,
+  un valor nuevo o un préstamo de un parámetro; conoce lo que devuelven
+  372 funciones del runtime; usa los tipos declarados (`sea n: numero = …`,
+  `funcion f(): lista`), los valores por defecto (`x ?? 0`) y `si(c, a, b)`;
+  trata como números o textos las variables y los parámetros que se usan
+  en cuentas, en comparaciones o como índice (`m[x]`); y sabe que una
+  función de C (`extern`) no devuelve nada que haya que mover.
+- **Lo que sigue sin saberse se trata como un dueño** (lo que dice §9):
+  se mueve al asignarlo. Si resulta ser un número o un texto, se declara
+  su tipo. `--tolerante` (o `CFORGE_PROPIEDAD_ESTRICTO=0`) vuelve a no
+  seguirlo, como en la 6.27.
+- **Claves distintas no chocan:** recorrer `g["orden"]` y modificar
+  `g["ady"]` en el mismo bucle se permite, como los campos distintos de
+  una estructura.
+- **Modificar por dentro** (`p["lista"].agregar(x)`) cuenta como modificar
+  `p`. En la 6.27 no se veía.
+- **Aviso de la 7.0** en `cforge build` y `cforge check` si el programa va
+  a necesitar cambios (`CFORGE_AVISOS_7=0` lo apaga). Cuesta cerca de un
+  4 % del tiempo de compilar.
+
+**Qué falta** (cada punto es una limitación real de la 6.28):
 
 1. **La memoria la sigue liberando el recolector.** Liberar al salir del
    bloque sin recolector necesita que la stdlib entera cumpla las reglas
    (bloque 2): hoy una función de la stdlib puede guardar un valor que el
    programa cree suyo. Por eso todavía hay pausas, y `compartido` no lleva
    contador.
-2. **Los tipos desconocidos no se siguen** (decisión del 18 de diciembre
-   de 2026, para no dar errores falsos). **Pendiente obligatorio antes de
-   la 7.0; se resuelve en el bloque 2.** El resultado de una función o
-   de un método cuyo tipo el compilador no conoce no se marca como movido
-   (§9 dice que se mueve). Se siguen las listas y los mapas literales, los
-   objetos creados con `Clase(…)`, las copias y las funciones anónimas.
+2. **Los tipos desconocidos: resuelto** (era el pendiente obligatorio de
+   la 6.27). El revisor deduce el tipo de la mayoría de los valores, y lo
+   que queda se trata como un dueño, como dice §9. En la stdlib quedan sin
+   deducir 1.851 valores, de 9.006 con las reglas de la 6.27 (un 79 %
+   menos); en `ejemplos/`, 19 de 65. Tratarlos como dueños agrega 44
+   errores en la stdlib (465 contra 421 con `--tolerante`) y ninguno en
+   `ejemplos/`. **Lo que sigue siendo una suposición:** `l[i]` y `o.campo`
+   se toman por escalares salvo que el revisor sepa que la lista guarda
+   dueños (E0043), y una variable que nació como número se sigue tomando
+   por número si después recibe algo que no se sabe qué es.
 3. **No se revisa `mut funcion`:** un método puede modificar `esto` sin
    marcarlo.
 4. **Guardar un parámetro en un campo** (`esto.x = p`) no exige `mover`
    todavía, porque el tipo de `p` no se conoce.
 5. **El cuerpo de una función que se pasa a `tarea(…)`** se revisa solo
    por lo que toma de afuera.
-6. **La stdlib no se revisa** (se porta en la 6.28).
+6. **La stdlib está portada a medias:** pasan 386 de 486 módulos (el
+   núcleo completo). Cuando se compila un programa, de la stdlib solo se
+   usan las firmas (las marcas `&mut` y lo que retorna cada función); sus
+   cuerpos los revisa el gate. Faltan 100 módulos (465 errores, casi todos
+   de usar una variable después de moverla), el rediseño de `nodos`,
+   `ensayo`, `analitica` y `cosecha` con `compartido` + `debil`, y el
+   runtime, que está en el dialecto nativo y no se revisa.
 7. **Faltan:**
    - vistas de `bytes`;
    - `mapear` y `filtrar` perezosos;
@@ -492,6 +539,12 @@ lenguaje sigue igual que en la 6.26.
    - `debil` sin mantener vivo el valor;
    - el arreglo automático en el editor (hoy el arreglo va en el mensaje).
 8. **Un préstamo `&mut` a una tarea de un `ambito`** no se admite todavía.
+9. **Asignarle otro valor a un parámetro `&mut`** (`p = otro`) cambia solo
+   la variable de la función, no la de quien llamó.
+10. **Las llamadas con punto** (`x.f(y)` a una función `f(&mut x, y)`) y
+    los métodos no comprueban las marcas `&mut` de la llamada.
+11. **`cforge migrar` todavía no escribe** (6.29); `--revisar` no corre el
+    programa antes y después.
 
 **Mediciones de la 6.27** (18 de diciembre de 2026, mediana de 3 tandas de
 la mediana de 10, esta máquina):

@@ -31,18 +31,18 @@ funcion _to_canal(transporte) {
 /// "activo"(ctx), "leer"(ctx, msg), "leido"(ctx), "inactivo"(ctx),
 /// "error"(ctx, e), "escribir"(ctx, msg), "cerrar"(ctx), "evento"(ctx, ev).
 /// Los que no están pasan el evento al siguiente.
-funcion torrente_agregar(canal, nombre, h) {
+funcion torrente_agregar(&mut canal, nombre, h) {
     canal["manejadores"].agregar({"nombre": nombre, "h": h, "estado": {}})
     retornar canal
 }
 
 /// Agrega al principio.
-funcion torrente_agregar_primero(canal, nombre, h) {
+funcion torrente_agregar_primero(&mut canal, nombre, h) {
     canal["manejadores"] = [{"nombre": nombre, "h": h, "estado": {}}] + canal["manejadores"]
     retornar canal
 }
 
-funcion torrente_quitar(canal, nombre) {
+funcion torrente_quitar(&mut canal, nombre) {
     sea r = []
     para m en canal["manejadores"] { si (m["nombre"] != nombre) { r.agregar(m) } }
     canal["manejadores"] = r
@@ -125,14 +125,14 @@ funcion torrente_cerrar(ctx) { _to_salida(ctx["canal"], ctx["i"] - 1, "cerrar", 
 funcion torrente_cerrar_canal(canal) { _to_salida(canal, longitud(canal["manejadores"]) - 1, "cerrar", nulo) }
 
 /// Atributos por conexión.
-funcion torrente_atributo(canal, clave, valor = nulo) {
+funcion torrente_atributo(&mut canal, clave, valor = nulo) {
     si (valor != nulo) { canal["atributos"][clave] = valor }
     retornar canal["atributos"][clave] ?? nulo
 }
 
 // ---------- eventos del transporte ----------
 
-funcion _to_activar(canal) {
+funcion _to_activar(&mut canal) {
     canal["activo"] = verdadero
     _to_entrada(canal, 0, "activo", nulo)
 }
@@ -142,7 +142,7 @@ funcion _to_datos(canal, d) {
     _to_entrada(canal, 0, "leido", nulo)
 }
 
-funcion _to_fin(canal) {
+funcion _to_fin(&mut canal) {
     si (canal["activo"]) {
         canal["activo"] = falso
         _to_entrada(canal, 0, "inactivo", nulo)
@@ -261,14 +261,14 @@ funcion torrente_json(linea) {
 /// Inactividad: si no se lee nada en lectura_ms (o no se escribe en
 /// escritura_ms), manda un evento de usuario {"inactivo": "lectura" |
 /// "escritura"}. Necesita el bucle de latido.
-funcion torrente_inactividad(bucle, lectura_ms = nulo, escritura_ms = nulo) {
+funcion torrente_inactividad(&mut bucle, lectura_ms = nulo, escritura_ms = nulo) {
     retornar {
         "activo": funcion(ctx) {
             sea est = ctx["estado"]
             est["ult_lectura"] = latido_ahora(bucle)
             est["ult_escritura"] = latido_ahora(bucle)
             sea paso = minimo(lectura_ms ?? 1000000, escritura_ms ?? 1000000)
-            est["t"] = latido_temporizador(bucle, paso, paso, funcion(t) {
+            est["t"] = latido_temporizador(&mut bucle, paso, paso, funcion(t) {
                 sea ahora = latido_ahora(bucle)
                 si (lectura_ms != nulo y ahora - est["ult_lectura"] >= lectura_ms) {
                     est["ult_lectura"] = ahora
@@ -298,18 +298,18 @@ funcion torrente_inactividad(bucle, lectura_ms = nulo, escritura_ms = nulo) {
 
 // ---------- TCP ----------
 
-funcion _to_transporte_flujo(flujo) {
-    retornar {"escribir": funcion(d) { latido_escribir(flujo, d, nulo) }, "cerrar": funcion() { latido_terminar(flujo, nulo) }}
+funcion _to_transporte_flujo(&mut flujo) {
+    retornar {"escribir": funcion(d) { latido_escribir(&mut flujo, d, nulo) }, "cerrar": funcion() { latido_terminar(&mut flujo, nulo) }}
 }
 
-funcion _to_conectar_flujo(flujo, inicializador) {
-    sea canal = _to_canal(_to_transporte_flujo(flujo))
+funcion _to_conectar_flujo(&mut flujo, inicializador) {
+    sea canal = _to_canal(_to_transporte_flujo(&mut flujo))
     canal["flujo"] = flujo
     inicializador(canal)
-    _to_activar(canal)
-    latido_leer(flujo, funcion(s, d) {
+    _to_activar(&mut canal)
+    latido_leer(&mut flujo, funcion(s, d) {
         si (d == nulo) {
-            _to_fin(canal)
+            _to_fin(&mut canal)
             latido_cerrar(s, nulo)
         } sino { _to_datos(canal, d) }
     })
@@ -317,13 +317,13 @@ funcion _to_conectar_flujo(flujo, inicializador) {
 }
 
 /// Servidor: inicializador(canal) arma la tubería de cada conexión.
-funcion torrente_servidor(bucle, host, puerto, inicializador) {
-    retornar latido_tcp_servidor(bucle, host, puerto, funcion(flujo) { _to_conectar_flujo(flujo, inicializador) })
+funcion torrente_servidor(&mut bucle, host, puerto, inicializador) {
+    retornar latido_tcp_servidor(&mut bucle, host, puerto, funcion(flujo) { _to_conectar_flujo(flujo, inicializador) })
 }
 
 /// Cliente: inicializador(canal); listo(canal, error) al conectar.
-funcion torrente_cliente(bucle, host, puerto, inicializador, listo = nulo) {
-    latido_tcp_conectar(bucle, host, puerto, funcion(flujo, err) {
+funcion torrente_cliente(&mut bucle, host, puerto, inicializador, listo = nulo) {
+    latido_tcp_conectar(&mut bucle, host, puerto, funcion(flujo, err) {
         si (err != nulo) {
             si (listo != nulo) { listo(nulo, err) }
             retornar nulo
@@ -341,14 +341,14 @@ funcion torrente_embebido(manejadores) {
     sea est = {"salida": [], "entrada": [], "cerrado": falso, "eventos": []}
     sea canal = _to_canal({"escribir": funcion(d) { est["salida"].agregar(d) }, "cerrar": funcion() { est["cerrado"] = verdadero }})
     canal["emb"] = est
-    para par en manejadores { torrente_agregar(canal, par[0], par[1]) }
+    para par en manejadores { torrente_agregar(&mut canal, par[0], par[1]) }
     // Recolector al final: guarda lo que llega.
-    torrente_agregar(canal, "__fin", {
+    torrente_agregar(&mut canal, "__fin", {
         "leer": funcion(ctx, msg) { est["entrada"].agregar(msg) },
         "evento": funcion(ctx, ev) { est["eventos"].agregar(ev) },
         "error": funcion(ctx, e) { est["eventos"].agregar({"error": e}) }
     })
-    _to_activar(canal)
+    _to_activar(&mut canal)
     retornar canal
 }
 
@@ -359,7 +359,7 @@ funcion torrente_embebido_entrar(canal, datos) { _to_datos(canal, datos) }
 funcion torrente_embebido_salir(canal, msg) { _to_salida(canal, longitud(canal["manejadores"]) - 2, "escribir", msg) }
 
 /// Mensajes que llegaron al final y lo escrito hacia la red (y los vacía).
-funcion torrente_embebido_leer(canal) {
+funcion torrente_embebido_leer(&mut canal) {
     sea r = {"entrada": canal["emb"]["entrada"], "salida": canal["emb"]["salida"], "eventos": canal["emb"]["eventos"], "cerrado": canal["emb"]["cerrado"]}
     canal["emb"]["entrada"] = []
     canal["emb"]["salida"] = []
@@ -368,4 +368,4 @@ funcion torrente_embebido_leer(canal) {
 }
 
 /// Simula el fin de la conexión.
-funcion torrente_embebido_fin(canal) { _to_fin(canal) }
+funcion torrente_embebido_fin(&mut canal) { _to_fin(&mut canal) }

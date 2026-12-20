@@ -150,7 +150,7 @@ funcion estudio_abrir_defecto(canales_entrada, canales_salida, formato, tasa, cu
 }
 
 /// Inicia el flujo (Pa_StartStream).
-funcion estudio_iniciar_flujo(f) {
+funcion estudio_iniciar_flujo(&mut f) {
     si (f["estado"] == "activo") { lanzar "estudio: el flujo ya está activo" }
     f["estado"] = "activo"
     f["inicio_ms"] = reloj_ms()
@@ -159,7 +159,7 @@ funcion estudio_iniciar_flujo(f) {
 }
 
 /// Detiene el flujo dejando sonar lo pendiente (Pa_StopStream).
-funcion estudio_detener(f) {
+funcion estudio_detener(&mut f) {
     si (f["estado"] != "detenido") {
         f["estado"] = "detenido"
         _pa_terminar(f)
@@ -168,13 +168,13 @@ funcion estudio_detener(f) {
 }
 
 /// Detiene el flujo de inmediato (Pa_AbortStream).
-funcion estudio_abortar(f) {
-    retornar estudio_detener(f)
+funcion estudio_abortar(&mut f) {
+    retornar estudio_detener(&mut f)
 }
 
 /// Cierra el flujo (Pa_CloseStream); escribe los WAV de salida.
-funcion estudio_cerrar(f) {
-    estudio_detener(f)
+funcion estudio_cerrar(&mut f) {
+    estudio_detener(&mut f)
     sea s = f["salida"]
     si (s != nulo y s["disp"]["api"] == "Archivo" y f["estado"] != "cerrado") {
         sea a = _pa_ctx["archivos"][s["disp"]["nombre"]]
@@ -258,7 +258,7 @@ funcion _pa_intercalar(chs) {
 // ---------- fuentes y sumideros ----------
 
 // n cuadros de entrada (flotantes intercalados) desde el dispositivo.
-funcion _pa_tomar(f, n) {
+funcion _pa_tomar(&mut f, n) {
     sea e = f["entrada"]
     sea ch = e["canales"]
     sea r = []
@@ -300,7 +300,7 @@ funcion _pa_tomar(f, n) {
     retornar r
 }
 
-funcion _pa_entregar(f, flot) {
+funcion _pa_entregar(&mut f, flot) {
     sea s = f["salida"]
     sea api = s["disp"]["api"]
     si (api == "Archivo") {
@@ -325,11 +325,11 @@ funcion _pa_entregar(f, flot) {
 }
 
 // Un ciclo de callback de n cuadros.
-funcion _pa_ciclo(f, n) {
+funcion _pa_ciclo(&mut f, n) {
     sea info = {"tiempo_actual": estudio_tiempo(f), "tiempo_entrada": estudio_tiempo(f), "tiempo_salida": estudio_tiempo(f) + estudio_info(f)["latencia_salida"], "banderas": []}
     sea ent = nulo
     si (f["entrada"] != nulo) {
-        sea crudo = _pa_tomar(f, n)
+        sea crudo = _pa_tomar(&mut f, n)
         sea fm = f["entrada"]["formato"]
         ent = []
         para v en crudo { ent.agregar(_pa_a_formato(v, fm, verdadero)) }
@@ -356,36 +356,36 @@ funcion _pa_ciclo(f, n) {
             flot.agregar(v)
         }
         si (sal == nulo o longitud(sal) < n * s["canales"]) { f["subcargas"] = f["subcargas"] + si(estado == "continuar", 1, 0) }
-        _pa_entregar(f, flot)
+        _pa_entregar(&mut f, flot)
     }
     f["cuadro"] = f["cuadro"] + n
-    si (estado == "completar") { estudio_detener(f) }
-    si (estado == "abortar") { estudio_abortar(f) }
+    si (estado == "completar") { estudio_detener(&mut f) }
+    si (estado == "abortar") { estudio_abortar(&mut f) }
     retornar nulo
 }
 
 /// Avanza un flujo con callback durante tantos segundos de tiempo del flujo
 /// (sin esperar: sirve para dispositivos virtuales y para generar audio).
 /// Devuelve los ciclos ejecutados.
-funcion estudio_procesar(f, segundos) {
+funcion estudio_procesar(&mut f, segundos) {
     si (f["callback"] == nulo) { lanzar "estudio: el flujo no tiene callback" }
     sea objetivo = f["cuadro"] + piso(segundos * f["tasa"] + 0.5)
     sea ciclos = 0
     mientras (f["estado"] == "activo" y f["cuadro"] < objetivo) {
-        _pa_ciclo(f, f["cuadros"])
+        _pa_ciclo(&mut f, f["cuadros"])
         ciclos = ciclos + 1
     }
     retornar ciclos
 }
 
 /// Mantiene lleno el dispositivo real según el reloj (llamar en el bucle).
-funcion estudio_bombear(f) {
+funcion estudio_bombear(&mut f) {
     si (f["estado"] != "activo" o f["callback"] == nulo) { retornar 0 }
-    si (f["salida"] == nulo o f["salida"]["disp"]["api"] != "SDL") { retornar estudio_procesar(f, f["cuadros"] / f["tasa"]) }
+    si (f["salida"] == nulo o f["salida"]["disp"]["api"] != "SDL") { retornar estudio_procesar(&mut f, f["cuadros"] / f["tasa"]) }
     sea objetivo = f["salida"]["disp"]["latencia_alta"] * 1000
     sea ciclos = 0
     mientras (f["estado"] == "activo" y audio_pendiente_ms() < objetivo) {
-        _pa_ciclo(f, f["cuadros"])
+        _pa_ciclo(&mut f, f["cuadros"])
         ciclos = ciclos + 1
     }
     retornar ciclos
@@ -395,7 +395,7 @@ funcion estudio_bombear(f) {
 
 /// Escribe muestras intercaladas (Pa_WriteStream). Con SDL espera si la
 /// cola supera la latencia.
-funcion estudio_escribir(f, muestras) {
+funcion estudio_escribir(&mut f, muestras) {
     sea s = f["salida"]
     si (s == nulo) { lanzar "estudio: el flujo no tiene salida" }
     si (f["estado"] != "activo") { lanzar "estudio: el flujo no está activo" }
@@ -404,18 +404,18 @@ funcion estudio_escribir(f, muestras) {
     si (s["disp"]["api"] == "SDL") {
         mientras (audio_pendiente_ms() > s["disp"]["latencia_alta"] * 1000) { hilo_dormir(2) }
     }
-    _pa_entregar(f, flot)
+    _pa_entregar(&mut f, flot)
     f["cuadro"] = f["cuadro"] + cociente(longitud(muestras), s["canales"])
     retornar nulo
 }
 
 /// Lee cuadros de entrada intercalados (Pa_ReadStream).
-funcion estudio_leer(f, cuadros) {
+funcion estudio_leer(&mut f, cuadros) {
     sea e = f["entrada"]
     si (e == nulo) { lanzar "estudio: el flujo no tiene entrada" }
     si (f["estado"] != "activo") { lanzar "estudio: el flujo no está activo" }
     sea r = []
-    para v en _pa_tomar(f, cuadros) { r.agregar(_pa_a_formato(v, e["formato"], verdadero)) }
+    para v en _pa_tomar(&mut f, cuadros) { r.agregar(_pa_a_formato(v, e["formato"], verdadero)) }
     si (f["salida"] == nulo) { f["cuadro"] = f["cuadro"] + cuadros }
     retornar r
 }

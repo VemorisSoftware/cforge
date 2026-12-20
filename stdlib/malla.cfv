@@ -271,7 +271,7 @@ funcion _ml_ms_msj(t) {
 }
 
 // Saca un mensaje multistream del búfer (sin el "\n") o nulo.
-funcion _ml_ms_leer(c, campo) {
+funcion _ml_ms_leer(&mut c, campo) {
     sea d = c[campo]
     sea l = _ml_leer_uvarint(d, 0)
     si (l == nulo o l[1] + l[0] > longitud(d)) { retornar nulo }
@@ -292,14 +292,14 @@ funcion malla_conexion(nodo, rol, esperado) {
     retornar c
 }
 
-funcion _ml_fallar(c, msj) {
+funcion _ml_fallar(&mut c, msj) {
     c["error"] = msj
     c["cerrado"] = verdadero
     lanzar "malla: " + msj
 }
 
 /// Bytes para mandar por la red (y los quita).
-funcion malla_salida(c) {
+funcion malla_salida(&mut c) {
     sea s = c["salida"]
     c["salida"] = ""
     retornar s
@@ -310,40 +310,40 @@ funcion _ml_carga_noise(c) {
     retornar _ml_pb_bytes(1, c["nodo"]["clave_pb"]) + _ml_pb_bytes(2, firma)
 }
 
-funcion _ml_verificar_carga(c, carga) {
+funcion _ml_verificar_carga(&mut c, carga) {
     sea campos = _ml_pb_leer(carga)
     sea clave_pb = campos["1"][0]
     sea firma = campos["2"][0]
     sea pub = _ml_clave_ed25519(clave_pb)
-    si (ed25519_verificar(pub, "noise-libp2p-static-key:" + apreton_remota(c["noise"]), firma) == falso) { _ml_fallar(c, "la firma de la clave estática del otro no es válida") }
+    si (ed25519_verificar(pub, "noise-libp2p-static-key:" + apreton_remota(c["noise"]), firma) == falso) { _ml_fallar(&mut c, "la firma de la clave estática del otro no es válida") }
     sea id = _ml_peer_id_de_clave(clave_pb)
-    si (c["esperado"] != nulo y id != c["esperado"]) { _ml_fallar(c, "el otro lado no es el PeerId esperado") }
+    si (c["esperado"] != nulo y id != c["esperado"]) { _ml_fallar(&mut c, "el otro lado no es el PeerId esperado") }
     c["par"] = id
     c["clave_par"] = clave_pb
 }
 
-funcion _ml_noise_enviar(c, m) { c["salida"] = c["salida"] + _ml_u16(longitud(m)) + m }
+funcion _ml_noise_enviar(&mut c, m) { c["salida"] = c["salida"] + _ml_u16(longitud(m)) + m }
 funcion _ml_u16(n) { retornar char_de(piso(n / 256)) + char_de(n % 256) }
 
 // Texto plano para el canal seguro (se cifra en trozos).
-funcion _ml_seguro(c, datos) {
+funcion _ml_seguro(&mut c, datos) {
     sea p = 0
     mientras (p < longitud(datos)) {
         sea trozo = subtexto(datos, p, minimo(longitud(datos), p + 65000))
-        _ml_noise_enviar(c, apreton_cifrar(c["transporte"], trozo))
+        _ml_noise_enviar(&mut c, apreton_cifrar(&mut c["transporte"], trozo))
         p = p + 65000
     }
 }
 
 /// Procesa bytes recibidos de la red.
-funcion malla_entrada(c, datos) {
+funcion malla_entrada(&mut c, datos) {
     c["entrada"] = c["entrada"] + datos
     sea seguir = verdadero
     mientras (seguir y c["cerrado"] == falso) {
         seguir = falso
         sea f = c["fase"]
         si (f == "ms_seguridad") {
-            sea m = _ml_ms_leer(c, "entrada")
+            sea m = _ml_ms_leer(&mut c, "entrada")
             si (m != nulo) {
                 seguir = verdadero
                 si (m == "/multistream/1.0.0") {
@@ -352,8 +352,8 @@ funcion malla_entrada(c, datos) {
                     si (c["rol"] == "respondedor") { c["salida"] = c["salida"] + _ml_ms_msj("/noise") }
                     c["noise"] = apreton_nuevo("XX", c["rol"] == "iniciador", {"estatica": c["estatica"]})
                     c["fase"] = "noise"
-                    si (c["rol"] == "iniciador") { _ml_noise_enviar(c, apreton_escribir(c["noise"], "")) }
-                } sino si (m == "na") { _ml_fallar(c, "el otro lado no acepta /noise") }
+                    si (c["rol"] == "iniciador") { _ml_noise_enviar(&mut c, apreton_escribir(&mut c["noise"], "")) }
+                } sino si (m == "na") { _ml_fallar(&mut c, "el otro lado no acepta /noise") }
                 sino si (c["rol"] == "respondedor") { c["salida"] = c["salida"] + _ml_ms_msj("na") }
             }
         } sino si (f == "noise") {
@@ -364,17 +364,17 @@ funcion malla_entrada(c, datos) {
                     c["entrada"] = subtexto(c["entrada"], 2 + l, longitud(c["entrada"]))
                     seguir = verdadero
                     sea carga = ""
-                    intentar { carga = apreton_leer(c["noise"], m) } capturar (e) { _ml_fallar(c, "Noise: " + e) }
+                    intentar { carga = apreton_leer(&mut c["noise"], m) } capturar (e) { _ml_fallar(&mut c, "Noise: " + e) }
                     sea paso = c["noise"]["paso"]
-                    si (c["rol"] == "respondedor" y paso == 1) { _ml_noise_enviar(c, apreton_escribir(c["noise"], _ml_carga_noise(c))) }
+                    si (c["rol"] == "respondedor" y paso == 1) { _ml_noise_enviar(&mut c, apreton_escribir(&mut c["noise"], _ml_carga_noise(c))) }
                     sino si (c["rol"] == "iniciador" y paso == 2) {
-                        _ml_verificar_carga(c, carga)
-                        _ml_noise_enviar(c, apreton_escribir(c["noise"], _ml_carga_noise(c)))
-                    } sino si (c["rol"] == "respondedor" y paso == 3) { _ml_verificar_carga(c, carga) }
+                        _ml_verificar_carga(&mut c, carga)
+                        _ml_noise_enviar(&mut c, apreton_escribir(&mut c["noise"], _ml_carga_noise(c)))
+                    } sino si (c["rol"] == "respondedor" y paso == 3) { _ml_verificar_carga(&mut c, carga) }
                     si (apreton_listo(c["noise"])) {
                         c["transporte"] = apreton_transporte(c["noise"])
                         c["fase"] = "ms_mux"
-                        si (c["rol"] == "iniciador") { _ml_seguro(c, _ml_ms_msj("/multistream/1.0.0") + _ml_ms_msj("/yamux/1.0.0")) }
+                        si (c["rol"] == "iniciador") { _ml_seguro(&mut c, _ml_ms_msj("/multistream/1.0.0") + _ml_ms_msj("/yamux/1.0.0")) }
                     }
                 }
             }
@@ -385,31 +385,31 @@ funcion malla_entrada(c, datos) {
                 si (longitud(c["entrada"]) >= 2 + l) {
                     sea m = subtexto(c["entrada"], 2, 2 + l)
                     c["entrada"] = subtexto(c["entrada"], 2 + l, longitud(c["entrada"]))
-                    intentar { c["plano"] = c["plano"] + apreton_descifrar(c["transporte"], m) } capturar (e) { _ml_fallar(c, "no se pudo descifrar un marco Noise") }
+                    intentar { c["plano"] = c["plano"] + apreton_descifrar(&mut c["transporte"], m) } capturar (e) { _ml_fallar(&mut c, "no se pudo descifrar un marco Noise") }
                     seguir = verdadero
                 }
             }
-            si (_ml_plano(c)) { seguir = verdadero }
+            si (_ml_plano(&mut c)) { seguir = verdadero }
         }
     }
 }
 
 // Procesa el texto plano del canal seguro; devuelve si avanzó.
-funcion _ml_plano(c) {
+funcion _ml_plano(&mut c) {
     sea avanzo = falso
     mientras (verdadero) {
         si (c["fase"] == "ms_mux") {
-            sea m = _ml_ms_leer(c, "plano")
+            sea m = _ml_ms_leer(&mut c, "plano")
             si (m == nulo) { retornar avanzo }
             avanzo = verdadero
             si (m == "/multistream/1.0.0") {
-                si (c["rol"] == "respondedor") { _ml_seguro(c, _ml_ms_msj("/multistream/1.0.0")) }
+                si (c["rol"] == "respondedor") { _ml_seguro(&mut c, _ml_ms_msj("/multistream/1.0.0")) }
             } sino si (m == "/yamux/1.0.0") {
-                si (c["rol"] == "respondedor") { _ml_seguro(c, _ml_ms_msj("/yamux/1.0.0")) }
+                si (c["rol"] == "respondedor") { _ml_seguro(&mut c, _ml_ms_msj("/yamux/1.0.0")) }
                 c["fase"] = "yamux"
                 c["eventos"].agregar({"tipo": "conectado"})
-            } sino si (m == "na") { _ml_fallar(c, "el otro lado no acepta yamux") }
-            sino si (c["rol"] == "respondedor") { _ml_seguro(c, _ml_ms_msj("na")) }
+            } sino si (m == "na") { _ml_fallar(&mut c, "el otro lado no acepta yamux") }
+            sino si (c["rol"] == "respondedor") { _ml_seguro(&mut c, _ml_ms_msj("na")) }
         } sino si (c["fase"] == "yamux") {
             si (longitud(c["plano"]) < 12) { retornar avanzo }
             sea d = c["plano"]
@@ -424,7 +424,7 @@ funcion _ml_plano(c) {
                 c["plano"] = subtexto(d, 12 + largo, longitud(d))
             } sino { c["plano"] = subtexto(d, 12, longitud(d)) }
             avanzo = verdadero
-            _ml_yamux(c, tipo_y, banderas, id, largo, cuerpo)
+            _ml_yamux(&mut c, tipo_y, banderas, id, largo, cuerpo)
         } sino { retornar avanzo }
     }
 }
@@ -435,7 +435,7 @@ sea _ML_VENTANA = 262144
 
 funcion _ml_y_marco(tipo_y, banderas, id, largo) { retornar char_de(0) + char_de(tipo_y) + char_de(piso(banderas / 256)) + char_de(banderas % 256) + bytes_entero(id, 4, 0) + bytes_entero(largo, 4, 0) }
 
-funcion _ml_flujo_nuevo(c, id, protocolo, saliente) {
+funcion _ml_flujo_nuevo(&mut c, id, protocolo, saliente) {
     sea f = {"id": id, "protocolo": protocolo, "saliente": saliente, "fase": "ms", "buf": "", "datos": "", "fin_rec": falso, "fin_env": falso, "cerrado": falso,
         "ventana_env": _ML_VENTANA, "ventana_rec": _ML_VENTANA, "pendiente": "", "abierto": falso, "aceptado": falso}
     c["flujos"]["" + id] = f
@@ -443,43 +443,43 @@ funcion _ml_flujo_nuevo(c, id, protocolo, saliente) {
 }
 
 /// Abre un flujo con un protocolo (negocia multistream). Devuelve el id.
-funcion malla_abrir_flujo(c, protocolo) {
+funcion malla_abrir_flujo(&mut c, protocolo) {
     sea id = c["sig_flujo"]
     c["sig_flujo"] = id + 2
-    sea f = _ml_flujo_nuevo(c, id, protocolo, verdadero)
-    _ml_seguro(c, _ml_y_marco(1, 1, id, 0))
+    sea f = _ml_flujo_nuevo(&mut c, id, protocolo, verdadero)
+    _ml_seguro(&mut c, _ml_y_marco(1, 1, id, 0))
     f["abierto"] = verdadero
-    _ml_flujo_escribir_crudo(c, f, _ml_ms_msj("/multistream/1.0.0") + _ml_ms_msj(protocolo))
+    _ml_flujo_escribir_crudo(&mut c, &mut f, _ml_ms_msj("/multistream/1.0.0") + _ml_ms_msj(protocolo))
     retornar id
 }
 
-funcion _ml_flujo_escribir_crudo(c, f, datos) {
+funcion _ml_flujo_escribir_crudo(&mut c, &mut f, datos) {
     f["pendiente"] = f["pendiente"] + datos
-    _ml_vaciar_flujo(c, f)
+    _ml_vaciar_flujo(&mut c, &mut f)
 }
 
-funcion _ml_vaciar_flujo(c, f) {
+funcion _ml_vaciar_flujo(&mut c, &mut f) {
     mientras (longitud(f["pendiente"]) > 0 y f["ventana_env"] > 0) {
         sea n = minimo(minimo(longitud(f["pendiente"]), f["ventana_env"]), 16384)
         sea trozo = subtexto(f["pendiente"], 0, n)
         f["pendiente"] = subtexto(f["pendiente"], n, longitud(f["pendiente"]))
         f["ventana_env"] = f["ventana_env"] - n
-        _ml_seguro(c, _ml_y_marco(0, 0, f["id"], n) + trozo)
+        _ml_seguro(&mut c, _ml_y_marco(0, 0, f["id"], n) + trozo)
     }
     si (f["fin_env"] y longitud(f["pendiente"]) == 0 y (f["fin_mandado"] ?? falso) == falso) {
         f["fin_mandado"] = verdadero
-        _ml_seguro(c, _ml_y_marco(1, 4, f["id"], 0))
+        _ml_seguro(&mut c, _ml_y_marco(1, 4, f["id"], 0))
     }
 }
 
 /// Escribe datos en un flujo (después de negociar el protocolo).
-funcion malla_flujo_escribir(c, id, datos) { _ml_flujo_escribir_crudo(c, c["flujos"]["" + id], datos) }
+funcion malla_flujo_escribir(&mut c, id, datos) { _ml_flujo_escribir_crudo(&mut c, &mut c["flujos"]["" + id], datos) }
 
 /// Cierra el lado de escritura del flujo (FIN).
-funcion malla_flujo_cerrar(c, id) {
+funcion malla_flujo_cerrar(&mut c, id) {
     sea f = c["flujos"]["" + id]
     f["fin_env"] = verdadero
-    _ml_vaciar_flujo(c, f)
+    _ml_vaciar_flujo(&mut c, f)
 }
 
 /// Lee lo recibido en un flujo: {"datos", "fin", "listo" (protocolo aceptado), "rechazado"}.
@@ -490,10 +490,10 @@ funcion malla_flujo_leer(c, id) {
     retornar {"datos": d, "fin": f["fin_rec"], "listo": f["aceptado"], "rechazado": f["fase"] == "rechazado"}
 }
 
-funcion _ml_yamux(c, tipo_y, banderas, id, largo, cuerpo) {
+funcion _ml_yamux(&mut c, tipo_y, banderas, id, largo, cuerpo) {
     si (tipo_y == 2) {
         // Ping: se responde con ACK y el mismo valor.
-        si (bits_y(banderas, 1) != 0) { _ml_seguro(c, _ml_y_marco(2, 2, 0, largo)) }
+        si (bits_y(banderas, 1) != 0) { _ml_seguro(&mut c, _ml_y_marco(2, 2, 0, largo)) }
         si (bits_y(banderas, 2) != 0) { c["pings"]["" + largo] = verdadero }
         retornar nulo
     }
@@ -505,17 +505,17 @@ funcion _ml_yamux(c, tipo_y, banderas, id, largo, cuerpo) {
     sea f = c["flujos"]["" + id] ?? nulo
     si (f == nulo) {
         si (bits_y(banderas, 1) == 0) { retornar nulo }
-        f = _ml_flujo_nuevo(c, id, nulo, falso)
+        f = _ml_flujo_nuevo(&mut c, id, nulo, falso)
         // ACK con la ventana inicial.
-        _ml_seguro(c, _ml_y_marco(1, 2, id, 0))
+        _ml_seguro(&mut c, _ml_y_marco(1, 2, id, 0))
     }
     si (tipo_y == 1) {
         f["ventana_env"] = f["ventana_env"] + largo
-        _ml_vaciar_flujo(c, f)
+        _ml_vaciar_flujo(&mut c, &mut f)
     } sino si (tipo_y == 0 y longitud(cuerpo) > 0) {
         f["ventana_rec"] = f["ventana_rec"] - longitud(cuerpo)
         si (f["ventana_rec"] < _ML_VENTANA / 2) {
-            _ml_seguro(c, _ml_y_marco(1, 0, id, _ML_VENTANA - f["ventana_rec"]))
+            _ml_seguro(&mut c, _ml_y_marco(1, 0, id, _ML_VENTANA - f["ventana_rec"]))
             f["ventana_rec"] = _ML_VENTANA
         }
         f["buf"] = f["buf"] + cuerpo
@@ -525,20 +525,20 @@ funcion _ml_yamux(c, tipo_y, banderas, id, largo, cuerpo) {
         f["cerrado"] = verdadero
     }
     si (bits_y(banderas, 4) != 0) { f["fin_rec"] = verdadero }
-    _ml_flujo_proceso(c, f)
+    _ml_flujo_proceso(&mut c, &mut f)
 }
 
 // Negociación y protocolos incorporados.
-funcion _ml_flujo_proceso(c, f) {
+funcion _ml_flujo_proceso(&mut c, &mut f) {
     si (f["fase"] == "ms") {
         sea seguir = verdadero
         mientras (seguir) {
             seguir = falso
-            sea m = _ml_ms_leer(f, "buf")
+            sea m = _ml_ms_leer(&mut f, "buf")
             si (m != nulo) {
                 seguir = verdadero
                 si (m == "/multistream/1.0.0") {
-                    si (f["saliente"] == falso) { _ml_flujo_escribir_crudo(c, f, _ml_ms_msj("/multistream/1.0.0")) }
+                    si (f["saliente"] == falso) { _ml_flujo_escribir_crudo(&mut c, &mut f, _ml_ms_msj("/multistream/1.0.0")) }
                 } sino si (m == "na") {
                     f["fase"] = "rechazado"
                     seguir = falso
@@ -551,12 +551,12 @@ funcion _ml_flujo_proceso(c, f) {
                 } sino {
                     si (_ml_soporta(c, m)) {
                         f["protocolo"] = m
-                        _ml_flujo_escribir_crudo(c, f, _ml_ms_msj(m))
+                        _ml_flujo_escribir_crudo(&mut c, &mut f, _ml_ms_msj(m))
                         f["fase"] = "datos"
                         f["aceptado"] = verdadero
                         seguir = falso
-                        _ml_al_abrir(c, f)
-                    } sino { _ml_flujo_escribir_crudo(c, f, _ml_ms_msj("na")) }
+                        _ml_al_abrir(&mut c, f)
+                    } sino { _ml_flujo_escribir_crudo(&mut c, &mut f, _ml_ms_msj("na")) }
                 }
             }
         }
@@ -564,16 +564,16 @@ funcion _ml_flujo_proceso(c, f) {
     si (f["fase"] == "datos") {
         f["datos"] = f["datos"] + f["buf"]
         f["buf"] = ""
-        si (f["saliente"] == falso) { _ml_servir(c, f) }
+        si (f["saliente"] == falso) { _ml_servir(&mut c, &mut f) }
     }
 }
 
 funcion _ml_soporta(c, p) { retornar p == "/ipfs/ping/1.0.0" o p == "/ipfs/id/1.0.0" o tiene_clave(c["nodo"]["protocolos"], p) }
 
-funcion _ml_al_abrir(c, f) {
+funcion _ml_al_abrir(&mut c, f) {
     si (f["protocolo"] == "/ipfs/id/1.0.0") {
-        malla_flujo_escribir(c, f["id"], _ml_uvarint(longitud(_ml_identify(c))) + _ml_identify(c))
-        malla_flujo_cerrar(c, f["id"])
+        malla_flujo_escribir(&mut c, f["id"], _ml_uvarint(longitud(_ml_identify(c))) + _ml_identify(c))
+        malla_flujo_cerrar(&mut c, f["id"])
     }
     c["eventos"].agregar({"tipo": "flujo", "id": f["id"], "protocolo": f["protocolo"]})
 }
@@ -589,24 +589,24 @@ funcion _ml_identify(c) {
 }
 
 // Protocolos entrantes: ping hace eco; los propios responden al recibir FIN.
-funcion _ml_servir(c, f) {
+funcion _ml_servir(&mut c, &mut f) {
     si (f["protocolo"] == "/ipfs/ping/1.0.0") {
         mientras (longitud(f["datos"]) >= 32) {
-            malla_flujo_escribir(c, f["id"], subtexto(f["datos"], 0, 32))
+            malla_flujo_escribir(&mut c, f["id"], subtexto(f["datos"], 0, 32))
             f["datos"] = subtexto(f["datos"], 32, longitud(f["datos"]))
         }
-        si (f["fin_rec"]) { malla_flujo_cerrar(c, f["id"]) }
+        si (f["fin_rec"]) { malla_flujo_cerrar(&mut c, f["id"]) }
     } sino si (tiene_clave(c["nodo"]["protocolos"], f["protocolo"]) y f["fin_rec"] y (f["respondido"] ?? falso) == falso) {
         f["respondido"] = verdadero
         sea resp = c["nodo"]["protocolos"][f["protocolo"]](f["datos"], malla_peer_id_texto(c))
         f["datos"] = ""
-        malla_flujo_escribir(c, f["id"], resp ?? "")
-        malla_flujo_cerrar(c, f["id"])
+        malla_flujo_escribir(&mut c, f["id"], resp ?? "")
+        malla_flujo_cerrar(&mut c, f["id"])
     }
 }
 
 /// Registra un protocolo de pedido y respuesta: manejador(pedido, peer) → respuesta.
-funcion malla_manejar(nodo, protocolo, manejador) { nodo["protocolos"][protocolo] = manejador }
+funcion malla_manejar(&mut nodo, protocolo, manejador) { nodo["protocolos"][protocolo] = manejador }
 
 /// PeerId (texto) del otro lado de la conexión.
 funcion malla_peer_id_texto(c) {
@@ -618,39 +618,39 @@ funcion malla_peer_id_texto(c) {
 funcion malla_lista(c) { retornar c["fase"] == "yamux" }
 
 /// Eventos (conectado, flujo, cerrado) y los quita.
-funcion malla_eventos(c) {
+funcion malla_eventos(&mut c) {
     sea r = c["eventos"]
     c["eventos"] = []
     retornar r
 }
 
 /// Cierra la sesión yamux (GoAway).
-funcion malla_despedir(c) {
-    si (c["fase"] == "yamux" y c["cerrado"] == falso) { _ml_seguro(c, _ml_y_marco(3, 0, 0, 0)) }
+funcion malla_despedir(&mut c) {
+    si (c["fase"] == "yamux" y c["cerrado"] == falso) { _ml_seguro(&mut c, _ml_y_marco(3, 0, 0, 0)) }
     c["cerrado"] = verdadero
 }
 
 // ---------- sobre TCP ----------
 
 // Bombea la conexión hasta que cond(c) sea verdadero o pase el tiempo.
-funcion _ml_bombear(c, cond, espera_ms) {
+funcion _ml_bombear(&mut c, cond, espera_ms) {
     sea inicio = tiempo_ms()
     mientras (cond(c) == falso) {
         si (tiempo_ms() - inicio > espera_ms) { lanzar "malla: tiempo de espera agotado" }
-        sea s = malla_salida(c)
+        sea s = malla_salida(&mut c)
         si (longitud(s) > 0) { net_enviar(c["fd"], s) }
         sea d = net_recibir(c["fd"], 65536)
         si (d == "") {
             si (c["cerrado_red"] ?? falso) { lanzar "malla: la conexión se cerró" }
-        } sino { malla_entrada(c, d) }
+        } sino { malla_entrada(&mut c, d) }
         si (c["error"] != nulo) { lanzar "malla: " + c["error"] }
     }
-    sea s = malla_salida(c)
+    sea s = malla_salida(&mut c)
     si (longitud(s) > 0) { net_enviar(c["fd"], s) }
 }
 
 /// Conecta a un multiaddr (/ip4/…/tcp/…[/p2p/…] o /dns/…/tcp/…).
-funcion malla_conectar(nodo, multiaddr) {
+funcion malla_conectar(&mut nodo, multiaddr) {
     sea host = nulo
     sea puerto = nulo
     sea esperado = nulo
@@ -665,13 +665,13 @@ funcion malla_conectar(nodo, multiaddr) {
     sea c = malla_conexion(nodo, "iniciador", esperado)
     c["fd"] = fd
     c["observada"] = malla_multiaddr_bytes("/ip4/" + host + "/tcp/" + puerto)
-    _ml_bombear(c, funcion(x) { retornar malla_lista(x) }, 10000)
+    _ml_bombear(&mut c, funcion(x) { retornar malla_lista(x) }, 10000)
     nodo["conexiones"].agregar(c)
     retornar c
 }
 
 /// Escucha en un puerto TCP; devuelve el socket.
-funcion malla_escuchar(nodo, puerto) {
+funcion malla_escuchar(&mut nodo, puerto) {
     sea fd = socket(2, 1, 0)
     si (fd < 0) { lanzar "malla: no se pudo crear el socket" }
     sea uno = c_reservar(4)
@@ -695,46 +695,46 @@ funcion malla_escuchar(nodo, puerto) {
 }
 
 /// Acepta una conexión y hace el apretón como respondedor.
-funcion malla_aceptar(nodo, escucha) {
+funcion malla_aceptar(&mut nodo, escucha) {
     sea fd = accept(escucha, c_reservar(16), c_reservar(4))
     si (fd < 0) { lanzar "malla: accept falló" }
     net_espera(fd, 50)
     sea c = malla_conexion(nodo, "respondedor", nulo)
     c["fd"] = fd
-    _ml_bombear(c, funcion(x) { retornar malla_lista(x) }, 10000)
+    _ml_bombear(&mut c, funcion(x) { retornar malla_lista(x) }, 10000)
     nodo["conexiones"].agregar(c)
     retornar c
 }
 
 /// Atiende la conexión (protocolos entrantes) durante ms milisegundos o
 /// hasta que el otro la cierre.
-funcion malla_atender(c, ms) {
-    intentar { _ml_bombear(c, funcion(x) { retornar x["cerrado"] }, ms) } capturar (e) { }
+funcion malla_atender(&mut c, ms) {
+    intentar { _ml_bombear(&mut c, funcion(x) { retornar x["cerrado"] }, ms) } capturar (e) { }
 }
 
 /// Ping: devuelve el tiempo de ida y vuelta en ms.
-funcion malla_ping(c) {
-    sea id = malla_abrir_flujo(c, "/ipfs/ping/1.0.0")
+funcion malla_ping(&mut c) {
+    sea id = malla_abrir_flujo(&mut c, "/ipfs/ping/1.0.0")
     sea dato = bytes_aleatorios(32)
     sea t0 = tiempo_ms()
-    malla_flujo_escribir(c, id, dato)
+    malla_flujo_escribir(&mut c, id, dato)
     sea acum = [""]
-    _ml_bombear(c, funcion(x) {
+    _ml_bombear(&mut c, funcion(x) {
         sea l = malla_flujo_leer(x, id)
         acum[0] = acum[0] + l["datos"]
         si (l["rechazado"]) { lanzar "malla: el otro no acepta ping" }
         retornar longitud(acum[0]) >= 32
     }, 10000)
     si (subtexto(acum[0], 0, 32) != dato) { lanzar "malla: el ping volvió distinto" }
-    malla_flujo_cerrar(c, id)
+    malla_flujo_cerrar(&mut c, id)
     retornar tiempo_ms() - t0
 }
 
 /// Identify: {"agente", "version", "protocolos", "direcciones", "observada", "peer_id"}.
-funcion malla_identificar(c) {
-    sea id = malla_abrir_flujo(c, "/ipfs/id/1.0.0")
+funcion malla_identificar(&mut c) {
+    sea id = malla_abrir_flujo(&mut c, "/ipfs/id/1.0.0")
     sea acum = [""]
-    _ml_bombear(c, funcion(x) {
+    _ml_bombear(&mut c, funcion(x) {
         sea l = malla_flujo_leer(x, id)
         acum[0] = acum[0] + l["datos"]
         si (l["rechazado"]) { lanzar "malla: el otro no acepta identify" }
@@ -757,12 +757,12 @@ funcion malla_identify_leer(d) {
 }
 
 /// Pedido y respuesta con un protocolo propio: manda datos, cierra y espera la respuesta.
-funcion malla_pedir(c, protocolo, datos) {
-    sea id = malla_abrir_flujo(c, protocolo)
-    malla_flujo_escribir(c, id, datos)
-    malla_flujo_cerrar(c, id)
+funcion malla_pedir(&mut c, protocolo, datos) {
+    sea id = malla_abrir_flujo(&mut c, protocolo)
+    malla_flujo_escribir(&mut c, id, datos)
+    malla_flujo_cerrar(&mut c, id)
     sea acum = [""]
-    _ml_bombear(c, funcion(x) {
+    _ml_bombear(&mut c, funcion(x) {
         sea l = malla_flujo_leer(x, id)
         acum[0] = acum[0] + l["datos"]
         si (l["rechazado"]) { lanzar "malla: el otro no acepta " + protocolo }
@@ -772,10 +772,10 @@ funcion malla_pedir(c, protocolo, datos) {
 }
 
 /// Cierra la conexión TCP.
-funcion malla_cerrar(c) {
+funcion malla_cerrar(&mut c) {
     intentar {
-        malla_despedir(c)
-        sea s = malla_salida(c)
+        malla_despedir(&mut c)
+        sea s = malla_salida(&mut c)
         si (longitud(s) > 0) { net_enviar(c["fd"], s) }
     } capturar (e) { }
     net_cerrar(c["fd"])

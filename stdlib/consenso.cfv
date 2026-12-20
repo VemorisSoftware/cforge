@@ -16,15 +16,15 @@
 //   consenso_red_avanzar(red, 500)
 //   consenso_aplicados(red["nodos"]["b"])     // entradas confirmadas en "b"
 
-funcion _cs_azar(n) {
+funcion _cs_azar(&mut n) {
     n["azar"] = (n["azar"] * 48271) % 2147483647
     retornar n["azar"]
 }
 
-funcion _cs_plazo(n) {
+funcion _cs_plazo(&mut n) {
     sea a = n["o"]["eleccion_min"]
     sea b = n["o"]["eleccion_max"]
-    retornar n["ahora"] + a + _cs_azar(n) % (b - a + 1)
+    retornar n["ahora"] + a + _cs_azar(&mut n) % (b - a + 1)
 }
 
 /// Nodo. pares: ids de los demás. opciones: eleccion_min (150 ms),
@@ -32,7 +32,7 @@ funcion _cs_plazo(n) {
 funcion consenso_nodo(id, pares, opciones = nulo) {
     sea o = opciones ?? {}
     sea n = {"id": id, "pares": pares, "o": {"eleccion_min": o["eleccion_min"] ?? 150, "eleccion_max": o["eleccion_max"] ?? 300, "latido": o["latido"] ?? 50}, "termino": 0, "voto": nulo, "registro": [], "commit": 0, "aplicado": 0, "rol": "seguidor", "lider": nulo, "votos": {}, "siguiente": {}, "coincide": {}, "ahora": 0, "plazo": 0, "proximo_latido": 0, "azar": ((o["semilla"] ?? 1) * 7919 + longitud("" + id) * 104729 + _cs_hash("" + id)) % 2147483646 + 1, "salida": []}
-    n["plazo"] = _cs_plazo(n)
+    n["plazo"] = _cs_plazo(&mut n)
     retornar n
 }
 
@@ -49,7 +49,7 @@ funcion _cs_termino_en(n, i) {
     retornar n["registro"][i - 1]["termino"]
 }
 
-funcion _cs_enviar(n, para, m) {
+funcion _cs_enviar(&mut n, para, &mut m) {
     m["de"] = n["id"]
     m["para"] = para
     m["termino"] = n["termino"]
@@ -58,29 +58,29 @@ funcion _cs_enviar(n, para, m) {
 
 funcion _cs_mayoria(n) { retornar piso((longitud(n["pares"]) + 1) / 2) + 1 }
 
-funcion _cs_ser_seguidor(n, termino, lider) {
+funcion _cs_ser_seguidor(&mut n, termino, lider) {
     si (termino > n["termino"]) {
         n["termino"] = termino
         n["voto"] = nulo
     }
     n["rol"] = "seguidor"
     n["lider"] = lider
-    n["plazo"] = _cs_plazo(n)
+    n["plazo"] = _cs_plazo(&mut n)
 }
 
-funcion _cs_iniciar_eleccion(n) {
+funcion _cs_iniciar_eleccion(&mut n) {
     n["termino"] = n["termino"] + 1
     n["rol"] = "candidato"
     n["voto"] = n["id"]
     n["votos"] = {}
     n["votos"]["" + n["id"]] = verdadero
     n["lider"] = nulo
-    n["plazo"] = _cs_plazo(n)
-    si (longitud(n["pares"]) == 0) { _cs_ser_lider(n)  retornar nulo }
-    para p en n["pares"] { _cs_enviar(n, p, {"tipo": "pedir_voto", "ultimo_indice": _cs_ultimo_indice(n), "ultimo_termino": _cs_termino_en(n, _cs_ultimo_indice(n))}) }
+    n["plazo"] = _cs_plazo(&mut n)
+    si (longitud(n["pares"]) == 0) { _cs_ser_lider(&mut n)  retornar nulo }
+    para p en n["pares"] { _cs_enviar(&mut n, p, {"tipo": "pedir_voto", "ultimo_indice": _cs_ultimo_indice(n), "ultimo_termino": _cs_termino_en(n, _cs_ultimo_indice(n))}) }
 }
 
-funcion _cs_ser_lider(n) {
+funcion _cs_ser_lider(&mut n) {
     n["rol"] = "lider"
     n["lider"] = n["id"]
     para p en n["pares"] {
@@ -89,25 +89,25 @@ funcion _cs_ser_lider(n) {
     }
     // Entrada vacía del nuevo término: permite confirmar lo anterior.
     n["registro"].agregar({"termino": n["termino"], "cmd": nulo})
-    _cs_avanzar_commit(n)
-    _cs_latido(n)
+    _cs_avanzar_commit(&mut n)
+    _cs_latido(&mut n)
 }
 
-funcion _cs_replicar(n, p) {
+funcion _cs_replicar(&mut n, p) {
     sea sig = n["siguiente"]["" + p]
     sea prev = sig - 1
     sea entradas = []
     sea i = sig
     mientras (i <= _cs_ultimo_indice(n) y longitud(entradas) < 64) { entradas.agregar(n["registro"][i - 1])  i = i + 1 }
-    _cs_enviar(n, p, {"tipo": "anexar", "prev_indice": prev, "prev_termino": _cs_termino_en(n, prev), "entradas": entradas, "commit": n["commit"]})
+    _cs_enviar(&mut n, p, {"tipo": "anexar", "prev_indice": prev, "prev_termino": _cs_termino_en(n, prev), "entradas": entradas, "commit": n["commit"]})
 }
 
-funcion _cs_latido(n) {
-    para p en n["pares"] { _cs_replicar(n, p) }
+funcion _cs_latido(&mut n) {
+    para p en n["pares"] { _cs_replicar(&mut n, p) }
     n["proximo_latido"] = n["ahora"] + n["o"]["latido"]
 }
 
-funcion _cs_avanzar_commit(n) {
+funcion _cs_avanzar_commit(&mut n) {
     sea k = _cs_ultimo_indice(n)
     mientras (k > n["commit"]) {
         // Sólo entradas del término actual se confirman contando réplicas.
@@ -124,12 +124,12 @@ funcion _cs_avanzar_commit(n) {
 }
 
 /// Avanza el reloj del nodo hasta "ahora" (ms). Devuelve los mensajes a enviar.
-funcion consenso_tic(n, ahora) {
+funcion consenso_tic(&mut n, ahora) {
     n["ahora"] = ahora
     si (n["rol"] == "lider") {
-        si (ahora >= n["proximo_latido"]) { _cs_latido(n) }
+        si (ahora >= n["proximo_latido"]) { _cs_latido(&mut n) }
     } sino {
-        si (ahora >= n["plazo"]) { _cs_iniciar_eleccion(n) }
+        si (ahora >= n["plazo"]) { _cs_iniciar_eleccion(&mut n) }
     }
     sea s = n["salida"]
     n["salida"] = []
@@ -137,28 +137,28 @@ funcion consenso_tic(n, ahora) {
 }
 
 /// Procesa un mensaje recibido. Devuelve los mensajes a enviar.
-funcion consenso_recibir(n, m) {
-    si (m["termino"] > n["termino"]) { _cs_ser_seguidor(n, m["termino"], nulo) }
+funcion consenso_recibir(&mut n, m) {
+    si (m["termino"] > n["termino"]) { _cs_ser_seguidor(&mut n, m["termino"], nulo) }
     sea t = m["tipo"]
     si (t == "pedir_voto") {
         sea actualizado = m["ultimo_termino"] > _cs_termino_en(n, _cs_ultimo_indice(n)) o (m["ultimo_termino"] == _cs_termino_en(n, _cs_ultimo_indice(n)) y m["ultimo_indice"] >= _cs_ultimo_indice(n))
         sea concede = m["termino"] == n["termino"] y (n["voto"] == nulo o n["voto"] == m["de"]) y actualizado
         si (concede) {
             n["voto"] = m["de"]
-            n["plazo"] = _cs_plazo(n)
+            n["plazo"] = _cs_plazo(&mut n)
         }
-        _cs_enviar(n, m["de"], {"tipo": "voto", "concedido": concede})
+        _cs_enviar(&mut n, m["de"], {"tipo": "voto", "concedido": concede})
     }
     si (t == "voto" y n["rol"] == "candidato" y m["termino"] == n["termino"] y m["concedido"]) {
         n["votos"]["" + m["de"]] = verdadero
-        si (longitud(claves(n["votos"])) >= _cs_mayoria(n)) { _cs_ser_lider(n) }
+        si (longitud(claves(n["votos"])) >= _cs_mayoria(n)) { _cs_ser_lider(&mut n) }
     }
     si (t == "anexar") {
-        si (m["termino"] < n["termino"]) { _cs_enviar(n, m["de"], {"tipo": "anexado", "exito": falso, "coincide": 0}) } sino {
-            _cs_ser_seguidor(n, m["termino"], m["de"])
+        si (m["termino"] < n["termino"]) { _cs_enviar(&mut n, m["de"], {"tipo": "anexado", "exito": falso, "coincide": 0}) } sino {
+            _cs_ser_seguidor(&mut n, m["termino"], m["de"])
             si (m["prev_indice"] > _cs_ultimo_indice(n) o _cs_termino_en(n, m["prev_indice"]) != m["prev_termino"]) {
                 // Pista para retroceder rápido: el largo del registro.
-                _cs_enviar(n, m["de"], {"tipo": "anexado", "exito": falso, "coincide": 0, "pista": minimo(_cs_ultimo_indice(n), m["prev_indice"] - 1)})
+                _cs_enviar(&mut n, m["de"], {"tipo": "anexado", "exito": falso, "coincide": 0, "pista": minimo(_cs_ultimo_indice(n), m["prev_indice"] - 1)})
             } sino {
                 sea i = m["prev_indice"]
                 para e en m["entradas"] {
@@ -176,7 +176,7 @@ funcion consenso_recibir(n, m) {
                 }
                 sea ultimo_nuevo = m["prev_indice"] + longitud(m["entradas"])
                 si (m["commit"] > n["commit"]) { n["commit"] = minimo(m["commit"], ultimo_nuevo) }
-                _cs_enviar(n, m["de"], {"tipo": "anexado", "exito": verdadero, "coincide": ultimo_nuevo})
+                _cs_enviar(&mut n, m["de"], {"tipo": "anexado", "exito": verdadero, "coincide": ultimo_nuevo})
             }
         }
     }
@@ -185,13 +185,13 @@ funcion consenso_recibir(n, m) {
         si (m["exito"]) {
             si (m["coincide"] > n["coincide"][p]) { n["coincide"][p] = m["coincide"] }
             n["siguiente"][p] = n["coincide"][p] + 1
-            _cs_avanzar_commit(n)
-            si (n["siguiente"][p] <= _cs_ultimo_indice(n)) { _cs_replicar(n, m["de"]) }
+            _cs_avanzar_commit(&mut n)
+            si (n["siguiente"][p] <= _cs_ultimo_indice(n)) { _cs_replicar(&mut n, m["de"]) }
         } sino {
             sea sig = n["siguiente"][p] - 1
             si ((m["pista"] ?? nulo) != nulo) { sig = minimo(sig, m["pista"] + 1) }
             n["siguiente"][p] = maximo(1, sig)
-            _cs_replicar(n, m["de"])
+            _cs_replicar(&mut n, m["de"])
         }
     }
     sea s = n["salida"]
@@ -200,16 +200,16 @@ funcion consenso_recibir(n, m) {
 }
 
 /// Propone un comando (sólo el líder). Devuelve el índice o lanza si no es líder.
-funcion consenso_proponer(n, cmd) {
+funcion consenso_proponer(&mut n, cmd) {
     si (n["rol"] != "lider") { lanzar "consenso: no soy el líder (el líder es " + n["lider"] + ")" }
     n["registro"].agregar({"termino": n["termino"], "cmd": cmd})
-    si (longitud(n["pares"]) == 0) { _cs_avanzar_commit(n) }
-    para p en n["pares"] { _cs_replicar(n, p) }
+    si (longitud(n["pares"]) == 0) { _cs_avanzar_commit(&mut n) }
+    para p en n["pares"] { _cs_replicar(&mut n, p) }
     retornar _cs_ultimo_indice(n)
 }
 
 /// Entradas confirmadas que aún no se aplicaron (y las marca como aplicadas).
-funcion consenso_aplicar(n) {
+funcion consenso_aplicar(&mut n) {
     sea r = []
     mientras (n["aplicado"] < n["commit"]) {
         n["aplicado"] = n["aplicado"] + 1
@@ -249,17 +249,17 @@ funcion consenso_red(ids, opciones = nulo) {
     retornar {"nodos": nodos, "ids": ids, "ahora": 0, "cola": [], "azar": ((o["semilla"] ?? 1) % 2147483646) + 1, "perdida": o["perdida"] ?? 0, "dmin": o["demora_min"] ?? 5, "dmax": o["demora_max"] ?? 25, "cortes": {}, "caidos": {}, "historial_lideres": {}}
 }
 
-funcion _cs_red_azar(r) {
+funcion _cs_red_azar(&mut r) {
     r["azar"] = (r["azar"] * 48271) % 2147483647
     retornar r["azar"]
 }
 
-funcion _cs_red_encolar(r, mensajes) {
+funcion _cs_red_encolar(&mut r, mensajes) {
     para m en mensajes {
         sea k = m["de"] + ">" + m["para"]
         si (tiene_clave(r["cortes"], k) == falso y tiene_clave(r["caidos"], "" + m["para"]) == falso) {
-            si (_cs_red_azar(r) % 10000 >= r["perdida"] * 10000) {
-                sea t = r["ahora"] + r["dmin"] + _cs_red_azar(r) % (r["dmax"] - r["dmin"] + 1)
+            si (_cs_red_azar(&mut r) % 10000 >= r["perdida"] * 10000) {
+                sea t = r["ahora"] + r["dmin"] + _cs_red_azar(&mut r) % (r["dmax"] - r["dmin"] + 1)
                 r["cola"].agregar({"t": t, "m": m})
             }
         }
@@ -267,7 +267,7 @@ funcion _cs_red_encolar(r, mensajes) {
 }
 
 /// Avanza la simulación ms milisegundos (en pasos de 1 ms).
-funcion consenso_red_avanzar(r, ms) {
+funcion consenso_red_avanzar(&mut r, ms) {
     sea fin = r["ahora"] + ms
     mientras (r["ahora"] < fin) {
         r["ahora"] = r["ahora"] + 1
@@ -278,10 +278,10 @@ funcion consenso_red_avanzar(r, ms) {
         r["cola"] = quedan
         para x en listos {
             sea dest = "" + x["m"]["para"]
-            si (tiene_clave(r["caidos"], dest) == falso) { _cs_red_encolar(r, consenso_recibir(r["nodos"][dest], x["m"])) }
+            si (tiene_clave(r["caidos"], dest) == falso) { _cs_red_encolar(&mut r, consenso_recibir(&mut r["nodos"][dest], x["m"])) }
         }
         para id en r["ids"] {
-            si (tiene_clave(r["caidos"], "" + id) == falso) { _cs_red_encolar(r, consenso_tic(r["nodos"]["" + id], r["ahora"])) }
+            si (tiene_clave(r["caidos"], "" + id) == falso) { _cs_red_encolar(&mut r, consenso_tic(&mut r["nodos"]["" + id], r["ahora"])) }
         }
         // Registro para comprobar "un líder por término".
         para id en r["ids"] {
@@ -306,7 +306,7 @@ funcion consenso_red_lider(r) {
 }
 
 /// Corta (o restaura) la comunicación entre dos grupos de nodos.
-funcion consenso_red_particion(r, grupo_a, grupo_b, cortar) {
+funcion consenso_red_particion(&mut r, grupo_a, grupo_b, cortar) {
     para a en grupo_a {
         para b en grupo_b {
             para k en [a + ">" + b, b + ">" + a] {
@@ -317,6 +317,6 @@ funcion consenso_red_particion(r, grupo_a, grupo_b, cortar) {
 }
 
 /// Apaga o enciende un nodo (apagado no recibe ni envía; conserva su estado).
-funcion consenso_red_caida(r, id, caido) {
+funcion consenso_red_caida(&mut r, id, caido) {
     si (caido == falso) { quitar_clave(r["caidos"], "" + id) } sino { r["caidos"]["" + id] = verdadero }
 }

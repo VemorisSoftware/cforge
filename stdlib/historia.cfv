@@ -61,7 +61,7 @@ funcion historia_abrir(ruta) {
     retornar {"git": git, "trabajo": trabajo, "packs": nulo, "cache": {}, "objetos": _gt_unir(git, "objects")}
 }
 
-funcion _gt_packs(r) {
+funcion _gt_packs(&mut r) {
     si (r["packs"] != nulo) { retornar r["packs"] }
     sea lista = []
     sea dir = _gt_unir(r["objetos"], "pack")
@@ -112,7 +112,7 @@ funcion _gt_offset(p, i) {
 }
 
 // Fin de los datos de un objeto: el siguiente desplazamiento del pack.
-funcion _gt_fin(p, off) {
+funcion _gt_fin(&mut p, off) {
     si (p["ordenados"] == nulo) {
         sea l = []
         sea i = 0
@@ -189,7 +189,7 @@ funcion _gt_aplicar_delta(base, d) {
 
 sea _GT_TIPOS = ["", "commit", "tree", "blob", "tag"]
 
-funcion _gt_pack_objeto(r, p, off) {
+funcion _gt_pack_objeto(&mut r, &mut p, off) {
     si (p["pack"] == nulo) { p["pack"] = leer_archivo(p["ruta"]) }
     sea pk = p["pack"]
     sea c = byte_en(pk, off)
@@ -203,7 +203,7 @@ funcion _gt_pack_objeto(r, p, off) {
         desp = desp * 128
         i = i + 1
     }
-    sea fin = _gt_fin(p, off)
+    sea fin = _gt_fin(&mut p, off)
     si (t >= 1 y t <= 4) { retornar [_GT_TIPOS[t], zlib_descomprimir(subtexto(pk, i, fin), tam + 64)] }
     si (t == 6) {
         // OFS_DELTA: desplazamiento negativo codificado.
@@ -215,18 +215,18 @@ funcion _gt_pack_objeto(r, p, off) {
             neg = (neg + 1) * 128 + c % 128
             i = i + 1
         }
-        sea base = _gt_pack_objeto(r, p, off - neg)
+        sea base = _gt_pack_objeto(&mut r, &mut p, off - neg)
         retornar [base[0], _gt_aplicar_delta(base[1], zlib_descomprimir(subtexto(pk, i, fin), tam + 64))]
     }
     si (t == 7) {
-        sea base = historia_objeto(r, hex_de_bytes(subtexto(pk, i, i + 20)))
+        sea base = historia_objeto(&mut r, hex_de_bytes(subtexto(pk, i, i + 20)))
         retornar [base["tipo"], _gt_aplicar_delta(base["datos"], zlib_descomprimir(subtexto(pk, i + 20, fin), tam + 64))]
     }
     lanzar "historia: tipo de objeto de pack desconocido " + t
 }
 
 /// Objeto por SHA (hex completo): {"tipo", "datos", "sha"} o nulo.
-funcion historia_objeto(r, sha) {
+funcion historia_objeto(&mut r, sha) {
     sea s = texto_minusculas(sha)
     sea c = r["cache"][s] ?? nulo
     si (c != nulo) { retornar c }
@@ -238,11 +238,11 @@ funcion historia_objeto(r, sha) {
         sea nul = bytes_buscar(d, char_de(0), 0)
         res = {"tipo": subtexto(d, 0, esp), "datos": subtexto(d, nul + 1, longitud(d)), "sha": s}
     } sino {
-        para p en _gt_packs(r) {
+        para p en _gt_packs(&mut r) {
             si (res == nulo) {
                 sea i = _gt_buscar_idx(p, s)
                 si (i >= 0) {
-                    sea ob = _gt_pack_objeto(r, p, _gt_offset(p, i))
+                    sea ob = _gt_pack_objeto(&mut r, p, _gt_offset(p, i))
                     res = {"tipo": ob[0], "datos": ob[1], "sha": s}
                 }
             }
@@ -290,13 +290,13 @@ funcion _gt_es_hex(t) {
     retornar verdadero
 }
 
-funcion _gt_prefijo(r, p) {
+funcion _gt_prefijo(&mut r, p) {
     // SHA abreviado: busca en objetos sueltos y en los packs.
     sea encontrados = {}
     sea dir = _gt_unir(r["objetos"], subtexto(p, 0, 2))
     sea l = listar_carpeta(dir)
     si (l != nulo) { para n en l { si (texto_empieza_con(subtexto(p, 0, 2) + n, p)) { encontrados[subtexto(p, 0, 2) + n] = verdadero } } }
-    para pk en _gt_packs(r) {
+    para pk en _gt_packs(&mut r) {
         sea i = 0
         mientras (i < pk["total"]) {
             sea s = hex_de_bytes(subtexto(pk["idx"], 1032 + i * 20, 1052 + i * 20))
@@ -312,7 +312,7 @@ funcion _gt_prefijo(r, p) {
 
 /// Resuelve una revisión a un SHA: "HEAD", "main", "refs/tags/v1",
 /// "v1", un SHA (o un prefijo de 4+), con sufijos ~N, ^ y ^N.
-funcion historia_resolver(r, rev) {
+funcion historia_resolver(&mut r, rev) {
     sea base = rev
     sea sufijos = ""
     sea i = 0
@@ -330,14 +330,14 @@ funcion historia_resolver(r, rev) {
         si (sha == nulo) { sha = _gt_ref_directa(r, cand, 0) }
     }
     si (sha == nulo y longitud(base) >= 4 y longitud(base) <= 40 y _gt_es_hex(texto_minusculas(base))) {
-        si (longitud(base) == 40) { sha = texto_minusculas(base) } sino { sha = _gt_prefijo(r, texto_minusculas(base)) }
+        si (longitud(base) == 40) { sha = texto_minusculas(base) } sino { sha = _gt_prefijo(&mut r, texto_minusculas(base)) }
     }
     si (sha == nulo) { lanzar "historia: revisión desconocida " + rev }
     // Etiquetas anotadas: se sigue hasta el commit.
-    sea ob = historia_objeto(r, sha)
+    sea ob = historia_objeto(&mut r, sha)
     mientras (ob != nulo y ob["tipo"] == "tag" y sufijos != "") {
         sha = _gt_campo(ob["datos"], "object")
-        ob = historia_objeto(r, sha)
+        ob = historia_objeto(&mut r, sha)
     }
     // Sufijos.
     sea k = 0
@@ -351,13 +351,13 @@ funcion historia_resolver(r, rev) {
         }
         sea n = 1
         si (num != "") { n = a_numero(num) }
-        sea cm = historia_commit(r, sha)
+        sea cm = historia_commit(&mut r, sha)
         si (c == "~") {
             sea j = 0
             mientras (j < n) {
                 si (longitud(cm["padres"]) == 0) { lanzar "historia: " + rev + " va más atrás que el primer commit" }
                 sha = cm["padres"][0]
-                cm = historia_commit(r, sha)
+                cm = historia_commit(&mut r, sha)
                 j = j + 1
             }
         } sino {
@@ -380,16 +380,16 @@ funcion _gt_refs(r, prefijo) {
     para k en claves(_gt_packed_refs(r)) {
         si (texto_empieza_con(k, prefijo) y texto_termina_con(k, "^\{}") == falso) { m[subtexto(k, longitud(prefijo), longitud(k))] = _gt_packed_refs(r)[k] }
     }
-    _gt_refs_carpeta(r, _gt_unir(r["git"], prefijo), "", m)
+    _gt_refs_carpeta(r, _gt_unir(r["git"], prefijo), "", &mut m)
     retornar m
 }
 
-funcion _gt_refs_carpeta(r, dir, rel, m) {
+funcion _gt_refs_carpeta(r, dir, rel, &mut m) {
     sea l = listar_carpeta(dir)
     si (l == nulo) { retornar nulo }
     para n en l {
         sea ruta = _gt_unir(dir, n)
-        si (es_carpeta(ruta)) { _gt_refs_carpeta(r, ruta, rel + n + "/", m) } sino { m[rel + n] = texto_recortar(leer_archivo(ruta)) }
+        si (es_carpeta(ruta)) { _gt_refs_carpeta(r, ruta, rel + n + "/", &mut m) } sino { m[rel + n] = texto_recortar(leer_archivo(ruta)) }
     }
 }
 
@@ -419,14 +419,14 @@ funcion _gt_persona(t) {
 }
 
 /// Commit: {"sha", "arbol", "padres", "autor", "confirmador", "mensaje"}.
-funcion historia_commit(r, rev) {
+funcion historia_commit(&mut r, rev) {
     sea sha = rev
-    si (longitud(rev) != 40 o _gt_es_hex(rev) == falso) { sha = historia_resolver(r, rev) }
-    sea ob = historia_objeto(r, sha)
+    si (longitud(rev) != 40 o _gt_es_hex(rev) == falso) { sha = historia_resolver(&mut r, rev) }
+    sea ob = historia_objeto(&mut r, sha)
     si (ob == nulo) { lanzar "historia: no existe el objeto " + sha }
     mientras (ob["tipo"] == "tag") {
         sha = _gt_campo(ob["datos"], "object")
-        ob = historia_objeto(r, sha)
+        ob = historia_objeto(&mut r, sha)
     }
     si (ob["tipo"] != "commit") { lanzar "historia: " + sha + " no es un commit sino un " + ob["tipo"] }
     sea d = ob["datos"]
@@ -444,8 +444,8 @@ funcion historia_commit(r, rev) {
 }
 
 /// Entradas de un árbol: [{"modo", "nombre", "sha", "tipo"}].
-funcion historia_arbol(r, sha) {
-    sea ob = historia_objeto(r, sha)
+funcion historia_arbol(&mut r, sha) {
+    sea ob = historia_objeto(&mut r, sha)
     si (ob == nulo o ob["tipo"] != "tree") { lanzar "historia: " + sha + " no es un árbol" }
     sea d = ob["datos"]
     sea l = []
@@ -463,30 +463,30 @@ funcion historia_arbol(r, sha) {
 }
 
 /// Todos los archivos de una revisión: {ruta: {"sha", "modo"}}.
-funcion historia_listar(r, rev) {
+funcion historia_listar(&mut r, rev) {
     sea m = {}
-    _gt_recorrer(r, historia_commit(r, rev)["arbol"], "", m)
+    _gt_recorrer(&mut r, historia_commit(&mut r, rev)["arbol"], "", &mut m)
     retornar m
 }
 
-funcion _gt_recorrer(r, arbol, prefijo, m) {
-    para e en historia_arbol(r, arbol) {
-        si (e["tipo"] == "tree") { _gt_recorrer(r, e["sha"], prefijo + e["nombre"] + "/", m) } sino { m[prefijo + e["nombre"]] = {"sha": e["sha"], "modo": e["modo"]} }
+funcion _gt_recorrer(&mut r, arbol, prefijo, &mut m) {
+    para e en historia_arbol(&mut r, arbol) {
+        si (e["tipo"] == "tree") { _gt_recorrer(&mut r, e["sha"], prefijo + e["nombre"] + "/", &mut m) } sino { m[prefijo + e["nombre"]] = {"sha": e["sha"], "modo": e["modo"]} }
     }
 }
 
 /// Contenido de un archivo en una revisión (o nulo si no existe).
-funcion historia_archivo(r, rev, ruta) {
-    sea arbol = historia_commit(r, rev)["arbol"]
+funcion historia_archivo(&mut r, rev, ruta) {
+    sea arbol = historia_commit(&mut r, rev)["arbol"]
     sea partes = texto_dividir(ruta, "/")
     sea i = 0
     mientras (i < longitud(partes)) {
         sea encontrado = nulo
-        para e en historia_arbol(r, arbol) { si (e["nombre"] == partes[i]) { encontrado = e } }
+        para e en historia_arbol(&mut r, arbol) { si (e["nombre"] == partes[i]) { encontrado = e } }
         si (encontrado == nulo) { retornar nulo }
         si (i == longitud(partes) - 1) {
             si (encontrado["tipo"] != "blob") { retornar nulo }
-            retornar historia_objeto(r, encontrado["sha"])["datos"]
+            retornar historia_objeto(&mut r, encontrado["sha"])["datos"]
         }
         arbol = encontrado["sha"]
         i = i + 1
@@ -496,10 +496,10 @@ funcion historia_archivo(r, rev, ruta) {
 
 /// Historial desde una revisión (los más nuevos primero, por fecha del
 /// confirmador), hasta maximo commits.
-funcion historia_log(r, rev, maximo = nulo) {
+funcion historia_log(&mut r, rev, maximo = nulo) {
     sea lim = maximo ?? 1000000
     sea vistos = {}
-    sea pendientes = [historia_commit(r, rev)]
+    sea pendientes = [historia_commit(&mut r, rev)]
     vistos[pendientes[0]["sha"]] = verdadero
     sea salida = []
     mientras (longitud(pendientes) > 0 y longitud(salida) < lim) {
@@ -515,7 +515,7 @@ funcion historia_log(r, rev, maximo = nulo) {
         para p en c["padres"] {
             si (tiene_clave(vistos, p) == falso) {
                 vistos[p] = verdadero
-                pendientes.agregar(historia_commit(r, p))
+                pendientes.agregar(historia_commit(&mut r, p))
             }
         }
     }
@@ -524,9 +524,9 @@ funcion historia_log(r, rev, maximo = nulo) {
 
 /// Diferencias de archivos entre dos revisiones:
 /// [{"ruta", "cambio": "agregado" | "borrado" | "modificado"}].
-funcion historia_diferencias(r, rev_a, rev_b) {
-    sea a = historia_listar(r, rev_a)
-    sea b = historia_listar(r, rev_b)
+funcion historia_diferencias(&mut r, rev_a, rev_b) {
+    sea a = historia_listar(&mut r, rev_a)
+    sea b = historia_listar(&mut r, rev_b)
     sea l = []
     para k en claves(a) {
         si (tiene_clave(b, k) == falso) { l.agregar({"ruta": k, "cambio": "borrado"}) }
@@ -594,10 +594,10 @@ funcion _gt_modo_texto(m) {
 
 /// Estado de la carpeta de trabajo: {"preparados", "modificados",
 /// "borrados", "sin_seguimiento"} (rutas). Compara HEAD, índice y archivos.
-funcion historia_estado(r) {
+funcion historia_estado(&mut r) {
     si (r["trabajo"] == nulo) { lanzar "historia_estado: el repositorio no tiene carpeta de trabajo" }
     sea cabeza = {}
-    intentar { cabeza = historia_listar(r, "HEAD") } capturar (e) { cabeza = {} }
+    intentar { cabeza = historia_listar(&mut r, "HEAD") } capturar (e) { cabeza = {} }
     sea indice = {}
     para e en historia_indice(r) { indice[e["ruta"]] = e }
     sea res = {"preparados": [], "modificados": [], "borrados": [], "sin_seguimiento": []}
@@ -709,13 +709,13 @@ funcion _gt_firma(p, defecto_fecha) {
 /// exactamente ese conjunto) sobre la rama actual. opciones: "autor"
 /// ({"nombre", "correo", "fecha", "zona"}), "confirmador", "padres".
 /// Devuelve el SHA del commit.
-funcion historia_confirmar(r, archivos, mensaje, opciones = nulo) {
+funcion historia_confirmar(&mut r, archivos, mensaje, opciones = nulo) {
     sea op = opciones ?? {}
     sea arbol = _gt_arbol_de(r, archivos)
     sea padres = op["padres"] ?? nulo
     si (padres == nulo) {
         padres = []
-        intentar { padres = [historia_resolver(r, "HEAD")] } capturar (e) { padres = [] }
+        intentar { padres = [historia_resolver(&mut r, "HEAD")] } capturar (e) { padres = [] }
     }
     sea ahora = piso(tiempo_ms() / 1000)
     sea autor = op["autor"] ?? {}
@@ -738,8 +738,8 @@ funcion historia_confirmar(r, archivos, mensaje, opciones = nulo) {
 }
 
 /// Crea (o mueve) una rama a una revisión.
-funcion historia_crear_rama(r, nombre, rev = nulo) {
-    sea sha = historia_resolver(r, rev ?? "HEAD")
+funcion historia_crear_rama(&mut r, nombre, rev = nulo) {
+    sea sha = historia_resolver(&mut r, rev ?? "HEAD")
     escribir_archivo(_gt_unir(_gt_unir(r["git"], "refs/heads"), nombre), sha + "\n")
     retornar sha
 }
@@ -750,8 +750,8 @@ funcion historia_cambiar_rama(r, nombre) {
 }
 
 /// Crea una etiqueta (anotada si hay mensaje).
-funcion historia_etiquetar(r, nombre, rev = nulo, mensaje = nulo, opciones = nulo) {
-    sea sha = historia_resolver(r, rev ?? "HEAD")
+funcion historia_etiquetar(&mut r, nombre, rev = nulo, mensaje = nulo, opciones = nulo) {
+    sea sha = historia_resolver(&mut r, rev ?? "HEAD")
     sea destino = sha
     si (mensaje != nulo) {
         sea op = opciones ?? {}

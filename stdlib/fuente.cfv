@@ -132,7 +132,7 @@ funcion _fuente_cmap(d, base) {
 }
 
 // Índice de glifo para un punto de código (0 = .notdef).
-funcion fuente_glifo(f, cp) {
+funcion fuente_glifo(&mut f, cp) {
     sea clave = a_texto(cp)
     si (tiene_clave(f["codigos"], clave)) { retornar f["codigos"][clave] }
     sea d = f["datos"]
@@ -396,25 +396,25 @@ funcion _fuente_aplanar(contorno, escala, ox, oy) {
         si (k == n y contorno[primero][2] == falso) { pt = [inicio[0], inicio[1], verdadero] }
         si (pt[2]) {
             si (control == nulo) { agregar(salida, [ox + pt[0] * escala, oy - pt[1] * escala]) } sino {
-                _fuente_curva(salida, actual, control, pt, escala, ox, oy)
+                _fuente_curva(&mut salida, actual, control, pt, escala, ox, oy)
                 control = nulo
             }
             actual = pt
         } sino {
             si (control != nulo) {
                 sea medio = [(control[0] + pt[0]) / 2, (control[1] + pt[1]) / 2]
-                _fuente_curva(salida, actual, control, medio, escala, ox, oy)
+                _fuente_curva(&mut salida, actual, control, medio, escala, ox, oy)
                 actual = medio
             }
             control = pt
         }
         k = k + 1
     }
-    si (control != nulo) { _fuente_curva(salida, actual, control, inicio, escala, ox, oy) }
+    si (control != nulo) { _fuente_curva(&mut salida, actual, control, inicio, escala, ox, oy) }
     retornar salida
 }
 
-funcion _fuente_curva(salida, a, c, b, escala, ox, oy) {
+funcion _fuente_curva(&mut salida, a, c, b, escala, ox, oy) {
     sea largo = (absoluto(c[0] - a[0]) + absoluto(c[1] - a[1]) + absoluto(b[0] - c[0]) + absoluto(b[1] - c[1])) * escala
     sea pasos = piso(largo / 3) + 2
     si (pasos > 16) { pasos = 16 }
@@ -431,7 +431,7 @@ funcion _fuente_curva(salida, a, c, b, escala, ox, oy) {
 }
 
 // Imagen (blanca con alfa) del glifo g a ese tamaño, con su desplazamiento.
-funcion _fuente_bitmap(f, g, tam) {
+funcion _fuente_bitmap(&mut f, g, tam) {
     sea clave = g + "|" + tam
     si (tiene_clave(f["cache"], clave)) { retornar f["cache"][clave] }
     sea escala = tam / f["unidades"]
@@ -471,7 +471,7 @@ funcion _fuente_kern_valor(f, a, b) {
 }
 
 // Medidas de un texto: {"ancho", "alto", "ascenso", "descenso", "lineas"}.
-funcion texto_medir(f, texto, tam) {
+funcion texto_medir(&mut f, texto, tam) {
     si (f["tipo"] == "bits") {
         sea k = tam / f["alto"]
         sea maximo_cols = 0
@@ -487,7 +487,7 @@ funcion texto_medir(f, texto, tam) {
         sea x = 0
         sea previo = -1
         para cp en texto_codigos(l) {
-            sea g = fuente_glifo(f, cp)
+            sea g = fuente_glifo(&mut f, cp)
             si (previo >= 0) { x = x + _fuente_kern_valor(f, previo, g) * escala }
             x = x + _fuente_avance(f, g) * escala
             previo = g
@@ -499,7 +499,7 @@ funcion texto_medir(f, texto, tam) {
 
 // Dibuja texto con la esquina superior izquierda en (x, y). Devuelve el
 // ancho dibujado. Admite saltos de línea.
-funcion lienzo_texto(l, f, texto, x, y, tam, color) {
+funcion lienzo_texto(l, &mut f, texto, x, y, tam, color) {
     si (f == nulo) { f = fuente_basica() }
     si (f["tipo"] == "bits") { retornar _texto_bits(l, f, texto, x, y, tam, color) }
     sea escala = tam / f["unidades"]
@@ -513,9 +513,9 @@ funcion lienzo_texto(l, f, texto, x, y, tam, color) {
         sea pluma = x
         sea previo = -1
         para cp en texto_codigos(linea) {
-            sea g = fuente_glifo(f, cp)
+            sea g = fuente_glifo(&mut f, cp)
             si (previo >= 0) { pluma = pluma + _fuente_kern_valor(f, previo, g) * escala }
-            sea bm = _fuente_bitmap(f, g, tam)
+            sea bm = _fuente_bitmap(&mut f, g, tam)
             si (bm["img"] != nulo) { lienzo_imagen(l, bm["img"], piso(pluma + 0.5) + bm["x"], piso(base + 0.5) + bm["y"], {"tinte": tinte, "alfa": alfa}) }
             pluma = pluma + _fuente_avance(f, g) * escala
             previo = g

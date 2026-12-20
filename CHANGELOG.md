@@ -2,6 +2,130 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.28.0 — 2026-12-20
+
+<!-- web
+change | cforge migrar --revisar | Dice qué cambiar en tu programa para la 7.0 (propiedad y préstamos): qué se arregla solo y qué hay que ver a mano. No toca archivos. | cforge migrate --check | Tells what to change in your program for 7.0 (ownership and borrowing): what is fixed automatically and what needs a look. It touches no file.
+change | La stdlib entra al modelo de propiedad | 386 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 100. | The stdlib joins the ownership model | 386 of 486 modules pass the borrow checker, including the whole core. 100 to go.
+change | Si ya usabas --propiedad | Vas a ver errores nuevos: el revisor ve más. cforge migrar --revisar te dice cómo arreglarlos. | If you already used --propiedad | You will see new errors: the checker sees more. cforge migrate --check tells you how to fix them.
+change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios el 16 de junio de 2027. | 7.0 warnings | cforge build and cforge check warn if your program will need changes on June 16, 2027.
+-->
+
+**Bloque 2 del plan: el núcleo de la biblioteca estándar pasa al modelo de
+propiedad, `cforge migrar --revisar`, tipos deducidos, avisos de la 7.0 y
+guía de migración. Sigue siendo una vista previa opcional: sin
+`--propiedad`, el lenguaje no cambia.**
+
+*Block 2 of the plan: the standard library core moves to the ownership
+model, `cforge migrate --check`, inferred types, 7.0 warnings and a
+migration guide. Still an opt-in preview: without `--propiedad` the
+language is unchanged.*
+
+> ⚠️ **Si ya usabas `--propiedad` (6.27), vas a ver errores nuevos.** El
+> revisor de la 6.28 ve más cosas; tu programa no se rompió. Sin
+> `--propiedad` no cambia nada.
+>
+> | Error nuevo | Por qué | Arreglo |
+> |---|---|---|
+> | E0037 al llamar a la stdlib | Las funciones de la stdlib que modifican lo que reciben ahora lo dicen en su firma | `&mut` en la llamada: `cola_encolar(&mut c, 7)` |
+> | E0037 en `p["lista"].agregar(x)` | Modificar por dentro cuenta como modificar el parámetro `p` | `&mut` en el parámetro y en las llamadas |
+> | E0026 después de `sea b = a` | Lo que devuelve una función ya se sigue: una lista o un mapa nuevo se mueve | Usa al nuevo dueño, presta con `&a` o `copiar(a)` |
+> | E0026 sobre un número o un texto | El revisor no pudo deducir su tipo y lo trata como un dueño | Declara el tipo: `sea n: numero = f()` |
+>
+> **Cómo arreglarlos:** corre `cforge migrar --revisar` en tu proyecto (no
+> toca ningún archivo). Te dice qué cambios son automáticos, con archivo,
+> línea y columna (`--detalle`), y cuáles hay que ver a mano. La 6.29 los
+> escribirá por ti. Si necesitas tiempo, `--tolerante` deja de seguir los
+> valores de tipo desconocido, como en la 6.27. Guía:
+> [`docs/guias/migrar-a-7.md`](docs/guias/migrar-a-7.md).
+>
+> ⚠️ *If you already used `--propiedad` (6.27), you will see new errors. The
+> 6.28 checker sees more; your program did not break, and without
+> `--propiedad` nothing changes. E0037 on stdlib calls and on
+> `p["lista"].agregar(x)`: add `&mut` to the parameter and the call. E0026
+> after `sea b = a`: function results are now tracked, so use the new
+> owner, lend with `&a` or `copiar(a)`. E0026 on a number or a string:
+> declare its type (`sea n: numero = f()`). **How to fix them:** run
+> `cforge migrate --check` in your project (it touches no file); it lists
+> the automatic changes with file, line and column (`--details`) and the
+> ones that need a look. 6.29 will write them for you. `--tolerante` stops
+> tracking unknown-typed values, as in 6.27. Guide:
+> [`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md).*
+
+**Lo que cambia en la 7.0 (16 de junio de 2027):** la propiedad será
+obligatoria y ya no habrá recolector. Desde esta versión el compilador lo
+avisa, y la guía [`docs/guias/migrar-a-7.md`](docs/guias/migrar-a-7.md)
+dice qué hacer. / *What changes in 7.0 (June 16, 2027): ownership becomes
+mandatory and the garbage collector goes away. From this release the
+compiler warns about it, and
+[`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md) says what to
+do.*
+
+**Números medidos** (se repiten con
+`python3 herramientas/propiedad/portar_stdlib.py` y `make propiedad-check`):
+
+| | 6.27.0 | 6.28.0 |
+|---|---:|---:|
+| Módulos de la stdlib que pasan el revisor | no se revisaba | **386 de 486** (el núcleo, 44, completo) |
+| Errores que quedan en la stdlib | — | 465 en 100 módulos |
+| Marcas `&mut` en la stdlib (definiciones y llamadas) | 0 | 10.004 |
+| Valores cuyo tipo no se puede deducir, en la stdlib | 9.006 (no se seguían) | 1.851 (−79 %; se tratan como dueños) |
+| Lo mismo en `ejemplos/` | 65 | 19 |
+| Compilar, contra la 6.24.2 (peor caso, instrucciones) | 70 % | 73 % (70 % con `CFORGE_AVISOS_7=0`) |
+
+**Lo que todavía no hace** (lista completa en `docs/PROPIEDAD.md` §15):
+
+- **Sigue usando el recolector:** las pausas se van con la 7.0. El
+  recolector sale del runtime cuando toda la stdlib pase el revisor.
+- **Faltan 100 módulos de la stdlib** (465 errores, casi todos de usar una
+  variable después de moverla) y el rediseño de `nodos`, `ensayo`,
+  `analitica` y `cosecha`. Van en la 6.29.
+- **`cforge migrar` todavía no escribe los cambios** (6.29): `--revisar`
+  los lista con archivo, línea y columna.
+- El revisor supone que `l[i]` y `o.campo` dan un escalar salvo que sepa
+  lo contrario, y no mira lo que un método le hace a `esto`.
+
+*What it doesn't do yet (full list in `docs/PROPIEDAD.en.md` §15): it still
+uses the garbage collector (pauses go away with 7.0); 100 stdlib modules
+remain (465 errors, nearly all use-after-move) plus the redesign of
+`nodos`, `ensayo`, `analitica` and `cosecha` (6.29); `cforge migrate` does
+not write the changes yet (6.29); and the checker assumes `l[i]` and
+`o.campo` are scalars unless it knows otherwise.*
+
+- **`cforge migrar --revisar [archivo|carpeta]`** (`migrate --check`), con
+  `--detalle` y `--json`. Corre el revisor juntando todos los errores,
+  prueba los arreglos por vueltas en una copia temporal y separa lo
+  automático (`&mut`, `mover`, `copiar`) de lo que hay que ver a mano. No
+  toca archivos. Sale con 0, 1 o 2.
+- **`cforge check --propiedad --todos`:** todos los errores de propiedad,
+  uno por línea, cada uno con su arreglo (archivo, línea, columna y texto
+  a insertar). Con `--informe ruta` van a un archivo.
+- **La stdlib con `&mut`:** las funciones que modifican lo que reciben lo
+  dicen en su firma, y con `--propiedad` la llamada también:
+  `cola_encolar(&mut c, 7)`. Sin `--propiedad` las llamadas siguen igual.
+- **Tipos deducidos (el pendiente obligatorio de la 6.27):** el revisor
+  mira los `retornar` de cada función (también en la stdlib), conoce lo
+  que devuelven 372 funciones del runtime y las de C (`extern`), y usa los
+  tipos declarados, los valores por defecto (`x ?? 0`), `si(c, a, b)` y
+  cómo se usa cada variable (en cuentas, comparaciones o como índice).
+- **Lo que no se puede deducir se trata como un dueño** (`PROPIEDAD.md`
+  §9): se mueve al asignarlo; si es un número o un texto, se declara su
+  tipo (`sea n: numero = f()`). `--tolerante` (`--lenient`, o
+  `CFORGE_PROPIEDAD_ESTRICTO=0`) lo deja sin seguir, como en la 6.27.
+- **Claves distintas no chocan:** recorrer `g["orden"]` y modificar
+  `g["ady"]` en el mismo bucle ya no da E0036.
+- **Modificar por dentro** (`p["lista"].agregar(x)`) cuenta como modificar
+  `p`: antes no se veía.
+- **Aviso de la 7.0** en `cforge build` y `cforge check`: una línea por
+  stderr con cuántos cambios necesita el programa. No sale si ya pasa el
+  revisor ni con `CFORGE_AVISOS_7=0`.
+- **Corrección:** el mensaje de E0036 en inglés perdía una comilla
+  («usevista»).
+- **Dentro de la stdlib,** `&mut` se acepta sin `--propiedad` (no genera
+  código). En un programa sigue siendo un error sin la bandera.
+- Guía nueva: `docs/guias/migrar-a-7.md` (y `.en.md`). Estado real de la
+  stdlib: `docs/PROPIEDAD-STDLIB.md`.
+
 ## 6.27.0 — 2026-12-18
 
 <!-- web

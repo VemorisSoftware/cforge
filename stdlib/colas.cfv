@@ -486,7 +486,7 @@ funcion _am_contenido(c) {
 }
 
 // Espera el método `nombre` en el canal; guarda entregas y confirmaciones que lleguen antes.
-funcion _am_esperar(c, canal, nombres) {
+funcion _am_esperar(&mut c, canal, nombres) {
     mientras (verdadero) {
         sea tr = _am_trama(c)
         si (tr["tipo"] == 1) {
@@ -545,63 +545,63 @@ funcion colas_conectar(url, opciones = nulo) {
     si (c["frame_max"] == 0) { c["frame_max"] = 131072 }
     _am_enviar_metodo(c, 0, "connection.tune_ok", {"channel_max": tune["channel_max"], "frame_max": c["frame_max"], "heartbeat": latido})
     _am_enviar_metodo(c, 0, "connection.open", {"virtual_host": u["vhost"]})
-    _am_esperar(c, 0, ["connection.open_ok"])
+    _am_esperar(&mut c, 0, ["connection.open_ok"])
     retornar c
 }
 
 /// Abre un canal.
-funcion colas_canal(c) {
+funcion colas_canal(&mut c) {
     sea id = c["siguiente_canal"]
     c["siguiente_canal"] = id + 1
     _am_enviar_metodo(c, id, "channel.open", {})
-    _am_esperar(c, id, ["channel.open_ok"])
+    _am_esperar(&mut c, id, ["channel.open_ok"])
     retornar {"c": c, "id": id, "confirmar": falso, "publicados": 0}
 }
 
 /// Declara un intercambio. opciones: "durable", "auto_delete", "internal", "argumentos".
-funcion colas_declarar_intercambio(ch, nombre, tipo_i = nulo, opciones = nulo) {
+funcion colas_declarar_intercambio(&mut ch, nombre, tipo_i = nulo, opciones = nulo) {
     sea op = opciones ?? {}
     _am_enviar_metodo(ch["c"], ch["id"], "exchange.declare", {"exchange": nombre, "exchange_type": tipo_i ?? "direct", "durable": op["durable"] ?? falso, "auto_delete": op["auto_delete"] ?? falso, "internal": op["internal"] ?? falso, "passive": op["pasivo"] ?? falso, "arguments": op["argumentos"] ?? {}})
-    _am_esperar(ch["c"], ch["id"], ["exchange.declare_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["exchange.declare_ok"])
 }
 
 /// Declara una cola. Devuelve {"queue", "message_count", "consumer_count"}.
-funcion colas_declarar_cola(ch, nombre = nulo, opciones = nulo) {
+funcion colas_declarar_cola(&mut ch, nombre = nulo, opciones = nulo) {
     sea op = opciones ?? {}
     _am_enviar_metodo(ch["c"], ch["id"], "queue.declare", {"queue": nombre ?? "", "durable": op["durable"] ?? falso, "exclusive": op["exclusiva"] ?? falso, "auto_delete": op["auto_delete"] ?? falso, "passive": op["pasivo"] ?? falso, "arguments": op["argumentos"] ?? {}})
-    retornar _am_esperar(ch["c"], ch["id"], ["queue.declare_ok"])
+    retornar _am_esperar(&mut ch["c"], ch["id"], ["queue.declare_ok"])
 }
 
-funcion colas_enlazar(ch, cola, intercambio, clave = nulo, argumentos = nulo) {
+funcion colas_enlazar(&mut ch, cola, intercambio, clave = nulo, argumentos = nulo) {
     _am_enviar_metodo(ch["c"], ch["id"], "queue.bind", {"queue": cola, "exchange": intercambio, "routing_key": clave ?? "", "arguments": argumentos ?? {}})
-    _am_esperar(ch["c"], ch["id"], ["queue.bind_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["queue.bind_ok"])
 }
 
-funcion colas_desenlazar(ch, cola, intercambio, clave = nulo) {
+funcion colas_desenlazar(&mut ch, cola, intercambio, clave = nulo) {
     _am_enviar_metodo(ch["c"], ch["id"], "queue.unbind", {"queue": cola, "exchange": intercambio, "routing_key": clave ?? ""})
-    _am_esperar(ch["c"], ch["id"], ["queue.unbind_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["queue.unbind_ok"])
 }
 
-funcion colas_vaciar(ch, cola) {
+funcion colas_vaciar(&mut ch, cola) {
     _am_enviar_metodo(ch["c"], ch["id"], "queue.purge", {"queue": cola})
-    retornar _am_esperar(ch["c"], ch["id"], ["queue.purge_ok"])["message_count"]
+    retornar _am_esperar(&mut ch["c"], ch["id"], ["queue.purge_ok"])["message_count"]
 }
 
-funcion colas_borrar_cola(ch, cola) {
+funcion colas_borrar_cola(&mut ch, cola) {
     _am_enviar_metodo(ch["c"], ch["id"], "queue.delete", {"queue": cola})
-    retornar _am_esperar(ch["c"], ch["id"], ["queue.delete_ok"])["message_count"]
+    retornar _am_esperar(&mut ch["c"], ch["id"], ["queue.delete_ok"])["message_count"]
 }
 
 /// Prefetch del canal.
-funcion colas_qos(ch, cantidad) {
+funcion colas_qos(&mut ch, cantidad) {
     _am_enviar_metodo(ch["c"], ch["id"], "basic.qos", {"prefetch_count": cantidad})
-    _am_esperar(ch["c"], ch["id"], ["basic.qos_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["basic.qos_ok"])
 }
 
 /// Activa confirmaciones de publicación en el canal.
-funcion colas_confirmaciones(ch) {
+funcion colas_confirmaciones(&mut ch) {
     _am_enviar_metodo(ch["c"], ch["id"], "confirm.select", {})
-    _am_esperar(ch["c"], ch["id"], ["confirm.select_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["confirm.select_ok"])
     ch["confirmar"] = verdadero
 }
 
@@ -609,7 +609,7 @@ funcion colas_confirmaciones(ch) {
 /// (2 = persistente), priority, correlation_id, reply_to, expiration,
 /// message_id, timestamp, type, user_id, app_id. Con confirmaciones,
 /// devuelve el número de secuencia.
-funcion colas_publicar(ch, intercambio, clave, cuerpo, props = nulo, obligatorio = nulo) {
+funcion colas_publicar(&mut ch, intercambio, clave, cuerpo, props = nulo, obligatorio = nulo) {
     sea c = ch["c"]
     sea d = "" + cuerpo
     sea partes = [colas_trama(1, ch["id"], colas_metodo("basic.publish", {"exchange": intercambio ?? "", "routing_key": clave ?? "", "mandatory": obligatorio ?? falso})), colas_trama(2, ch["id"], colas_cabecera(longitud(d), props))]
@@ -647,28 +647,28 @@ funcion colas_esperar_confirmaciones(ch) {
 }
 
 /// Saca un mensaje (basic.get) o nulo si la cola está vacía.
-funcion colas_obtener(ch, cola, sin_ack = nulo) {
+funcion colas_obtener(&mut ch, cola, sin_ack = nulo) {
     _am_enviar_metodo(ch["c"], ch["id"], "basic.get", {"queue": cola, "no_ack": sin_ack ?? falso})
-    sea m = _am_esperar(ch["c"], ch["id"], ["basic.get_ok", "basic.get_empty"])
+    sea m = _am_esperar(&mut ch["c"], ch["id"], ["basic.get_ok", "basic.get_empty"])
     si (m["metodo"] == "basic.get_empty") { retornar nulo }
     retornar {"etiqueta": m["delivery_tag"], "cuerpo": m["cuerpo"], "propiedades": m["propiedades"], "intercambio": m["exchange"], "clave": m["routing_key"], "reentregado": m["redelivered"], "quedan": m["message_count"]}
 }
 
 /// Empieza a consumir. Devuelve la etiqueta del consumidor.
-funcion colas_consumir(ch, cola, opciones = nulo) {
+funcion colas_consumir(&mut ch, cola, opciones = nulo) {
     sea op = opciones ?? {}
     _am_enviar_metodo(ch["c"], ch["id"], "basic.consume", {"queue": cola, "consumer_tag": op["etiqueta"] ?? "", "no_ack": op["sin_ack"] ?? falso, "exclusive": op["exclusivo"] ?? falso, "arguments": op["argumentos"] ?? {}})
-    retornar _am_esperar(ch["c"], ch["id"], ["basic.consume_ok"])["consumer_tag"]
+    retornar _am_esperar(&mut ch["c"], ch["id"], ["basic.consume_ok"])["consumer_tag"]
 }
 
-funcion colas_cancelar(ch, etiqueta) {
+funcion colas_cancelar(&mut ch, etiqueta) {
     _am_enviar_metodo(ch["c"], ch["id"], "basic.cancel", {"consumer_tag": etiqueta})
-    _am_esperar(ch["c"], ch["id"], ["basic.cancel_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["basic.cancel_ok"])
 }
 
 /// Siguiente mensaje entregado a un consumidor (bloquea hasta que llegue).
-funcion colas_siguiente(c) {
-    mientras (longitud(c["entregas"]) == 0) { _am_esperar(c, -1, ["__entrega__"]) }
+funcion colas_siguiente(&mut c) {
+    mientras (longitud(c["entregas"]) == 0) { _am_esperar(&mut c, -1, ["__entrega__"]) }
     sea m = c["entregas"][0]
     sea resto = []
     sea k = 1
@@ -684,16 +684,16 @@ funcion colas_ack(ch, etiqueta, multiple = nulo) { _am_enviar_metodo(ch["c"], ch
 funcion colas_nack(ch, etiqueta, reencolar = nulo) { _am_enviar_metodo(ch["c"], ch["id"], "basic.nack", {"delivery_tag": etiqueta, "requeue": reencolar ?? verdadero}) }
 funcion colas_rechazar(ch, etiqueta, reencolar = nulo) { _am_enviar_metodo(ch["c"], ch["id"], "basic.reject", {"delivery_tag": etiqueta, "requeue": reencolar ?? falso}) }
 
-funcion colas_cerrar_canal(ch) {
+funcion colas_cerrar_canal(&mut ch) {
     _am_enviar_metodo(ch["c"], ch["id"], "channel.close", {"reply_code": 200, "reply_text": "OK"})
-    _am_esperar(ch["c"], ch["id"], ["channel.close_ok"])
+    _am_esperar(&mut ch["c"], ch["id"], ["channel.close_ok"])
 }
 
 /// Cierra la conexión ordenadamente.
-funcion colas_cerrar(c) {
+funcion colas_cerrar(&mut c) {
     si (c["abierta"]) {
         _am_enviar_metodo(c, 0, "connection.close", {"reply_code": 200, "reply_text": "OK"})
-        _am_esperar(c, 0, ["connection.close_ok"])
+        _am_esperar(&mut c, 0, ["connection.close_ok"])
         c["abierta"] = falso
     }
     sea f = c["t"]["cerrar"] ?? nulo

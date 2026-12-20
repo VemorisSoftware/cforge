@@ -183,7 +183,7 @@ funcion _co_dezz(n) {
 }
 
 // Lector: estado {"t", "p"}.
-funcion _co_rvar(st) {
+funcion _co_rvar(&mut st) {
     sea v = 0
     sea f = 1
     mientras (verdadero) {
@@ -195,7 +195,7 @@ funcion _co_rvar(st) {
     }
 }
 
-funcion _co_tvalor(st, tp) {
+funcion _co_tvalor(&mut st, tp) {
     si (tp == 1) { retornar verdadero }
     si (tp == 2) { retornar falso }
     si (tp == 3) {
@@ -204,14 +204,14 @@ funcion _co_tvalor(st, tp) {
         si (b >= 128) { retornar b - 256 }
         retornar b
     }
-    si (tp == 4 o tp == 5 o tp == 6) { retornar _co_dezz(_co_rvar(st)) }
+    si (tp == 4 o tp == 5 o tp == 6) { retornar _co_dezz(_co_rvar(&mut st)) }
     si (tp == 7) {
         sea v = _sc_de_ieee(st["t"], st["p"], 8)
         st["p"] = st["p"] + 8
         retornar v
     }
     si (tp == 8) {
-        sea n = _co_rvar(st)
+        sea n = _co_rvar(&mut st)
         sea v = subcadena(st["t"], st["p"], st["p"] + n)
         st["p"] = st["p"] + n
         retornar v
@@ -221,7 +221,7 @@ funcion _co_tvalor(st, tp) {
         st["p"] = st["p"] + 1
         sea n = piso(h / 16)
         sea et = h % 16
-        si (n == 15) { n = _co_rvar(st) }
+        si (n == 15) { n = _co_rvar(&mut st) }
         sea r = []
         sea k = 0
         mientras (k < n) {
@@ -229,30 +229,30 @@ funcion _co_tvalor(st, tp) {
                 // Booleanos en listas: un byte cada uno.
                 r.agregar(byte_en(st["t"], st["p"]) == 1)
                 st["p"] = st["p"] + 1
-            } sino { r.agregar(_co_tvalor(st, et)) }
+            } sino { r.agregar(_co_tvalor(&mut st, et)) }
             k = k + 1
         }
         retornar r
     }
     si (tp == 11) {
-        sea n = _co_rvar(st)
+        sea n = _co_rvar(&mut st)
         sea r = []
         si (n == 0) { retornar r }
         sea h = byte_en(st["t"], st["p"])
         st["p"] = st["p"] + 1
         sea k = 0
         mientras (k < n) {
-            r.agregar([_co_tvalor(st, piso(h / 16)), _co_tvalor(st, h % 16)])
+            r.agregar([_co_tvalor(&mut st, piso(h / 16)), _co_tvalor(&mut st, h % 16)])
             k = k + 1
         }
         retornar r
     }
-    si (tp == 12) { retornar _co_tstruct(st) }
+    si (tp == 12) { retornar _co_tstruct(&mut st) }
     lanzar "thrift: tipo desconocido " + tp
 }
 
 // Struct como {id: valor}.
-funcion _co_tstruct(st) {
+funcion _co_tstruct(&mut st) {
     sea r = {}
     sea ultimo = 0
     mientras (verdadero) {
@@ -262,8 +262,8 @@ funcion _co_tstruct(st) {
         sea tp = h % 16
         sea delta = piso(h / 16)
         sea id = ultimo + delta
-        si (delta == 0) { id = _co_dezz(_co_rvar(st)) }
-        r["" + id] = _co_tvalor(st, tp)
+        si (delta == 0) { id = _co_dezz(_co_rvar(&mut st)) }
+        r["" + id] = _co_tvalor(&mut st, tp)
         ultimo = id
     }
 }
@@ -319,7 +319,7 @@ funcion _co_rle_leer(t, p, fin, w, n) {
     sea ancho_b = piso((w + 7) / 8)
     mientras (longitud(r) < n y q < fin) {
         sea st = {"t": t, "p": q}
-        sea h = _co_rvar(st)
+        sea h = _co_rvar(&mut st)
         q = st["p"]
         si (h % 2 == 0) {
             sea cuenta = h / 2
@@ -566,7 +566,7 @@ funcion columnas_parquet_info(datos) {
     si (subcadena(datos, 0, 4) != "PAR1" o subcadena(datos, n - 4, n) != "PAR1") { lanzar "parquet: faltan las marcas PAR1" }
     sea largo = _co_lee(datos, n - 8, 4, falso)
     sea st = {"t": datos, "p": n - 8 - largo}
-    sea fm = _co_tstruct(st)
+    sea fm = _co_tstruct(&mut st)
     sea esq = fm["2"]
     sea cols = []
     sea i = 1
@@ -594,7 +594,7 @@ funcion _co_leer_columna(datos, cc, col) {
     si (col["opcional"]) { max_def = 1 }
     mientras (longitud(vals) < total) {
         sea st = {"t": datos, "p": p}
-        sea ph = _co_tstruct(st)
+        sea ph = _co_tstruct(&mut st)
         sea tam_c = ph["3"]
         sea tam_u = ph["2"]
         sea cuerpo = subcadena(datos, st["p"], st["p"] + tam_c)

@@ -192,7 +192,7 @@ funcion _tub_fuente(tub, i, ctx) {
                 m.agregar(v * vol)
             }
             sea chs = []
-            para c en lista_rango(0, canales) { chs.agregar(m) }
+            para c en lista_rango(0, canales) { chs.agregar(copiar(m)) }
             sea buf = _tub_audio(rate, canales, chs)
             buf["pts"] = pos / rate
             buf["duracion"] = por_buf / rate
@@ -216,7 +216,7 @@ funcion _tub_fuente(tub, i, ctx) {
                 sea barras = [[192, 192, 192], [192, 192, 0], [0, 192, 192], [0, 192, 0], [192, 0, 192], [192, 0, 0], [0, 0, 192]]
                 img = imagen_nueva(w, h, [0, 0, 0, 255])
                 para x en lista_rango(0, w) {
-                    sea c = barras[minimo(6, cociente(x * 7, w))]
+                    sea c = &barras[minimo(6, cociente(x * 7, w))]
                     para yy en lista_rango(0, h) { imagen_fijar_pixel(img, x, yy, [c[0], c[1], c[2], 255]) }
                 }
             } sino si (patron == "black" o patron == "white") {
@@ -297,7 +297,7 @@ funcion _tub_wav_leer(datos) {
 }
 
 // Procesa un búfer en un elemento: devuelve lista de búferes de salida.
-funcion _tub_procesar(e, buf, ctx) {
+funcion _tub_procesar(&mut e, &mut buf, &mut ctx) {
     sea n = e["nombre"]
     si (n == "identity" o n == "fakesink") { retornar [buf] }
     si (n == "capsfilter") {
@@ -433,7 +433,7 @@ funcion _tub_eos(e, ctx) {
 }
 
 // Ajustes que dependen del capsfilter posterior (audioconvert / audioresample).
-funcion _tub_ajustar(e, sig, buf) {
+funcion _tub_ajustar(e, sig, &mut buf) {
     si (sig == nulo o sig["nombre"] != "capsfilter" o buf["tipo"] != "audio/x-raw") { retornar buf }
     sea caps = sig["props"]["caps"]
     si (e["nombre"] == "audioconvert" y tiene_clave(caps, "channels") y caps["channels"] != buf["channels"]) {
@@ -469,9 +469,9 @@ funcion _tub_ajustar(e, sig, buf) {
             }
             chs.agregar(r)
         }
+        buf["duracion"] = longitud(chs[0]) / caps["rate"]
         buf["datos"] = chs
         buf["rate"] = caps["rate"]
-        buf["duracion"] = longitud(chs[0]) / caps["rate"]
     }
     retornar buf
 }
@@ -488,8 +488,8 @@ funcion tuberia_lanzar(descripcion) {
         sea bufs = _tub_fuente(tub, 0, ctx)
         sea ini = 1
         si (longitud(tub) > 1 y tub[1]["nombre"] == "capsfilter" y tub[0]["nombre"] != "filesrc") { ini = 2 }
-        para b en bufs { _tub_empujar(tub, ini, b, ctx) }
-        _tub_fin(tub, ini, ctx)
+        para b en bufs { _tub_empujar(tub, ini, b, &mut ctx) }
+        _tub_fin(tub, ini, &mut ctx)
         ctx["mensajes"].agregar({"tipo": "eos"})
         retornar {"estado": "eos", "mensajes": ctx["mensajes"], "sumideros": ctx["sumideros"]}
     } capturar (x) {
@@ -499,19 +499,19 @@ funcion tuberia_lanzar(descripcion) {
     retornar nulo
 }
 
-funcion _tub_empujar(tub, i, buf, ctx) {
+funcion _tub_empujar(tub, i, &mut buf, &mut ctx) {
     si (i >= longitud(tub)) { retornar nulo }
     sea e = tub[i]
     sea sig = nulo
     si (i + 1 < longitud(tub)) { sig = tub[i + 1] }
-    para s en _tub_procesar(e, buf, ctx) { _tub_empujar(tub, i + 1, _tub_ajustar(e, sig, s), ctx) }
+    para s en _tub_procesar(e, &mut buf, &mut ctx) { _tub_empujar(tub, i + 1, _tub_ajustar(e, sig, s), &mut ctx) }
     retornar nulo
 }
 
-funcion _tub_fin(tub, i, ctx) {
+funcion _tub_fin(tub, i, &mut ctx) {
     si (i >= longitud(tub)) { retornar nulo }
-    para s en _tub_eos(tub[i], ctx) { _tub_empujar(tub, i + 1, s, ctx) }
-    _tub_fin(tub, i + 1, ctx)
+    para s en _tub_eos(tub[i], ctx) { _tub_empujar(tub, i + 1, s, &mut ctx) }
+    _tub_fin(tub, i + 1, &mut ctx)
     retornar nulo
 }
 

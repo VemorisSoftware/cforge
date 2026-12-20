@@ -31,6 +31,7 @@ y documentación en español e inglés (`docs/guias/ordenes.md`,
 | `explicar` / `explain` | `tests/explicar/prueba.sh` (35 códigos, los 74 errores de `tests/tipos` llevan código) | Darle código a los errores menos frecuentes |
 | `expandir` / `expand` | `tests/expandir/prueba.sh` | Mostrar cómo se bajan genéricos, `async` y `coincidir` |
 | `auditar` / `audit` | `tests/auditar/prueba.sh` (base firmada, alterada, caché sin red) | La base `registry/avisos.json` empieza vacía |
+| `migrar --revisar` / `migrate --check` | `tests/migrar/prueba.sh` (informe en español, inglés y JSON, por vueltas, sin tocar archivos) | Escribir los cambios (`cforge migrar`, 6.29) |
 
 ## Cómo leer las tablas
 
@@ -61,6 +62,7 @@ Nombres que no se pueden repetir ni confundir:
 | `comprobar` | `check` | ¿Compila? (tipos y errores, sin generar ejecutable) | `revisar` |
 | `revisar` | `lint` | Errores probables y estilo (linter) | `comprobar`, `auditar` |
 | `auditar` | `audit` | Vulnerabilidades conocidas en las dependencias | `revisar` |
+| `migrar` | `migrate` | Qué cambiar para la 7.0 (propiedad y préstamos) | `revisar`, `actualizar` |
 | `probar` | `test` | Ejecutar las pruebas | `comprobar` |
 | `medir` | `bench` | Benchmarks | `perfilar` |
 | `perfilar` | `profile` | Dónde se va el tiempo de CPU (y flamegraph) | `medir`, `peso` |

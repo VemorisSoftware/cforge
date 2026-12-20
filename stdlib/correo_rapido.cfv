@@ -205,7 +205,7 @@ funcion correo_publicar(nc, asunto, datos, cabeceras = nulo, responder = nulo) {
 
 /// Se suscribe. opciones: "cola" (grupo), "maximo" (se da de baja sola).
 /// Devuelve el sid.
-funcion correo_suscribir(nc, asunto, opciones = nulo) {
+funcion correo_suscribir(&mut nc, asunto, opciones = nulo) {
     sea op = opciones ?? {}
     nc["sid"] = nc["sid"] + 1
     sea sid = "" + nc["sid"]
@@ -241,7 +241,7 @@ funcion _nt_bombear(nc) {
 
 /// Siguiente mensaje de cualquier suscripción (bloquea): {"asunto", "sid",
 /// "datos", "responder", "cabeceras", "estado"}.
-funcion correo_siguiente(nc) {
+funcion correo_siguiente(&mut nc) {
     si (longitud(nc["pendientes"]) > 0) {
         sea m = nc["pendientes"][0]
         sea r = []
@@ -264,8 +264,8 @@ funcion correo_responder(nc, mensaje, datos, cabeceras = nulo) {
 
 /// Petición/respuesta: publica y espera la primera respuesta. Lanza si no
 /// hay quien responda (estado 503).
-funcion correo_pedir(nc, asunto, datos, cabeceras = nulo) {
-    si (nc["req_sid"] == nulo) { nc["req_sid"] = correo_suscribir(nc, nc["inbox"] + ".*", nulo) }
+funcion correo_pedir(&mut nc, asunto, datos, cabeceras = nulo) {
+    si (nc["req_sid"] == nulo) { nc["req_sid"] = correo_suscribir(&mut nc, nc["inbox"] + ".*", nulo) }
     nc["sig_req"] = nc["sig_req"] + 1
     sea buzon = nc["inbox"] + "." + nc["sig_req"]
     correo_publicar(nc, asunto, datos, cabeceras, buzon)
@@ -281,7 +281,7 @@ funcion correo_pedir(nc, asunto, datos, cabeceras = nulo) {
 }
 
 /// Ida y vuelta con el servidor (PING/PONG): asegura que todo lo enviado llegó.
-funcion correo_vaciar(nc) {
+funcion correo_vaciar(&mut nc) {
     nc["t"]["enviar"]("PING\r\n")
     mientras (verdadero) {
         sea r = _nt_operacion(nc)
@@ -292,7 +292,7 @@ funcion correo_vaciar(nc) {
     }
 }
 
-funcion correo_cerrar(nc) {
+funcion correo_cerrar(&mut nc) {
     si (nc["abierta"]) {
         nc["abierta"] = falso
         sea c = nc["t"]["cerrar"] ?? nulo
@@ -314,7 +314,7 @@ funcion correo_memoria(opciones = nulo) {
         retornar {
             "enviar": funcion(d) {
                 cl["entrada"] = cl["entrada"] + d
-                _nt_srv_procesar(srv, cl)
+                _nt_srv_procesar(&mut srv, &mut cl)
             },
             "recibir": funcion(n) {
                 si (longitud(cl["salida"]) < n) { lanzar "nats: el servidor en memoria no tiene datos" }
@@ -328,7 +328,7 @@ funcion correo_memoria(opciones = nulo) {
     retornar {"servidor": srv, "transporte": nuevo}
 }
 
-funcion _nt_srv_entregar(srv, origen, asunto, responder, cab, datos) {
+funcion _nt_srv_entregar(&mut srv, origen, asunto, responder, cab, datos) {
     sea entregado = falso
     sea colas = {}
     para cl en srv["clientes"] {
@@ -357,7 +357,7 @@ funcion _nt_srv_entregar(srv, origen, asunto, responder, cab, datos) {
     retornar entregado
 }
 
-funcion _nt_srv_msg(cl, sid, asunto, responder, cab, datos) {
+funcion _nt_srv_msg(&mut cl, sid, asunto, responder, cab, datos) {
     sea rr = ""
     si (responder != nulo) { rr = " " + responder }
     si (cab != nulo) { cl["salida"] = cl["salida"] + "HMSG " + asunto + " " + sid + rr + " " + longitud(cab) + " " + (longitud(cab) + longitud(datos)) + "\r\n" + cab + datos + "\r\n" } sino { cl["salida"] = cl["salida"] + "MSG " + asunto + " " + sid + rr + " " + longitud(datos) + "\r\n" + datos + "\r\n" }
@@ -366,7 +366,7 @@ funcion _nt_srv_msg(cl, sid, asunto, responder, cab, datos) {
     si (s["max"] != nulo y s["n"] >= s["max"]) { quitar_clave(cl["subs"], sid) }
 }
 
-funcion _nt_srv_procesar(srv, cl) {
+funcion _nt_srv_procesar(&mut srv, &mut cl) {
     mientras (verdadero) {
         sea fin = texto_indice(cl["entrada"], "\r\n")
         si (fin < 0) { retornar nulo }
@@ -389,9 +389,9 @@ funcion _nt_srv_procesar(srv, cl) {
                 cab = subcadena(cuerpo, 0, hl)
                 datos = subcadena(cuerpo, hl, longitud(cuerpo))
             }
-            si (_nt_srv_entregar(srv, cl, p[1], responder, cab, datos) == falso y responder != nulo) {
+            si (_nt_srv_entregar(&mut srv, cl, p[1], responder, cab, datos) == falso y responder != nulo) {
                 // Nadie escucha: respuesta 503 al buzón.
-                _nt_srv_entregar(srv, nulo, responder, nulo, "NATS/1.0 503\r\n\r\n", "")
+                _nt_srv_entregar(&mut srv, nulo, responder, nulo, "NATS/1.0 503\r\n\r\n", "")
             }
         } sino {
             cl["entrada"] = subcadena(cl["entrada"], fin + 2, longitud(cl["entrada"]))

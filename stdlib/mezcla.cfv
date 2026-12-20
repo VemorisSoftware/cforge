@@ -23,7 +23,7 @@ importar "mezcla_vorbis"
 
 funcion _mz_lector(d, inicio) { retornar {"d": d, "p": inicio * 8, "n": longitud(d) * 8} }
 
-funcion _mz_bits(r, n) {
+funcion _mz_bits(&mut r, n) {
     sea v = 0
     sea k = 0
     mientras (k < n) {
@@ -49,17 +49,17 @@ funcion _mz_con_signo(v, n) {
     retornar v
 }
 
-funcion _mz_unario(r) {
+funcion _mz_unario(&mut r) {
     sea n = 0
-    mientras (_mz_bits(r, 1) == 0) { n = n + 1 }
+    mientras (_mz_bits(&mut r, 1) == 0) { n = n + 1 }
     retornar n
 }
 
-funcion _mz_alinear(r) { si (r["p"] % 8 != 0) { r["p"] = r["p"] + 8 - r["p"] % 8 } }
+funcion _mz_alinear(&mut r) { si (r["p"] % 8 != 0) { r["p"] = r["p"] + 8 - r["p"] % 8 } }
 
 // Número UTF-8 extendido de las cabeceras de trama.
-funcion _mz_utf8(r) {
-    sea b = _mz_bits(r, 8)
+funcion _mz_utf8(&mut r) {
+    sea b = _mz_bits(&mut r, 8)
     si (b < 128) { retornar b }
     sea extra = 0
     sea m = 64
@@ -70,7 +70,7 @@ funcion _mz_utf8(r) {
     sea v = b % m
     sea k = 0
     mientras (k < extra) {
-        v = v * 64 + _mz_bits(r, 8) % 64
+        v = v * 64 + _mz_bits(&mut r, 8) % 64
         k = k + 1
     }
     retornar v
@@ -131,33 +131,33 @@ funcion _mz_crc16(d, a, b) {
 
 // ---------- decodificador ----------
 
-funcion _mz_residuo(r, orden, tam_bloque, salida) {
-    sea metodo = _mz_bits(r, 2)
+funcion _mz_residuo(&mut r, orden, tam_bloque, &mut salida) {
+    sea metodo = _mz_bits(&mut r, 2)
     sea ancho_param = 4
     sea escape = 15
     si (metodo == 1) {
         ancho_param = 5
         escape = 31
     } sino si (metodo > 1) { lanzar "flac: método de residuo reservado" }
-    sea orden_part = _mz_bits(r, 4)
+    sea orden_part = _mz_bits(&mut r, 4)
     sea particiones = potencia(2, orden_part)
     sea p = 0
     mientras (p < particiones) {
         sea n = tam_bloque / particiones
         si (p == 0) { n = n - orden }
-        sea param = _mz_bits(r, ancho_param)
+        sea param = _mz_bits(&mut r, ancho_param)
         sea k = 0
         si (param == escape) {
-            sea nb = _mz_bits(r, 5)
+            sea nb = _mz_bits(&mut r, 5)
             mientras (k < n) {
-                salida.agregar(_mz_con_signo(_mz_bits(r, nb), nb))
+                salida.agregar(_mz_con_signo(_mz_bits(&mut r, nb), nb))
                 k = k + 1
             }
         } sino {
             sea pot = potencia(2, param)
             mientras (k < n) {
-                sea q = _mz_unario(r)
-                sea u = q * pot + _mz_bits(r, param)
+                sea q = _mz_unario(&mut r)
+                sea u = q * pot + _mz_bits(&mut r, param)
                 si (u % 2 == 0) { salida.agregar(u / 2) } sino { salida.agregar(0 - (u + 1) / 2) }
                 k = k + 1
             }
@@ -168,15 +168,15 @@ funcion _mz_residuo(r, orden, tam_bloque, salida) {
 
 sea _MZ_FIJOS = [[], [1], [2, 0 - 1], [3, 0 - 3, 1], [4, 0 - 6, 4, 0 - 1]]
 
-funcion _mz_subtrama(r, tam, bps) {
-    si (_mz_bits(r, 1) != 0) { lanzar "flac: bit de relleno de subtrama" }
-    sea tipo_s = _mz_bits(r, 6)
+funcion _mz_subtrama(&mut r, tam, bps) {
+    si (_mz_bits(&mut r, 1) != 0) { lanzar "flac: bit de relleno de subtrama" }
+    sea tipo_s = _mz_bits(&mut r, 6)
     sea desperdicio = 0
-    si (_mz_bits(r, 1) == 1) { desperdicio = 1 + _mz_unario(r) }
+    si (_mz_bits(&mut r, 1) == 1) { desperdicio = 1 + _mz_unario(&mut r) }
     sea b = bps - desperdicio
     sea m = []
     si (tipo_s == 0) {
-        sea v = _mz_con_signo(_mz_bits(r, b), b)
+        sea v = _mz_con_signo(_mz_bits(&mut r, b), b)
         sea i = 0
         mientras (i < tam) {
             m.agregar(v)
@@ -185,17 +185,17 @@ funcion _mz_subtrama(r, tam, bps) {
     } sino si (tipo_s == 1) {
         sea i = 0
         mientras (i < tam) {
-            m.agregar(_mz_con_signo(_mz_bits(r, b), b))
+            m.agregar(_mz_con_signo(_mz_bits(&mut r, b), b))
             i = i + 1
         }
     } sino si (tipo_s >= 8 y tipo_s <= 12) {
         sea orden = tipo_s - 8
         sea i = 0
         mientras (i < orden) {
-            m.agregar(_mz_con_signo(_mz_bits(r, b), b))
+            m.agregar(_mz_con_signo(_mz_bits(&mut r, b), b))
             i = i + 1
         }
-        _mz_residuo(r, orden, tam, m)
+        _mz_residuo(&mut r, orden, tam, &mut m)
         sea c = _MZ_FIJOS[orden]
         i = orden
         mientras (i < tam) {
@@ -212,19 +212,19 @@ funcion _mz_subtrama(r, tam, bps) {
         sea orden = tipo_s - 31
         sea i = 0
         mientras (i < orden) {
-            m.agregar(_mz_con_signo(_mz_bits(r, b), b))
+            m.agregar(_mz_con_signo(_mz_bits(&mut r, b), b))
             i = i + 1
         }
-        sea prec = _mz_bits(r, 4) + 1
+        sea prec = _mz_bits(&mut r, 4) + 1
         si (prec == 16) { lanzar "flac: precisión LPC inválida" }
-        sea corr = _mz_con_signo(_mz_bits(r, 5), 5)
+        sea corr = _mz_con_signo(_mz_bits(&mut r, 5), 5)
         sea coef = []
         i = 0
         mientras (i < orden) {
-            coef.agregar(_mz_con_signo(_mz_bits(r, prec), prec))
+            coef.agregar(_mz_con_signo(_mz_bits(&mut r, prec), prec))
             i = i + 1
         }
-        _mz_residuo(r, orden, tam, m)
+        _mz_residuo(&mut r, orden, tam, &mut m)
         sea div = potencia(2, corr)
         i = orden
         mientras (i < tam) {
@@ -268,18 +268,18 @@ funcion mezcla_flac_info(datos) {
         sea c = p + 4
         si (tipo_b == 0) {
             sea r = _mz_lector(datos, c)
-            info["bloque_min"] = _mz_bits(r, 16)
-            info["bloque_max"] = _mz_bits(r, 16)
-            info["trama_min"] = _mz_bits(r, 24)
-            info["trama_max"] = _mz_bits(r, 24)
-            info["tasa"] = _mz_bits(r, 20)
-            info["canales"] = _mz_bits(r, 3) + 1
-            info["bits"] = _mz_bits(r, 5) + 1
-            info["muestras"] = _mz_bits(r, 36)
+            info["bloque_min"] = _mz_bits(&mut r, 16)
+            info["bloque_max"] = _mz_bits(&mut r, 16)
+            info["trama_min"] = _mz_bits(&mut r, 24)
+            info["trama_max"] = _mz_bits(&mut r, 24)
+            info["tasa"] = _mz_bits(&mut r, 20)
+            info["canales"] = _mz_bits(&mut r, 3) + 1
+            info["bits"] = _mz_bits(&mut r, 5) + 1
+            info["muestras"] = _mz_bits(&mut r, 36)
             sea md5 = []
             sea k = 0
             mientras (k < 16) {
-                sea x = _mz_bits(r, 8)
+                sea x = _mz_bits(&mut r, 8)
                 md5.agregar(subcadena("0123456789abcdef", piso(x / 16), piso(x / 16) + 1) + subcadena("0123456789abcdef", x % 16, x % 16 + 1))
                 k = k + 1
             }
@@ -323,23 +323,23 @@ funcion mezcla_flac_decodificar(datos, opciones = nulo) {
     sea total = longitud(datos)
     mientras (r["p"] / 8 + 2 < total) {
         sea inicio = r["p"] / 8
-        sea sinc = _mz_bits(r, 14)
+        sea sinc = _mz_bits(&mut r, 14)
         si (sinc != 16382) { lanzar "flac: sincronía perdida en el byte " + inicio }
-        _mz_bits(r, 1)
-        _mz_bits(r, 1)
-        sea cod_tam = _mz_bits(r, 4)
-        sea cod_tasa = _mz_bits(r, 4)
-        sea asig = _mz_bits(r, 4)
-        sea cod_bps = _mz_bits(r, 3)
-        _mz_bits(r, 1)
-        _mz_utf8(r)
+        _mz_bits(&mut r, 1)
+        _mz_bits(&mut r, 1)
+        sea cod_tam = _mz_bits(&mut r, 4)
+        sea cod_tasa = _mz_bits(&mut r, 4)
+        sea asig = _mz_bits(&mut r, 4)
+        sea cod_bps = _mz_bits(&mut r, 3)
+        _mz_bits(&mut r, 1)
+        _mz_utf8(&mut r)
         sea tam = _MZ_TAMANOS[cod_tam]
-        si (cod_tam == 6) { tam = _mz_bits(r, 8) + 1 }
-        si (cod_tam == 7) { tam = _mz_bits(r, 16) + 1 }
-        si (cod_tasa == 12) { _mz_bits(r, 8) }
-        si (cod_tasa == 13 o cod_tasa == 14) { _mz_bits(r, 16) }
+        si (cod_tam == 6) { tam = _mz_bits(&mut r, 8) + 1 }
+        si (cod_tam == 7) { tam = _mz_bits(&mut r, 16) + 1 }
+        si (cod_tasa == 12) { _mz_bits(&mut r, 8) }
+        si (cod_tasa == 13 o cod_tasa == 14) { _mz_bits(&mut r, 16) }
         sea fin_cab = r["p"] / 8
-        sea crc8 = _mz_bits(r, 8)
+        sea crc8 = _mz_bits(&mut r, 8)
         si ((op["verificar_crc"] ?? verdadero) y crc8 != _mz_crc8(datos, inicio, fin_cab)) { lanzar "flac: CRC-8 de cabecera no coincide" }
         sea bps = info["bits"]
         si (cod_bps != 0) { bps = _MZ_BPS[cod_bps] }
@@ -351,12 +351,12 @@ funcion mezcla_flac_decodificar(datos, opciones = nulo) {
             sea b = bps
             // El canal lado lleva un bit más.
             si ((asig == 8 y k == 1) o (asig == 9 y k == 0) o (asig == 10 y k == 1)) { b = bps + 1 }
-            sub.agregar(_mz_subtrama(r, tam, b))
+            sub.agregar(_mz_subtrama(&mut r, tam, b))
             k = k + 1
         }
-        _mz_alinear(r)
+        _mz_alinear(&mut r)
         sea fin = r["p"] / 8
-        sea crc16 = _mz_bits(r, 16)
+        sea crc16 = _mz_bits(&mut r, 16)
         si ((op["verificar_crc"] ?? verdadero) y crc16 != _mz_crc16(datos, inicio, fin)) { lanzar "flac: CRC-16 de trama no coincide" }
         sea i = 0
         si (asig == 8) {
@@ -431,7 +431,7 @@ funcion mezcla_flac_verificar(datos) {
 
 funcion _mz_escritor() { retornar {"bytes": [], "acc": 0, "n": 0} }
 
-funcion _mz_poner(w, v, n) {
+funcion _mz_poner(&mut w, v, n) {
     // v sin signo de n bits (n <= 32).
     sea k = n - 1
     mientras (k >= 0) {
@@ -447,20 +447,20 @@ funcion _mz_poner(w, v, n) {
     }
 }
 
-funcion _mz_poner_signo(w, v, n) {
-    si (v < 0) { _mz_poner(w, v + potencia(2, n), n) } sino { _mz_poner(w, v, n) }
+funcion _mz_poner_signo(&mut w, v, n) {
+    si (v < 0) { _mz_poner(&mut w, v + potencia(2, n), n) } sino { _mz_poner(&mut w, v, n) }
 }
 
-funcion _mz_poner_unario(w, q) {
+funcion _mz_poner_unario(&mut w, q) {
     sea k = 0
     mientras (k < q) {
-        _mz_poner(w, 0, 1)
+        _mz_poner(&mut w, 0, 1)
         k = k + 1
     }
-    _mz_poner(w, 1, 1)
+    _mz_poner(&mut w, 1, 1)
 }
 
-funcion _mz_rellenar(w) { si (w["n"] > 0) { _mz_poner(w, 0, 8 - w["n"]) } }
+funcion _mz_rellenar(&mut w) { si (w["n"] > 0) { _mz_poner(&mut w, 0, 8 - w["n"]) } }
 
 funcion _mz_a_texto(lista) {
     sea partes = []
@@ -468,9 +468,9 @@ funcion _mz_a_texto(lista) {
     retornar unir(partes, "")
 }
 
-funcion _mz_utf8_poner(w, v) {
+funcion _mz_utf8_poner(&mut w, v) {
     si (v < 128) {
-        _mz_poner(w, v, 8)
+        _mz_poner(&mut w, v, 8)
         retornar nulo
     }
     sea bytes_ = []
@@ -484,10 +484,10 @@ funcion _mz_utf8_poner(w, v) {
         max_primero = max_primero / 2
     }
     sea pre = 256 - potencia(2, 8 - n)
-    _mz_poner(w, pre + x, 8)
+    _mz_poner(&mut w, pre + x, 8)
     sea i = longitud(bytes_) - 1
     mientras (i >= 0) {
-        _mz_poner(w, bytes_[i], 8)
+        _mz_poner(&mut w, bytes_[i], 8)
         i = i - 1
     }
 }
@@ -518,7 +518,7 @@ funcion _mz_param(res, a, b) {
     retornar [mejor, costo_mejor]
 }
 
-funcion _mz_residuo_cod(w, res, orden, tam) {
+funcion _mz_residuo_cod(&mut w, res, orden, tam) {
     // Elige el orden de partición (0..4) con menor costo.
     sea mejor_po = 0
     sea mejor_c = -1
@@ -541,8 +541,8 @@ funcion _mz_residuo_cod(w, res, orden, tam) {
         }
         po = po + 1
     }
-    _mz_poner(w, 0, 2)
-    _mz_poner(w, mejor_po, 4)
+    _mz_poner(&mut w, 0, 2)
+    _mz_poner(&mut w, mejor_po, 4)
     sea parts = potencia(2, mejor_po)
     sea p = 0
     mientras (p < parts) {
@@ -550,29 +550,29 @@ funcion _mz_residuo_cod(w, res, orden, tam) {
         sea b = (p + 1) * tam / parts
         si (p == 0) { a = orden }
         sea k = _mz_param(res, a, b)[0]
-        _mz_poner(w, k, 4)
+        _mz_poner(&mut w, k, 4)
         sea pot = potencia(2, k)
         sea i = a
         mientras (i < b) {
             sea v = res[i]
             sea u = v * 2
             si (v < 0) { u = (0 - v) * 2 - 1 }
-            _mz_poner_unario(w, piso(u / pot))
-            si (k > 0) { _mz_poner(w, u % pot, k) }
+            _mz_poner_unario(&mut w, piso(u / pot))
+            si (k > 0) { _mz_poner(&mut w, u % pot, k) }
             i = i + 1
         }
         p = p + 1
     }
 }
 
-funcion _mz_subtrama_cod(w, m, bps) {
+funcion _mz_subtrama_cod(&mut w, m, bps) {
     sea tam = longitud(m)
     // ¿Constante?
     sea constante = verdadero
     para v en m { si (v != m[0]) { constante = falso } }
     si (constante) {
-        _mz_poner(w, 0, 8)
-        _mz_poner_signo(w, m[0], bps)
+        _mz_poner(&mut w, 0, 8)
+        _mz_poner_signo(&mut w, m[0], bps)
         retornar nulo
     }
     // Elige el orden fijo con menor suma absoluta de residuos.
@@ -606,15 +606,15 @@ funcion _mz_subtrama_cod(w, m, bps) {
         }
         orden = orden + 1
     }
-    _mz_poner(w, 0, 1)
-    _mz_poner(w, 8 + mejor, 6)
-    _mz_poner(w, 0, 1)
+    _mz_poner(&mut w, 0, 1)
+    _mz_poner(&mut w, 8 + mejor, 6)
+    _mz_poner(&mut w, 0, 1)
     sea i = 0
     mientras (i < mejor) {
-        _mz_poner_signo(w, m[i], bps)
+        _mz_poner_signo(&mut w, m[i], bps)
         i = i + 1
     }
-    _mz_residuo_cod(w, mejor_res, mejor, tam)
+    _mz_residuo_cod(&mut w, mejor_res, mejor, tam)
 }
 
 /// Codifica a FLAC. sonido: {"tasa", "canales", "pcm"} (16 bits) o
@@ -655,12 +655,12 @@ funcion mezcla_flac_codificar(sonido, opciones = nulo) {
     mientras (pos < n) {
         sea tam = minimo(bloque, n - pos)
         sea w = _mz_escritor()
-        _mz_poner(w, 16382, 14)
-        _mz_poner(w, 0, 2)
+        _mz_poner(&mut w, 16382, 14)
+        _mz_poner(&mut w, 0, 2)
         sea cod_tam = 7
         si (tam == 4096) { cod_tam = 12 } sino si (tam == 1152) { cod_tam = 3 } sino si (tam <= 256) { cod_tam = 6 }
-        _mz_poner(w, cod_tam, 4)
-        _mz_poner(w, 0, 4)
+        _mz_poner(&mut w, cod_tam, 4)
+        _mz_poner(&mut w, 0, 4)
         // Estéreo: elige independiente o medio/lado.
         sea sub = []
         sea k = 0
@@ -700,24 +700,24 @@ funcion mezcla_flac_codificar(sonido, opciones = nulo) {
                 sub = [medio, lado]
             }
         }
-        _mz_poner(w, asig, 4)
+        _mz_poner(&mut w, asig, 4)
         sea cod_bps = 0
         si (bits == 8) { cod_bps = 1 } sino si (bits == 12) { cod_bps = 2 } sino si (bits == 16) { cod_bps = 4 } sino si (bits == 20) { cod_bps = 5 } sino si (bits == 24) { cod_bps = 6 }
-        _mz_poner(w, cod_bps, 3)
-        _mz_poner(w, 0, 1)
-        _mz_utf8_poner(w, num)
-        si (cod_tam == 6) { _mz_poner(w, tam - 1, 8) }
-        si (cod_tam == 7) { _mz_poner(w, tam - 1, 16) }
+        _mz_poner(&mut w, cod_bps, 3)
+        _mz_poner(&mut w, 0, 1)
+        _mz_utf8_poner(&mut w, num)
+        si (cod_tam == 6) { _mz_poner(&mut w, tam - 1, 8) }
+        si (cod_tam == 7) { _mz_poner(&mut w, tam - 1, 16) }
         sea cab = _mz_a_texto(w["bytes"])
-        _mz_poner(w, _mz_crc8(cab, 0, longitud(cab)), 8)
+        _mz_poner(&mut w, _mz_crc8(cab, 0, longitud(cab)), 8)
         k = 0
         mientras (k < longitud(sub)) {
             sea b = bits
             si (asig == 10 y k == 1) { b = bits + 1 }
-            _mz_subtrama_cod(w, sub[k], b)
+            _mz_subtrama_cod(&mut w, sub[k], b)
             k = k + 1
         }
-        _mz_rellenar(w)
+        _mz_rellenar(&mut w)
         sea cuerpo = _mz_a_texto(w["bytes"])
         sea crc = _mz_crc16(cuerpo, 0, longitud(cuerpo))
         sea trama = cuerpo + bytes_entero(crc, 2, 0)
@@ -731,18 +731,18 @@ funcion mezcla_flac_codificar(sonido, opciones = nulo) {
     sea w = _mz_escritor()
     sea bmin = bloque
     si (n < bloque) { bmin = maximo(16, n) }
-    _mz_poner(w, minimo(bmin, bloque), 16)
-    _mz_poner(w, minimo(maximo(16, n), bloque), 16)
-    _mz_poner(w, maximo(0, min_t), 24)
-    _mz_poner(w, max_t, 24)
-    _mz_poner(w, tasa, 20)
-    _mz_poner(w, nc - 1, 3)
-    _mz_poner(w, bits - 1, 5)
-    _mz_poner(w, piso(n / 4294967296), 4)
-    _mz_poner(w, n % 4294967296, 32)
+    _mz_poner(&mut w, minimo(bmin, bloque), 16)
+    _mz_poner(&mut w, minimo(maximo(16, n), bloque), 16)
+    _mz_poner(&mut w, maximo(0, min_t), 24)
+    _mz_poner(&mut w, max_t, 24)
+    _mz_poner(&mut w, tasa, 20)
+    _mz_poner(&mut w, nc - 1, 3)
+    _mz_poner(&mut w, bits - 1, 5)
+    _mz_poner(&mut w, piso(n / 4294967296), 4)
+    _mz_poner(&mut w, n % 4294967296, 32)
     sea i = 0
     mientras (i < 32) {
-        _mz_poner(w, _mz_hex(subcadena(md5_hex, i, i + 2)), 8)
+        _mz_poner(&mut w, _mz_hex(subcadena(md5_hex, i, i + 2)), 8)
         i = i + 2
     }
     sea info = _mz_a_texto(w["bytes"])

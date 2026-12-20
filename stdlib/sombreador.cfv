@@ -198,7 +198,7 @@ funcion _som_ver2(p) {
     si (p["i"] + 1 < longitud(p["t"])) { retornar p["t"][p["i"] + 1] }
     retornar p["t"][p["i"]]
 }
-funcion _som_tomar(p) {
+funcion _som_tomar(&mut p) {
     sea t = p["t"][p["i"]]
     si (t["k"] != "fin") { p["i"] = p["i"] + 1 }
     retornar t
@@ -207,14 +207,14 @@ funcion _som_es(p, v) {
     sea t = _som_ver(p)
     retornar (t["k"] == "sim" o t["k"] == "id") y t["v"] == v
 }
-funcion _som_si(p, v) {
+funcion _som_si(&mut p, v) {
     si (_som_es(p, v)) {
-        _som_tomar(p)
+        _som_tomar(&mut p)
         retornar verdadero
     }
     retornar falso
 }
-funcion _som_esperar(p, v) {
+funcion _som_esperar(&mut p, v) {
     // ">>" cierra dos listas de tipos (array<vec2<f32>>).
     si (v == ">" y _som_es(p, ">>")) {
         sea t = _som_ver(p)
@@ -223,39 +223,39 @@ funcion _som_esperar(p, v) {
         retornar t
     }
     si (_som_es(p, v) == falso) { _som_error(_som_ver(p), "se esperaba '" + v + "' y llegó '" + _som_ver(p)["v"] + "'") }
-    retornar _som_tomar(p)
+    retornar _som_tomar(&mut p)
 }
-funcion _som_ident(p) {
+funcion _som_ident(&mut p) {
     sea t = _som_ver(p)
     si (t["k"] != "id") { _som_error(t, "se esperaba un nombre y llegó '" + t["v"] + "'") }
-    retornar _som_tomar(p)["v"]
+    retornar _som_tomar(&mut p)["v"]
 }
 
 // Atributos @nombre(args).
-funcion _som_atributos(p) {
+funcion _som_atributos(&mut p) {
     sea r = {}
     mientras (_som_es(p, "@")) {
-        _som_tomar(p)
-        sea n = _som_ident(p)
+        _som_tomar(&mut p)
+        sea n = _som_ident(&mut p)
         sea args = []
-        si (_som_si(p, "(")) {
+        si (_som_si(&mut p, "(")) {
             mientras (_som_es(p, ")") == falso) {
                 sea t = _som_ver(p)
-                si (t["k"] == "id" y n != "workgroup_size") { args.agregar(_som_tomar(p)["v"]) }
-                sino { args.agregar(_som_expr(p)) }
-                si (_som_si(p, ",") == falso) { _som_esperar(p, ")") _som_retroceder(p) }
+                si (t["k"] == "id" y n != "workgroup_size") { args.agregar(_som_tomar(&mut p)["v"]) }
+                sino { args.agregar(_som_expr(&mut p)) }
+                si (_som_si(&mut p, ",") == falso) { _som_esperar(&mut p, ")") _som_retroceder(&mut p) }
             }
-            _som_esperar(p, ")")
+            _som_esperar(&mut p, ")")
         }
         r[n] = args
     }
     retornar r
 }
-funcion _som_retroceder(p) { p["i"] = p["i"] - 1 }
+funcion _som_retroceder(&mut p) { p["i"] = p["i"] - 1 }
 
-funcion _som_tipo(p, m) {
+funcion _som_tipo(&mut p, m) {
     sea t = _som_ver(p)
-    sea n = _som_ident(p)
+    sea n = _som_ident(&mut p)
     si (n == "f32" o n == "i32" o n == "u32" o n == "bool" o n == "f16") {
         si (n == "f16") { n = "f32" }
         retornar _som_t_esc(n)
@@ -266,29 +266,29 @@ funcion _som_tipo(p, m) {
         retornar _som_t_mat(a[1], a[2])
     }
     si (n == "vec2" o n == "vec3" o n == "vec4") {
-        _som_esperar(p, "<")
-        sea s = _som_tipo(p, m)
-        _som_esperar(p, ">")
+        _som_esperar(&mut p, "<")
+        sea s = _som_tipo(&mut p, m)
+        _som_esperar(&mut p, ">")
         retornar _som_t_vec(a_numero(subtexto(n, 3, 4)), s["s"])
     }
     si (texto_empieza_con(n, "mat") y longitud(n) == 6) {
-        _som_esperar(p, "<")
-        _som_tipo(p, m)
-        _som_esperar(p, ">")
+        _som_esperar(&mut p, "<")
+        _som_tipo(&mut p, m)
+        _som_esperar(&mut p, ">")
         retornar _som_t_mat(a_numero(subtexto(n, 3, 4)), a_numero(subtexto(n, 5, 6)))
     }
     si (n == "array") {
-        _som_esperar(p, "<")
-        sea el = _som_tipo(p, m)
+        _som_esperar(&mut p, "<")
+        sea el = _som_tipo(&mut p, m)
         sea cant = nulo
-        si (_som_si(p, ",")) { cant = _som_valor_constante(_som_expr_sin_mayor(p), m, t) }
-        _som_esperar(p, ">")
+        si (_som_si(&mut p, ",")) { cant = _som_valor_constante(_som_expr_sin_mayor(&mut p), m, t) }
+        _som_esperar(&mut p, ">")
         retornar {"k": "arr", "t": el, "n": cant}
     }
     si (n == "atomic") {
-        _som_esperar(p, "<")
-        sea s = _som_tipo(p, m)
-        _som_esperar(p, ">")
+        _som_esperar(&mut p, "<")
+        sea s = _som_tipo(&mut p, m)
+        _som_esperar(&mut p, ">")
         retornar {"k": "atomico", "s": s["s"]}
     }
     si (n == "sampler") { retornar {"k": "muestreador", "comp": falso} }
@@ -296,17 +296,17 @@ funcion _som_tipo(p, m) {
     si (tiene_clave(_SOM_TEXTURAS, n)) {
         sea d = _SOM_TEXTURAS[n]
         sea tx = {"k": "tex", "nombre": n, "dim": d[0], "arreglo": d[1], "prof": d[2], "ms": d[3], "s": "f32", "almacen": texto_empieza_con(n, "texture_storage"), "formato": nulo, "acceso": nulo}
-        si (_som_si(p, "<")) {
+        si (_som_si(&mut p, "<")) {
             si (tx["almacen"]) {
-                tx["formato"] = _som_ident(p)
-                _som_esperar(p, ",")
-                tx["acceso"] = _som_ident(p)
+                tx["formato"] = _som_ident(&mut p)
+                _som_esperar(&mut p, ",")
+                tx["acceso"] = _som_ident(&mut p)
                 tx["nombre"] = n + "<" + tx["formato"] + ", " + tx["acceso"] + ">"
             } sino {
-                tx["s"] = _som_tipo(p, m)["s"]
+                tx["s"] = _som_tipo(&mut p, m)["s"]
                 tx["nombre"] = n + "<" + tx["s"] + ">"
             }
-            _som_esperar(p, ">")
+            _som_esperar(&mut p, ">")
         }
         retornar tx
     }
@@ -326,60 +326,60 @@ funcion _som_modulo(src) {
     sea m = {"structs": {}, "orden_structs": [], "globales": [], "global_idx": {}, "consts": {}, "orden_consts": [], "funciones": [], "fn_idx": {}, "alias": {}, "decl": [], "directivas": []}
     p["m"] = m
     mientras (_som_ver(p)["k"] != "fin") {
-        si (_som_si(p, ";")) {
+        si (_som_si(&mut p, ";")) {
         } sino si (_som_es(p, "enable") o _som_es(p, "requires") o _som_es(p, "diagnostic")) {
             sea partes = []
-            mientras (_som_si(p, ";") == falso) { partes.agregar(_som_tomar(p)["v"]) }
+            mientras (_som_si(&mut p, ";") == falso) { partes.agregar(_som_tomar(&mut p)["v"]) }
             m["directivas"].agregar(partes[0] + " " + unir(_som_sin_primero(partes), "") + ";")
         } sino {
-            sea at = _som_atributos(p)
+            sea at = _som_atributos(&mut p)
             sea t = _som_ver(p)
-            si (_som_si(p, "struct")) {
-                sea n = _som_ident(p)
+            si (_som_si(&mut p, "struct")) {
+                sea n = _som_ident(&mut p)
                 // Se registra antes para permitir referencias.
                 m["structs"][n] = {"nombre": n, "miembros": []}
-                _som_esperar(p, "{")
-                mientras (_som_si(p, "}") == falso) {
-                    sea am = _som_atributos(p)
+                _som_esperar(&mut p, "{")
+                mientras (_som_si(&mut p, "}") == falso) {
+                    sea am = _som_atributos(&mut p)
                     sea mt = _som_ver(p)
-                    sea mn = _som_ident(p)
-                    _som_esperar(p, ":")
-                    sea mty = _som_tipo(p, m)
+                    sea mn = _som_ident(&mut p)
+                    _som_esperar(&mut p, ":")
+                    sea mty = _som_tipo(&mut p, m)
                     m["structs"][n]["miembros"].agregar({"nombre": mn, "tipo": mty, "attrs": am, "tok": mt})
-                    si (_som_si(p, ",") == falso) { _som_si(p, ";") }
+                    si (_som_si(&mut p, ",") == falso) { _som_si(&mut p, ";") }
                 }
                 m["orden_structs"].agregar(n)
                 m["decl"].agregar(["struct", n])
-            } sino si (_som_si(p, "alias")) {
-                sea n = _som_ident(p)
-                _som_esperar(p, "=")
-                m["alias"][n] = _som_tipo(p, m)
-                _som_esperar(p, ";")
+            } sino si (_som_si(&mut p, "alias")) {
+                sea n = _som_ident(&mut p)
+                _som_esperar(&mut p, "=")
+                m["alias"][n] = _som_tipo(&mut p, m)
+                _som_esperar(&mut p, ";")
             } sino si (_som_es(p, "const") o _som_es(p, "override")) {
-                sea es_over = _som_tomar(p)["v"] == "override"
-                sea n = _som_ident(p)
+                sea es_over = _som_tomar(&mut p)["v"] == "override"
+                sea n = _som_ident(&mut p)
                 sea ty = nulo
-                si (_som_si(p, ":")) { ty = _som_tipo(p, m) }
+                si (_som_si(&mut p, ":")) { ty = _som_tipo(&mut p, m) }
                 sea v = nulo
-                si (_som_si(p, "=")) { v = _som_expr(p) }
-                _som_esperar(p, ";")
+                si (_som_si(&mut p, "=")) { v = _som_expr(&mut p) }
+                _som_esperar(&mut p, ";")
                 m["consts"][n] = {"nombre": n, "tipo": ty, "v": v, "tok": t, "override": es_over, "attrs": at}
                 m["orden_consts"].agregar(n)
                 m["decl"].agregar(["const", n])
-            } sino si (_som_si(p, "var")) {
+            } sino si (_som_si(&mut p, "var")) {
                 sea espacio = "private"
                 sea acceso = nulo
-                si (_som_si(p, "<")) {
-                    espacio = _som_ident(p)
-                    si (_som_si(p, ",")) { acceso = _som_ident(p) }
-                    _som_esperar(p, ">")
+                si (_som_si(&mut p, "<")) {
+                    espacio = _som_ident(&mut p)
+                    si (_som_si(&mut p, ",")) { acceso = _som_ident(&mut p) }
+                    _som_esperar(&mut p, ">")
                 }
-                sea n = _som_ident(p)
+                sea n = _som_ident(&mut p)
                 sea ty = nulo
-                si (_som_si(p, ":")) { ty = _som_tipo(p, m) }
+                si (_som_si(&mut p, ":")) { ty = _som_tipo(&mut p, m) }
                 sea v = nulo
-                si (_som_si(p, "=")) { v = _som_expr(p) }
-                _som_esperar(p, ";")
+                si (_som_si(&mut p, "=")) { v = _som_expr(&mut p) }
+                _som_esperar(&mut p, ";")
                 si (ty != nulo y (ty["k"] == "tex" o ty["k"] == "muestreador")) { espacio = "handle" }
                 sea g = nulo
                 sea b = nulo
@@ -389,22 +389,22 @@ funcion _som_modulo(src) {
                 m["global_idx"][n] = longitud(m["globales"])
                 m["globales"].agregar({"nombre": n, "espacio": espacio, "acceso": acceso, "tipo": ty, "v": v, "grupo": g, "enlace": b, "tok": t})
                 m["decl"].agregar(["var", n])
-            } sino si (_som_si(p, "fn")) {
-                sea n = _som_ident(p)
-                _som_esperar(p, "(")
+            } sino si (_som_si(&mut p, "fn")) {
+                sea n = _som_ident(&mut p)
+                _som_esperar(&mut p, "(")
                 sea params = []
-                mientras (_som_si(p, ")") == falso) {
-                    sea pa = _som_atributos(p)
-                    sea pn = _som_ident(p)
-                    _som_esperar(p, ":")
-                    params.agregar({"nombre": pn, "tipo": _som_tipo(p, m), "attrs": pa})
-                    si (_som_si(p, ",") == falso) { _som_esperar(p, ")") _som_retroceder(p) }
+                mientras (_som_si(&mut p, ")") == falso) {
+                    sea pa = _som_atributos(&mut p)
+                    sea pn = _som_ident(&mut p)
+                    _som_esperar(&mut p, ":")
+                    params.agregar({"nombre": pn, "tipo": _som_tipo(&mut p, m), "attrs": pa})
+                    si (_som_si(&mut p, ",") == falso) { _som_esperar(&mut p, ")") _som_retroceder(&mut p) }
                 }
                 sea ret = nulo
                 sea ra = {}
-                si (_som_si(p, "->")) {
-                    ra = _som_atributos(p)
-                    ret = _som_tipo(p, m)
+                si (_som_si(&mut p, "->")) {
+                    ra = _som_atributos(&mut p)
+                    ret = _som_tipo(&mut p, m)
                 }
                 sea etapa = nulo
                 para e en ["vertex", "fragment", "compute"] { si (tiene_clave(at, e)) { etapa = e } }
@@ -417,7 +417,7 @@ funcion _som_modulo(src) {
                 sea f = {"nombre": n, "params": params, "ret": ret, "ret_attrs": ra, "etapa": etapa, "wg": wg, "tok": t, "cuerpo": nulo}
                 m["fn_idx"][n] = longitud(m["funciones"])
                 m["funciones"].agregar(f)
-                f["cuerpo"] = _som_bloque(p, m)
+                f["cuerpo"] = _som_bloque(&mut p, m)
                 m["decl"].agregar(["fn", n])
             } sino {
                 _som_error(t, "declaración inesperada '" + t["v"] + "'")
@@ -427,246 +427,246 @@ funcion _som_modulo(src) {
     retornar m
 }
 
-funcion _som_bloque(p, m) {
-    _som_esperar(p, "{")
+funcion _som_bloque(&mut p, m) {
+    _som_esperar(&mut p, "{")
     sea r = []
-    mientras (_som_si(p, "}") == falso) {
+    mientras (_som_si(&mut p, "}") == falso) {
         si (_som_ver(p)["k"] == "fin") { _som_error(_som_ver(p), "falta '}'") }
-        sea s = _som_sentencia(p, m)
+        sea s = _som_sentencia(&mut p, m)
         si (s != nulo) { r.agregar(s) }
     }
     retornar r
 }
 
-funcion _som_sentencia(p, m) {
+funcion _som_sentencia(&mut p, m) {
     sea t = _som_ver(p)
-    _som_atributos(p)
-    si (_som_si(p, ";")) { retornar nulo }
-    si (_som_es(p, "{")) { retornar {"s": "bloque", "cuerpo": _som_bloque(p, m), "tok": t} }
-    si (_som_si(p, "let") o _som_es(p, "const")) {
-        si (_som_es(p, "const")) { _som_tomar(p) }
-        sea n = _som_ident(p)
+    _som_atributos(&mut p)
+    si (_som_si(&mut p, ";")) { retornar nulo }
+    si (_som_es(p, "{")) { retornar {"s": "bloque", "cuerpo": _som_bloque(&mut p, m), "tok": t} }
+    si (_som_si(&mut p, "let") o _som_es(p, "const")) {
+        si (_som_es(p, "const")) { _som_tomar(&mut p) }
+        sea n = _som_ident(&mut p)
         sea ty = nulo
-        si (_som_si(p, ":")) { ty = _som_tipo(p, m) }
-        _som_esperar(p, "=")
-        sea v = _som_expr(p)
-        _som_esperar(p, ";")
+        si (_som_si(&mut p, ":")) { ty = _som_tipo(&mut p, m) }
+        _som_esperar(&mut p, "=")
+        sea v = _som_expr(&mut p)
+        _som_esperar(&mut p, ";")
         retornar {"s": "let", "n": n, "t": ty, "v": v, "tok": t}
     }
-    si (_som_si(p, "var")) {
-        si (_som_si(p, "<")) {
-            _som_ident(p)
-            _som_esperar(p, ">")
+    si (_som_si(&mut p, "var")) {
+        si (_som_si(&mut p, "<")) {
+            _som_ident(&mut p)
+            _som_esperar(&mut p, ">")
         }
-        sea n = _som_ident(p)
+        sea n = _som_ident(&mut p)
         sea ty = nulo
-        si (_som_si(p, ":")) { ty = _som_tipo(p, m) }
+        si (_som_si(&mut p, ":")) { ty = _som_tipo(&mut p, m) }
         sea v = nulo
-        si (_som_si(p, "=")) { v = _som_expr(p) }
-        _som_esperar(p, ";")
+        si (_som_si(&mut p, "=")) { v = _som_expr(&mut p) }
+        _som_esperar(&mut p, ";")
         retornar {"s": "var", "n": n, "t": ty, "v": v, "tok": t}
     }
-    si (_som_si(p, "return")) {
+    si (_som_si(&mut p, "return")) {
         sea v = nulo
-        si (_som_es(p, ";") == falso) { v = _som_expr(p) }
-        _som_esperar(p, ";")
+        si (_som_es(p, ";") == falso) { v = _som_expr(&mut p) }
+        _som_esperar(&mut p, ";")
         retornar {"s": "return", "v": v, "tok": t}
     }
-    si (_som_si(p, "if")) { retornar _som_si_sent(p, m, t) }
-    si (_som_si(p, "switch")) {
-        sea sel = _som_expr(p)
-        _som_esperar(p, "{")
+    si (_som_si(&mut p, "if")) { retornar _som_si_sent(&mut p, m, t) }
+    si (_som_si(&mut p, "switch")) {
+        sea sel = _som_expr(&mut p)
+        _som_esperar(&mut p, "{")
         sea casos = []
-        mientras (_som_si(p, "}") == falso) {
+        mientras (_som_si(&mut p, "}") == falso) {
             sea vals = []
             sea defecto = falso
-            si (_som_si(p, "default")) { defecto = verdadero }
+            si (_som_si(&mut p, "default")) { defecto = verdadero }
             sino {
-                _som_esperar(p, "case")
+                _som_esperar(&mut p, "case")
                 mientras (_som_es(p, ":") == falso y _som_es(p, "{") == falso) {
-                    si (_som_si(p, "default")) { defecto = verdadero } sino { vals.agregar(_som_expr(p)) }
-                    _som_si(p, ",")
+                    si (_som_si(&mut p, "default")) { defecto = verdadero } sino { vals.agregar(_som_expr(&mut p)) }
+                    _som_si(&mut p, ",")
                 }
             }
-            _som_si(p, ":")
-            casos.agregar({"valores": vals, "defecto": defecto, "cuerpo": _som_bloque(p, m)})
+            _som_si(&mut p, ":")
+            casos.agregar({"valores": vals, "defecto": defecto, "cuerpo": _som_bloque(&mut p, m)})
         }
         retornar {"s": "switch", "sel": sel, "casos": casos, "tok": t}
     }
-    si (_som_si(p, "for")) {
-        _som_esperar(p, "(")
+    si (_som_si(&mut p, "for")) {
+        _som_esperar(&mut p, "(")
         sea ini = nulo
-        si (_som_es(p, ";") == falso) { ini = _som_sentencia_simple(p, m) }
-        _som_esperar(p, ";")
+        si (_som_es(p, ";") == falso) { ini = _som_sentencia_simple(&mut p, m) }
+        _som_esperar(&mut p, ";")
         sea c = nulo
-        si (_som_es(p, ";") == falso) { c = _som_expr(p) }
-        _som_esperar(p, ";")
+        si (_som_es(p, ";") == falso) { c = _som_expr(&mut p) }
+        _som_esperar(&mut p, ";")
         sea paso = nulo
-        si (_som_es(p, ")") == falso) { paso = _som_sentencia_simple(p, m) }
-        _som_esperar(p, ")")
-        retornar {"s": "for", "ini": ini, "c": c, "paso": paso, "cuerpo": _som_bloque(p, m), "tok": t}
+        si (_som_es(p, ")") == falso) { paso = _som_sentencia_simple(&mut p, m) }
+        _som_esperar(&mut p, ")")
+        retornar {"s": "for", "ini": ini, "c": c, "paso": paso, "cuerpo": _som_bloque(&mut p, m), "tok": t}
     }
-    si (_som_si(p, "while")) {
-        sea c = _som_expr(p)
-        retornar {"s": "while", "c": c, "cuerpo": _som_bloque(p, m), "tok": t}
+    si (_som_si(&mut p, "while")) {
+        sea c = _som_expr(&mut p)
+        retornar {"s": "while", "c": c, "cuerpo": _som_bloque(&mut p, m), "tok": t}
     }
-    si (_som_si(p, "loop")) {
-        _som_esperar(p, "{")
+    si (_som_si(&mut p, "loop")) {
+        _som_esperar(&mut p, "{")
         sea cuerpo = []
         sea cont = nulo
         sea romper_si = nulo
-        mientras (_som_si(p, "}") == falso) {
-            si (_som_si(p, "continuing")) {
-                _som_esperar(p, "{")
+        mientras (_som_si(&mut p, "}") == falso) {
+            si (_som_si(&mut p, "continuing")) {
+                _som_esperar(&mut p, "{")
                 cont = []
-                mientras (_som_si(p, "}") == falso) {
+                mientras (_som_si(&mut p, "}") == falso) {
                     si (_som_es(p, "break") y _som_ver2(p)["v"] == "if") {
-                        _som_tomar(p)
-                        _som_tomar(p)
-                        romper_si = _som_expr(p)
-                        _som_esperar(p, ";")
+                        _som_tomar(&mut p)
+                        _som_tomar(&mut p)
+                        romper_si = _som_expr(&mut p)
+                        _som_esperar(&mut p, ";")
                     } sino {
-                        sea s = _som_sentencia(p, m)
+                        sea s = _som_sentencia(&mut p, m)
                         si (s != nulo) { cont.agregar(s) }
                     }
                 }
             } sino {
-                sea s = _som_sentencia(p, m)
+                sea s = _som_sentencia(&mut p, m)
                 si (s != nulo) { cuerpo.agregar(s) }
             }
         }
         retornar {"s": "loop", "cuerpo": cuerpo, "cont": cont ?? [], "romper_si": romper_si, "tok": t}
     }
-    si (_som_si(p, "break")) {
-        _som_esperar(p, ";")
+    si (_som_si(&mut p, "break")) {
+        _som_esperar(&mut p, ";")
         retornar {"s": "break", "tok": t}
     }
-    si (_som_si(p, "continue")) {
-        _som_esperar(p, ";")
+    si (_som_si(&mut p, "continue")) {
+        _som_esperar(&mut p, ";")
         retornar {"s": "continue", "tok": t}
     }
-    si (_som_si(p, "discard")) {
-        _som_esperar(p, ";")
+    si (_som_si(&mut p, "discard")) {
+        _som_esperar(&mut p, ";")
         retornar {"s": "discard", "tok": t}
     }
-    sea s = _som_sentencia_simple(p, m)
-    _som_esperar(p, ";")
+    sea s = _som_sentencia_simple(&mut p, m)
+    _som_esperar(&mut p, ";")
     retornar s
 }
 
-funcion _som_si_sent(p, m, t) {
-    sea c = _som_expr(p)
-    sea a = _som_bloque(p, m)
+funcion _som_si_sent(&mut p, m, t) {
+    sea c = _som_expr(&mut p)
+    sea a = _som_bloque(&mut p, m)
     sea b = nulo
-    si (_som_si(p, "else")) {
-        si (_som_si(p, "if")) { b = [_som_si_sent(p, m, _som_ver(p))] } sino { b = _som_bloque(p, m) }
+    si (_som_si(&mut p, "else")) {
+        si (_som_si(&mut p, "if")) { b = [_som_si_sent(&mut p, m, _som_ver(p))] } sino { b = _som_bloque(&mut p, m) }
     }
     retornar {"s": "if", "c": c, "a": a, "b": b, "tok": t}
 }
 
 // Asignación, ++/--, llamada o declaración (para los "for").
-funcion _som_sentencia_simple(p, m) {
+funcion _som_sentencia_simple(&mut p, m) {
     sea t = _som_ver(p)
     si (_som_es(p, "let") o _som_es(p, "var") o _som_es(p, "const")) {
         // Reutiliza la sentencia completa sin el ';' final.
-        sea es_var = _som_tomar(p)["v"] == "var"
-        sea n = _som_ident(p)
+        sea es_var = _som_tomar(&mut p)["v"] == "var"
+        sea n = _som_ident(&mut p)
         sea ty = nulo
-        si (_som_si(p, ":")) { ty = _som_tipo(p, m) }
+        si (_som_si(&mut p, ":")) { ty = _som_tipo(&mut p, m) }
         sea v = nulo
-        si (_som_si(p, "=")) { v = _som_expr(p) }
+        si (_som_si(&mut p, "=")) { v = _som_expr(&mut p) }
         si (es_var) { retornar {"s": "var", "n": n, "t": ty, "v": v, "tok": t} }
         retornar {"s": "let", "n": n, "t": ty, "v": v, "tok": t}
     }
     si (_som_es(p, "_") y _som_ver2(p)["v"] == "=") {
-        _som_tomar(p)
-        _som_tomar(p)
-        retornar {"s": "expr", "v": _som_expr(p), "tok": t}
+        _som_tomar(&mut p)
+        _som_tomar(&mut p)
+        retornar {"s": "expr", "v": _som_expr(&mut p), "tok": t}
     }
-    sea l = _som_expr(p)
+    sea l = _som_expr(&mut p)
     para op en ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="] {
         si (_som_es(p, op)) {
-            _som_tomar(p)
-            retornar {"s": "asig", "op": op, "l": l, "r": _som_expr(p), "tok": t}
+            _som_tomar(&mut p)
+            retornar {"s": "asig", "op": op, "l": l, "r": _som_expr(&mut p), "tok": t}
         }
     }
-    si (_som_si(p, "++")) { retornar {"s": "asig", "op": "+=", "l": l, "r": {"e": "lit", "v": 1, "tn": "abstracto_entero", "texto": "1", "flot": falso}, "tok": t} }
-    si (_som_si(p, "--")) { retornar {"s": "asig", "op": "-=", "l": l, "r": {"e": "lit", "v": 1, "tn": "abstracto_entero", "texto": "1", "flot": falso}, "tok": t} }
+    si (_som_si(&mut p, "++")) { retornar {"s": "asig", "op": "+=", "l": l, "r": {"e": "lit", "v": 1, "tn": "abstracto_entero", "texto": "1", "flot": falso}, "tok": t} }
+    si (_som_si(&mut p, "--")) { retornar {"s": "asig", "op": "-=", "l": l, "r": {"e": "lit", "v": 1, "tn": "abstracto_entero", "texto": "1", "flot": falso}, "tok": t} }
     si (l["e"] != "call") { _som_error(t, "se esperaba una sentencia") }
     retornar {"s": "expr", "v": l, "tok": t}
 }
 
 sea _SOM_PREC = [["||"], ["&&"], ["|"], ["^"], ["&"], ["==", "!="], ["<", ">", "<=", ">="], ["<<", ">>"], ["+", "-"], ["*", "/", "%"]]
 
-funcion _som_expr(p) { retornar _som_binario(p, 0, verdadero) }
+funcion _som_expr(&mut p) { retornar _som_binario(&mut p, 0, verdadero) }
 // Sin '>' en el nivel superior (dentro de array<T, N>).
-funcion _som_expr_sin_mayor(p) { retornar _som_binario(p, 8, verdadero) }
+funcion _som_expr_sin_mayor(&mut p) { retornar _som_binario(&mut p, 8, verdadero) }
 
-funcion _som_binario(p, nivel, con_mayor) {
-    si (nivel >= longitud(_SOM_PREC)) { retornar _som_unario(p) }
-    sea a = _som_binario(p, nivel + 1, con_mayor)
+funcion _som_binario(&mut p, nivel, con_mayor) {
+    si (nivel >= longitud(_SOM_PREC)) { retornar _som_unario(&mut p) }
+    sea a = _som_binario(&mut p, nivel + 1, con_mayor)
     mientras (verdadero) {
         sea t = _som_ver(p)
         sea op = nulo
         si (t["k"] == "sim") { para o en _SOM_PREC[nivel] { si (t["v"] == o) { op = o } } }
         si (op == nulo) { retornar a }
-        _som_tomar(p)
-        sea b = _som_binario(p, nivel + 1, con_mayor)
+        _som_tomar(&mut p)
+        sea b = _som_binario(&mut p, nivel + 1, con_mayor)
         a = {"e": "bin", "op": op, "a": a, "b": b, "tok": t}
     }
 }
 
-funcion _som_unario(p) {
+funcion _som_unario(&mut p) {
     sea t = _som_ver(p)
     si (t["k"] == "sim" y (t["v"] == "-" o t["v"] == "!" o t["v"] == "~" o t["v"] == "&" o t["v"] == "*")) {
-        _som_tomar(p)
-        sea a = _som_unario(p)
+        _som_tomar(&mut p)
+        sea a = _som_unario(&mut p)
         // -literal se pliega.
         si (t["v"] == "-" y a["e"] == "lit" y a["tn"] != "bool") {
             retornar {"e": "lit", "v": 0 - a["v"], "tn": a["tn"], "texto": "-" + a["texto"], "flot": a["flot"], "tok": t}
         }
         retornar {"e": "un", "op": t["v"], "a": a, "tok": t}
     }
-    retornar _som_postfijo(p)
+    retornar _som_postfijo(&mut p)
 }
 
-funcion _som_postfijo(p) {
-    sea a = _som_primario(p)
+funcion _som_postfijo(&mut p) {
+    sea a = _som_primario(&mut p)
     mientras (verdadero) {
         sea t = _som_ver(p)
-        si (_som_si(p, ".")) { a = {"e": "miembro", "a": a, "m": _som_ident(p), "tok": t} }
-        sino si (_som_si(p, "[")) {
-            sea i = _som_expr(p)
-            _som_esperar(p, "]")
+        si (_som_si(&mut p, ".")) { a = {"e": "miembro", "a": a, "m": _som_ident(&mut p), "tok": t} }
+        sino si (_som_si(&mut p, "[")) {
+            sea i = _som_expr(&mut p)
+            _som_esperar(&mut p, "]")
             a = {"e": "indice", "a": a, "i": i, "tok": t}
         } sino { retornar a }
     }
 }
 
-funcion _som_args(p) {
-    _som_esperar(p, "(")
+funcion _som_args(&mut p) {
+    _som_esperar(&mut p, "(")
     sea r = []
-    mientras (_som_si(p, ")") == falso) {
-        r.agregar(_som_expr(p))
-        si (_som_si(p, ",") == falso) { _som_esperar(p, ")") _som_retroceder(p) }
+    mientras (_som_si(&mut p, ")") == falso) {
+        r.agregar(_som_expr(&mut p))
+        si (_som_si(&mut p, ",") == falso) { _som_esperar(&mut p, ")") _som_retroceder(&mut p) }
     }
     retornar r
 }
 
-funcion _som_primario(p) {
+funcion _som_primario(&mut p) {
     sea t = _som_ver(p)
     si (t["k"] == "num") {
-        _som_tomar(p)
+        _som_tomar(&mut p)
         retornar {"e": "lit", "v": t["v"], "tn": t["tn"], "texto": t["texto"], "flot": t["flot"], "tok": t}
     }
-    si (_som_si(p, "(")) {
-        sea e = _som_expr(p)
-        _som_esperar(p, ")")
+    si (_som_si(&mut p, "(")) {
+        sea e = _som_expr(&mut p)
+        _som_esperar(&mut p, ")")
         retornar {"e": "par", "a": e, "tok": t}
     }
     si (t["k"] != "id") { _som_error(t, "expresión inesperada '" + t["v"] + "'") }
     si (t["v"] == "true" o t["v"] == "false") {
-        _som_tomar(p)
+        _som_tomar(&mut p)
         retornar {"e": "lit", "v": t["v"] == "true", "tn": "bool", "texto": t["v"], "flot": falso, "tok": t}
     }
     // ¿Constructor de tipo?
@@ -674,36 +674,36 @@ funcion _som_primario(p) {
     si (n == "vec2" o n == "vec3" o n == "vec4" o n == "array" o (texto_empieza_con(n, "mat") y longitud(n) == 6) o n == "bitcast") {
         si (_som_ver2(p)["v"] == "<" o n == "array" o n == "bitcast") {
             si (n == "bitcast") {
-                _som_tomar(p)
-                _som_esperar(p, "<")
-                sea bt = _som_tipo(p, p["m"])
-                _som_esperar(p, ">")
-                retornar {"e": "bitcast", "t": bt, "args": _som_args(p), "tok": t}
+                _som_tomar(&mut p)
+                _som_esperar(&mut p, "<")
+                sea bt = _som_tipo(&mut p, p["m"])
+                _som_esperar(&mut p, ">")
+                retornar {"e": "bitcast", "t": bt, "args": _som_args(&mut p), "tok": t}
             }
             si (n == "array" y _som_ver2(p)["v"] != "<") {
-                _som_tomar(p)
-                retornar {"e": "cons", "t": nulo, "base": "array", "args": _som_args(p), "tok": t}
+                _som_tomar(&mut p)
+                retornar {"e": "cons", "t": nulo, "base": "array", "args": _som_args(&mut p), "tok": t}
             }
-            sea ty = _som_tipo(p, p["m"])
-            retornar {"e": "cons", "t": ty, "base": nulo, "args": _som_args(p), "tok": t}
+            sea ty = _som_tipo(&mut p, p["m"])
+            retornar {"e": "cons", "t": ty, "base": nulo, "args": _som_args(&mut p), "tok": t}
         }
-        _som_tomar(p)
-        retornar {"e": "cons", "t": nulo, "base": n, "args": _som_args(p), "tok": t}
+        _som_tomar(&mut p)
+        retornar {"e": "cons", "t": nulo, "base": n, "args": _som_args(&mut p), "tok": t}
     }
     si (tiene_clave(p["m"]["structs"], n) o tiene_clave(p["m"]["alias"], n) o tiene_clave(_SOM_ATAJOS, n) o n == "f32" o n == "i32" o n == "u32" o n == "bool") {
         si (_som_ver2(p)["v"] == "(") {
-            sea ty = _som_tipo(p, p["m"])
-            retornar {"e": "cons", "t": ty, "base": nulo, "args": _som_args(p), "tok": t}
+            sea ty = _som_tipo(&mut p, p["m"])
+            retornar {"e": "cons", "t": ty, "base": nulo, "args": _som_args(&mut p), "tok": t}
         }
     }
-    _som_tomar(p)
-    si (_som_es(p, "(")) { retornar {"e": "call", "f": n, "args": _som_args(p), "tok": t} }
+    _som_tomar(&mut p)
+    si (_som_es(p, "(")) { retornar {"e": "call", "f": n, "args": _som_args(&mut p), "tok": t} }
     retornar {"e": "id", "n": n, "tok": t}
 }
 
 // ---------- tipos de las expresiones ----------
 
-funcion _som_ambito_buscar(ctx, n) {
+funcion _som_ambito_buscar(&mut ctx, n) {
     sea k = longitud(ctx["ambitos"]) - 1
     mientras (k >= 0) {
         si (tiene_clave(ctx["ambitos"][k], n)) { retornar ctx["ambitos"][k][n] }
@@ -739,14 +739,14 @@ funcion _som_unir(a, b, tok) {
     retornar nulo
 }
 
-funcion _som_tipo_expr(ctx, e) {
-    sea t = _som_tipo_expr0(ctx, e)
+funcion _som_tipo_expr(&mut ctx, &mut e) {
+    sea t = _som_tipo_expr0(&mut ctx, &mut e)
     e["ty"] = t
     retornar t
 }
 
 // Fija el tipo concreto en literales abstractos (se escriben como i32/f32).
-funcion _som_fijar(e, t) {
+funcion _som_fijar(&mut e, t) {
     si (e == nulo o t == nulo) { retornar nulo }
     si (e["e"] == "lit" y e["tn"] == "abstracto_entero") {
         sea s = _som_escalar_de(t)
@@ -755,7 +755,7 @@ funcion _som_fijar(e, t) {
             e["ty"] = _som_t_esc(s)
         }
     }
-    si (e["e"] == "par") { _som_fijar(e["a"], t) e["ty"] = e["a"]["ty"] }
+    si (e["e"] == "par") { _som_fijar(&mut e["a"], t) e["ty"] = e["a"]["ty"] }
     si (e["e"] == "cons" y e["t"] != nulo y _som_escalar_de(e["t"]) == "abstracto_entero") {
         sea s = _som_escalar_de(t)
         si (s != nulo y s != "abstracto_entero") {
@@ -764,31 +764,31 @@ funcion _som_fijar(e, t) {
             para x en e["args"] { _som_fijar(x, _som_t_esc(s)) }
         }
     }
-    si (e["e"] == "un") { _som_fijar(e["a"], t) e["ty"] = e["a"]["ty"] }
+    si (e["e"] == "un") { _som_fijar(&mut e["a"], t) e["ty"] = e["a"]["ty"] }
     si (e["e"] == "bin" y e["op"] != "<<" y e["op"] != ">>") {
         si (_som_escalar_de(e["ty"] ?? _som_t_esc("f32")) == "abstracto_entero") {
-            _som_fijar(e["a"], t)
-            _som_fijar(e["b"], t)
+            _som_fijar(&mut e["a"], t)
+            _som_fijar(&mut e["b"], t)
             e["ty"] = _som_con_escalar(e["ty"], _som_escalar_de(t))
         }
     }
 }
 
-funcion _som_tipo_expr0(ctx, e) {
+funcion _som_tipo_expr0(&mut ctx, &mut e) {
     sea k = e["e"]
     si (k == "lit") {
         si (e["tn"] == "bool") { retornar _som_t_esc("bool") }
         retornar _som_t_esc(e["tn"])
     }
-    si (k == "par") { retornar _som_tipo_expr(ctx, e["a"]) }
+    si (k == "par") { retornar _som_tipo_expr(&mut ctx, &mut e["a"]) }
     si (k == "id") {
-        sea v = _som_ambito_buscar(ctx, e["n"])
+        sea v = _som_ambito_buscar(&mut ctx, e["n"])
         si (v == nulo) { _som_error(e["tok"], "nombre desconocido '" + e["n"] + "'") }
         e["clase"] = v["clase"]
         retornar v["tipo"]
     }
     si (k == "un") {
-        sea a = _som_tipo_expr(ctx, e["a"])
+        sea a = _som_tipo_expr(&mut ctx, &mut e["a"])
         si (e["op"] == "&" o e["op"] == "*") {
             e["clase"] = e["a"]["clase"] ?? nulo
             retornar a
@@ -797,9 +797,9 @@ funcion _som_tipo_expr0(ctx, e) {
         si (e["op"] == "-" y _som_es_numerico(a) == falso y a["k"] != "mat") { _som_error(e["tok"], "'-' necesita un número") }
         retornar a
     }
-    si (k == "bin") { retornar _som_tipo_bin(ctx, e) }
+    si (k == "bin") { retornar _som_tipo_bin(&mut ctx, &mut e) }
     si (k == "miembro") {
-        sea a = _som_tipo_expr(ctx, e["a"])
+        sea a = _som_tipo_expr(&mut ctx, &mut e["a"])
         si (a["k"] == "struct") {
             para mm en ctx["m"]["structs"][a["nombre"]]["miembros"] { si (mm["nombre"] == e["m"]) { retornar mm["tipo"] } }
             _som_error(e["tok"], "la estructura " + a["nombre"] + " no tiene '" + e["m"] + "'")
@@ -819,34 +819,34 @@ funcion _som_tipo_expr0(ctx, e) {
         _som_error(e["tok"], "no se puede usar '." + e["m"] + "' en " + _som_t_txt(a))
     }
     si (k == "indice") {
-        sea a = _som_tipo_expr(ctx, e["a"])
-        sea i = _som_tipo_expr(ctx, e["i"])
+        sea a = _som_tipo_expr(&mut ctx, &mut e["a"])
+        sea i = _som_tipo_expr(&mut ctx, &mut e["i"])
         si (_som_escalar_de(i) == nulo o i["k"] != "esc" o i["s"] == "f32" o i["s"] == "bool") { _som_error(e["tok"], "el índice debe ser entero") }
-        _som_fijar(e["i"], _som_t_esc("i32"))
+        _som_fijar(&mut e["i"], _som_t_esc("i32"))
         si (a["k"] == "arr") { retornar a["t"] }
         si (a["k"] == "vec") { retornar _som_t_esc(a["s"]) }
         si (a["k"] == "mat") { retornar _som_t_vec(a["f"], "f32") }
         _som_error(e["tok"], "no se puede indexar " + _som_t_txt(a))
     }
-    si (k == "cons") { retornar _som_tipo_cons(ctx, e) }
+    si (k == "cons") { retornar _som_tipo_cons(&mut ctx, &mut e) }
     si (k == "bitcast") {
-        para x en e["args"] { _som_tipo_expr(ctx, x) }
+        para x en e["args"] { _som_tipo_expr(&mut ctx, x) }
         retornar e["t"]
     }
-    si (k == "call") { retornar _som_tipo_llamada(ctx, e) }
+    si (k == "call") { retornar _som_tipo_llamada(&mut ctx, &mut e) }
     _som_error(e["tok"], "expresión desconocida")
 }
 
-funcion _som_tipo_bin(ctx, e) {
-    sea a = _som_tipo_expr(ctx, e["a"])
-    sea b = _som_tipo_expr(ctx, e["b"])
+funcion _som_tipo_bin(&mut ctx, &mut e) {
+    sea a = _som_tipo_expr(&mut ctx, &mut e["a"])
+    sea b = _som_tipo_expr(&mut ctx, &mut e["b"])
     sea op = e["op"]
     si (op == "&&" o op == "||") {
         si (_som_escalar_de(a) != "bool" o _som_escalar_de(b) != "bool") { _som_error(e["tok"], "'" + op + "' necesita bool") }
         retornar _som_t_esc("bool")
     }
     si (op == "<<" o op == ">>") {
-        _som_fijar(e["b"], _som_con_escalar(b, "u32"))
+        _som_fijar(&mut e["b"], _som_con_escalar(b, "u32"))
         retornar a
     }
     // Matrices.
@@ -858,10 +858,10 @@ funcion _som_tipo_bin(ctx, e) {
         si (a["k"] == "vec" y b["k"] == "mat") { retornar _som_t_vec(b["c"], "f32") }
         si (a["k"] == "mat" y b["k"] == "mat") { retornar _som_t_mat(b["c"], a["f"]) }
         si (a["k"] == "mat") {
-            _som_fijar(e["b"], _som_t_esc("f32"))
+            _som_fijar(&mut e["b"], _som_t_esc("f32"))
             retornar a
         }
-        _som_fijar(e["a"], _som_t_esc("f32"))
+        _som_fijar(&mut e["a"], _som_t_esc("f32"))
         retornar b
     }
     si ((op == "+" o op == "-") y a["k"] == "mat" y b["k"] == "mat") { retornar a }
@@ -870,12 +870,12 @@ funcion _som_tipo_bin(ctx, e) {
     sea sa = _som_escalar_de(a)
     sea sb = _som_escalar_de(b)
     si (sa == "abstracto_entero" y sb != "abstracto_entero") {
-        _som_fijar(e["a"], b)
+        _som_fijar(&mut e["a"], b)
         a = _som_con_escalar(a, sb)
         sa = sb
     }
     si (sb == "abstracto_entero" y sa != "abstracto_entero") {
-        _som_fijar(e["b"], a)
+        _som_fijar(&mut e["b"], a)
         b = _som_con_escalar(b, sa)
         sb = sa
     }
@@ -888,9 +888,9 @@ funcion _som_tipo_bin(ctx, e) {
     retornar r
 }
 
-funcion _som_tipo_cons(ctx, e) {
+funcion _som_tipo_cons(&mut ctx, &mut e) {
     sea ts = []
-    para x en e["args"] { ts.agregar(_som_tipo_expr(ctx, x)) }
+    para x en e["args"] { ts.agregar(_som_tipo_expr(&mut ctx, x)) }
     sea t = e["t"]
     si (t == nulo) {
         // vec3(…) o array(…): el tipo sale de los argumentos.
@@ -934,7 +934,7 @@ funcion _som_tipo_cons(ctx, e) {
         si (longitud(ts) > 0 y longitud(ts) != longitud(ms)) { _som_error(e["tok"], t["nombre"] + " tiene " + longitud(ms) + " miembros") }
         sea i = 0
         mientras (i < longitud(ts)) {
-            _som_fijar(e["args"][i], ms[i]["tipo"])
+            _som_fijar(&mut e["args"][i], ms[i]["tipo"])
             i = i + 1
         }
         retornar t
@@ -953,10 +953,10 @@ sea _SOM_IGUAL_ARG0 = ["abs", "sin", "cos", "tan", "asin", "acos", "atan", "sinh
     "fma", "reflect", "refract", "faceForward", "countOneBits", "reverseBits", "firstLeadingBit", "firstTrailingBit", "extractBits", "insertBits", "ldexp",
     "quantizeToF16"]
 
-funcion _som_tipo_llamada(ctx, e) {
+funcion _som_tipo_llamada(&mut ctx, &mut e) {
     sea f = e["f"]
     sea ts = []
-    para x en e["args"] { ts.agregar(_som_tipo_expr(ctx, x)) }
+    para x en e["args"] { ts.agregar(_som_tipo_expr(&mut ctx, x)) }
     sea n = longitud(ts)
     sea m = ctx["m"]
     si (tiene_clave(m["fn_idx"], f)) {
@@ -964,7 +964,7 @@ funcion _som_tipo_llamada(ctx, e) {
         si (n != longitud(fd["params"])) { _som_error(e["tok"], f + " espera " + longitud(fd["params"]) + " argumentos") }
         sea i = 0
         mientras (i < n) {
-            _som_fijar(e["args"][i], fd["params"][i]["tipo"])
+            _som_fijar(&mut e["args"][i], fd["params"][i]["tipo"])
             si (_som_unir(ts[i], fd["params"][i]["tipo"], e["tok"]) == nulo) { _som_error(e["tok"], "argumento " + (i + 1) + " de " + f + ": se esperaba " + _som_t_txt(fd["params"][i]["tipo"]) + " y llegó " + _som_t_txt(ts[i])) }
             i = i + 1
         }
@@ -983,10 +983,10 @@ funcion _som_tipo_llamada(ctx, e) {
         para x en ts { si (x["k"] == "vec" y t["k"] != "vec" y f != "ldexp") { t = _som_con_escalar(x, _som_escalar_de(t)) } }
         si (f == "mix" o f == "smoothstep" o f == "step" o f == "clamp" o f == "min" o f == "max" o f == "pow" o f == "atan2" o f == "fma") {
             para x en e["args"] { _som_fijar(x, t) }
-        } sino { _som_fijar(e["args"][0], t) }
+        } sino { _som_fijar(&mut e["args"][0], t) }
         si (f == "insertBits" o f == "extractBits") {
-            _som_fijar(e["args"][n - 1], _som_t_esc("u32"))
-            _som_fijar(e["args"][n - 2], _som_t_esc("u32"))
+            _som_fijar(&mut e["args"][n - 1], _som_t_esc("u32"))
+            _som_fijar(&mut e["args"][n - 2], _som_t_esc("u32"))
         }
         retornar t
     }
@@ -1003,8 +1003,8 @@ funcion _som_tipo_llamada(ctx, e) {
         si (n != 3) { _som_error(e["tok"], "select(falso, verdadero, condición)") }
         sea t = _som_concreto(ts[0])
         si (_som_escalar_de(ts[0]) == "abstracto_entero") { t = _som_concreto(ts[1]) }
-        _som_fijar(e["args"][0], t)
-        _som_fijar(e["args"][1], t)
+        _som_fijar(&mut e["args"][0], t)
+        _som_fijar(&mut e["args"][1], t)
         retornar t
     }
     si (f == "arrayLength") { retornar _som_t_esc("u32") }
@@ -1038,9 +1038,9 @@ funcion _som_tipo_llamada(ctx, e) {
 }
 
 // Revisa sentencias y anota tipos.
-funcion _som_revisar_bloque(ctx, cuerpo) {
+funcion _som_revisar_bloque(&mut ctx, cuerpo) {
     ctx["ambitos"].agregar({})
-    para s en cuerpo { _som_revisar(ctx, s) }
+    para s en cuerpo { _som_revisar(&mut ctx, s) }
     sea nuevo = []
     sea k = 0
     mientras (k < longitud(ctx["ambitos"]) - 1) {
@@ -1057,14 +1057,14 @@ funcion _som_raiz_lvalor(e) {
     retornar nulo
 }
 
-funcion _som_revisar(ctx, s) {
+funcion _som_revisar(&mut ctx, &mut s) {
     sea k = s["s"]
     si (k == "let" o k == "var") {
         sea t = s["t"]
         si (s["v"] != nulo) {
-            sea tv = _som_tipo_expr(ctx, s["v"])
+            sea tv = _som_tipo_expr(&mut ctx, &mut s["v"])
             si (t == nulo) { t = _som_concreto(tv) }
-            _som_fijar(s["v"], t)
+            _som_fijar(&mut s["v"], t)
             si (_som_unir(t, tv, s["tok"]) == nulo) { _som_error(s["tok"], "'" + s["n"] + "' es " + _som_t_txt(t) + " pero se le da " + _som_t_txt(tv)) }
         }
         si (t == nulo) { _som_error(s["tok"], "'" + s["n"] + "' necesita tipo o valor") }
@@ -1073,61 +1073,61 @@ funcion _som_revisar(ctx, s) {
         retornar nulo
     }
     si (k == "asig") {
-        sea tl = _som_tipo_expr(ctx, s["l"])
-        sea tr = _som_tipo_expr(ctx, s["r"])
-        _som_fijar(s["r"], tl)
+        sea tl = _som_tipo_expr(&mut ctx, &mut s["l"])
+        sea tr = _som_tipo_expr(&mut ctx, &mut s["r"])
+        _som_fijar(&mut s["r"], tl)
         sea raiz_l = _som_raiz_lvalor(s["l"])
         si (raiz_l == nulo) { _som_error(s["tok"], "no se puede asignar a esa expresión") }
-        sea v = _som_ambito_buscar(ctx, raiz_l["n"])
+        sea v = _som_ambito_buscar(&mut ctx, raiz_l["n"])
         si (v["mutable"] == falso) { _som_error(s["tok"], "'" + raiz_l["n"] + "' no se puede cambiar") }
         si (raiz_l["clase"] == "global") { ctx["escritas"][raiz_l["n"]] = verdadero }
         si (s["op"] == "=" y _som_unir(tl, tr, s["tok"]) == nulo) { _som_error(s["tok"], "se asigna " + _som_t_txt(tr) + " a " + _som_t_txt(tl)) }
         retornar nulo
     }
     si (k == "expr") {
-        _som_tipo_expr(ctx, s["v"])
+        _som_tipo_expr(&mut ctx, &mut s["v"])
         retornar nulo
     }
     si (k == "return") {
         si (s["v"] != nulo) {
-            sea t = _som_tipo_expr(ctx, s["v"])
-            _som_fijar(s["v"], ctx["fn"]["ret"])
+            sea t = _som_tipo_expr(&mut ctx, &mut s["v"])
+            _som_fijar(&mut s["v"], ctx["fn"]["ret"])
             si (ctx["fn"]["ret"] == nulo) { _som_error(s["tok"], ctx["fn"]["nombre"] + " no devuelve nada") }
             si (_som_unir(t, ctx["fn"]["ret"], s["tok"]) == nulo) { _som_error(s["tok"], "se devuelve " + _som_t_txt(t) + " y la función da " + _som_t_txt(ctx["fn"]["ret"])) }
         } sino si (ctx["fn"]["ret"] != nulo) { _som_error(s["tok"], "falta el valor de return") }
         retornar nulo
     }
     si (k == "if") {
-        si (_som_escalar_de(_som_tipo_expr(ctx, s["c"])) != "bool" o s["c"]["ty"]["k"] != "esc") { _som_error(s["tok"], "la condición del if debe ser bool") }
-        _som_revisar_bloque(ctx, s["a"])
-        si (s["b"] != nulo) { _som_revisar_bloque(ctx, s["b"]) }
+        si (_som_escalar_de(_som_tipo_expr(&mut ctx, &mut s["c"])) != "bool" o s["c"]["ty"]["k"] != "esc") { _som_error(s["tok"], "la condición del if debe ser bool") }
+        _som_revisar_bloque(&mut ctx, s["a"])
+        si (s["b"] != nulo) { _som_revisar_bloque(&mut ctx, s["b"]) }
         retornar nulo
     }
     si (k == "bloque") {
-        _som_revisar_bloque(ctx, s["cuerpo"])
+        _som_revisar_bloque(&mut ctx, s["cuerpo"])
         retornar nulo
     }
     si (k == "switch") {
-        sea ts = _som_concreto(_som_tipo_expr(ctx, s["sel"]))
-        _som_fijar(s["sel"], ts)
+        sea ts = _som_concreto(_som_tipo_expr(&mut ctx, &mut s["sel"]))
+        _som_fijar(&mut s["sel"], ts)
         para c en s["casos"] {
             para v en c["valores"] {
-                _som_tipo_expr(ctx, v)
+                _som_tipo_expr(&mut ctx, v)
                 _som_fijar(v, ts)
             }
             ctx["dentro"] = ctx["dentro"] + 1
-            _som_revisar_bloque(ctx, c["cuerpo"])
+            _som_revisar_bloque(&mut ctx, c["cuerpo"])
             ctx["dentro"] = ctx["dentro"] - 1
         }
         retornar nulo
     }
     si (k == "for") {
         ctx["ambitos"].agregar({})
-        si (s["ini"] != nulo) { _som_revisar(ctx, s["ini"]) }
-        si (s["c"] != nulo) { _som_tipo_expr(ctx, s["c"]) }
-        si (s["paso"] != nulo) { _som_revisar(ctx, s["paso"]) }
+        si (s["ini"] != nulo) { _som_revisar(&mut ctx, &mut s["ini"]) }
+        si (s["c"] != nulo) { _som_tipo_expr(&mut ctx, &mut s["c"]) }
+        si (s["paso"] != nulo) { _som_revisar(&mut ctx, &mut s["paso"]) }
         ctx["dentro"] = ctx["dentro"] + 1
-        _som_revisar_bloque(ctx, s["cuerpo"])
+        _som_revisar_bloque(&mut ctx, s["cuerpo"])
         ctx["dentro"] = ctx["dentro"] - 1
         sea nuevo = []
         sea i = 0
@@ -1139,9 +1139,9 @@ funcion _som_revisar(ctx, s) {
         retornar nulo
     }
     si (k == "while") {
-        _som_tipo_expr(ctx, s["c"])
+        _som_tipo_expr(&mut ctx, &mut s["c"])
         ctx["dentro"] = ctx["dentro"] + 1
-        _som_revisar_bloque(ctx, s["cuerpo"])
+        _som_revisar_bloque(&mut ctx, s["cuerpo"])
         ctx["dentro"] = ctx["dentro"] - 1
         retornar nulo
     }
@@ -1149,9 +1149,9 @@ funcion _som_revisar(ctx, s) {
         ctx["dentro"] = ctx["dentro"] + 1
         // continuing ve las variables del cuerpo.
         ctx["ambitos"].agregar({})
-        para x en s["cuerpo"] { _som_revisar(ctx, x) }
-        para x en s["cont"] { _som_revisar(ctx, x) }
-        si (s["romper_si"] != nulo) { _som_tipo_expr(ctx, s["romper_si"]) }
+        para x en s["cuerpo"] { _som_revisar(&mut ctx, x) }
+        para x en s["cont"] { _som_revisar(&mut ctx, x) }
+        si (s["romper_si"] != nulo) { _som_tipo_expr(&mut ctx, &mut s["romper_si"]) }
         sea nuevo = []
         sea i = 0
         mientras (i < longitud(ctx["ambitos"]) - 1) {
@@ -1181,7 +1181,7 @@ funcion _som_analizar(m) {
             si (c["tipo"] == nulo) { _som_error(c["tok"], "'" + n + "' necesita tipo o valor") }
             c["tipo_r"] = c["tipo"]
         } sino {
-            sea t = _som_tipo_expr(ctx, c["v"])
+            sea t = _som_tipo_expr(&mut ctx, c["v"])
             sea tf = c["tipo"] ?? _som_concreto(t)
             _som_fijar(c["v"], tf)
             c["tipo_r"] = tf
@@ -1191,10 +1191,10 @@ funcion _som_analizar(m) {
         si (g["tipo"] == nulo) {
             si (g["v"] == nulo) { _som_error(g["tok"], "'" + g["nombre"] + "' necesita tipo") }
             sea ctx = {"m": m, "ambitos": [{}], "usadas": {}, "escritas": {}, "llamadas": {}, "dentro": 0, "fn": nulo, "descarta": falso}
-            g["tipo"] = _som_concreto(_som_tipo_expr(ctx, g["v"]))
+            g["tipo"] = _som_concreto(_som_tipo_expr(&mut ctx, g["v"]))
         } sino si (g["v"] != nulo) {
             sea ctx = {"m": m, "ambitos": [{}], "usadas": {}, "escritas": {}, "llamadas": {}, "dentro": 0, "fn": nulo, "descarta": falso}
-            _som_tipo_expr(ctx, g["v"])
+            _som_tipo_expr(&mut ctx, g["v"])
             _som_fijar(g["v"], g["tipo"])
         }
         si ((g["espacio"] == "uniform" o g["espacio"] == "storage" o g["espacio"] == "handle") y (g["grupo"] == nulo o g["enlace"] == nulo)) {
@@ -1204,7 +1204,7 @@ funcion _som_analizar(m) {
     para f en m["funciones"] {
         sea ctx = {"m": m, "ambitos": [{}], "usadas": {}, "escritas": {}, "llamadas": {}, "dentro": 0, "fn": f, "descarta": falso}
         para pa en f["params"] { _som_declarar(ctx, pa["nombre"], pa["tipo"], falso, f["tok"]) }
-        _som_revisar_bloque(ctx, f["cuerpo"])
+        _som_revisar_bloque(&mut ctx, f["cuerpo"])
         f["usadas"] = ctx["usadas"]
         f["escritas"] = ctx["escritas"]
         f["llamadas"] = ctx["llamadas"]
@@ -1489,57 +1489,57 @@ sea _SOM_METAL_GENERICAS = ["abs", "sin", "cos", "tan", "asin", "acos", "atan", 
     "floor", "ceil", "fract", "trunc", "sign", "saturate", "normalize", "min", "max", "clamp", "mix", "step", "smoothstep", "pow", "atan2", "fma", "reflect", "refract",
     "dot", "length", "distance", "cross", "determinant", "transpose", "all", "any", "select", "fwidth"]
 
-funcion _som_args_txt(ctx, args) {
+funcion _som_args_txt(&mut ctx, args) {
     sea l = []
-    para a en args { l.agregar(_som_e(ctx, a)) }
+    para a en args { l.agregar(_som_e(&mut ctx, a)) }
     retornar unir(l, ", ")
 }
 
-funcion _som_e(ctx, e) {
+funcion _som_e(&mut ctx, e) {
     sea d = ctx["destino"]
     sea k = e["e"]
     si (k == "lit") { retornar _som_lit(ctx, e) }
     si (k == "par") {
-        sea dentro = _som_e(ctx, e["a"])
+        sea dentro = _som_e(&mut ctx, e["a"])
         si (_som_sin_par(dentro) != dentro) { retornar dentro }
         retornar "(" + dentro + ")"
     }
     si (k == "id") { retornar _som_ref(ctx, e) }
     si (k == "un") {
         si (e["op"] == "&" o e["op"] == "*") {
-            si (d == "wgsl") { retornar e["op"] + _som_e(ctx, e["a"]) }
-            retornar _som_e(ctx, e["a"])
+            si (d == "wgsl") { retornar e["op"] + _som_e(&mut ctx, e["a"]) }
+            retornar _som_e(&mut ctx, e["a"])
         }
-        si (d == "glsl" y e["op"] == "!" y e["ty"]["k"] == "vec") { retornar "not(" + _som_e(ctx, e["a"]) + ")" }
-        retornar e["op"] + "(" + _som_e(ctx, e["a"]) + ")"
+        si (d == "glsl" y e["op"] == "!" y e["ty"]["k"] == "vec") { retornar "not(" + _som_e(&mut ctx, e["a"]) + ")" }
+        retornar e["op"] + "(" + _som_e(&mut ctx, e["a"]) + ")"
     }
-    si (k == "bin") { retornar _som_bin(ctx, e) }
+    si (k == "bin") { retornar _som_bin(&mut ctx, e) }
     si (k == "miembro") {
-        sea base = _som_e(ctx, e["a"])
+        sea base = _som_e(&mut ctx, e["a"])
         si (e["a"]["ty"]["k"] == "struct") { retornar base + "." + _som_n(ctx, e["m"]) }
         retornar base + "." + e["m"]
     }
-    si (k == "indice") { retornar _som_e(ctx, e["a"]) + "[" + _som_e(ctx, e["i"]) + "]" }
-    si (k == "cons") { retornar _som_cons(ctx, e) }
+    si (k == "indice") { retornar _som_e(&mut ctx, e["a"]) + "[" + _som_e(&mut ctx, e["i"]) + "]" }
+    si (k == "cons") { retornar _som_cons(&mut ctx, e) }
     si (k == "bitcast") {
         sea a = e["args"][0]
         sea de = _som_escalar_de(a["ty"])
         sea a_ = _som_escalar_de(e["t"])
-        si (d == "wgsl") { retornar "bitcast<" + _som_t_txt(e["t"]) + ">(" + _som_e(ctx, a) + ")" }
-        si (d == "msl") { retornar "as_type<" + _som_tn(ctx, e["t"]) + ">(" + _som_e(ctx, a) + ")" }
-        si (d == "hlsl") { retornar _SOM_T5[a_] + "(" + _som_e(ctx, a) + ")" }
-        si (de == a_) { retornar _som_e(ctx, a) }
+        si (d == "wgsl") { retornar "bitcast<" + _som_t_txt(e["t"]) + ">(" + _som_e(&mut ctx, a) + ")" }
+        si (d == "msl") { retornar "as_type<" + _som_tn(ctx, e["t"]) + ">(" + _som_e(&mut ctx, a) + ")" }
+        si (d == "hlsl") { retornar _SOM_T5[a_] + "(" + _som_e(&mut ctx, a) + ")" }
+        si (de == a_) { retornar _som_e(&mut ctx, a) }
         si (a_ == "f32") {
-            si (de == "u32") { retornar "uintBitsToFloat(" + _som_e(ctx, a) + ")" }
-            retornar "intBitsToFloat(" + _som_e(ctx, a) + ")"
+            si (de == "u32") { retornar "uintBitsToFloat(" + _som_e(&mut ctx, a) + ")" }
+            retornar "intBitsToFloat(" + _som_e(&mut ctx, a) + ")"
         }
         si (de == "f32") {
-            si (a_ == "u32") { retornar "floatBitsToUint(" + _som_e(ctx, a) + ")" }
-            retornar "floatBitsToInt(" + _som_e(ctx, a) + ")"
+            si (a_ == "u32") { retornar "floatBitsToUint(" + _som_e(&mut ctx, a) + ")" }
+            retornar "floatBitsToInt(" + _som_e(&mut ctx, a) + ")"
         }
-        retornar _som_tn(ctx, e["t"]) + "(" + _som_e(ctx, a) + ")"
+        retornar _som_tn(ctx, e["t"]) + "(" + _som_e(&mut ctx, a) + ")"
     }
-    si (k == "call") { retornar _som_llamada(ctx, e) }
+    si (k == "call") { retornar _som_llamada(&mut ctx, e) }
     retornar "?"
 }
 
@@ -1550,11 +1550,11 @@ funcion _som_ref(ctx, e) {
     retornar _som_n(ctx, n)
 }
 
-funcion _som_bin(ctx, e) {
+funcion _som_bin(&mut ctx, e) {
     sea d = ctx["destino"]
     sea op = e["op"]
-    sea a = _som_e(ctx, e["a"])
-    sea b = _som_e(ctx, e["b"])
+    sea a = _som_e(&mut ctx, e["a"])
+    sea b = _som_e(&mut ctx, e["b"])
     sea ta = e["a"]["ty"]
     sea tb = e["b"]["ty"]
     si (d == "wgsl") { retornar "(" + a + " " + op + " " + b + ")" }
@@ -1580,37 +1580,37 @@ funcion _som_bin(ctx, e) {
     retornar "(" + a + " " + op + " " + b + ")"
 }
 
-funcion _som_cons(ctx, e) {
+funcion _som_cons(&mut ctx, e) {
     sea d = ctx["destino"]
     sea t = e["t"]
     si (d == "wgsl") {
-        si (e["base"] != nulo y e["base"] != "array") { retornar e["base"] + "(" + _som_args_txt(ctx, e["args"]) + ")" }
-        retornar _som_t_txt(t) + "(" + _som_args_txt(ctx, e["args"]) + ")"
+        si (e["base"] != nulo y e["base"] != "array") { retornar e["base"] + "(" + _som_args_txt(&mut ctx, e["args"]) + ")" }
+        retornar _som_t_txt(t) + "(" + _som_args_txt(&mut ctx, e["args"]) + ")"
     }
     si (longitud(e["args"]) == 0) { retornar _som_cero(ctx, t) }
     si (t["k"] == "struct") {
-        si (d == "msl") { retornar _som_tn(ctx, t) + "{" + _som_args_txt(ctx, e["args"]) + "}" }
+        si (d == "msl") { retornar _som_tn(ctx, t) + "{" + _som_args_txt(&mut ctx, e["args"]) + "}" }
         si (d == "hlsl") {
             ctx["crear"][t["nombre"]] = verdadero
-            retornar "_sb_crear_" + t["nombre"] + "(" + _som_args_txt(ctx, e["args"]) + ")"
+            retornar "_sb_crear_" + t["nombre"] + "(" + _som_args_txt(&mut ctx, e["args"]) + ")"
         }
-        retornar _som_tn(ctx, t) + "(" + _som_args_txt(ctx, e["args"]) + ")"
+        retornar _som_tn(ctx, t) + "(" + _som_args_txt(&mut ctx, e["args"]) + ")"
     }
     si (t["k"] == "arr") {
-        si (d == "msl") { retornar _som_tn(ctx, t) + "{" + _som_args_txt(ctx, e["args"]) + "}" }
-        si (d == "hlsl") { retornar "{" + _som_args_txt(ctx, e["args"]) + "}" }
-        retornar _som_tn(ctx, t) + "(" + _som_args_txt(ctx, e["args"]) + ")"
+        si (d == "msl") { retornar _som_tn(ctx, t) + "{" + _som_args_txt(&mut ctx, e["args"]) + "}" }
+        si (d == "hlsl") { retornar "{" + _som_args_txt(&mut ctx, e["args"]) + "}" }
+        retornar _som_tn(ctx, t) + "(" + _som_args_txt(&mut ctx, e["args"]) + ")"
     }
     si (d == "hlsl" y longitud(e["args"]) == 1 y t["k"] != "esc" y e["args"][0]["ty"]["k"] == "esc") {
-        retornar "((" + _som_tn(ctx, t) + ")" + _som_e(ctx, e["args"][0]) + ")"
+        retornar "((" + _som_tn(ctx, t) + ")" + _som_e(&mut ctx, e["args"][0]) + ")"
     }
-    retornar _som_tn(ctx, t) + "(" + _som_args_txt(ctx, e["args"]) + ")"
+    retornar _som_tn(ctx, t) + "(" + _som_args_txt(&mut ctx, e["args"]) + ")"
 }
 
 // Texto de un argumento como el escalar o vector pedido (conversión si hace falta).
-funcion _som_como(ctx, e, t) {
-    si (_som_t_igual(e["ty"], t)) { retornar _som_e(ctx, e) }
-    retornar _som_tn(ctx, t) + "(" + _som_e(ctx, e) + ")"
+funcion _som_como(&mut ctx, e, t) {
+    si (_som_t_igual(e["ty"], t)) { retornar _som_e(&mut ctx, e) }
+    retornar _som_tn(ctx, t) + "(" + _som_e(&mut ctx, e) + ")"
 }
 
 funcion _som_sampler_glsl(ctx, t, comp) {
@@ -1624,7 +1624,7 @@ funcion _som_sampler_glsl(ctx, t, comp) {
 }
 
 // GLSL ES 3.0 no separa texturas y muestreadores: se usa uno combinado por par.
-funcion _som_combinado(ctx, tx, t, s, comp) {
+funcion _som_combinado(&mut ctx, tx, t, s, comp) {
     sea n = "_sb_" + t
     si (s != nulo) { n = n + "_" + s }
     ctx["pares"][n] = _som_sampler_glsl(ctx, tx, comp)
@@ -1637,33 +1637,33 @@ funcion _som_coords_dim(t) {
     retornar 2
 }
 
-funcion _som_llamada(ctx, e) {
+funcion _som_llamada(&mut ctx, e) {
     sea d = ctx["destino"]
     sea f = e["f"]
     sea a = e["args"]
     si (e["usuario"]) {
         sea l = []
-        para x en a { l.agregar(_som_e(ctx, x)) }
+        para x en a { l.agregar(_som_e(&mut ctx, x)) }
         // MSL: los recursos se pasan a mano.
         si (d == "msl") { para g en ctx["extras"][f] ?? [] { l.agregar(_som_ref(ctx, {"n": g, "clase": "global"})) } }
         retornar _som_n(ctx, f) + "(" + unir(l, ", ") + ")"
     }
-    si (d == "wgsl") { retornar f + "(" + _som_args_txt(ctx, a) + ")" }
-    si (texto_empieza_con(f, "texture")) { retornar _som_textura(ctx, e) }
+    si (d == "wgsl") { retornar f + "(" + _som_args_txt(&mut ctx, a) + ")" }
+    si (texto_empieza_con(f, "texture")) { retornar _som_textura(&mut ctx, e) }
     si (f == "select") {
         sea c = a[2]
-        si (d == "msl") { retornar "metal::select(" + _som_args_txt(ctx, a) + ")" }
-        si (d == "glsl" y c["ty"]["k"] == "vec") { retornar "mix(" + _som_e(ctx, a[0]) + ", " + _som_e(ctx, a[1]) + ", " + _som_e(ctx, c) + ")" }
-        retornar "(" + _som_e(ctx, c) + " ? " + _som_e(ctx, a[1]) + " : " + _som_e(ctx, a[0]) + ")"
+        si (d == "msl") { retornar "metal::select(" + _som_args_txt(&mut ctx, a) + ")" }
+        si (d == "glsl" y c["ty"]["k"] == "vec") { retornar "mix(" + _som_e(&mut ctx, a[0]) + ", " + _som_e(&mut ctx, a[1]) + ", " + _som_e(&mut ctx, c) + ")" }
+        retornar "(" + _som_e(&mut ctx, c) + " ? " + _som_e(&mut ctx, a[1]) + " : " + _som_e(&mut ctx, a[0]) + ")"
     }
     si (f == "saturate" y d == "glsl") {
         sea t = e["ty"]
-        retornar "clamp(" + _som_e(ctx, a[0]) + ", " + _som_cero(ctx, t) + ", " + _som_tn(ctx, t) + "(1.0))"
+        retornar "clamp(" + _som_e(&mut ctx, a[0]) + ", " + _som_cero(ctx, t) + ", " + _som_tn(ctx, t) + "(1.0))"
     }
-    si ((f == "all" o f == "any") y a[0]["ty"]["k"] == "esc") { retornar _som_e(ctx, a[0]) }
+    si ((f == "all" o f == "any") y a[0]["ty"]["k"] == "esc") { retornar _som_e(&mut ctx, a[0]) }
     si (f == "arrayLength") {
         sea raiz_a = _som_raiz_lvalor(a[0])
-        si (d == "glsl") { retornar "uint(" + _som_e(ctx, a[0]) + ".length())" }
+        si (d == "glsl") { retornar "uint(" + _som_e(&mut ctx, a[0]) + ".length())" }
         si (d == "hlsl") {
             ctx["largos"][raiz_a["n"]] = verdadero
             retornar "_sb_largo_" + _som_n(ctx, raiz_a["n"]) + "()"
@@ -1671,52 +1671,52 @@ funcion _som_llamada(ctx, e) {
         _som_error(e["tok"], "arrayLength todavía no se traduce a MSL")
     }
     si (f == "atomicLoad") {
-        si (d == "glsl") { retornar "atomicAdd(" + _som_e(ctx, a[0]) + ", 0" + _som_sufijo_u(a[0]) + ")" }
-        si (d == "msl") { retornar "metal::atomic_load_explicit(&" + _som_e(ctx, a[0]) + ", metal::memory_order_relaxed)" }
-        retornar _som_e(ctx, a[0])
+        si (d == "glsl") { retornar "atomicAdd(" + _som_e(&mut ctx, a[0]) + ", 0" + _som_sufijo_u(a[0]) + ")" }
+        si (d == "msl") { retornar "metal::atomic_load_explicit(&" + _som_e(&mut ctx, a[0]) + ", metal::memory_order_relaxed)" }
+        retornar _som_e(&mut ctx, a[0])
     }
     si (f == "atomicStore") {
-        si (d == "glsl") { retornar "atomicExchange(" + _som_e(ctx, a[0]) + ", " + _som_e(ctx, a[1]) + ")" }
-        si (d == "msl") { retornar "metal::atomic_store_explicit(&" + _som_e(ctx, a[0]) + ", " + _som_e(ctx, a[1]) + ", metal::memory_order_relaxed)" }
+        si (d == "glsl") { retornar "atomicExchange(" + _som_e(&mut ctx, a[0]) + ", " + _som_e(&mut ctx, a[1]) + ")" }
+        si (d == "msl") { retornar "metal::atomic_store_explicit(&" + _som_e(&mut ctx, a[0]) + ", " + _som_e(&mut ctx, a[1]) + ", metal::memory_order_relaxed)" }
     }
     si (texto_empieza_con(f, "atomic") y d == "msl") {
         sea nom = _SOM_T7[f] ?? "fetch_add"
-        retornar "metal::atomic_" + nom + "_explicit(&" + _som_e(ctx, a[0]) + ", " + _som_e(ctx, a[1]) + ", metal::memory_order_relaxed)"
+        retornar "metal::atomic_" + nom + "_explicit(&" + _som_e(&mut ctx, a[0]) + ", " + _som_e(&mut ctx, a[1]) + ", metal::memory_order_relaxed)"
     }
     si (texto_empieza_con(f, "atomic") y d == "hlsl") {
         _som_error(e["tok"], "en HLSL " + f + " solo se puede usar como sentencia (sin usar su resultado)")
     }
-    si (f == "atomicSub" y d == "glsl") { retornar "atomicAdd(" + _som_e(ctx, a[0]) + ", -(" + _som_e(ctx, a[1]) + "))" }
-    si (f == "firstLeadingBit" y d == "msl") { retornar "(31 - metal::clz(" + _som_e(ctx, a[0]) + "))" }
-    si (f == "firstTrailingBit" y d == "msl") { retornar "metal::ctz(" + _som_e(ctx, a[0]) + ")" }
+    si (f == "atomicSub" y d == "glsl") { retornar "atomicAdd(" + _som_e(&mut ctx, a[0]) + ", -(" + _som_e(&mut ctx, a[1]) + "))" }
+    si (f == "firstLeadingBit" y d == "msl") { retornar "(31 - metal::clz(" + _som_e(&mut ctx, a[0]) + "))" }
+    si (f == "firstTrailingBit" y d == "msl") { retornar "metal::ctz(" + _som_e(&mut ctx, a[0]) + ")" }
     si ((f == "radians" o f == "degrees") y d == "msl") {
         sea k = "0.017453292519943295"
         si (f == "degrees") { k = "57.29577951308232" }
-        retornar "(" + _som_e(ctx, a[0]) + " * " + k + ")"
+        retornar "(" + _som_e(&mut ctx, a[0]) + " * " + k + ")"
     }
     si (f == "workgroupBarrier" y d == "msl") { retornar "metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup)" }
     si (f == "storageBarrier" y d == "msl") { retornar "metal::threadgroup_barrier(metal::mem_flags::mem_device)" }
-    si (f == "pack2x16float" y d == "msl") { retornar "as_type<uint>(half2(" + _som_e(ctx, a[0]) + "))" }
-    si (f == "unpack2x16float" y d == "msl") { retornar "float2(as_type<half2>(" + _som_e(ctx, a[0]) + "))" }
-    si (f == "ldexp" y d == "glsl") { retornar "ldexp(" + _som_e(ctx, a[0]) + ", " + _som_como(ctx, a[1], _som_con_escalar(a[1]["ty"], "i32")) + ")" }
+    si (f == "pack2x16float" y d == "msl") { retornar "as_type<uint>(half2(" + _som_e(&mut ctx, a[0]) + "))" }
+    si (f == "unpack2x16float" y d == "msl") { retornar "float2(as_type<half2>(" + _som_e(&mut ctx, a[0]) + "))" }
+    si (f == "ldexp" y d == "glsl") { retornar "ldexp(" + _som_e(&mut ctx, a[0]) + ", " + _som_como(&mut ctx, a[1], _som_con_escalar(a[1]["ty"], "i32")) + ")" }
     si ((f == "extractBits" o f == "insertBits") y d == "glsl") {
         // GLSL usa int para desplazamiento y cantidad.
         sea l = []
         sea i = 0
         mientras (i < longitud(a)) {
-            si (i >= longitud(a) - 2) { l.agregar("int(" + _som_e(ctx, a[i]) + ")") } sino { l.agregar(_som_e(ctx, a[i])) }
+            si (i >= longitud(a) - 2) { l.agregar("int(" + _som_e(&mut ctx, a[i]) + ")") } sino { l.agregar(_som_e(&mut ctx, a[i])) }
             i = i + 1
         }
         retornar _SOM_FUN["glsl"][f] + "(" + unir(l, ", ") + ")"
     }
     si ((f == "countOneBits" o f == "firstLeadingBit" o f == "firstTrailingBit") y d == "glsl") {
         sea t = e["ty"]
-        retornar _som_tn(ctx, t) + "(" + _SOM_FUN["glsl"][f] + "(" + _som_e(ctx, a[0]) + "))"
+        retornar _som_tn(ctx, t) + "(" + _SOM_FUN["glsl"][f] + "(" + _som_e(&mut ctx, a[0]) + "))"
     }
     si (f == "quantizeToF16") {
-        si (d == "glsl") { retornar "unpackHalf2x16(packHalf2x16(vec2(" + _som_e(ctx, a[0]) + "))).x" }
-        si (d == "msl") { retornar "float(half(" + _som_e(ctx, a[0]) + "))" }
-        retornar "f16tof32(f32tof16(" + _som_e(ctx, a[0]) + "))"
+        si (d == "glsl") { retornar "unpackHalf2x16(packHalf2x16(vec2(" + _som_e(&mut ctx, a[0]) + "))).x" }
+        si (d == "msl") { retornar "float(half(" + _som_e(&mut ctx, a[0]) + "))" }
+        retornar "f16tof32(f32tof16(" + _som_e(&mut ctx, a[0]) + "))"
     }
     sea nom = _SOM_FUN[d][f] ?? f
     si (d == "msl" y nom == f y contiene(_SOM_METAL_GENERICAS, f)) { nom = "metal::" + f }
@@ -1724,7 +1724,7 @@ funcion _som_llamada(ctx, e) {
         ctx["empaques"][f] = verdadero
         nom = "_sb_" + f
     }
-    retornar nom + "(" + _som_args_txt(ctx, a) + ")"
+    retornar nom + "(" + _som_args_txt(&mut ctx, a) + ")"
 }
 
 funcion _som_sufijo_u(e) {
@@ -1732,20 +1732,20 @@ funcion _som_sufijo_u(e) {
     retornar ""
 }
 
-funcion _som_textura(ctx, e) {
+funcion _som_textura(&mut ctx, e) {
     sea d = ctx["destino"]
     sea f = e["f"]
     sea a = e["args"]
     sea tx = a[0]["ty"]
-    sea t = _som_e(ctx, a[0])
+    sea t = _som_e(&mut ctx, a[0])
     si (f == "textureDimensions") {
         sea nivel = "0"
-        si (longitud(a) > 1) { nivel = _som_e(ctx, a[1]) }
+        si (longitud(a) > 1) { nivel = _som_e(&mut ctx, a[1]) }
         sea nd = _som_coords_dim(tx)
         si (tx["dim"] == "cube") { nd = 2 }
         si (d == "glsl") {
             ctx["sin_muestreador"] = verdadero
-            si (ctx["es"]) { t = _som_combinado(ctx, tx, t, nulo, falso) }
+            si (ctx["es"]) { t = _som_combinado(&mut ctx, tx, t, nulo, falso) }
             sea sz = "textureSize(" + t + ", int(" + nivel + "))"
             si (tx["almacen"]) { sz = "imageSize(" + t + ")" }
             si (tx["ms"]) { sz = "textureSize(" + t + ")" }
@@ -1778,9 +1778,9 @@ funcion _som_textura(ctx, e) {
     si (f == "textureStore") {
         sea c = a[1]
         sea v = a[longitud(a) - 1]
-        si (d == "glsl") { retornar "imageStore(" + t + ", ivec" + _som_coords_dim(tx) + "(" + _som_e(ctx, c) + "), " + _som_e(ctx, v) + ")" }
-        si (d == "msl") { retornar t + ".write(" + _som_e(ctx, v) + ", uint" + _som_coords_dim(tx) + "(" + _som_e(ctx, c) + "))" }
-        retornar t + "[" + _som_e(ctx, c) + "] = " + _som_e(ctx, v)
+        si (d == "glsl") { retornar "imageStore(" + t + ", ivec" + _som_coords_dim(tx) + "(" + _som_e(&mut ctx, c) + "), " + _som_e(&mut ctx, v) + ")" }
+        si (d == "msl") { retornar t + ".write(" + _som_e(&mut ctx, v) + ", uint" + _som_coords_dim(tx) + "(" + _som_e(&mut ctx, c) + "))" }
+        retornar t + "[" + _som_e(&mut ctx, c) + "] = " + _som_e(&mut ctx, v)
     }
     si (f == "textureLoad") {
         sea c = a[1]
@@ -1794,34 +1794,34 @@ funcion _som_textura(ctx, e) {
         }
         si (longitud(a) > j) { extra = a[j] }
         si (tx["almacen"]) {
-            si (d == "glsl") { retornar "imageLoad(" + t + ", ivec" + nd + "(" + _som_e(ctx, c) + "))" }
-            si (d == "msl") { retornar t + ".read(uint" + nd + "(" + _som_e(ctx, c) + "))" }
-            retornar t + "[" + _som_e(ctx, c) + "]"
+            si (d == "glsl") { retornar "imageLoad(" + t + ", ivec" + nd + "(" + _som_e(&mut ctx, c) + "))" }
+            si (d == "msl") { retornar t + ".read(uint" + nd + "(" + _som_e(&mut ctx, c) + "))" }
+            retornar t + "[" + _som_e(&mut ctx, c) + "]"
         }
         sea lv = "0"
-        si (extra != nulo) { lv = _som_e(ctx, extra) }
+        si (extra != nulo) { lv = _som_e(&mut ctx, extra) }
         si (d == "glsl") {
             ctx["sin_muestreador"] = verdadero
-            si (ctx["es"]) { t = _som_combinado(ctx, tx, t, nulo, falso) }
-            sea co = "ivec" + nd + "(" + _som_e(ctx, c) + ")"
-            si (nd == 1) { co = "int(" + _som_e(ctx, c) + ")" }
-            si (capa != nulo) { co = "ivec" + (nd + 1) + "(" + _som_e(ctx, c) + ", " + _som_e(ctx, capa) + ")" }
+            si (ctx["es"]) { t = _som_combinado(&mut ctx, tx, t, nulo, falso) }
+            sea co = "ivec" + nd + "(" + _som_e(&mut ctx, c) + ")"
+            si (nd == 1) { co = "int(" + _som_e(&mut ctx, c) + ")" }
+            si (capa != nulo) { co = "ivec" + (nd + 1) + "(" + _som_e(&mut ctx, c) + ", " + _som_e(&mut ctx, capa) + ")" }
             sea r = "texelFetch(" + t + ", " + co + ", int(" + lv + "))"
             si (tx["prof"]) { r = r + ".x" }
             retornar r
         }
         si (d == "msl") {
-            si (tx["ms"]) { retornar t + ".read(uint2(" + _som_e(ctx, c) + "), " + lv + ")" }
-            si (nd == 1) { retornar t + ".read(uint(" + _som_e(ctx, c) + "))" }
-            si (capa != nulo) { retornar t + ".read(uint" + nd + "(" + _som_e(ctx, c) + "), uint(" + _som_e(ctx, capa) + "), " + lv + ")" }
-            retornar t + ".read(uint" + nd + "(" + _som_e(ctx, c) + "), " + lv + ")"
+            si (tx["ms"]) { retornar t + ".read(uint2(" + _som_e(&mut ctx, c) + "), " + lv + ")" }
+            si (nd == 1) { retornar t + ".read(uint(" + _som_e(&mut ctx, c) + "))" }
+            si (capa != nulo) { retornar t + ".read(uint" + nd + "(" + _som_e(&mut ctx, c) + "), uint(" + _som_e(&mut ctx, capa) + "), " + lv + ")" }
+            retornar t + ".read(uint" + nd + "(" + _som_e(&mut ctx, c) + "), " + lv + ")"
         }
-        si (tx["ms"]) { retornar t + ".Load(int2(" + _som_e(ctx, c) + "), " + lv + ")" }
-        si (capa != nulo) { retornar t + ".Load(int" + (nd + 2) + "(" + _som_e(ctx, c) + ", " + _som_e(ctx, capa) + ", " + lv + "))" }
-        retornar t + ".Load(int" + (nd + 1) + "(" + _som_e(ctx, c) + ", " + lv + "))"
+        si (tx["ms"]) { retornar t + ".Load(int2(" + _som_e(&mut ctx, c) + "), " + lv + ")" }
+        si (capa != nulo) { retornar t + ".Load(int" + (nd + 2) + "(" + _som_e(&mut ctx, c) + ", " + _som_e(&mut ctx, capa) + ", " + lv + "))" }
+        retornar t + ".Load(int" + (nd + 1) + "(" + _som_e(&mut ctx, c) + ", " + lv + "))"
     }
     // Muestreo: t, s, coords, [capa], extra.
-    sea s = _som_e(ctx, a[1])
+    sea s = _som_e(&mut ctx, a[1])
     sea uv = a[2]
     sea resto = []
     sea i = 3
@@ -1843,15 +1843,15 @@ funcion _som_textura(ctx, e) {
     sea comp = f == "textureSampleCompare" o f == "textureSampleCompareLevel"
     si (d == "glsl") {
         sea smp = _som_sampler_glsl(ctx, tx, comp) + "(" + t + ", " + s + ")"
-        si (ctx["es"]) { smp = _som_combinado(ctx, tx, t, s, comp) }
-        sea co = _som_e(ctx, uv)
+        si (ctx["es"]) { smp = _som_combinado(&mut ctx, tx, t, s, comp) }
+        sea co = _som_e(&mut ctx, uv)
         sea nd = _som_coords_dim(tx)
         si (capa != nulo) {
-            co = "vec" + (nd + 1) + "(" + co + ", float(" + _som_e(ctx, capa) + "))"
+            co = "vec" + (nd + 1) + "(" + co + ", float(" + _som_e(&mut ctx, capa) + "))"
             nd = nd + 1
         }
         si (comp) {
-            co = "vec" + (nd + 1) + "(" + co + ", " + _som_e(ctx, resto[0]) + ")"
+            co = "vec" + (nd + 1) + "(" + co + ", " + _som_e(&mut ctx, resto[0]) + ")"
             si (f == "textureSampleCompareLevel") {
                 // textureLod de sombras necesita una extensión; el gradiente cero da el nivel 0.
                 sea gv = "vec" + _som_coords_dim(tx)
@@ -1862,47 +1862,47 @@ funcion _som_textura(ctx, e) {
         }
         sea r = ""
         si (f == "textureSample") { r = "texture(" + smp + ", " + co + ")" }
-        sino si (f == "textureSampleLevel") { r = "textureLod(" + smp + ", " + co + ", float(" + _som_e(ctx, resto[0]) + "))" }
-        sino si (f == "textureSampleBias") { r = "texture(" + smp + ", " + co + ", " + _som_e(ctx, resto[0]) + ")" }
-        sino si (f == "textureSampleGrad") { r = "textureGrad(" + smp + ", " + co + ", " + _som_e(ctx, resto[0]) + ", " + _som_e(ctx, resto[1]) + ")" }
+        sino si (f == "textureSampleLevel") { r = "textureLod(" + smp + ", " + co + ", float(" + _som_e(&mut ctx, resto[0]) + "))" }
+        sino si (f == "textureSampleBias") { r = "texture(" + smp + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ")" }
+        sino si (f == "textureSampleGrad") { r = "textureGrad(" + smp + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ", " + _som_e(&mut ctx, resto[1]) + ")" }
         sino si (f == "textureGather") { r = "textureGather(" + smp + ", " + co + ")" }
         si (tx["prof"] y f != "textureGather") { r = r + ".x" }
         retornar r
     }
     si (d == "msl") {
-        sea co = _som_e(ctx, uv)
+        sea co = _som_e(&mut ctx, uv)
         sea cp = ""
-        si (capa != nulo) { cp = ", uint(" + _som_e(ctx, capa) + ")" }
+        si (capa != nulo) { cp = ", uint(" + _som_e(&mut ctx, capa) + ")" }
         si (comp) {
             sea lv = ""
             si (f == "textureSampleCompareLevel") { lv = ", metal::level(0.0)" }
-            retornar t + ".sample_compare(" + s + ", " + co + cp + ", " + _som_e(ctx, resto[0]) + lv + ")"
+            retornar t + ".sample_compare(" + s + ", " + co + cp + ", " + _som_e(&mut ctx, resto[0]) + lv + ")"
         }
         si (f == "textureSample") {
             si (tx["prof"]) { retornar t + ".sample(" + s + ", " + co + cp + ")" }
             retornar t + ".sample(" + s + ", " + co + cp + ")"
         }
-        si (f == "textureSampleLevel") { retornar t + ".sample(" + s + ", " + co + cp + ", metal::level(" + _som_e(ctx, resto[0]) + "))" }
-        si (f == "textureSampleBias") { retornar t + ".sample(" + s + ", " + co + cp + ", metal::bias(" + _som_e(ctx, resto[0]) + "))" }
+        si (f == "textureSampleLevel") { retornar t + ".sample(" + s + ", " + co + cp + ", metal::level(" + _som_e(&mut ctx, resto[0]) + "))" }
+        si (f == "textureSampleBias") { retornar t + ".sample(" + s + ", " + co + cp + ", metal::bias(" + _som_e(&mut ctx, resto[0]) + "))" }
         si (f == "textureSampleGrad") {
             sea gn = "gradient2d"
             si (tx["dim"] == "3d") { gn = "gradient3d" }
             si (tx["dim"] == "cube") { gn = "gradientcube" }
-            retornar t + ".sample(" + s + ", " + co + cp + ", metal::" + gn + "(" + _som_e(ctx, resto[0]) + ", " + _som_e(ctx, resto[1]) + "))"
+            retornar t + ".sample(" + s + ", " + co + cp + ", metal::" + gn + "(" + _som_e(&mut ctx, resto[0]) + ", " + _som_e(&mut ctx, resto[1]) + "))"
         }
         retornar t + ".gather(" + s + ", " + co + cp + ")"
     }
     // HLSL
-    sea co = _som_e(ctx, uv)
-    si (capa != nulo) { co = "float" + (_som_coords_dim(tx) + 1) + "(" + co + ", float(" + _som_e(ctx, capa) + "))" }
+    sea co = _som_e(&mut ctx, uv)
+    si (capa != nulo) { co = "float" + (_som_coords_dim(tx) + 1) + "(" + co + ", float(" + _som_e(&mut ctx, capa) + "))" }
     si (comp) {
-        si (f == "textureSampleCompareLevel") { retornar t + ".SampleCmpLevelZero(" + s + ", " + co + ", " + _som_e(ctx, resto[0]) + ")" }
-        retornar t + ".SampleCmp(" + s + ", " + co + ", " + _som_e(ctx, resto[0]) + ")"
+        si (f == "textureSampleCompareLevel") { retornar t + ".SampleCmpLevelZero(" + s + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ")" }
+        retornar t + ".SampleCmp(" + s + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ")"
     }
     si (f == "textureSample") { retornar t + ".Sample(" + s + ", " + co + ")" }
-    si (f == "textureSampleLevel") { retornar t + ".SampleLevel(" + s + ", " + co + ", " + _som_e(ctx, resto[0]) + ")" }
-    si (f == "textureSampleBias") { retornar t + ".SampleBias(" + s + ", " + co + ", " + _som_e(ctx, resto[0]) + ")" }
-    si (f == "textureSampleGrad") { retornar t + ".SampleGrad(" + s + ", " + co + ", " + _som_e(ctx, resto[0]) + ", " + _som_e(ctx, resto[1]) + ")" }
+    si (f == "textureSampleLevel") { retornar t + ".SampleLevel(" + s + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ")" }
+    si (f == "textureSampleBias") { retornar t + ".SampleBias(" + s + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ")" }
+    si (f == "textureSampleGrad") { retornar t + ".SampleGrad(" + s + ", " + co + ", " + _som_e(&mut ctx, resto[0]) + ", " + _som_e(&mut ctx, resto[1]) + ")" }
     retornar t + ".Gather(" + s + ", " + co + ")"
 }
 
@@ -1918,22 +1918,22 @@ funcion _som_sangria(ctx) {
     retornar r
 }
 
-funcion _som_linea(ctx, t) { ctx["salida"].agregar(_som_sangria(ctx) + t) }
+funcion _som_linea(&mut ctx, t) { ctx["salida"].agregar(_som_sangria(ctx) + t) }
 
-funcion _som_cuerpo(ctx, cuerpo) {
+funcion _som_cuerpo(&mut ctx, cuerpo) {
     ctx["nivel"] = ctx["nivel"] + 1
-    para s en cuerpo { _som_s(ctx, s) }
+    para s en cuerpo { _som_s(&mut ctx, s) }
     ctx["nivel"] = ctx["nivel"] - 1
 }
 
 // Sentencia en una línea (para los for).
-funcion _som_s_simple(ctx, s) {
+funcion _som_s_simple(&mut ctx, s) {
     sea d = ctx["destino"]
-    si (s["s"] == "asig") { retornar _som_e(ctx, s["l"]) + " " + s["op"] + " " + _som_e(ctx, s["r"]) }
-    si (s["s"] == "expr") { retornar _som_e(ctx, s["v"]) }
+    si (s["s"] == "asig") { retornar _som_e(&mut ctx, s["l"]) + " " + s["op"] + " " + _som_e(&mut ctx, s["r"]) }
+    si (s["s"] == "expr") { retornar _som_e(&mut ctx, s["v"]) }
     si (s["s"] == "var" o s["s"] == "let") {
         sea v = ""
-        si (s["v"] != nulo) { v = _som_e(ctx, s["v"]) } sino { v = _som_cero(ctx, s["t"]) }
+        si (s["v"] != nulo) { v = _som_e(&mut ctx, s["v"]) } sino { v = _som_cero(ctx, s["t"]) }
         si (d == "wgsl") {
             sea kw = "var"
             si (s["s"] == "let") { kw = "let" }
@@ -1944,158 +1944,158 @@ funcion _som_s_simple(ctx, s) {
     retornar ""
 }
 
-funcion _som_s(ctx, s) {
+funcion _som_s(&mut ctx, s) {
     sea d = ctx["destino"]
     sea k = s["s"]
     si (k == "let" o k == "var") {
         si (d != "wgsl" y s["v"] != nulo y s["v"]["e"] == "cons" y s["t"]["k"] == "arr" y d == "hlsl") {
-            _som_linea(ctx, _som_decl(ctx, s["t"], _som_n(ctx, s["n"])) + " = {" + _som_args_txt(ctx, s["v"]["args"]) + "};")
+            _som_linea(&mut ctx, _som_decl(ctx, s["t"], _som_n(ctx, s["n"])) + " = {" + _som_args_txt(&mut ctx, s["v"]["args"]) + "};")
             retornar nulo
         }
         si (d == "hlsl" y s["v"] == nulo y s["t"]["k"] == "arr") {
-            _som_linea(ctx, _som_decl(ctx, s["t"], _som_n(ctx, s["n"])) + " = (" + _som_tn(ctx, s["t"]) + "[" + s["t"]["n"] + "])0;")
+            _som_linea(&mut ctx, _som_decl(ctx, s["t"], _som_n(ctx, s["n"])) + " = (" + _som_tn(ctx, s["t"]) + "[" + s["t"]["n"] + "])0;")
             retornar nulo
         }
-        _som_linea(ctx, _som_s_simple(ctx, s) + ";")
+        _som_linea(&mut ctx, _som_s_simple(&mut ctx, s) + ";")
         retornar nulo
     }
     si (k == "expr" y d == "hlsl" y s["v"]["e"] == "call" y texto_empieza_con(s["v"]["f"], "atomic") y s["v"]["f"] != "atomicLoad") {
         sea a = s["v"]["args"]
         sea nom = _SOM_HLSL_ATOM[s["v"]["f"]] ?? "InterlockedAdd"
-        sea val = _som_e(ctx, a[1])
+        sea val = _som_e(&mut ctx, a[1])
         si (s["v"]["f"] == "atomicSub") { val = "-(" + val + ")" }
-        _som_linea(ctx, nom + "(" + _som_e(ctx, a[0]) + ", " + val + ");")
+        _som_linea(&mut ctx, nom + "(" + _som_e(&mut ctx, a[0]) + ", " + val + ");")
         retornar nulo
     }
     si (k == "asig" o k == "expr") {
         si (k == "expr" y s["v"]["e"] == "call" y s["v"]["ty"] != nulo y d == "wgsl") {
-            _som_linea(ctx, "_ = " + _som_e(ctx, s["v"]) + ";")
+            _som_linea(&mut ctx, "_ = " + _som_e(&mut ctx, s["v"]) + ";")
             retornar nulo
         }
-        _som_linea(ctx, _som_s_simple(ctx, s) + ";")
+        _som_linea(&mut ctx, _som_s_simple(&mut ctx, s) + ";")
         retornar nulo
     }
     si (k == "return") {
-        si (s["v"] == nulo) { _som_linea(ctx, "return;") } sino { _som_linea(ctx, "return " + _som_e(ctx, s["v"]) + ";") }
+        si (s["v"] == nulo) { _som_linea(&mut ctx, "return;") } sino { _som_linea(&mut ctx, "return " + _som_e(&mut ctx, s["v"]) + ";") }
         retornar nulo
     }
     si (k == "discard") {
-        si (d == "msl") { _som_linea(ctx, "metal::discard_fragment();") } sino { _som_linea(ctx, "discard;") }
+        si (d == "msl") { _som_linea(&mut ctx, "metal::discard_fragment();") } sino { _som_linea(&mut ctx, "discard;") }
         retornar nulo
     }
     si (k == "break") {
-        _som_linea(ctx, "break;")
+        _som_linea(&mut ctx, "break;")
         retornar nulo
     }
     si (k == "continue") {
         si (ctx["cont_pila"] != nulo y longitud(ctx["cont_pila"]) > 0 y ctx["cont_pila"][longitud(ctx["cont_pila"]) - 1] != nulo) {
             // continue dentro de un loop con continuing: se repite el bloque.
             sea c = ctx["cont_pila"][longitud(ctx["cont_pila"]) - 1]
-            para x en c["cont"] { _som_s(ctx, x) }
-            si (c["romper_si"] != nulo) { _som_linea(ctx, "if (" + _som_e(ctx, c["romper_si"]) + ") { break; }") }
+            para x en c["cont"] { _som_s(&mut ctx, x) }
+            si (c["romper_si"] != nulo) { _som_linea(&mut ctx, "if (" + _som_e(&mut ctx, c["romper_si"]) + ") { break; }") }
         }
-        _som_linea(ctx, "continue;")
+        _som_linea(&mut ctx, "continue;")
         retornar nulo
     }
     si (k == "bloque") {
-        _som_linea(ctx, "{")
-        _som_cuerpo(ctx, s["cuerpo"])
-        _som_linea(ctx, "}")
+        _som_linea(&mut ctx, "{")
+        _som_cuerpo(&mut ctx, s["cuerpo"])
+        _som_linea(&mut ctx, "}")
         retornar nulo
     }
     si (k == "if") {
-        _som_linea(ctx, "if (" + _som_sin_par(_som_e(ctx, s["c"])) + ") {")
-        _som_cuerpo(ctx, s["a"])
+        _som_linea(&mut ctx, "if (" + _som_sin_par(_som_e(&mut ctx, s["c"])) + ") {")
+        _som_cuerpo(&mut ctx, s["a"])
         si (s["b"] != nulo) {
-            _som_linea(ctx, "} else {")
-            _som_cuerpo(ctx, s["b"])
+            _som_linea(&mut ctx, "} else {")
+            _som_cuerpo(&mut ctx, s["b"])
         }
-        _som_linea(ctx, "}")
+        _som_linea(&mut ctx, "}")
         retornar nulo
     }
     si (k == "while") {
         ctx["cont_pila"].agregar(nulo)
-        _som_linea(ctx, "while (" + _som_sin_par(_som_e(ctx, s["c"])) + ") {")
-        _som_cuerpo(ctx, s["cuerpo"])
-        _som_linea(ctx, "}")
+        _som_linea(&mut ctx, "while (" + _som_sin_par(_som_e(&mut ctx, s["c"])) + ") {")
+        _som_cuerpo(&mut ctx, s["cuerpo"])
+        _som_linea(&mut ctx, "}")
         ctx["cont_pila"] = _som_sin_ultimo(ctx["cont_pila"])
         retornar nulo
     }
     si (k == "for") {
         ctx["cont_pila"].agregar(nulo)
         sea ini = ""
-        si (s["ini"] != nulo) { ini = _som_s_simple(ctx, s["ini"]) }
+        si (s["ini"] != nulo) { ini = _som_s_simple(&mut ctx, s["ini"]) }
         sea c = ""
-        si (s["c"] != nulo) { c = _som_sin_par(_som_e(ctx, s["c"])) }
+        si (s["c"] != nulo) { c = _som_sin_par(_som_e(&mut ctx, s["c"])) }
         sea p = ""
-        si (s["paso"] != nulo) { p = _som_s_simple(ctx, s["paso"]) }
-        _som_linea(ctx, "for (" + ini + "; " + c + "; " + p + ") {")
-        _som_cuerpo(ctx, s["cuerpo"])
-        _som_linea(ctx, "}")
+        si (s["paso"] != nulo) { p = _som_s_simple(&mut ctx, s["paso"]) }
+        _som_linea(&mut ctx, "for (" + ini + "; " + c + "; " + p + ") {")
+        _som_cuerpo(&mut ctx, s["cuerpo"])
+        _som_linea(&mut ctx, "}")
         ctx["cont_pila"] = _som_sin_ultimo(ctx["cont_pila"])
         retornar nulo
     }
     si (k == "loop") {
         si (d == "wgsl") {
-            _som_linea(ctx, "loop {")
-            _som_cuerpo(ctx, s["cuerpo"])
+            _som_linea(&mut ctx, "loop {")
+            _som_cuerpo(&mut ctx, s["cuerpo"])
             si (longitud(s["cont"]) > 0 o s["romper_si"] != nulo) {
                 ctx["nivel"] = ctx["nivel"] + 1
-                _som_linea(ctx, "continuing {")
-                _som_cuerpo(ctx, s["cont"])
+                _som_linea(&mut ctx, "continuing {")
+                _som_cuerpo(&mut ctx, s["cont"])
                 si (s["romper_si"] != nulo) {
                     ctx["nivel"] = ctx["nivel"] + 1
-                    _som_linea(ctx, "break if " + _som_e(ctx, s["romper_si"]) + ";")
+                    _som_linea(&mut ctx, "break if " + _som_e(&mut ctx, s["romper_si"]) + ";")
                     ctx["nivel"] = ctx["nivel"] - 1
                 }
-                _som_linea(ctx, "}")
+                _som_linea(&mut ctx, "}")
                 ctx["nivel"] = ctx["nivel"] - 1
             }
-            _som_linea(ctx, "}")
+            _som_linea(&mut ctx, "}")
             retornar nulo
         }
         // while (true) con el bloque continuing al final y en cada continue.
         sea tiene_cont = longitud(s["cont"]) > 0 o s["romper_si"] != nulo
         si (tiene_cont) { ctx["cont_pila"].agregar(s) } sino { ctx["cont_pila"].agregar(nulo) }
-        _som_linea(ctx, "while (true) {")
-        _som_cuerpo(ctx, s["cuerpo"])
+        _som_linea(&mut ctx, "while (true) {")
+        _som_cuerpo(&mut ctx, s["cuerpo"])
         si (tiene_cont) {
             ctx["nivel"] = ctx["nivel"] + 1
-            para x en s["cont"] { _som_s(ctx, x) }
-            si (s["romper_si"] != nulo) { _som_linea(ctx, "if (" + _som_sin_par(_som_e(ctx, s["romper_si"])) + ") { break; }") }
+            para x en s["cont"] { _som_s(&mut ctx, x) }
+            si (s["romper_si"] != nulo) { _som_linea(&mut ctx, "if (" + _som_sin_par(_som_e(&mut ctx, s["romper_si"])) + ") { break; }") }
             ctx["nivel"] = ctx["nivel"] - 1
         }
-        _som_linea(ctx, "}")
+        _som_linea(&mut ctx, "}")
         ctx["cont_pila"] = _som_sin_ultimo(ctx["cont_pila"])
         retornar nulo
     }
     si (k == "switch") {
-        _som_linea(ctx, "switch (" + _som_sin_par(_som_e(ctx, s["sel"])) + ") {")
+        _som_linea(&mut ctx, "switch (" + _som_sin_par(_som_e(&mut ctx, s["sel"])) + ") {")
         ctx["nivel"] = ctx["nivel"] + 1
         para c en s["casos"] {
             si (d == "wgsl") {
                 sea l = []
-                para v en c["valores"] { l.agregar(_som_e(ctx, v)) }
+                para v en c["valores"] { l.agregar(_som_e(&mut ctx, v)) }
                 si (c["defecto"]) { l.agregar("default") }
-                si (c["defecto"] y longitud(c["valores"]) == 0) { _som_linea(ctx, "default: {") } sino { _som_linea(ctx, "case " + unir(l, ", ") + ": {") }
-                _som_cuerpo(ctx, c["cuerpo"])
-                _som_linea(ctx, "}")
+                si (c["defecto"] y longitud(c["valores"]) == 0) { _som_linea(&mut ctx, "default: {") } sino { _som_linea(&mut ctx, "case " + unir(l, ", ") + ": {") }
+                _som_cuerpo(&mut ctx, c["cuerpo"])
+                _som_linea(&mut ctx, "}")
             } sino {
-                para v en c["valores"] { _som_linea(ctx, "case " + _som_e(ctx, v) + ":") }
-                si (c["defecto"]) { _som_linea(ctx, "default:") }
-                _som_linea(ctx, "{")
-                _som_cuerpo(ctx, c["cuerpo"])
+                para v en c["valores"] { _som_linea(&mut ctx, "case " + _som_e(&mut ctx, v) + ":") }
+                si (c["defecto"]) { _som_linea(&mut ctx, "default:") }
+                _som_linea(&mut ctx, "{")
+                _som_cuerpo(&mut ctx, c["cuerpo"])
                 // En WGSL no hay caída al siguiente caso.
                 si (_som_termina(c["cuerpo"]) == falso) {
                     ctx["nivel"] = ctx["nivel"] + 1
-                    _som_linea(ctx, "break;")
+                    _som_linea(&mut ctx, "break;")
                     ctx["nivel"] = ctx["nivel"] - 1
                 }
-                _som_linea(ctx, "}")
+                _som_linea(&mut ctx, "}")
             }
         }
         ctx["nivel"] = ctx["nivel"] - 1
-        _som_linea(ctx, "}")
+        _som_linea(&mut ctx, "}")
         retornar nulo
     }
 }
@@ -2147,17 +2147,17 @@ funcion _som_contexto(m, destino, opciones = nulo) {
 // Estructuras en orden de dependencia.
 funcion _som_orden_structs(m) {
     sea est = {"hecho": {}, "r": []}
-    para n en m["orden_structs"] { _som_visitar_struct(m, est, n) }
+    para n en m["orden_structs"] { _som_visitar_struct(m, &mut est, n) }
     retornar est["r"]
 }
 
-funcion _som_visitar_struct(m, est, n) {
+funcion _som_visitar_struct(m, &mut est, n) {
     si (tiene_clave(est["hecho"], n)) { retornar nulo }
     est["hecho"][n] = verdadero
     para mm en m["structs"][n]["miembros"] {
         sea t = mm["tipo"]
         mientras (t["k"] == "arr") { t = t["t"] }
-        si (t["k"] == "struct") { _som_visitar_struct(m, est, t["nombre"]) }
+        si (t["k"] == "struct") { _som_visitar_struct(m, &mut est, t["nombre"]) }
     }
     est["r"].agregar(n)
 }
@@ -2165,15 +2165,15 @@ funcion _som_visitar_struct(m, est, n) {
 // Funciones alcanzables desde "raices", las llamadas antes que quien llama.
 funcion _som_orden_funciones(m, raices) {
     sea est = {"hecho": {}, "r": []}
-    para n en raices { _som_visitar_fn(m, est, n) }
+    para n en raices { _som_visitar_fn(m, &mut est, n) }
     retornar est["r"]
 }
 
-funcion _som_visitar_fn(m, est, n) {
+funcion _som_visitar_fn(m, &mut est, n) {
     si (tiene_clave(est["hecho"], n)) { retornar nulo }
     est["hecho"][n] = verdadero
     sea f = m["funciones"][m["fn_idx"][n]]
-    para c en claves(f["llamadas"]) { _som_visitar_fn(m, est, c) }
+    para c en claves(f["llamadas"]) { _som_visitar_fn(m, &mut est, c) }
     est["r"].agregar(n)
 }
 
@@ -2278,40 +2278,40 @@ funcion _som_firma(ctx, f, nombre, extras) {
     retornar _som_tn(ctx, f["ret"]) + " " + nombre + "(" + unir(ps, ", ") + ")"
 }
 
-funcion _som_funcion(ctx, f, nombre, extras) {
-    _som_linea(ctx, _som_firma(ctx, f, nombre, extras) + " {")
-    _som_cuerpo(ctx, f["cuerpo"])
-    _som_linea(ctx, "}")
-    _som_linea(ctx, "")
+funcion _som_funcion(&mut ctx, f, nombre, extras) {
+    _som_linea(&mut ctx, _som_firma(ctx, f, nombre, extras) + " {")
+    _som_cuerpo(&mut ctx, f["cuerpo"])
+    _som_linea(&mut ctx, "}")
+    _som_linea(&mut ctx, "")
 }
 
-funcion _som_structs(ctx) {
+funcion _som_structs(&mut ctx) {
     sea m = ctx["m"]
     sea d = ctx["destino"]
     para n en _som_orden_structs(m) {
-        _som_linea(ctx, "struct " + _som_n(ctx, n) + " {")
+        _som_linea(&mut ctx, "struct " + _som_n(ctx, n) + " {")
         para mm en m["structs"][n]["miembros"] {
             sea pre = ""
             si (d == "hlsl" y mm["tipo"]["k"] == "mat") { pre = "row_major " }
-            _som_linea(ctx, "    " + pre + _som_decl(ctx, mm["tipo"], _som_n(ctx, mm["nombre"])) + ";")
+            _som_linea(&mut ctx, "    " + pre + _som_decl(ctx, mm["tipo"], _som_n(ctx, mm["nombre"])) + ";")
         }
-        _som_linea(ctx, "};")
-        _som_linea(ctx, "")
+        _som_linea(&mut ctx, "};")
+        _som_linea(&mut ctx, "")
     }
 }
 
-funcion _som_consts(ctx) {
+funcion _som_consts(&mut ctx) {
     sea m = ctx["m"]
     sea d = ctx["destino"]
     para n en m["orden_consts"] {
         sea c = m["consts"][n]
         sea v = ""
-        si (c["v"] != nulo) { v = _som_e(ctx, c["v"]) } sino { v = _som_cero(ctx, c["tipo_r"]) }
-        si (d == "glsl") { _som_linea(ctx, "const " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
-        si (d == "msl") { _som_linea(ctx, "constant " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
-        si (d == "hlsl") { _som_linea(ctx, "static const " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
+        si (c["v"] != nulo) { v = _som_e(&mut ctx, c["v"]) } sino { v = _som_cero(ctx, c["tipo_r"]) }
+        si (d == "glsl") { _som_linea(&mut ctx, "const " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
+        si (d == "msl") { _som_linea(&mut ctx, "constant " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
+        si (d == "hlsl") { _som_linea(&mut ctx, "static const " + _som_decl(ctx, c["tipo_r"], _som_n(ctx, n)) + " = " + v + ";") }
     }
-    si (longitud(m["orden_consts"]) > 0) { _som_linea(ctx, "") }
+    si (longitud(m["orden_consts"]) > 0) { _som_linea(&mut ctx, "") }
 }
 
 // ---------- GLSL ----------
@@ -2350,13 +2350,13 @@ funcion _som_glsl(m, opciones = nulo) {
             sea l = pack
             si (lay != "") { l = pack + ", " + lay }
             si (g["tipo"]["k"] == "struct") {
-                _som_linea(ctx, "layout(" + l + ") " + ro + kw + " " + _som_n(ctx, g["tipo"]["nombre"]) + "_" + n + " {")
-                para mm en m["structs"][g["tipo"]["nombre"]]["miembros"] { _som_linea(ctx, "    " + _som_decl(ctx, mm["tipo"], _som_n(ctx, mm["nombre"])) + ";") }
-                _som_linea(ctx, "} " + n + ";")
+                _som_linea(&mut ctx, "layout(" + l + ") " + ro + kw + " " + _som_n(ctx, g["tipo"]["nombre"]) + "_" + n + " {")
+                para mm en m["structs"][g["tipo"]["nombre"]]["miembros"] { _som_linea(&mut ctx, "    " + _som_decl(ctx, mm["tipo"], _som_n(ctx, mm["nombre"])) + ";") }
+                _som_linea(&mut ctx, "} " + n + ";")
             } sino {
-                _som_linea(ctx, "layout(" + l + ") " + ro + kw + " " + n + "_bloque {")
-                _som_linea(ctx, "    " + _som_decl(ctx, g["tipo"], "valor") + ";")
-                _som_linea(ctx, "} _" + n + ";")
+                _som_linea(&mut ctx, "layout(" + l + ") " + ro + kw + " " + n + "_bloque {")
+                _som_linea(&mut ctx, "    " + _som_decl(ctx, g["tipo"], "valor") + ";")
+                _som_linea(&mut ctx, "} _" + n + ";")
                 ctx["refs"][g["nombre"]] = "_" + n + ".valor"
             }
         } sino si (g["espacio"] == "handle" y es) {
@@ -2369,19 +2369,19 @@ funcion _som_glsl(m, opciones = nulo) {
                 sea acc = ""
                 si (t["acceso"] == "write") { acc = "writeonly " }
                 si (t["acceso"] == "read") { acc = "readonly " }
-                _som_linea(ctx, "layout(" + l2 + ") uniform " + acc + _som_tn(ctx, t) + " " + n + ";")
+                _som_linea(&mut ctx, "layout(" + l2 + ") uniform " + acc + _som_tn(ctx, t) + " " + n + ";")
             } sino {
-                si (lay != "") { _som_linea(ctx, "layout(" + lay + ") uniform " + _som_tn(ctx, t) + " " + n + ";") } sino { _som_linea(ctx, "uniform " + _som_tn(ctx, t) + " " + n + ";") }
+                si (lay != "") { _som_linea(&mut ctx, "layout(" + lay + ") uniform " + _som_tn(ctx, t) + " " + n + ";") } sino { _som_linea(&mut ctx, "uniform " + _som_tn(ctx, t) + " " + n + ";") }
             }
         } sino si (g["espacio"] == "workgroup") {
-            si (f["etapa"] == "compute") { _som_linea(ctx, "shared " + _som_decl(ctx, g["tipo"], n) + ";") }
+            si (f["etapa"] == "compute") { _som_linea(&mut ctx, "shared " + _som_decl(ctx, g["tipo"], n) + ";") }
         } sino {
             sea v = ""
-            si (g["v"] != nulo) { v = _som_e(ctx, g["v"]) } sino { v = _som_cero(ctx, g["tipo"]) }
-            _som_linea(ctx, _som_decl(ctx, g["tipo"], n) + " = " + v + ";")
+            si (g["v"] != nulo) { v = _som_e(&mut ctx, g["v"]) } sino { v = _som_cero(ctx, g["tipo"]) }
+            _som_linea(&mut ctx, _som_decl(ctx, g["tipo"], n) + " = " + v + ";")
         }
     }
-    _som_linea(ctx, "")
+    _som_linea(&mut ctx, "")
     // Interfaz de la etapa.
     sea ins = _som_aplanar_params(m, f)
     sea k = 0
@@ -2393,8 +2393,8 @@ funcion _som_glsl(m, opciones = nulo) {
             x["nombre_g"] = "_sb_in" + loc
             si (es y f["etapa"] == "fragment") {
                 x["nombre_g"] = "_sb_vary" + loc
-                _som_linea(ctx, pre + "in " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";")
-            } sino { _som_linea(ctx, "layout(location = " + loc + ") " + pre + "in " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";") }
+                _som_linea(&mut ctx, pre + "in " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";")
+            } sino { _som_linea(&mut ctx, "layout(location = " + loc + ") " + pre + "in " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";") }
         } sino si (tiene_clave(x["attrs"], "builtin")) {
             sea b = _som_attr_txt(x["attrs"], "builtin")
             x["nombre_g"] = _SOM_GLSL_EN[b] ?? b
@@ -2413,26 +2413,26 @@ funcion _som_glsl(m, opciones = nulo) {
             x["nombre_g"] = "_sb_out" + loc
             si (es y f["etapa"] == "vertex") {
                 x["nombre_g"] = "_sb_vary" + loc
-                _som_linea(ctx, pre + "out " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";")
-            } sino { _som_linea(ctx, "layout(location = " + loc + ") " + pre + "out " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";") }
+                _som_linea(&mut ctx, pre + "out " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";")
+            } sino { _som_linea(&mut ctx, "layout(location = " + loc + ") " + pre + "out " + _som_decl(ctx, x["tipo"], x["nombre_g"]) + ";") }
         } sino si (tiene_clave(x["attrs"], "builtin")) {
             sea b = _som_attr_txt(x["attrs"], "builtin")
             x["nombre_g"] = _SOM_GLSL_SAL[b] ?? b
             x["builtin"] = b
         }
     }
-    si (f["etapa"] == "compute") { _som_linea(ctx, "layout(local_size_x = " + f["wg"][0] + ", local_size_y = " + f["wg"][1] + ", local_size_z = " + f["wg"][2] + ") in;") }
-    _som_linea(ctx, "")
+    si (f["etapa"] == "compute") { _som_linea(&mut ctx, "layout(local_size_x = " + f["wg"][0] + ", local_size_y = " + f["wg"][1] + ", local_size_z = " + f["wg"][2] + ") in;") }
+    _som_linea(&mut ctx, "")
     // Funciones.
     sea nombres = _som_orden_funciones(m, [f["nombre"]])
     para n en nombres {
         sea g = m["funciones"][m["fn_idx"][n]]
-        si (g["etapa"] == nulo) { _som_funcion(ctx, g, _som_n(ctx, n), []) }
+        si (g["etapa"] == nulo) { _som_funcion(&mut ctx, g, _som_n(ctx, n), []) }
     }
     sea impl = "_sb_" + f["nombre"]
-    _som_funcion(ctx, f, impl, [])
+    _som_funcion(&mut ctx, f, impl, [])
     // main.
-    _som_linea(ctx, "void main() {")
+    _som_linea(&mut ctx, "void main() {")
     sea args = []
     sea i = 0
     para p en f["params"] {
@@ -2440,25 +2440,25 @@ funcion _som_glsl(m, opciones = nulo) {
         si (p["tipo"]["k"] == "struct") {
             sea partes = []
             para x en ins { si (x["param"] == i) { partes.agregar(x["nombre_g"]) } }
-            _som_linea(ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + _som_tn(ctx, p["tipo"]) + "(" + unir(partes, ", ") + ");")
+            _som_linea(&mut ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + _som_tn(ctx, p["tipo"]) + "(" + unir(partes, ", ") + ");")
         } sino {
-            para x en ins { si (x["param"] == i) { _som_linea(ctx, "    " + _som_decl(ctx, p["tipo"], pn) + " = " + x["nombre_g"] + ";") } }
+            para x en ins { si (x["param"] == i) { _som_linea(&mut ctx, "    " + _som_decl(ctx, p["tipo"], pn) + " = " + x["nombre_g"] + ";") } }
         }
         args.agregar(pn)
         i = i + 1
     }
     si (f["ret"] == nulo) {
-        _som_linea(ctx, "    " + impl + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    " + impl + "(" + unir(args, ", ") + ");")
     } sino {
-        _som_linea(ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = " + impl + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = " + impl + "(" + unir(args, ", ") + ");")
         para x en outs {
             sea v = "_sb_r"
             si (x["miembro"] != nulo) { v = "_sb_r." + _som_n(ctx, x["miembro"]) }
             si ((x["builtin"] ?? nulo) == "sample_mask") { v = "int(" + v + ")" }
-            _som_linea(ctx, "    " + x["nombre_g"] + " = " + v + ";")
+            _som_linea(&mut ctx, "    " + x["nombre_g"] + " = " + v + ";")
         }
     }
-    _som_linea(ctx, "}")
+    _som_linea(&mut ctx, "}")
     // Cabecera (al final se sabe qué extensiones hacen falta).
     sea cab = []
     si (es) {
@@ -2473,9 +2473,9 @@ funcion _som_glsl(m, opciones = nulo) {
     cab.agregar("")
     sea c2 = _som_contexto(m, "glsl", opciones)
     c2["refs"] = ctx["refs"]
-    _som_structs(c2)
-    _som_consts(c2)
-    para pn en claves(ctx["pares"]) { _som_linea(c2, "uniform highp " + ctx["pares"][pn] + " " + pn + ";") }
+    _som_structs(&mut c2)
+    _som_consts(&mut c2)
+    para pn en claves(ctx["pares"]) { _som_linea(&mut c2, "uniform highp " + ctx["pares"][pn] + " " + pn + ";") }
     retornar unir(cab, "\n") + "\n" + unir(c2["salida"], "\n") + "\n" + _som_juntar(ctx)
 }
 
@@ -2577,15 +2577,15 @@ funcion _som_extras(m, f) {
 
 funcion _som_msl(m, opciones = nulo) {
     sea ctx = _som_contexto(m, "msl", opciones)
-    _som_linea(ctx, "// language: metal2.0")
-    _som_linea(ctx, "#include <metal_stdlib>")
-    _som_linea(ctx, "#include <simd/simd.h>")
-    _som_linea(ctx, "")
-    _som_linea(ctx, "using metal::uint;")
-    _som_linea(ctx, "using namespace metal;")
-    _som_linea(ctx, "")
-    _som_structs(ctx)
-    _som_consts(ctx)
+    _som_linea(&mut ctx, "// language: metal2.0")
+    _som_linea(&mut ctx, "#include <metal_stdlib>")
+    _som_linea(&mut ctx, "#include <simd/simd.h>")
+    _som_linea(&mut ctx, "")
+    _som_linea(&mut ctx, "using metal::uint;")
+    _som_linea(&mut ctx, "using namespace metal;")
+    _som_linea(&mut ctx, "")
+    _som_structs(&mut ctx)
+    _som_consts(&mut ctx)
     para f en m["funciones"] {
         sea l = []
         para g en _som_extras(m, f) { l.agregar(g["nombre"]) }
@@ -2603,15 +2603,15 @@ funcion _som_msl(m, opciones = nulo) {
         para g en _som_extras(m, f) { ex.agregar(_som_msl_param(ctx, g)) }
         sea nombre = _som_n(ctx, n)
         si (f["etapa"] != nulo) { nombre = "_sb_" + n }
-        _som_funcion(ctx, f, nombre, ex)
+        _som_funcion(&mut ctx, f, nombre, ex)
     }
     para f en entradas {
-        si (contiene(raices, f["nombre"])) { _som_msl_entrada(ctx, f, ranuras) }
+        si (contiene(raices, f["nombre"])) { _som_msl_entrada(&mut ctx, f, ranuras) }
     }
     retornar _som_juntar(ctx)
 }
 
-funcion _som_msl_entrada(ctx, f, ranuras) {
+funcion _som_msl_entrada(&mut ctx, f, ranuras) {
     sea m = ctx["m"]
     sea n = _som_n(ctx, f["nombre"])
     sea etapa = f["etapa"]
@@ -2644,15 +2644,15 @@ funcion _som_msl_entrada(ctx, f, ranuras) {
     }
     sea pre_params = []
     si (longitud(campos) > 0) {
-        _som_linea(ctx, "struct " + n + "_Entrada {")
-        para c en campos { _som_linea(ctx, c) }
-        _som_linea(ctx, "};")
+        _som_linea(&mut ctx, "struct " + n + "_Entrada {")
+        para c en campos { _som_linea(&mut ctx, c) }
+        _som_linea(&mut ctx, "};")
         pre_params.agregar(n + "_Entrada _sb_entrada [[stage_in]]")
     }
     sea tipo_sal = "void"
     si (longitud(outs) > 0) {
         tipo_sal = n + "_Salida"
-        _som_linea(ctx, "struct " + tipo_sal + " {")
+        _som_linea(&mut ctx, "struct " + tipo_sal + " {")
         sea k = 0
         para x en outs {
             sea atr = ""
@@ -2667,10 +2667,10 @@ funcion _som_msl_entrada(ctx, f, ranuras) {
                 atr = _SOM_MSL_SAL[b] ?? b
             }
             x["campo"] = "_sb_s" + k
-            _som_linea(ctx, "    " + _som_tn(ctx, x["tipo"]) + " " + x["campo"] + " [[" + atr + "]];")
+            _som_linea(&mut ctx, "    " + _som_tn(ctx, x["tipo"]) + " " + x["campo"] + " [[" + atr + "]];")
             k = k + 1
         }
-        _som_linea(ctx, "};")
+        _som_linea(&mut ctx, "};")
     }
     // Recursos usados.
     sea locales = []
@@ -2683,23 +2683,23 @@ funcion _som_msl_entrada(ctx, f, ranuras) {
             locales.agregar("threadgroup " + _som_decl(ctx, g["tipo"], gn) + ";")
         } sino {
             sea v = ""
-            si (g["v"] != nulo) { v = _som_e(ctx, g["v"]) } sino { v = _som_cero(ctx, g["tipo"]) }
+            si (g["v"] != nulo) { v = _som_e(&mut ctx, g["v"]) } sino { v = _som_cero(ctx, g["tipo"]) }
             locales.agregar(_som_decl(ctx, g["tipo"], gn) + " = " + v + ";")
         }
     }
     sea pal = etapa
     si (etapa == "compute") { pal = "kernel" }
     para p en params { pre_params.agregar(p) }
-    _som_linea(ctx, pal + " " + tipo_sal + " " + n + "(")
+    _som_linea(&mut ctx, pal + " " + tipo_sal + " " + n + "(")
     sea i = 0
     para p en pre_params {
         sea sep = ","
         si (i == longitud(pre_params) - 1) { sep = "" }
-        _som_linea(ctx, "    " + p + sep)
+        _som_linea(&mut ctx, "    " + p + sep)
         i = i + 1
     }
-    _som_linea(ctx, ") {")
-    para l en locales { _som_linea(ctx, "    " + l) }
+    _som_linea(&mut ctx, ") {")
+    para l en locales { _som_linea(&mut ctx, "    " + l) }
     sea args = []
     i = 0
     para p en f["params"] {
@@ -2707,26 +2707,26 @@ funcion _som_msl_entrada(ctx, f, ranuras) {
         si (p["tipo"]["k"] == "struct") {
             sea partes = []
             para x en ins { si (x["param"] == i) { partes.agregar(x["nombre_g"]) } }
-            _som_linea(ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + _som_tn(ctx, p["tipo"]) + "{" + unir(partes, ", ") + "};")
+            _som_linea(&mut ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + _som_tn(ctx, p["tipo"]) + "{" + unir(partes, ", ") + "};")
         } sino {
-            para x en ins { si (x["param"] == i) { _som_linea(ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + x["nombre_g"] + ";") } }
+            para x en ins { si (x["param"] == i) { _som_linea(&mut ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + x["nombre_g"] + ";") } }
         }
         args.agregar(pn)
         i = i + 1
     }
     para g en _som_extras(m, f) { args.agregar(_som_n(ctx, g["nombre"])) }
     si (f["ret"] == nulo) {
-        _som_linea(ctx, "    _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
     } sino {
-        _som_linea(ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
         sea vals = []
         para x en outs {
             si (x["miembro"] == nulo) { vals.agregar("_sb_r") } sino { vals.agregar("_sb_r." + _som_n(ctx, x["miembro"])) }
         }
-        _som_linea(ctx, "    return " + tipo_sal + "{" + unir(vals, ", ") + "};")
+        _som_linea(&mut ctx, "    return " + tipo_sal + "{" + unir(vals, ", ") + "};")
     }
-    _som_linea(ctx, "}")
-    _som_linea(ctx, "")
+    _som_linea(&mut ctx, "}")
+    _som_linea(&mut ctx, "")
 }
 
 // ---------- HLSL ----------
@@ -2749,7 +2749,7 @@ funcion _som_hlsl(m, opciones = nulo) {
         si (g["espacio"] == "uniform") {
             sea pre = ""
             si (t["k"] == "mat") { pre = "row_major " }
-            _som_linea(ctx, "cbuffer " + n + "_bloque : register(b" + g["enlace"] + sp + ") { " + pre + _som_decl(ctx, t, n) + "; }")
+            _som_linea(&mut ctx, "cbuffer " + n + "_bloque : register(b" + g["enlace"] + sp + ") { " + pre + _som_decl(ctx, t, n) + "; }")
         } sino si (g["espacio"] == "storage") {
             sea rw = "RW"
             sea reg = "u"
@@ -2758,25 +2758,25 @@ funcion _som_hlsl(m, opciones = nulo) {
                 reg = "t"
             }
             si (t["k"] == "arr") {
-                _som_linea(ctx, rw + "StructuredBuffer<" + _som_tn(ctx, t["t"]) + "> " + n + " : register(" + reg + g["enlace"] + sp + ");")
+                _som_linea(&mut ctx, rw + "StructuredBuffer<" + _som_tn(ctx, t["t"]) + "> " + n + " : register(" + reg + g["enlace"] + sp + ");")
             } sino {
-                _som_linea(ctx, rw + "StructuredBuffer<" + _som_tn(ctx, t) + "> _" + n + " : register(" + reg + g["enlace"] + sp + ");")
+                _som_linea(&mut ctx, rw + "StructuredBuffer<" + _som_tn(ctx, t) + "> _" + n + " : register(" + reg + g["enlace"] + sp + ");")
                 ctx["refs"][g["nombre"]] = "_" + n + "[0]"
             }
         } sino si (g["espacio"] == "handle") {
             sea reg = "t"
             si (t["k"] == "muestreador") { reg = "s" }
             si (t["k"] == "tex" y t["almacen"]) { reg = "u" }
-            _som_linea(ctx, _som_tn(ctx, t) + " " + n + " : register(" + reg + g["enlace"] + sp + ");")
+            _som_linea(&mut ctx, _som_tn(ctx, t) + " " + n + " : register(" + reg + g["enlace"] + sp + ");")
         } sino si (g["espacio"] == "workgroup") {
-            _som_linea(ctx, "groupshared " + _som_decl(ctx, t, n) + ";")
+            _som_linea(&mut ctx, "groupshared " + _som_decl(ctx, t, n) + ";")
         } sino {
             sea v = ""
-            si (g["v"] != nulo) { v = _som_e(ctx, g["v"]) } sino { v = _som_cero(ctx, t) }
-            _som_linea(ctx, "static " + _som_decl(ctx, t, n) + " = " + v + ";")
+            si (g["v"] != nulo) { v = _som_e(&mut ctx, g["v"]) } sino { v = _som_cero(ctx, t) }
+            _som_linea(&mut ctx, "static " + _som_decl(ctx, t, n) + " = " + v + ";")
         }
     }
-    _som_linea(ctx, "@@LARGOS@@")
+    _som_linea(&mut ctx, "@@LARGOS@@")
     sea entradas = _som_entradas(m)
     sea raices = []
     para f en entradas { raices.agregar(f["nombre"]) }
@@ -2785,12 +2785,12 @@ funcion _som_hlsl(m, opciones = nulo) {
         sea f = m["funciones"][m["fn_idx"][n]]
         sea nombre = _som_n(ctx, n)
         si (f["etapa"] != nulo) { nombre = "_sb_" + n }
-        _som_funcion(ctx, f, nombre, [])
+        _som_funcion(&mut ctx, f, nombre, [])
     }
-    para f en entradas { si (contiene(raices, f["nombre"])) { _som_hlsl_entrada(ctx, f) } }
+    para f en entradas { si (contiene(raices, f["nombre"])) { _som_hlsl_entrada(&mut ctx, f) } }
     // Ayudas que hicieron falta.
     sea c2 = _som_contexto(m, "hlsl", opciones)
-    _som_structs(c2)
+    _som_structs(&mut c2)
     para s en claves(ctx["crear"]) {
         sea ms = m["structs"][s]["miembros"]
         sea ps = []
@@ -2799,16 +2799,16 @@ funcion _som_hlsl(m, opciones = nulo) {
             ps.agregar(_som_decl(c2, mm["tipo"], "a" + k))
             k = k + 1
         }
-        _som_linea(c2, s + " _sb_crear_" + s + "(" + unir(ps, ", ") + ") {")
-        _som_linea(c2, "    " + s + " r = (" + s + ")0;")
+        _som_linea(&mut c2, s + " _sb_crear_" + s + "(" + unir(ps, ", ") + ") {")
+        _som_linea(&mut c2, "    " + s + " r = (" + s + ")0;")
         k = 0
         para mm en ms {
-            _som_linea(c2, "    r." + _som_n(c2, mm["nombre"]) + " = a" + k + ";")
+            _som_linea(&mut c2, "    r." + _som_n(c2, mm["nombre"]) + " = a" + k + ";")
             k = k + 1
         }
-        _som_linea(c2, "    return r;")
-        _som_linea(c2, "}")
-        _som_linea(c2, "")
+        _som_linea(&mut c2, "    return r;")
+        _som_linea(&mut c2, "}")
+        _som_linea(&mut c2, "")
     }
     para clave en claves(ctx["dimensiones"]) {
         sea p = texto_dividir(clave, "|")
@@ -2816,23 +2816,23 @@ funcion _som_hlsl(m, opciones = nulo) {
         sea tipo_r = "uint"
         si (nd > 1) { tipo_r = "uint" + nd }
         si (p[3] == "verdadero") {
-            si (nd == 2) { _som_linea(c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h; t.GetDimensions(w, h); return uint2(w, h); }") }
-            sino si (nd == 3) { _som_linea(c2, "uint3 _sb_dimensiones(" + p[0] + " t) { uint w, h, d; t.GetDimensions(w, h, d); return uint3(w, h, d); }") }
-            sino { _som_linea(c2, "uint _sb_dimensiones(" + p[0] + " t) { uint w; t.GetDimensions(w); return w; }") }
+            si (nd == 2) { _som_linea(&mut c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h; t.GetDimensions(w, h); return uint2(w, h); }") }
+            sino si (nd == 3) { _som_linea(&mut c2, "uint3 _sb_dimensiones(" + p[0] + " t) { uint w, h, d; t.GetDimensions(w, h, d); return uint3(w, h, d); }") }
+            sino { _som_linea(&mut c2, "uint _sb_dimensiones(" + p[0] + " t) { uint w; t.GetDimensions(w); return w; }") }
         } sino si (p[2] == "verdadero") {
-            _som_linea(c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h, c, l; t.GetDimensions(0, w, h, c, l); return uint2(w, h); }")
+            _som_linea(&mut c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h, c, l; t.GetDimensions(0, w, h, c, l); return uint2(w, h); }")
         } sino si (nd == 2) {
-            _som_linea(c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h, l; t.GetDimensions(0, w, h, l); return uint2(w, h); }")
+            _som_linea(&mut c2, "uint2 _sb_dimensiones(" + p[0] + " t) { uint w, h, l; t.GetDimensions(0, w, h, l); return uint2(w, h); }")
         } sino si (nd == 3) {
-            _som_linea(c2, "uint3 _sb_dimensiones(" + p[0] + " t) { uint w, h, d, l; t.GetDimensions(0, w, h, d, l); return uint3(w, h, d); }")
+            _som_linea(&mut c2, "uint3 _sb_dimensiones(" + p[0] + " t) { uint w, h, d, l; t.GetDimensions(0, w, h, d, l); return uint3(w, h, d); }")
         } sino {
-            _som_linea(c2, "uint _sb_dimensiones(" + p[0] + " t) { uint w, l; t.GetDimensions(0, w, l); return w; }")
+            _som_linea(&mut c2, "uint _sb_dimensiones(" + p[0] + " t) { uint w, l; t.GetDimensions(0, w, l); return w; }")
         }
     }
-    para f en claves(ctx["empaques"]) { _som_linea(c2, _SOM_HLSL_EMPAQUES[f]) }
+    para f en claves(ctx["empaques"]) { _som_linea(&mut c2, _SOM_HLSL_EMPAQUES[f]) }
     // Las constantes van después de los structs (pueden usarlos).
     sea c3 = _som_contexto(m, "hlsl", opciones)
-    _som_consts(c3)
+    _som_consts(&mut c3)
     sea largos = []
     para gn en claves(ctx["largos"]) {
         sea nn = _som_n(ctx, gn)
@@ -2858,7 +2858,7 @@ sea _SOM_HLSL_EMPAQUES = {
     "pack2x16snorm": "uint _sb_pack2x16snorm(float2 v) { int2 i = int2(round(clamp(v, -1.0, 1.0) * 32767.0)); return (uint(i.x) & 0xFFFF) | ((uint(i.y) & 0xFFFF) << 16); }",
     "unpack2x16snorm": "float2 _sb_unpack2x16snorm(uint v) { int2 i = int2(v << 16, v) >> 16; return clamp(float2(i) / 32767.0, -1.0, 1.0); }"}
 
-funcion _som_hlsl_entrada(ctx, f) {
+funcion _som_hlsl_entrada(&mut ctx, f) {
     sea m = ctx["m"]
     sea n = _som_n(ctx, f["nombre"])
     sea etapa = f["etapa"]
@@ -2880,15 +2880,15 @@ funcion _som_hlsl_entrada(ctx, f) {
         }
     }
     si (longitud(campos) > 0) {
-        _som_linea(ctx, "struct " + n + "_Entrada {")
-        para c en campos { _som_linea(ctx, c) }
-        _som_linea(ctx, "};")
-        _som_linea(ctx, "")
+        _som_linea(&mut ctx, "struct " + n + "_Entrada {")
+        para c en campos { _som_linea(&mut ctx, c) }
+        _som_linea(&mut ctx, "};")
+        _som_linea(&mut ctx, "")
     }
     sea tipo_sal = "void"
     si (longitud(outs) > 0) {
         tipo_sal = n + "_Salida"
-        _som_linea(ctx, "struct " + tipo_sal + " {")
+        _som_linea(&mut ctx, "struct " + tipo_sal + " {")
         sea k = 0
         para x en outs {
             sea sem = ""
@@ -2904,16 +2904,16 @@ funcion _som_hlsl_entrada(ctx, f) {
                 sem = _SOM_HLSL_SAL[b] ?? b
             }
             x["campo"] = "_sb_s" + k
-            _som_linea(ctx, "    " + pre + _som_tn(ctx, x["tipo"]) + " " + x["campo"] + " : " + sem + ";")
+            _som_linea(&mut ctx, "    " + pre + _som_tn(ctx, x["tipo"]) + " " + x["campo"] + " : " + sem + ";")
             k = k + 1
         }
-        _som_linea(ctx, "};")
-        _som_linea(ctx, "")
+        _som_linea(&mut ctx, "};")
+        _som_linea(&mut ctx, "")
     }
-    si (etapa == "compute") { _som_linea(ctx, "[numthreads(" + f["wg"][0] + ", " + f["wg"][1] + ", " + f["wg"][2] + ")]") }
+    si (etapa == "compute") { _som_linea(&mut ctx, "[numthreads(" + f["wg"][0] + ", " + f["wg"][1] + ", " + f["wg"][2] + ")]") }
     sea pe = ""
     si (longitud(campos) > 0) { pe = n + "_Entrada _sb_entrada" }
-    _som_linea(ctx, tipo_sal + " " + n + "(" + pe + ") {")
+    _som_linea(&mut ctx, tipo_sal + " " + n + "(" + pe + ") {")
     sea args = []
     sea i = 0
     para p en f["params"] {
@@ -2922,39 +2922,39 @@ funcion _som_hlsl_entrada(ctx, f) {
             sea partes = []
             para x en ins { si (x["param"] == i) { partes.agregar(x["nombre_g"]) } }
             ctx["crear"][p["tipo"]["nombre"]] = verdadero
-            _som_linea(ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = _sb_crear_" + p["tipo"]["nombre"] + "(" + unir(partes, ", ") + ");")
+            _som_linea(&mut ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = _sb_crear_" + p["tipo"]["nombre"] + "(" + unir(partes, ", ") + ");")
         } sino {
-            para x en ins { si (x["param"] == i) { _som_linea(ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + x["nombre_g"] + ";") } }
+            para x en ins { si (x["param"] == i) { _som_linea(&mut ctx, "    " + _som_tn(ctx, p["tipo"]) + " " + pn + " = " + x["nombre_g"] + ";") } }
         }
         args.agregar(pn)
         i = i + 1
     }
     si (f["ret"] == nulo) {
-        _som_linea(ctx, "    _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
     } sino {
-        _som_linea(ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
-        _som_linea(ctx, "    " + tipo_sal + " _sb_s;")
+        _som_linea(&mut ctx, "    " + _som_tn(ctx, f["ret"]) + " _sb_r = _sb_" + f["nombre"] + "(" + unir(args, ", ") + ");")
+        _som_linea(&mut ctx, "    " + tipo_sal + " _sb_s;")
         para x en outs {
             sea v = "_sb_r"
             si (x["miembro"] != nulo) { v = "_sb_r." + _som_n(ctx, x["miembro"]) }
-            _som_linea(ctx, "    _sb_s." + x["campo"] + " = " + v + ";")
+            _som_linea(&mut ctx, "    _sb_s." + x["campo"] + " = " + v + ";")
         }
-        _som_linea(ctx, "    return _sb_s;")
+        _som_linea(&mut ctx, "    return _sb_s;")
     }
-    _som_linea(ctx, "}")
-    _som_linea(ctx, "")
+    _som_linea(&mut ctx, "}")
+    _som_linea(&mut ctx, "")
 }
 
 // ---------- WGSL ----------
 
-funcion _som_attrs_txt(ctx, a) {
+funcion _som_attrs_txt(&mut ctx, a) {
     sea l = []
     para k en claves(a) {
         si (longitud(a[k]) == 0) { l.agregar("@" + k) }
         sino {
             sea args = []
             para x en a[k] {
-                si (tipo(x) == "mapa") { args.agregar(_som_e(ctx, x)) } sino { args.agregar("" + x) }
+                si (tipo(x) == "mapa") { args.agregar(_som_e(&mut ctx, x)) } sino { args.agregar("" + x) }
             }
             l.agregar("@" + k + "(" + unir(args, ", ") + ")")
         }
@@ -2965,23 +2965,23 @@ funcion _som_attrs_txt(ctx, a) {
 
 funcion _som_wgsl(m, opciones = nulo) {
     sea ctx = _som_contexto(m, "wgsl", opciones)
-    para dv en m["directivas"] { _som_linea(ctx, texto_reemplazar(dv, ",", ", ")) }
-    si (longitud(m["directivas"]) > 0) { _som_linea(ctx, "") }
+    para dv en m["directivas"] { _som_linea(&mut ctx, texto_reemplazar(dv, ",", ", ")) }
+    si (longitud(m["directivas"]) > 0) { _som_linea(&mut ctx, "") }
     para dcl en m["decl"] {
         sea k = dcl[0]
         sea n = dcl[1]
         si (k == "struct") {
-            _som_linea(ctx, "struct " + n + " {")
-            para mm en m["structs"][n]["miembros"] { _som_linea(ctx, "    " + _som_attrs_txt(ctx, mm["attrs"]) + mm["nombre"] + ": " + _som_t_txt(mm["tipo"]) + ",") }
-            _som_linea(ctx, "}")
-            _som_linea(ctx, "")
+            _som_linea(&mut ctx, "struct " + n + " {")
+            para mm en m["structs"][n]["miembros"] { _som_linea(&mut ctx, "    " + _som_attrs_txt(&mut ctx, mm["attrs"]) + mm["nombre"] + ": " + _som_t_txt(mm["tipo"]) + ",") }
+            _som_linea(&mut ctx, "}")
+            _som_linea(&mut ctx, "")
         } sino si (k == "const") {
             sea c = m["consts"][n]
             sea kw = "const"
-            si (c["override"]) { kw = _som_attrs_txt(ctx, c["attrs"]) + "override" }
+            si (c["override"]) { kw = _som_attrs_txt(&mut ctx, c["attrs"]) + "override" }
             sea v = ""
-            si (c["v"] != nulo) { v = " = " + _som_e(ctx, c["v"]) }
-            _som_linea(ctx, kw + " " + n + ": " + _som_t_txt(c["tipo_r"]) + v + ";")
+            si (c["v"] != nulo) { v = " = " + _som_e(&mut ctx, c["v"]) }
+            _som_linea(&mut ctx, kw + " " + n + ": " + _som_t_txt(c["tipo_r"]) + v + ";")
         } sino si (k == "var") {
             sea g = m["globales"][m["global_idx"][n]]
             sea pre = ""
@@ -2993,21 +2993,21 @@ funcion _som_wgsl(m, opciones = nulo) {
                 esp = esp + ">"
             }
             sea v = ""
-            si (g["v"] != nulo) { v = " = " + _som_e(ctx, g["v"]) }
-            _som_linea(ctx, pre + "var" + esp + " " + n + ": " + _som_t_txt(g["tipo"]) + v + ";")
+            si (g["v"] != nulo) { v = " = " + _som_e(&mut ctx, g["v"]) }
+            _som_linea(&mut ctx, pre + "var" + esp + " " + n + ": " + _som_t_txt(g["tipo"]) + v + ";")
         } sino {
             sea f = m["funciones"][m["fn_idx"][n]]
             sea at = ""
             si (f["etapa"] != nulo) { at = "@" + f["etapa"] + " " }
             si (f["wg"] != nulo) { at = at + "@workgroup_size(" + f["wg"][0] + ", " + f["wg"][1] + ", " + f["wg"][2] + ") " }
             sea ps = []
-            para p en f["params"] { ps.agregar(_som_attrs_txt(ctx, p["attrs"]) + p["nombre"] + ": " + _som_t_txt(p["tipo"])) }
+            para p en f["params"] { ps.agregar(_som_attrs_txt(&mut ctx, p["attrs"]) + p["nombre"] + ": " + _som_t_txt(p["tipo"])) }
             sea ret = ""
-            si (f["ret"] != nulo) { ret = " -> " + _som_attrs_txt(ctx, f["ret_attrs"]) + _som_t_txt(f["ret"]) }
-            _som_linea(ctx, "")
-            _som_linea(ctx, at + "fn " + n + "(" + unir(ps, ", ") + ")" + ret + " {")
-            _som_cuerpo(ctx, f["cuerpo"])
-            _som_linea(ctx, "}")
+            si (f["ret"] != nulo) { ret = " -> " + _som_attrs_txt(&mut ctx, f["ret_attrs"]) + _som_t_txt(f["ret"]) }
+            _som_linea(&mut ctx, "")
+            _som_linea(&mut ctx, at + "fn " + n + "(" + unir(ps, ", ") + ")" + ret + " {")
+            _som_cuerpo(&mut ctx, f["cuerpo"])
+            _som_linea(&mut ctx, "}")
         }
     }
     retornar _som_juntar(ctx)

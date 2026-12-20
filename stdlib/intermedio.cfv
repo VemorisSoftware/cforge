@@ -245,7 +245,7 @@ funcion intermedio_texto(m) {
 
 // ---------- análisis ----------
 
-funcion _im_reindexar(f) {
+funcion _im_reindexar(&mut f) {
     f["bloque_idx"] = {}
     sea i = 0
     para b en f["bloques"] {
@@ -499,11 +499,11 @@ funcion _im_comparar(cond, a, b) {
 }
 
 /// Ejecuta la función con los argumentos (intérprete de referencia).
-funcion intermedio_ejecutar(m, nombre, args) { retornar _im_correr(m, m["por_nombre"][nombre], args, 0) }
+funcion intermedio_ejecutar(&mut m, nombre, args) { retornar _im_correr(&mut m, &mut m["por_nombre"][nombre], args, 0) }
 
-funcion _im_correr(m, f, args, prof) {
+funcion _im_correr(&mut m, &mut f, args, prof) {
     si (prof > 200) { lanzar "intermedio: demasiadas llamadas anidadas" }
-    _im_reindexar(f)
+    _im_reindexar(&mut f)
     sea env = {}
     sea mem = {}
     sea i = 0
@@ -554,7 +554,7 @@ funcion _im_correr(m, f, args, prof) {
             sino si (op == "call") {
                 sea vals = []
                 para o en x["args"] { vals.agregar(_im_valor(env, o)) }
-                sea r = _im_correr(m, m["por_nombre"][x["fn"]], vals, prof + 1)
+                sea r = _im_correr(&mut m, &mut m["por_nombre"][x["fn"]], vals, prof + 1)
                 si (x["r"] != nulo) { env[x["r"]] = r }
             } sino si (op == "ret") {
                 si (longitud(x["args"]) == 0) { retornar nulo }
@@ -571,7 +571,7 @@ funcion _im_correr(m, f, args, prof) {
 
 // ---------- utilidades de pases ----------
 
-funcion _im_nuevo_nombre(f, base) {
+funcion _im_nuevo_nombre(&mut f, base) {
     f["sig"] = (f["sig"] ?? 0) + 1
     retornar base + "." + f["sig"]
 }
@@ -608,8 +608,8 @@ funcion _im_const(v, t) { retornar {"k": "c", "v": v, "t": t} }
 // ---------- pases ----------
 
 /// mem2reg: las alloca que solo se cargan y guardan pasan a SSA con phis.
-funcion intermedio_mem2reg(f) {
-    _im_reindexar(f)
+funcion intermedio_mem2reg(&mut f) {
+    _im_reindexar(&mut f)
     sea dom = _im_dominadores(f)
     sea vars = {}
     para b en f["bloques"] { para x en b["ins"] { si (x["op"] == "alloca") { vars[x["r"]] = x["t"] } } }
@@ -657,7 +657,7 @@ funcion intermedio_mem2reg(f) {
             para y_ en df[b] ?? [] {
                 si (tiene_clave(con_phi, y_) == falso) {
                     con_phi[y_] = verdadero
-                    sea px = {"op": "phi", "r": _im_nuevo_nombre(f, v), "t": vars[v], "args": [], "entradas": [], "var": v, "n": 0}
+                    sea px = {"op": "phi", "r": _im_nuevo_nombre(&mut f, v), "t": vars[v], "args": [], "entradas": [], "var": v, "n": 0}
                     sea bl = f["bloques"][f["bloque_idx"][y_]]
                     bl["ins"] = [px] + bl["ins"]
                     phis[y_ + "|" + v] = px
@@ -671,7 +671,7 @@ funcion intermedio_mem2reg(f) {
     sea pila_val = {}
     para v en claves(vars) { pila_val[v] = [_im_const(0, vars[v])] }
     sea reemplazos = {}
-    _im_renombrar(f, dom["rpo"][0], vars, pila_val, hijos, reemplazos)
+    _im_renombrar(f, dom["rpo"][0], vars, &mut pila_val, hijos, &mut reemplazos)
     // Aplica los reemplazos de los load y quita alloca/load/store.
     para b en f["bloques"] {
         sea nuevas = []
@@ -704,7 +704,7 @@ funcion _im_sin_ultimo(l) {
     retornar r
 }
 
-funcion _im_renombrar(f, bn, vars, pila_val, hijos, reemplazos) {
+funcion _im_renombrar(f, bn, vars, &mut pila_val, hijos, &mut reemplazos) {
     sea b = f["bloques"][f["bloque_idx"][bn]]
     sea empujados = {}
     para x en b["ins"] {
@@ -736,7 +736,7 @@ funcion _im_renombrar(f, bn, vars, pila_val, hijos, reemplazos) {
             }
         }
     }
-    para h en hijos[bn] { _im_renombrar(f, h, vars, pila_val, hijos, reemplazos) }
+    para h en hijos[bn] { _im_renombrar(f, h, vars, &mut pila_val, hijos, &mut reemplazos) }
     para v en claves(empujados) {
         sea k = 0
         mientras (k < empujados[v]) {
@@ -897,12 +897,12 @@ funcion _im_phi_solo_si_misma(x) {
 /// Simplifica el grafo: quita bloques inalcanzables, fusiona un bloque con
 /// su único sucesor si este tiene un solo predecesor, y saltos a bloques
 /// vacíos.
-funcion intermedio_simplificar(f) {
+funcion intermedio_simplificar(&mut f) {
     sea cambios = 0
     sea seguir = verdadero
     mientras (seguir) {
         seguir = falso
-        _im_reindexar(f)
+        _im_reindexar(&mut f)
         // Inalcanzables.
         sea vivos = {}
         para b en _im_rpo(f) { vivos[b] = verdadero }
@@ -915,7 +915,7 @@ funcion intermedio_simplificar(f) {
             }
         }
         f["bloques"] = quedan
-        _im_reindexar(f)
+        _im_reindexar(&mut f)
         // Fusión.
         sea preds = _im_predecesores(f)
         sea hecho = falso
@@ -960,16 +960,16 @@ funcion _im_renombrar_pred(f, bloque, viejo, nuevo) {
 }
 
 /// Subexpresiones comunes sobre el árbol de dominadores.
-funcion intermedio_cse(f) {
-    _im_reindexar(f)
+funcion intermedio_cse(&mut f) {
+    _im_reindexar(&mut f)
     sea dom = _im_dominadores(f)
     sea hijos = _im_hijos(dom)
     sea cuenta = [0]
-    _im_cse_bloque(f, dom["rpo"][0], {}, hijos, cuenta)
+    _im_cse_bloque(f, dom["rpo"][0], {}, hijos, &mut cuenta)
     retornar cuenta[0]
 }
 
-funcion _im_cse_bloque(f, bn, vistos, hijos, cuenta) {
+funcion _im_cse_bloque(f, bn, vistos, hijos, &mut cuenta) {
     sea b = f["bloques"][f["bloque_idx"][bn]]
     sea locales = {}
     para k en claves(vistos) { locales[k] = vistos[k] }
@@ -988,14 +988,14 @@ funcion _im_cse_bloque(f, bn, vistos, hijos, cuenta) {
             } sino { locales[k] = x["r"] }
         }
     }
-    para h en hijos[bn] { _im_cse_bloque(f, h, locales, hijos, cuenta) }
+    para h en hijos[bn] { _im_cse_bloque(f, h, locales, hijos, &mut cuenta) }
 }
 
 /// Saca de los bucles las instrucciones puras cuyos operandos se definen
 /// afuera, llevándolas al bloque previo (cabecera con un solo predecesor
 /// externo).
-funcion intermedio_licm(f) {
-    _im_reindexar(f)
+funcion intermedio_licm(&mut f) {
+    _im_reindexar(&mut f)
     sea dom = _im_dominadores(f)
     sea movidas = 0
     // Bucles naturales por aristas hacia atrás (b → h con h dominando b).
@@ -1129,60 +1129,60 @@ funcion intermedio_a_jit(m, nombre, opciones = nulo) {
         si (primero) {
             bloques[b["nombre"]] = 0
             primero = falso
-        } sino { bloques[b["nombre"]] = jit_bloque(j) }
+        } sino { bloques[b["nombre"]] = jit_bloque(&mut j) }
         para x en b["ins"] {
             si (x["op"] == "phi") {
-                si (x["t"] == "f64") { vars[x["r"]] = jit_variable(j, "real") } sino { vars[x["r"]] = jit_variable(j, "entero") }
+                si (x["t"] == "f64") { vars[x["r"]] = jit_variable(&mut j, "real") } sino { vars[x["r"]] = jit_variable(&mut j, "entero") }
             }
         }
     }
     para b en f["bloques"] {
-        jit_ir(j, bloques[b["nombre"]])
+        jit_ir(&mut j, bloques[b["nombre"]])
         para x en b["ins"] {
             sea op = x["op"]
-            si (op == "phi") { valores[x["r"]] = jit_leer(j, vars[x["r"]]) }
+            si (op == "phi") { valores[x["r"]] = jit_leer(&mut j, vars[x["r"]]) }
             sino si (op == "br" o op == "ret") {
-                si (op == "ret") { jit_retornar(j, _im_jv(j, valores, x["args"][0])) }
+                si (op == "ret") { jit_retornar(&mut j, _im_jv(&mut j, valores, x["args"][0])) }
                 sino {
                     // Copias a las phis del destino antes de saltar.
-                    para d en x["destinos"] { si (longitud(x["destinos"]) == 1) { _im_jit_phis(j, f, valores, vars, b["nombre"], d) } }
-                    si (longitud(x["destinos"]) == 1) { jit_saltar(j, bloques[x["destinos"][0]]) } sino {
+                    para d en x["destinos"] { si (longitud(x["destinos"]) == 1) { _im_jit_phis(&mut j, f, valores, vars, b["nombre"], d) } }
+                    si (longitud(x["destinos"]) == 1) { jit_saltar(&mut j, bloques[x["destinos"][0]]) } sino {
                         // Bloques intermedios para las copias de cada lado.
-                        sea bs = jit_bloque(j)
-                        sea bn = jit_bloque(j)
-                        jit_saltar_si(j, _im_jv(j, valores, x["args"][0]), bs, bn)
-                        jit_ir(j, bs)
-                        _im_jit_phis(j, f, valores, vars, b["nombre"], x["destinos"][0])
-                        jit_saltar(j, bloques[x["destinos"][0]])
-                        jit_ir(j, bn)
-                        _im_jit_phis(j, f, valores, vars, b["nombre"], x["destinos"][1])
-                        jit_saltar(j, bloques[x["destinos"][1]])
+                        sea bs = jit_bloque(&mut j)
+                        sea bn = jit_bloque(&mut j)
+                        jit_saltar_si(&mut j, _im_jv(&mut j, valores, x["args"][0]), bs, bn)
+                        jit_ir(&mut j, bs)
+                        _im_jit_phis(&mut j, f, valores, vars, b["nombre"], x["destinos"][0])
+                        jit_saltar(&mut j, bloques[x["destinos"][0]])
+                        jit_ir(&mut j, bn)
+                        _im_jit_phis(&mut j, f, valores, vars, b["nombre"], x["destinos"][1])
+                        jit_saltar(&mut j, bloques[x["destinos"][1]])
                     }
                 }
             } sino {
-                valores[x["r"]] = _im_jit_ins(j, valores, x)
+                valores[x["r"]] = _im_jit_ins(&mut j, valores, x)
             }
         }
     }
     retornar jit_compilar(j, opciones)
 }
 
-funcion _im_jit_phis(j, f, valores, vars, desde, hacia) {
+funcion _im_jit_phis(&mut j, f, valores, vars, desde, hacia) {
     sea b = f["bloques"][f["bloque_idx"][hacia]]
     // Primero se leen todos los valores y luego se escriben (copias paralelas).
     sea pendientes = []
     para x en b["ins"] {
         si (x["op"] == "phi") {
-            para en en x["entradas"] { si (en["b"] == desde) { pendientes.agregar([vars[x["r"]], _im_jv(j, valores, en["v"])]) } }
+            para en en x["entradas"] { si (en["b"] == desde) { pendientes.agregar([vars[x["r"]], _im_jv(&mut j, valores, en["v"])]) } }
         }
     }
-    para p en pendientes { jit_poner(j, p[0], p[1]) }
+    para p en pendientes { jit_poner(&mut j, p[0], p[1]) }
 }
 
-funcion _im_jv(j, valores, o) {
+funcion _im_jv(&mut j, valores, o) {
     si (o["k"] == "v") { retornar valores[o["n"]] }
-    si (o["t"] == "f64") { retornar jit_real(j, o["v"]) }
-    retornar jit_constante(j, o["v"])
+    si (o["t"] == "f64") { retornar jit_real(&mut j, o["v"]) }
+    retornar jit_constante(&mut j, o["v"])
 }
 
 sea _IM_JIT_OPS = {"add": "suma", "sub": "resta", "mul": "mul", "sdiv": "div", "srem": "resto", "and": "y", "or": "o", "xor": "xo", "shl": "izq", "lshr": "der", "ashr": "der_s",
@@ -1190,15 +1190,15 @@ sea _IM_JIT_OPS = {"add": "suma", "sub": "resta", "mul": "mul", "sdiv": "div", "
 sea _IM_JIT_CMP = {"eq": "igual", "ne": "distinto", "slt": "menor", "sle": "menor_igual", "sgt": "mayor", "sge": "mayor_igual", "ult": "menor_u", "ugt": "mayor_u",
     "oeq": "igual", "one": "distinto", "olt": "menor", "ole": "menor_igual", "ogt": "mayor", "oge": "mayor_igual"}
 
-funcion _im_jit_ins(j, valores, x) {
+funcion _im_jit_ins(&mut j, valores, x) {
     sea op = x["op"]
     sea a = []
-    para o en x["args"] { a.agregar(_im_jv(j, valores, o)) }
-    si (tiene_clave(_IM_JIT_OPS, op)) { retornar jit_op(j, _IM_JIT_OPS[op], a[0], a[1]) }
-    si (op == "icmp" o op == "fcmp") { retornar jit_comparar(j, _IM_JIT_CMP[x["cond"]], a[0], a[1]) }
-    si (op == "select") { retornar jit_seleccionar(j, a[0], a[1], a[2]) }
-    si (op == "sitofp") { retornar jit_a_real(j, a[0]) }
-    si (op == "fptosi") { retornar jit_a_entero(j, a[0]) }
+    para o en x["args"] { a.agregar(_im_jv(&mut j, valores, o)) }
+    si (tiene_clave(_IM_JIT_OPS, op)) { retornar jit_op(&mut j, _IM_JIT_OPS[op], a[0], a[1]) }
+    si (op == "icmp" o op == "fcmp") { retornar jit_comparar(&mut j, _IM_JIT_CMP[x["cond"]], a[0], a[1]) }
+    si (op == "select") { retornar jit_seleccionar(&mut j, a[0], a[1], a[2]) }
+    si (op == "sitofp") { retornar jit_a_real(&mut j, a[0]) }
+    si (op == "fptosi") { retornar jit_a_entero(&mut j, a[0]) }
     si (op == "copia") { retornar a[0] }
     lanzar "intermedio: '" + op + "' no se baja a jit (usa mem2reg y sin llamadas)"
 }

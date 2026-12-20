@@ -17,20 +17,20 @@
 
 // ---------- lectura GGUF ----------
 
-funcion _orc_u(st, n) {
+funcion _orc_u(&mut st, n) {
     sea v = bytes_leer_entero(st["d"], st["p"], n, 1)
     st["p"] = st["p"] + n
     retornar v
 }
 
-funcion _orc_u64(st) {
-    sea bajo = _orc_u(st, 4)
-    sea alto = _orc_u(st, 4)
+funcion _orc_u64(&mut st) {
+    sea bajo = _orc_u(&mut st, 4)
+    sea alto = _orc_u(&mut st, 4)
     retornar alto * 4294967296 + bajo
 }
 
-funcion _orc_texto(st) {
-    sea n = _orc_u64(st)
+funcion _orc_texto(&mut st) {
+    sea n = _orc_u64(&mut st)
     sea t = subtexto(st["d"], st["p"], st["p"] + n)
     st["p"] = st["p"] + n
     retornar t
@@ -55,20 +55,20 @@ funcion _orc_f16(b, i) {
     retornar signo * (1 + m / 1024) * potencia(2, e - 15)
 }
 
-funcion _orc_valor(st, tipo_v) {
-    si (tipo_v == 0) { retornar _orc_u(st, 1) }
+funcion _orc_valor(&mut st, tipo_v) {
+    si (tipo_v == 0) { retornar _orc_u(&mut st, 1) }
     si (tipo_v == 1) {
-        sea v = _orc_u(st, 1)
+        sea v = _orc_u(&mut st, 1)
         retornar si(v >= 128, v - 256, v)
     }
-    si (tipo_v == 2) { retornar _orc_u(st, 2) }
+    si (tipo_v == 2) { retornar _orc_u(&mut st, 2) }
     si (tipo_v == 3) {
-        sea v = _orc_u(st, 2)
+        sea v = _orc_u(&mut st, 2)
         retornar si(v >= 32768, v - 65536, v)
     }
-    si (tipo_v == 4) { retornar _orc_u(st, 4) }
+    si (tipo_v == 4) { retornar _orc_u(&mut st, 4) }
     si (tipo_v == 5) {
-        sea v = _orc_u(st, 4)
+        sea v = _orc_u(&mut st, 4)
         retornar si(v >= 2147483648, v - 4294967296, v)
     }
     si (tipo_v == 6) {
@@ -76,16 +76,16 @@ funcion _orc_valor(st, tipo_v) {
         st["p"] = st["p"] + 4
         retornar v
     }
-    si (tipo_v == 7) { retornar _orc_u(st, 1) != 0 }
-    si (tipo_v == 8) { retornar _orc_texto(st) }
+    si (tipo_v == 7) { retornar _orc_u(&mut st, 1) != 0 }
+    si (tipo_v == 8) { retornar _orc_texto(&mut st) }
     si (tipo_v == 9) {
-        sea t = _orc_u(st, 4)
-        sea n = _orc_u64(st)
+        sea t = _orc_u(&mut st, 4)
+        sea n = _orc_u64(&mut st)
         sea r = []
-        para i en lista_rango(0, n) { r.agregar(_orc_valor(st, t)) }
+        para i en lista_rango(0, n) { r.agregar(_orc_valor(&mut st, t)) }
         retornar r
     }
-    si (tipo_v == 10 o tipo_v == 11) { retornar _orc_u64(st) }
+    si (tipo_v == 10 o tipo_v == 11) { retornar _orc_u64(&mut st) }
     si (tipo_v == 12) {
         st["p"] = st["p"] + 8
         retornar 0.0
@@ -99,23 +99,23 @@ sea _ORC_TIPOS = {"0": "F32", "1": "F16", "2": "Q4_0", "8": "Q8_0"}
 funcion oraculo_gguf(datos) {
     si (subtexto(datos, 0, 4) != "GGUF") { lanzar "oraculo: no es un archivo GGUF" }
     sea st = {"d": datos, "p": 4}
-    sea version = _orc_u(st, 4)
+    sea version = _orc_u(&mut st, 4)
     si (version < 2 o version > 3) { lanzar "oraculo: versión GGUF no soportada " + version }
-    sea n_t = _orc_u64(st)
-    sea n_kv = _orc_u64(st)
+    sea n_t = _orc_u64(&mut st)
+    sea n_kv = _orc_u64(&mut st)
     sea meta = {}
     para i en lista_rango(0, n_kv) {
-        sea k = _orc_texto(st)
-        meta[k] = _orc_valor(st, _orc_u(st, 4))
+        sea k = _orc_texto(&mut st)
+        meta[k] = _orc_valor(&mut st, _orc_u(&mut st, 4))
     }
     sea infos = []
     para i en lista_rango(0, n_t) {
-        sea nombre = _orc_texto(st)
-        sea nd = _orc_u(st, 4)
+        sea nombre = _orc_texto(&mut st)
+        sea nd = _orc_u(&mut st, 4)
         sea dims = []
-        para k en lista_rango(0, nd) { dims.agregar(_orc_u64(st)) }
-        sea tipo_t = _orc_u(st, 4)
-        infos.agregar({"nombre": nombre, "dims": dims, "tipo": _ORC_TIPOS["" + tipo_t] ?? ("tipo " + tipo_t), "desp": _orc_u64(st)})
+        para k en lista_rango(0, nd) { dims.agregar(_orc_u64(&mut st)) }
+        sea tipo_t = _orc_u(&mut st, 4)
+        infos.agregar({"nombre": nombre, "dims": dims, "tipo": _ORC_TIPOS["" + tipo_t] ?? ("tipo " + tipo_t), "desp": _orc_u64(&mut st)})
     }
     sea alin = meta["general.alignment"] ?? 32
     sea base = st["p"] + (alin - st["p"] % alin) % alin
@@ -260,10 +260,10 @@ funcion _orc_rope(v, pos, cabezas, dim, base) {
 }
 
 /// Reinicia la caché KV (para empezar una conversación nueva).
-funcion oraculo_reiniciar(m) { m["cache"] = nulo }
+funcion oraculo_reiniciar(&mut m) { m["cache"] = nulo }
 
 /// Procesa un token en la posición siguiente y devuelve los logits.
-funcion oraculo_evaluar(m, token) {
+funcion oraculo_evaluar(&mut m, token) {
     si (m["cache"] == nulo) {
         m["cache"] = {"pos": 0, "k": [], "v": []}
         para l en lista_rango(0, m["n_capas"]) {
@@ -403,7 +403,7 @@ funcion oraculo_texto(m, tokens) {
 
 // ---------- generación ----------
 
-funcion _orc_azar(estado) {
+funcion _orc_azar(&mut estado) {
     // xorshift sobre 31 bits.
     sea x = estado["s"]
     x = (x * 1103515245 + 12345) % 2147483648
@@ -413,7 +413,7 @@ funcion _orc_azar(estado) {
 
 /// Elige el siguiente token: temperatura 0 = el más probable; si no,
 /// muestreo con top_k y top_p.
-funcion oraculo_muestrear(logits, opciones, estado) {
+funcion oraculo_muestrear(logits, opciones, &mut estado) {
     sea temp = opciones["temperatura"] ?? 0
     si (temp <= 0) {
         sea mejor = 0
@@ -441,7 +441,7 @@ funcion oraculo_muestrear(logits, opciones, estado) {
     }
     sea total = 0.0
     para i en lista_rango(0, corte) { total = total + probs[i] }
-    sea u = _orc_azar(estado) * total
+    sea u = _orc_azar(&mut estado) * total
     para i en lista_rango(0, corte) {
         u = u - probs[i]
         si (u <= 0) { retornar idx[i] }
@@ -452,18 +452,18 @@ funcion oraculo_muestrear(logits, opciones, estado) {
 /// Genera tokens a partir de un prompt. opciones: "max_tokens" (32),
 /// "temperatura" (0), "top_k", "top_p", "semilla", "parar" (lista de textos).
 /// Devuelve {"texto", "tokens", "fin": "eos" | "largo" | "parada"}.
-funcion oraculo_generar(m, prompt, opciones = nulo) {
+funcion oraculo_generar(&mut m, prompt, opciones = nulo) {
     sea op = opciones ?? {}
-    oraculo_reiniciar(m)
+    oraculo_reiniciar(&mut m)
     sea toks = oraculo_tokenizar(m, prompt, nulo)
     sea logits = nulo
-    para t en toks { logits = oraculo_evaluar(m, t) }
+    para t en toks { logits = oraculo_evaluar(&mut m, t) }
     sea estado = {"s": (op["semilla"] ?? 42) % 2147483648}
     sea nuevos = []
     sea fin = "largo"
     sea paradas = op["parar"] ?? []
     para i en lista_rango(0, op["max_tokens"] ?? 32) {
-        sea t = oraculo_muestrear(logits, op, estado)
+        sea t = oraculo_muestrear(logits, op, &mut estado)
         si (t == m["eos"]) {
             fin = "eos"
             romper
@@ -479,10 +479,10 @@ funcion oraculo_generar(m, prompt, opciones = nulo) {
             romper
         }
         si (m["cache"]["pos"] >= m["contexto"]) { romper }
-        logits = oraculo_evaluar(m, t)
+        logits = oraculo_evaluar(&mut m, t)
     }
     retornar {"texto": oraculo_texto(m, nuevos), "tokens": nuevos, "fin": fin}
 }
 
 /// Atajo: solo el texto generado.
-funcion oraculo_completar(m, prompt, opciones = nulo) { retornar oraculo_generar(m, prompt, opciones)["texto"] }
+funcion oraculo_completar(&mut m, prompt, opciones = nulo) { retornar oraculo_generar(&mut m, prompt, opciones)["texto"] }

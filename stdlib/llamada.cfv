@@ -59,21 +59,21 @@ funcion _ll_tokens(t) {
 }
 
 funcion _ll_ver(p) { retornar p["toks"][p["i"]]["v"] }
-funcion _ll_tomar(p) {
+funcion _ll_tomar(&mut p) {
     sea v = p["toks"][p["i"]]["v"]
     p["i"] = p["i"] + 1
     retornar v
 }
-funcion _ll_esperar(p, v) {
-    sea x = _ll_tomar(p)
+funcion _ll_esperar(&mut p, v) {
+    sea x = _ll_tomar(&mut p)
     si (x != v) { lanzar "llamada: se esperaba '" + v + "' y llegó '" + x + "'" }
 }
 
-funcion _ll_saltar_bloque(p) {
+funcion _ll_saltar_bloque(&mut p) {
     // Salta { … } con anidamiento (opciones, reserved, etc.).
     sea nivel = 0
     mientras (verdadero) {
-        sea v = _ll_tomar(p)
+        sea v = _ll_tomar(&mut p)
         si (v == "{") { nivel = nivel + 1 }
         si (v == "}") {
             nivel = nivel - 1
@@ -83,85 +83,85 @@ funcion _ll_saltar_bloque(p) {
     }
 }
 
-funcion _ll_hasta_pyc(p) {
+funcion _ll_hasta_pyc(&mut p) {
     mientras (_ll_ver(p) != ";" y _ll_ver(p) != "") {
         si (_ll_ver(p) == "[") {
-            mientras (_ll_ver(p) != "]") { _ll_tomar(p) }
+            mientras (_ll_ver(p) != "]") { _ll_tomar(&mut p) }
         }
-        _ll_tomar(p)
+        _ll_tomar(&mut p)
     }
-    _ll_esperar(p, ";")
+    _ll_esperar(&mut p, ";")
 }
 
-funcion _ll_opciones_campo(p) {
+funcion _ll_opciones_campo(&mut p) {
     sea op = {}
     si (_ll_ver(p) == "[") {
-        _ll_tomar(p)
+        _ll_tomar(&mut p)
         mientras (_ll_ver(p) != "]") {
-            sea k = _ll_tomar(p)
-            si (k == ",") { k = _ll_tomar(p) }
+            sea k = _ll_tomar(&mut p)
+            si (k == ",") { k = _ll_tomar(&mut p) }
             si (_ll_ver(p) == "=") {
-                _ll_tomar(p)
-                op[k] = _ll_tomar(p)
+                _ll_tomar(&mut p)
+                op[k] = _ll_tomar(&mut p)
             }
         }
-        _ll_tomar(p)
+        _ll_tomar(&mut p)
     }
     retornar op
 }
 
-funcion _ll_mensaje(p, e, nombre, sintaxis) {
+funcion _ll_mensaje(&mut p, &mut e, nombre, sintaxis) {
     sea m = {"nombre": nombre, "campos": [], "por_numero": {}, "por_nombre": {}}
     e["mensajes"][nombre] = m
-    _ll_esperar(p, "{")
+    _ll_esperar(&mut p, "{")
     sea oneof = nulo
     mientras (_ll_ver(p) != "}") {
-        sea w = _ll_tomar(p)
+        sea w = _ll_tomar(&mut p)
         si (w == ";") { } sino {
-            si (w == "message") { _ll_mensaje(p, e, nombre + "." + _ll_tomar(p), sintaxis) } sino {
-                si (w == "enum") { _ll_enum(p, e, nombre + "." + _ll_tomar(p)) } sino {
-                    si (w == "option" o w == "reserved" o w == "extensions") { _ll_hasta_pyc(p) } sino {
+            si (w == "message") { _ll_mensaje(&mut p, &mut e, nombre + "." + _ll_tomar(&mut p), sintaxis) } sino {
+                si (w == "enum") { _ll_enum(&mut p, &mut e, nombre + "." + _ll_tomar(&mut p)) } sino {
+                    si (w == "option" o w == "reserved" o w == "extensions") { _ll_hasta_pyc(&mut p) } sino {
                         si (w == "oneof") {
-                            oneof = _ll_tomar(p)
-                            _ll_esperar(p, "{")
+                            oneof = _ll_tomar(&mut p)
+                            _ll_esperar(&mut p, "{")
                             mientras (_ll_ver(p) != "}") {
-                                si (_ll_ver(p) == "option") { _ll_tomar(p)  _ll_hasta_pyc(p) } sino {
-                                    sea t = _ll_tomar(p)
-                                    _ll_campo(p, m, t, nulo, oneof, sintaxis)
+                                si (_ll_ver(p) == "option") { _ll_tomar(&mut p)  _ll_hasta_pyc(&mut p) } sino {
+                                    sea t = _ll_tomar(&mut p)
+                                    _ll_campo(&mut p, &mut m, t, nulo, oneof, sintaxis)
                                 }
                             }
-                            _ll_tomar(p)
+                            _ll_tomar(&mut p)
                             oneof = nulo
                         } sino {
                             sea etiqueta = nulo
                             sea t = w
                             si (w == "repeated" o w == "optional" o w == "required") {
                                 etiqueta = w
-                                t = _ll_tomar(p)
+                                t = _ll_tomar(&mut p)
                             }
                             si (t == "map") {
-                                _ll_esperar(p, "<")
-                                sea kt = _ll_tomar(p)
-                                _ll_esperar(p, ",")
-                                sea vt = _ll_tomar(p)
-                                _ll_esperar(p, ">")
-                                _ll_campo(p, m, "map", {"clave": kt, "valor": vt}, nulo, sintaxis)
-                            } sino { _ll_campo(p, m, t, etiqueta, nulo, sintaxis) }
+                                _ll_esperar(&mut p, "<")
+                                sea kt = _ll_tomar(&mut p)
+                                _ll_esperar(&mut p, ",")
+                                sea vt = _ll_tomar(&mut p)
+                                _ll_esperar(&mut p, ">")
+                                _ll_campo(&mut p, &mut m, "map", {"clave": kt, "valor": vt}, nulo, sintaxis)
+                            } sino { _ll_campo(&mut p, &mut m, t, etiqueta, nulo, sintaxis) }
                         }
                     }
                 }
             }
         }
     }
-    _ll_tomar(p)
+    _ll_tomar(&mut p)
 }
 
-funcion _ll_campo(p, m, t, etiqueta, oneof, sintaxis) {
-    sea nombre = _ll_tomar(p)
-    _ll_esperar(p, "=")
-    sea num = a_numero(_ll_tomar(p))
-    sea op = _ll_opciones_campo(p)
-    _ll_esperar(p, ";")
+funcion _ll_campo(&mut p, &mut m, t, etiqueta, oneof, sintaxis) {
+    sea nombre = _ll_tomar(&mut p)
+    _ll_esperar(&mut p, "=")
+    sea num = a_numero(_ll_tomar(&mut p))
+    sea op = _ll_opciones_campo(&mut p)
+    _ll_esperar(&mut p, ";")
     sea c = {"nombre": nombre, "numero": num, "tipo": t, "repetido": falso, "mapa": nulo, "oneof": oneof, "empaquetado": nulo, "opcional": falso}
     si (t == "map") { c["mapa"] = etiqueta  c["repetido"] = verdadero } sino {
         si (etiqueta == "repeated") { c["repetido"] = verdadero }
@@ -174,24 +174,24 @@ funcion _ll_campo(p, m, t, etiqueta, oneof, sintaxis) {
     m["por_nombre"][nombre] = c
 }
 
-funcion _ll_enum(p, e, nombre) {
+funcion _ll_enum(&mut p, &mut e, nombre) {
     sea en = {"nombre": nombre, "valores": {}, "nombres": {}}
     e["enums"][nombre] = en
-    _ll_esperar(p, "{")
+    _ll_esperar(&mut p, "{")
     mientras (_ll_ver(p) != "}") {
-        sea w = _ll_tomar(p)
-        si (w == "option" o w == "reserved") { _ll_hasta_pyc(p) } sino {
+        sea w = _ll_tomar(&mut p)
+        si (w == "option" o w == "reserved") { _ll_hasta_pyc(&mut p) } sino {
             si (w != ";") {
-                _ll_esperar(p, "=")
-                sea v = a_numero(_ll_tomar(p))
-                _ll_opciones_campo(p)
-                _ll_esperar(p, ";")
+                _ll_esperar(&mut p, "=")
+                sea v = a_numero(_ll_tomar(&mut p))
+                _ll_opciones_campo(&mut p)
+                _ll_esperar(&mut p, ";")
                 en["valores"][w] = v
                 si (tiene_clave(en["nombres"], "" + v) == falso) { en["nombres"]["" + v] = w }
             }
         }
     }
-    _ll_tomar(p)
+    _ll_tomar(&mut p)
 }
 
 /// Lee el texto de un .proto. Devuelve el esquema (mensajes, enums, servicios).
@@ -199,45 +199,45 @@ funcion llamada_esquema(texto) {
     sea p = {"toks": _ll_tokens("" + texto), "i": 0}
     sea e = {"paquete": "", "mensajes": {}, "enums": {}, "servicios": {}, "sintaxis": "proto2"}
     mientras (_ll_ver(p) != "") {
-        sea w = _ll_tomar(p)
+        sea w = _ll_tomar(&mut p)
         si (w == "syntax" o w == "edition") {
-            _ll_esperar(p, "=")
-            e["sintaxis"] = _ll_tomar(p)
-            _ll_esperar(p, ";")
+            _ll_esperar(&mut p, "=")
+            e["sintaxis"] = _ll_tomar(&mut p)
+            _ll_esperar(&mut p, ";")
         }
         si (w == "package") {
-            e["paquete"] = _ll_tomar(p)
-            _ll_esperar(p, ";")
+            e["paquete"] = _ll_tomar(&mut p)
+            _ll_esperar(&mut p, ";")
         }
-        si (w == "import" o w == "option") { _ll_hasta_pyc(p) }
-        si (w == "message") { _ll_mensaje(p, e, _ll_tomar(p), e["sintaxis"]) }
-        si (w == "enum") { _ll_enum(p, e, _ll_tomar(p)) }
+        si (w == "import" o w == "option") { _ll_hasta_pyc(&mut p) }
+        si (w == "message") { _ll_mensaje(&mut p, &mut e, _ll_tomar(&mut p), e["sintaxis"]) }
+        si (w == "enum") { _ll_enum(&mut p, &mut e, _ll_tomar(&mut p)) }
         si (w == "service") {
-            sea nombre = _ll_tomar(p)
+            sea nombre = _ll_tomar(&mut p)
             sea s = {"nombre": nombre, "metodos": {}}
-            _ll_esperar(p, "{")
+            _ll_esperar(&mut p, "{")
             mientras (_ll_ver(p) != "}") {
-                sea x = _ll_tomar(p)
+                sea x = _ll_tomar(&mut p)
                 si (x == "rpc") {
-                    sea mn = _ll_tomar(p)
-                    _ll_esperar(p, "(")
+                    sea mn = _ll_tomar(&mut p)
+                    _ll_esperar(&mut p, "(")
                     sea flujo_e = falso
-                    si (_ll_ver(p) == "stream") { _ll_tomar(p)  flujo_e = verdadero }
-                    sea ent = _ll_tomar(p)
-                    _ll_esperar(p, ")")
-                    _ll_esperar(p, "returns")
-                    _ll_esperar(p, "(")
+                    si (_ll_ver(p) == "stream") { _ll_tomar(&mut p)  flujo_e = verdadero }
+                    sea ent = _ll_tomar(&mut p)
+                    _ll_esperar(&mut p, ")")
+                    _ll_esperar(&mut p, "returns")
+                    _ll_esperar(&mut p, "(")
                     sea flujo_s = falso
-                    si (_ll_ver(p) == "stream") { _ll_tomar(p)  flujo_s = verdadero }
-                    sea sal = _ll_tomar(p)
-                    _ll_esperar(p, ")")
-                    si (_ll_ver(p) == "{") { _ll_saltar_bloque(p) } sino { _ll_esperar(p, ";") }
+                    si (_ll_ver(p) == "stream") { _ll_tomar(&mut p)  flujo_s = verdadero }
+                    sea sal = _ll_tomar(&mut p)
+                    _ll_esperar(&mut p, ")")
+                    si (_ll_ver(p) == "{") { _ll_saltar_bloque(&mut p) } sino { _ll_esperar(&mut p, ";") }
                     sea ruta = "/" + nombre + "/" + mn
                     si (e["paquete"] != "") { ruta = "/" + e["paquete"] + "." + nombre + "/" + mn }
                     s["metodos"][mn] = {"entrada": ent, "salida": sal, "flujo_entrada": flujo_e, "flujo_salida": flujo_s, "ruta": ruta}
-                } sino { si (x == "option") { _ll_hasta_pyc(p) } }
+                } sino { si (x == "option") { _ll_hasta_pyc(&mut p) } }
             }
-            _ll_tomar(p)
+            _ll_tomar(&mut p)
             e["servicios"][nombre] = s
         }
     }

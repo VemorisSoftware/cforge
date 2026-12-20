@@ -53,16 +53,16 @@ funcion cristal_app(opciones = nulo) {
 }
 
 /// Registra un comando que el frontend puede llamar con invoke().
-funcion cristal_comando(app, nombre, fn) { app["comandos"][nombre] = fn }
+funcion cristal_comando(&mut app, nombre, fn) { app["comandos"][nombre] = fn }
 
 /// Escucha eventos que manda el frontend con emit().
-funcion cristal_escuchar(app, evento, fn) {
+funcion cristal_escuchar(&mut app, evento, fn) {
     si (tiene_clave(app["oyentes"], evento) == falso) { app["oyentes"][evento] = [] }
     app["oyentes"][evento].agregar(fn)
 }
 
 /// Manda un evento al frontend (le llega a listen()).
-funcion cristal_emitir(app, evento, datos) {
+funcion cristal_emitir(&mut app, evento, datos) {
     app["eventos"].agregar({"evento": evento, "datos": datos})
     // Se guardan los últimos max_eventos.
     si (longitud(app["eventos"]) > app["max_eventos"]) {
@@ -163,7 +163,7 @@ funcion _cx_hex(h) {
 
 /// Atiende una solicitud HTTP: {"metodo", "ruta", "cabeceras" (en
 /// minúsculas), "cuerpo"} → {"estado", "cabeceras", "cuerpo"}.
-funcion cristal_manejar(app, sol) {
+funcion cristal_manejar(&mut app, sol) {
     sea cab = sol["cabeceras"] ?? {}
     sea host = cab["host"] ?? ""
     sea puerto = "" + (app["puerto"] ?? "")
@@ -175,7 +175,7 @@ funcion cristal_manejar(app, sol) {
     si (ruta == prefijo) { retornar _cx_resp(302, "text/plain", "", {"location": prefijo + "/"}) }
     si (texto_empieza_con(ruta, prefijo + "/") == falso) { retornar _cx_resp(404, "text/plain", "no encontrado", nulo) }
     sea resto = _cx_decodificar(subtexto(ruta, longitud(prefijo) + 1, longitud(ruta)))
-    si (resto == "__ipc") { retornar _cx_ipc(app, sol, cab) }
+    si (resto == "__ipc") { retornar _cx_ipc(&mut app, sol, cab) }
     si (sol["metodo"] != "GET" y sol["metodo"] != "HEAD") { retornar _cx_resp(405, "text/plain", "método no permitido", nulo) }
     si (resto == "" o texto_termina_con(resto, "/")) { resto = resto + "index.html" }
     si (_cx_ruta_segura(resto) == falso) { retornar _cx_resp(400, "text/plain", "ruta inválida", nulo) }
@@ -196,7 +196,7 @@ funcion cristal_manejar(app, sol) {
     retornar _cx_resp(200, tipo_c, datos, nulo)
 }
 
-funcion _cx_ipc(app, sol, cab) {
+funcion _cx_ipc(&mut app, sol, cab) {
     si (sol["metodo"] != "POST") { retornar _cx_resp(405, "text/plain", "método no permitido", nulo) }
     si ((cab["x-cristal"] ?? "") != app["token"]) { retornar _cx_json(403, {"ok": falso, "error": "token inválido"}) }
     sea origen = cab["origin"] ?? nulo
@@ -242,7 +242,7 @@ funcion _cx_ipc(app, sol, cab) {
 // ---------- servidor en 127.0.0.1 ----------
 
 /// Empieza a escuchar en 127.0.0.1 (puerto 0: uno libre al azar).
-funcion cristal_servir(app, puerto) {
+funcion cristal_servir(&mut app, puerto) {
     sea fd = socket(2, 1, 0)
     si (fd < 0) { lanzar "cristal: no se pudo crear el socket" }
     sea uno = c_reservar(4)
@@ -325,7 +325,7 @@ funcion _cx_escribir(fd, r, cabeza) {
 }
 
 /// Atiende solicitudes durante ms milisegundos.
-funcion cristal_atender(app, ms) {
+funcion cristal_atender(&mut app, ms) {
     sea fin = tiempo_ms() + ms
     mientras (verdadero) {
         sea fd = accept(app["escucha"], c_reservar(16), c_reservar(4))
@@ -333,7 +333,7 @@ funcion cristal_atender(app, ms) {
             sea sol = nulo
             intentar { sol = _cx_leer_solicitud(fd) } capturar (e) { sol = nulo }
             si (sol != nulo) {
-                sea r = cristal_manejar(app, sol)
+                sea r = cristal_manejar(&mut app, sol)
                 _cx_escribir(fd, r, sol["metodo"] == "HEAD")
             }
             close(fd)
@@ -343,7 +343,7 @@ funcion cristal_atender(app, ms) {
 }
 
 /// Deja de escuchar.
-funcion cristal_cerrar(app) {
+funcion cristal_cerrar(&mut app) {
     si (app["escucha"] != nulo) { close(app["escucha"]) }
     app["escucha"] = nulo
 }
@@ -389,15 +389,15 @@ funcion cristal_abrir_ventana(app) {
 
 /// Sirve, abre la ventana y atiende hasta que el frontend llame a close()
 /// o deje de dar señales de vida por 10 segundos.
-funcion cristal_ejecutar(app) {
-    si (app["escucha"] == nulo) { cristal_servir(app, 0) }
+funcion cristal_ejecutar(&mut app) {
+    si (app["escucha"] == nulo) { cristal_servir(&mut app, 0) }
     cristal_abrir_ventana(app)
     sea inicio = tiempo_ms()
     mientras (app["cerrar"] == falso) {
-        cristal_atender(app, 200)
+        cristal_atender(&mut app, 200)
         sea ul = app["ultimo_latido"]
         si (ul != nulo y tiempo_ms() - ul > 10000) { romper }
         si (ul == nulo y tiempo_ms() - inicio > 120000) { romper }
     }
-    cristal_cerrar(app)
+    cristal_cerrar(&mut app)
 }

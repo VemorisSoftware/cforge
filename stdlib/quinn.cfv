@@ -6,14 +6,14 @@ importar "veloz"
 
 funcion quic_varint(v) { retornar veloz_varint(v) }
 funcion quic_protect_packet(k, cabecera, pn, pn_pos, pn_largo, carga) { retornar veloz_proteger(k, cabecera, pn, pn_pos, pn_largo, carga) }
-funcion quic_receive(q, datos, ahora) { retornar veloz_recibir(q, datos, ahora) }
-funcion quic_poll_transmit(q, ahora) { retornar veloz_salida(q, ahora) }
+funcion quic_receive(&mut q, datos, ahora) { retornar veloz_recibir(&mut q, datos, ahora) }
+funcion quic_poll_transmit(&mut q, ahora) { retornar veloz_salida(&mut q, ahora) }
 funcion quic_timeout(q, ahora) { retornar veloz_espera(q, ahora) }
 funcion quic_is_connected(q) { retornar veloz_conectado(q) }
-funcion quic_open_stream(q, bidireccional) { retornar veloz_flujo_abrir(q, bidireccional) }
-funcion quic_stream_write(q, id, datos, fin) { retornar veloz_flujo_escribir(q, id, datos, fin) }
-funcion quic_accept_streams(q) { retornar veloz_flujos_nuevos(q) }
-funcion quic_close(q, codigo = nulo, razon = nulo) { retornar veloz_cerrar(q, codigo, razon) }
+funcion quic_open_stream(&mut q, bidireccional) { retornar veloz_flujo_abrir(&mut q, bidireccional) }
+funcion quic_stream_write(&mut q, id, datos, fin) { retornar veloz_flujo_escribir(&mut q, id, datos, fin) }
+funcion quic_accept_streams(&mut q) { retornar veloz_flujos_nuevos(&mut q) }
+funcion quic_close(&mut q, codigo = nulo, razon = nulo) { retornar veloz_cerrar(&mut q, codigo, razon) }
 funcion qpack_encode(cabeceras) { retornar veloz_qpack_codificar(cabeceras) }
 funcion qpack_decode(d) { retornar veloz_qpack_decodificar(d) }
 funcion hpack_huffman_decode(d) { retornar veloz_huffman_decodificar(d) }
@@ -36,15 +36,15 @@ funcion quic_client(server_name, options = nulo) { retornar veloz_cliente(server
 // Server connection without I/O. options: "chain", "key", "alpn".
 funcion quic_server(options = nulo) { retornar veloz_servidor(_quinn_op(options)) }
 // Read a stream: {"data", "fin"}.
-funcion quic_stream_read(q, id) {
-    sea r = veloz_flujo_leer(q, id)
+funcion quic_stream_read(&mut q, id) {
+    sea r = veloz_flujo_leer(&mut q, id)
     retornar {"data": r["datos"], "fin": r["fin"]}
 }
 // Pending events, translated: connected, stream, data, reset, closed.
-funcion quic_events(q) {
+funcion quic_events(&mut q) {
     sea tipos = {"conectado": "connected", "flujo": "stream", "datos": "data", "reinicio": "reset", "cerrado": "closed"}
     sea r = []
-    para e en veloz_eventos(q) {
+    para e en veloz_eventos(&mut q) {
         sea x = {"type": tipos[e["tipo"]] ?? e["tipo"]}
         si (tiene_clave(e, "id")) { x["id"] = e["id"] }
         si (tiene_clave(e, "codigo")) { x["code"] = e["codigo"] }
@@ -54,16 +54,16 @@ funcion quic_events(q) {
     retornar r
 }
 // Send an HTTP/3 request on a new stream; returns the stream id.
-funcion h3_request(q, method, authority, path, headers = nulo, body = nulo) { retornar veloz_h3_solicitar(q, method, authority, path, headers, body) }
+funcion h3_request(&mut q, method, authority, path, headers = nulo, body = nulo) { retornar veloz_h3_solicitar(&mut q, method, authority, path, headers, body) }
 // Response so far: {"status", "headers", "body", "fin"}.
-funcion h3_response(q, id) {
-    sea r = veloz_h3_respuesta(q, id)
+funcion h3_response(&mut q, id) {
+    sea r = veloz_h3_respuesta(&mut q, id)
     retornar {"status": r["estado"], "headers": r["cabeceras"], "body": r["cuerpo"], "fin": r["fin"]}
 }
 // Serve complete requests with handler(req) where req = {"method", "path",
 // "authority", "headers", "body"} and it returns {"status", "headers", "body"}.
-funcion h3_serve_requests(q, handler) {
-    retornar veloz_h3_atender(q, funcion(req) {
+funcion h3_serve_requests(&mut q, handler) {
+    retornar veloz_h3_atender(&mut q, funcion(req) {
         sea r = handler({"method": req["metodo"], "path": req["ruta"], "authority": req["autoridad"], "headers": req["cabeceras"], "body": req["cuerpo"]})
         retornar {"estado": r["status"] ?? 200, "cabeceras": r["headers"] ?? {}, "cuerpo": r["body"] ?? ""}
     })

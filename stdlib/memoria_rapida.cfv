@@ -191,22 +191,22 @@ funcion memoria_conectar(direccion, opciones = nulo) {
         sea h = ["HELLO", "3"]
         si (clave != nulo) { h = h + ["AUTH", usuario ?? "default", clave] }
         si ((op["nombre"] ?? nulo) != nulo) { h = h + ["SETNAME", op["nombre"]] }
-        sea r = memoria_cmd(c, h)
+        sea r = memoria_cmd(&mut c, h)
         c["resp3"] = verdadero
         c["servidor"] = r
     } sino {
         si (clave != nulo) {
-            si (usuario != nulo) { memoria_cmd(c, ["AUTH", usuario, clave]) } sino { memoria_cmd(c, ["AUTH", clave]) }
+            si (usuario != nulo) { memoria_cmd(&mut c, ["AUTH", usuario, clave]) } sino { memoria_cmd(&mut c, ["AUTH", clave]) }
         }
-        si ((op["nombre"] ?? nulo) != nulo) { memoria_cmd(c, ["CLIENT", "SETNAME", op["nombre"]]) }
+        si ((op["nombre"] ?? nulo) != nulo) { memoria_cmd(&mut c, ["CLIENT", "SETNAME", op["nombre"]]) }
     }
     sea base = op["base"] ?? u["base"]
-    si (base != nulo y base != 0) { memoria_cmd(c, ["SELECT", base]) }
+    si (base != nulo y base != 0) { memoria_cmd(&mut c, ["SELECT", base]) }
     retornar c
 }
 
 // Lee una respuesta saltando los push (que quedan en c["push"]).
-funcion _mr_respuesta(c) {
+funcion _mr_respuesta(&mut c) {
     mientras (verdadero) {
         sea v = _mr_leer(c)
         si (tipo(v) == "mapa" y tiene_clave(v, "__push__")) { c["push"].agregar(v["__push__"]) } sino { retornar v }
@@ -219,27 +219,27 @@ funcion _mr_falla(v) {
 }
 
 /// Ejecuta un comando (en un nodo o en un clúster). Lanza los errores.
-funcion memoria_cmd(c, args) {
-    si ((c["cluster"] ?? falso) == verdadero) { retornar _mr_falla(_mr_ccmd(c, args, 0)) }
+funcion memoria_cmd(&mut c, args) {
+    si ((c["cluster"] ?? falso) == verdadero) { retornar _mr_falla(_mr_ccmd(&mut c, args, 0)) }
     c["t"]["enviar"](memoria_resp(args))
-    retornar _mr_falla(_mr_respuesta(c))
+    retornar _mr_falla(_mr_respuesta(&mut c))
 }
 
 /// Tubería: envía todos los comandos de una vez y devuelve las respuestas
 /// en orden (los errores quedan como {"__error__"} en su lugar).
-funcion memoria_tuberia(c, comandos) {
-    si ((c["cluster"] ?? falso) == verdadero) { retornar _mr_ctuberia(c, comandos) }
+funcion memoria_tuberia(&mut c, comandos) {
+    si ((c["cluster"] ?? falso) == verdadero) { retornar _mr_ctuberia(&mut c, comandos) }
     sea p = []
     para a en comandos { p.agregar(memoria_resp(a)) }
     c["t"]["enviar"](unir(p, ""))
     sea r = []
-    para a en comandos { r.agregar(_mr_respuesta(c)) }
+    para a en comandos { r.agregar(_mr_respuesta(&mut c)) }
     retornar r
 }
 
 /// Transacción MULTI/EXEC; vigilar: claves para WATCH. Devuelve la lista de
 /// resultados o nulo si una clave vigilada cambió.
-funcion memoria_transaccion(c, comandos, vigilar = nulo) {
+funcion memoria_transaccion(&mut c, comandos, vigilar = nulo) {
     sea n = c
     si ((c["cluster"] ?? falso) == verdadero) {
         // Todas las claves deben ir a la misma ranura.
@@ -248,14 +248,14 @@ funcion memoria_transaccion(c, comandos, vigilar = nulo) {
         si (longitud(claves_tx) == 0) { lanzar "redis: la transacción necesita al menos una clave" }
         sea s = memoria_ranura(claves_tx[0])
         para k en claves_tx { si (memoria_ranura(k) != s) { lanzar "redis: CROSSSLOT las claves de la transacción están en ranuras distintas" } }
-        n = _mr_nodo(c, _mr_dueno(c, s))
+        n = _mr_nodo(&mut c, _mr_dueno(c, s))
     }
     sea todo = []
     si (vigilar != nulo y longitud(vigilar) > 0) { todo.agregar(["WATCH"] + vigilar) }
     todo.agregar(["MULTI"])
     para a en comandos { todo.agregar(a) }
     todo.agregar(["EXEC"])
-    sea r = memoria_tuberia(n, todo)
+    sea r = memoria_tuberia(&mut n, todo)
     sea ex = r[longitud(r) - 1]
     si (memoria_es_error(ex)) {
         // EXECABORT: devuelve el primer error de encolado.
@@ -266,14 +266,14 @@ funcion memoria_transaccion(c, comandos, vigilar = nulo) {
 }
 
 /// Script Lua: usa EVALSHA y, si el servidor no lo tiene, EVAL.
-funcion memoria_script(c, codigo, claves_s = nulo, args = nulo) {
+funcion memoria_script(&mut c, codigo, claves_s = nulo, args = nulo) {
     sea sha = hex_de_bytes(sha1_bytes(codigo))
     sea ks = claves_s ?? []
     sea a = ["EVALSHA", sha, longitud(ks)] + ks + (args ?? [])
-    intentar { retornar memoria_cmd(c, a) } capturar (e) {
+    intentar { retornar memoria_cmd(&mut c, a) } capturar (e) {
         si (contiene("" + e, "NOSCRIPT") == falso) { lanzar e }
     }
-    retornar memoria_cmd(c, ["EVAL", codigo, longitud(ks)] + ks + (args ?? []))
+    retornar memoria_cmd(&mut c, ["EVAL", codigo, longitud(ks)] + ks + (args ?? []))
 }
 
 // ---------- pub/sub ----------
@@ -292,7 +292,7 @@ funcion memoria_suscribir(c, canales, patron = nulo) {
 }
 
 /// Siguiente mensaje: {"canal", "datos", "patron"} (bloquea).
-funcion memoria_mensaje(c) {
+funcion memoria_mensaje(&mut c) {
     mientras (verdadero) {
         sea r = nulo
         si (longitud(c["push"]) > 0) {
@@ -313,9 +313,9 @@ funcion memoria_mensaje(c) {
     }
 }
 
-funcion memoria_cerrar(c) {
+funcion memoria_cerrar(&mut c) {
     si ((c["cluster"] ?? falso) == verdadero) {
-        para k en claves(c["nodos"]) { memoria_cerrar(c["nodos"][k]) }
+        para k en claves(c["nodos"]) { memoria_cerrar(&mut c["nodos"][k]) }
         retornar nulo
     }
     si (c["abierta"]) {
@@ -346,11 +346,11 @@ funcion memoria_mapa(v) {
 funcion memoria_cluster(semillas, opciones = nulo) {
     sea op = opciones ?? {}
     sea cl = {"cluster": verdadero, "semillas": semillas, "op": op, "nodos": {}, "ranuras": [], "redirecciones": 0, "actualizaciones": 0}
-    _mr_mapear(cl)
+    _mr_mapear(&mut cl)
     retornar cl
 }
 
-funcion _mr_nodo(cl, dir) {
+funcion _mr_nodo(&mut cl, dir) {
     sea n = cl["nodos"][dir] ?? nulo
     si (n == nulo) {
         n = memoria_conectar(dir, cl["op"])
@@ -360,15 +360,15 @@ funcion _mr_nodo(cl, dir) {
 }
 
 // Lee CLUSTER SLOTS y arma la tabla de rangos [inicio, fin, "host:puerto"].
-funcion _mr_mapear(cl) {
+funcion _mr_mapear(&mut cl) {
     sea err = "sin semillas"
     sea fuentes = cl["semillas"] + claves(cl["nodos"])
     para s en fuentes {
         sea ok = falso
         intentar {
-            sea n = _mr_nodo(cl, s)
+            sea n = _mr_nodo(&mut cl, s)
             n["t"]["enviar"](memoria_resp(["CLUSTER", "SLOTS"]))
-            sea r = _mr_falla(_mr_respuesta(n))
+            sea r = _mr_falla(_mr_respuesta(&mut n))
             sea t = []
             para x en r {
                 sea host = x[2][0]
@@ -447,16 +447,16 @@ funcion _mr_redir(v) {
 }
 
 // Comando en clúster siguiendo MOVED/ASK (hasta 5 saltos).
-funcion _mr_ccmd(cl, args, profundidad) {
+funcion _mr_ccmd(&mut cl, args, profundidad) {
     sea c = texto_mayusculas("" + args[0])
     sea k = memoria_clave_de(args)
     si (k == nulo y (c == "FLUSHALL" o c == "FLUSHDB" o c == "SCRIPT" o c == "KEYS" o c == "DBSIZE")) {
         // A todos los maestros.
         sea r = []
         para m en memoria_maestros(cl) {
-            sea n = _mr_nodo(cl, m)
+            sea n = _mr_nodo(&mut cl, m)
             n["t"]["enviar"](memoria_resp(args))
-            r.agregar(_mr_respuesta(n))
+            r.agregar(_mr_respuesta(&mut n))
         }
         si (c == "KEYS") {
             sea todo = []
@@ -472,27 +472,27 @@ funcion _mr_ccmd(cl, args, profundidad) {
     }
     sea dir = nulo
     si (k == nulo) { dir = memoria_maestros(cl)[0] } sino { dir = _mr_dueno(cl, memoria_ranura(k)) }
-    sea n = _mr_nodo(cl, dir)
+    sea n = _mr_nodo(&mut cl, dir)
     n["t"]["enviar"](memoria_resp(args))
-    sea v = _mr_respuesta(n)
+    sea v = _mr_respuesta(&mut n)
     sea rd = _mr_redir(v)
     si (rd == nulo) { retornar v }
     si (profundidad >= 5) { lanzar "redis: demasiadas redirecciones" }
     cl["redirecciones"] = cl["redirecciones"] + 1
     si (rd["tipo"] == "MOVED") {
-        _mr_mapear(cl)
-        retornar _mr_ccmd(cl, args, profundidad + 1)
+        _mr_mapear(&mut cl)
+        retornar _mr_ccmd(&mut cl, args, profundidad + 1)
     }
     // ASK: una sola vez al nodo indicado, precedido de ASKING.
-    sea otro = _mr_nodo(cl, rd["dir"])
+    sea otro = _mr_nodo(&mut cl, rd["dir"])
     otro["t"]["enviar"](memoria_resp(["ASKING"]) + memoria_resp(args))
-    _mr_respuesta(otro)
-    retornar _mr_respuesta(otro)
+    _mr_respuesta(&mut otro)
+    retornar _mr_respuesta(&mut otro)
 }
 
 // Tubería en clúster: agrupa por nodo, envía en paralelo y reintenta los
 // que vuelvan con MOVED/ASK.
-funcion _mr_ctuberia(cl, comandos) {
+funcion _mr_ctuberia(&mut cl, comandos) {
     sea grupos = {}
     sea orden = []
     sea i = 0
@@ -514,26 +514,26 @@ funcion _mr_ctuberia(cl, comandos) {
     para dir en orden {
         sea p = []
         para j en grupos[dir] { p.agregar(memoria_resp(comandos[j])) }
-        _mr_nodo(cl, dir)["t"]["enviar"](unir(p, ""))
+        _mr_nodo(&mut cl, dir)["t"]["enviar"](unir(p, ""))
     }
     sea reintentar = []
     para dir en orden {
-        sea n = _mr_nodo(cl, dir)
+        sea n = _mr_nodo(&mut cl, dir)
         para j en grupos[dir] {
-            sea v = _mr_respuesta(n)
+            sea v = _mr_respuesta(&mut n)
             si (_mr_redir(v) != nulo) { reintentar.agregar(j) } sino { r[j] = v }
         }
     }
     para j en reintentar {
         cl["redirecciones"] = cl["redirecciones"] + 1
-        r[j] = _mr_ccmd(cl, comandos[j], 1)
+        r[j] = _mr_ccmd(&mut cl, comandos[j], 1)
     }
     retornar r
 }
 
 /// MGET que cruza ranuras (agrupa por ranura y reordena).
-funcion memoria_mget(c, ks) {
-    si ((c["cluster"] ?? falso) == falso) { retornar memoria_cmd(c, ["MGET"] + ks) }
+funcion memoria_mget(&mut c, ks) {
+    si ((c["cluster"] ?? falso) == falso) { retornar memoria_cmd(&mut c, ["MGET"] + ks) }
     sea porr = {}
     sea orden = []
     sea i = 0
@@ -552,7 +552,7 @@ funcion memoria_mget(c, ks) {
         para j en porr[s] { a.agregar(ks[j]) }
         cmds.agregar(a)
     }
-    sea rs = _mr_ctuberia(c, cmds)
+    sea rs = _mr_ctuberia(&mut c, cmds)
     sea r = []
     para x en ks { r.agregar(nulo) }
     sea g = 0
@@ -569,11 +569,11 @@ funcion memoria_mget(c, ks) {
 }
 
 /// MSET que cruza ranuras: mapa {clave: valor}.
-funcion memoria_mset(c, m) {
+funcion memoria_mset(&mut c, m) {
     si ((c["cluster"] ?? falso) == falso) {
         sea a = ["MSET"]
         para k en claves(m) { a = a + [k, m[k]] }
-        retornar memoria_cmd(c, a)
+        retornar memoria_cmd(&mut c, a)
     }
     sea porr = {}
     para k en claves(m) {
@@ -583,26 +583,26 @@ funcion memoria_mset(c, m) {
     }
     sea cmds = []
     para s en claves(porr) { cmds.agregar(porr[s]) }
-    para v en _mr_ctuberia(c, cmds) { _mr_falla(v) }
+    para v en _mr_ctuberia(&mut c, cmds) { _mr_falla(v) }
     retornar "OK"
 }
 
 /// DEL que cruza ranuras; devuelve cuántas borró.
-funcion memoria_borrar(c, ks) {
-    si ((c["cluster"] ?? falso) == falso) { retornar memoria_cmd(c, ["DEL"] + ks) }
+funcion memoria_borrar(&mut c, ks) {
+    si ((c["cluster"] ?? falso) == falso) { retornar memoria_cmd(&mut c, ["DEL"] + ks) }
     sea cmds = []
     para k en ks { cmds.agregar(["DEL", k]) }
     sea t = 0
-    para v en _mr_ctuberia(c, cmds) { t = t + _mr_falla(v) }
+    para v en _mr_ctuberia(&mut c, cmds) { t = t + _mr_falla(v) }
     retornar t
 }
 
 /// Recorre todas las claves (SCAN en cada maestro) con un patrón opcional.
-funcion memoria_escanear(c, patron = nulo) {
+funcion memoria_escanear(&mut c, patron = nulo) {
     sea nodos = [c]
     si ((c["cluster"] ?? falso) == verdadero) {
         nodos = []
-        para m en memoria_maestros(c) { nodos.agregar(_mr_nodo(c, m)) }
+        para m en memoria_maestros(c) { nodos.agregar(_mr_nodo(&mut c, m)) }
     }
     sea r = []
     para n en nodos {
@@ -645,7 +645,7 @@ funcion memoria_simulado(direcciones) {
         retornar {
             "enviar": funcion(d) {
                 cn["entrada"] = cn["entrada"] + d
-                _mr_sim_procesar(sim, nodo, cn)
+                _mr_sim_procesar(sim, nodo, &mut cn)
             },
             "recibir": funcion(k) {
                 si (longitud(cn["salida"]) < k) { lanzar "redis: el simulado no tiene datos" }
@@ -706,7 +706,7 @@ funcion _mr_arr(l) {
 }
 
 // Lee un comando RESP completo de la entrada (o nulo si falta).
-funcion _mr_sim_comando(cn) {
+funcion _mr_sim_comando(&mut cn) {
     sea e = cn["entrada"]
     si (longitud(e) == 0) { retornar nulo }
     sea f = texto_indice(e, "\r\n")
@@ -729,15 +729,15 @@ funcion _mr_sim_comando(cn) {
     retornar args
 }
 
-funcion _mr_sim_procesar(sim, nodo, cn) {
+funcion _mr_sim_procesar(sim, &mut nodo, &mut cn) {
     mientras (verdadero) {
-        sea a = _mr_sim_comando(cn)
+        sea a = _mr_sim_comando(&mut cn)
         si (a == nulo) { retornar nulo }
-        cn["salida"] = cn["salida"] + _mr_sim_ejecutar(sim, nodo, cn, a)
+        cn["salida"] = cn["salida"] + _mr_sim_ejecutar(sim, &mut nodo, &mut cn, a)
     }
 }
 
-funcion _mr_sim_ejecutar(sim, nodo, cn, a) {
+funcion _mr_sim_ejecutar(sim, &mut nodo, &mut cn, a) {
     sea c = texto_mayusculas(a[0])
     si (c == "ASKING") {
         cn["asking"] = verdadero
@@ -772,7 +772,7 @@ funcion _mr_sim_ejecutar(sim, nodo, cn, a) {
         sea cola = cn["tx"]
         cn["tx"] = nulo
         sea p = ["*" + longitud(cola) + "\r\n"]
-        para x en cola { p.agregar(_mr_sim_ejecutar(sim, nodo, cn, x)) }
+        para x en cola { p.agregar(_mr_sim_ejecutar(sim, &mut nodo, &mut cn, x)) }
         retornar unir(p, "")
     }
     si (c == "WATCH") { retornar "+OK\r\n" }

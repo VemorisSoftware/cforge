@@ -33,7 +33,7 @@ funcion mysql_texto_lenenc(d, pos) {
 }
 
 // Paquete: 3 bytes de longitud (little endian) + número de secuencia.
-funcion mysql_leer(conn) {
+funcion mysql_leer(&mut conn) {
     sea datos = ""
     sea seguir = verdadero
     mientras (seguir) {
@@ -48,7 +48,7 @@ funcion mysql_leer(conn) {
     retornar datos
 }
 
-funcion mysql_enviar(conn, datos) {
+funcion mysql_enviar(&mut conn, datos) {
     net_enviar(conn["sock"], bytes_entero(longitud(datos), 3, 1) + char_de(conn["secuencia"]) + datos)
     conn["secuencia"] = (conn["secuencia"] + 1) % 256
 }
@@ -88,7 +88,7 @@ funcion mysql_conectar(opciones = nulo) {
     sea conn = {"sock": net_conectar(host, puerto), "secuencia": 0, "abierta": verdadero}
     sea cero = char_de(0)
     // Saludo del servidor (protocolo 10).
-    sea d = mysql_leer(conn)
+    sea d = mysql_leer(&mut conn)
     si (byte_en(d, 0) == 255) {
         net_cerrar(conn["sock"])
         lanzar mysql_error(d)
@@ -118,10 +118,10 @@ funcion mysql_conectar(opciones = nulo) {
     sea respuesta = bytes_entero(capacidades, 4, 1) + bytes_entero(16777215, 4, 1) + char_de(45) + texto_repetir(cero, 23) + usuario + cero + char_de(longitud(auth)) + auth
     si (base != nulo) { respuesta = respuesta + base + cero }
     respuesta = respuesta + plugin + cero
-    mysql_enviar(conn, respuesta)
+    mysql_enviar(&mut conn, respuesta)
     sea listo = falso
     mientras (listo == falso) {
-        sea r = mysql_leer(conn)
+        sea r = mysql_leer(&mut conn)
         sea b = byte_en(r, 0)
         si (b == 0) { listo = verdadero } sino {
             si (b == 255) {
@@ -134,14 +134,14 @@ funcion mysql_conectar(opciones = nulo) {
                 plugin = subtexto(r, 1, fin_nombre)
                 nonce = subtexto(r, fin_nombre + 1, longitud(r))
                 si (longitud(nonce) > 0 y byte_en(nonce, longitud(nonce) - 1) == 0) { nonce = subtexto(nonce, 0, longitud(nonce) - 1) }
-                mysql_enviar(conn, mysql_auth(plugin, clave, nonce))
+                mysql_enviar(&mut conn, mysql_auth(plugin, clave, nonce))
             } sino {
                 si (b == 1 y longitud(r) >= 2 y byte_en(r, 1) == 4) {
                     // Autenticación completa sin TLS: pedir la clave pública
                     // RSA del servidor y enviar la contraseña cifrada con
                     // RSA-OAEP (SHA-1), mezclada con el nonce.
-                    mysql_enviar(conn, char_de(2))
-                    sea pk = mysql_leer(conn)
+                    mysql_enviar(&mut conn, char_de(2))
+                    sea pk = mysql_leer(&mut conn)
                     si (byte_en(pk, 0) == 255) {
                         net_cerrar(conn["sock"])
                         lanzar mysql_error(pk)
@@ -149,7 +149,7 @@ funcion mysql_conectar(opciones = nulo) {
                     sea pem = subtexto(pk, 1, longitud(pk))
                     sea clave_nula = clave + cero
                     sea mezclada = bytes_xor(clave_nula, nonce)
-                    mysql_enviar(conn, rsa_oaep_cifrar(pem, mezclada, nulo))
+                    mysql_enviar(&mut conn, rsa_oaep_cifrar(pem, mezclada, nulo))
                 }
                 // 0x01 0x03: autenticación rápida aceptada; sigue el OK.
             }
@@ -221,12 +221,12 @@ funcion mysql_valor(t, tipo_columna) {
     retornar t
 }
 
-funcion mysql_consultar(conn, sql, parametros = []) {
+funcion mysql_consultar(&mut conn, sql, parametros = []) {
     si (conn["abierta"] == falso) { lanzar "mysql: la conexión está cerrada" }
     conn["secuencia"] = 0
-    mysql_enviar(conn, char_de(3) + mysql_sql(sql, parametros))
+    mysql_enviar(&mut conn, char_de(3) + mysql_sql(sql, parametros))
     sea r = {"filas": [], "columnas": [], "afectadas": 0, "ultimo_id": 0}
-    sea d = mysql_leer(conn)
+    sea d = mysql_leer(&mut conn)
     sea b = byte_en(d, 0)
     si (b == 255) { lanzar mysql_error(d) }
     si (b == 0) {
@@ -239,7 +239,7 @@ funcion mysql_consultar(conn, sql, parametros = []) {
     sea n = mysql_entero_lenenc(d, 0)[0]
     sea tipos = []
     para i en rango(n) {
-        sea c = mysql_leer(conn)
+        sea c = mysql_leer(&mut conn)
         sea pos = 0
         para k en rango(4) { pos = mysql_texto_lenenc(c, pos)[1] }
         sea nombre = mysql_texto_lenenc(c, pos)
@@ -250,10 +250,10 @@ funcion mysql_consultar(conn, sql, parametros = []) {
         si (tipo_columna == 1 y bytes_leer_entero(c, pos + 3, 4, 1) == 1) { tipo_columna = 1001 }
         tipos.agregar(tipo_columna)
     }
-    mysql_leer(conn)
+    mysql_leer(&mut conn)
     sea seguir = verdadero
     mientras (seguir) {
-        sea f = mysql_leer(conn)
+        sea f = mysql_leer(&mut conn)
         si (byte_en(f, 0) == 254 y longitud(f) < 9) { seguir = falso } sino {
             si (byte_en(f, 0) == 255) { lanzar mysql_error(f) }
             sea fila = {}
@@ -269,13 +269,13 @@ funcion mysql_consultar(conn, sql, parametros = []) {
     retornar r
 }
 
-funcion mysql_ejecutar(conn, sql, parametros = []) { retornar mysql_consultar(conn, sql, parametros)["afectadas"] }
+funcion mysql_ejecutar(&mut conn, sql, parametros = []) { retornar mysql_consultar(&mut conn, sql, parametros)["afectadas"] }
 
-funcion mysql_cerrar(conn) {
+funcion mysql_cerrar(&mut conn) {
     si (conn["abierta"]) {
         conn["abierta"] = falso
         conn["secuencia"] = 0
-        intentar { mysql_enviar(conn, char_de(1)) } capturar (e) { }
+        intentar { mysql_enviar(&mut conn, char_de(1)) } capturar (e) { }
         net_cerrar(conn["sock"])
     }
 }

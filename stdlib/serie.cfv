@@ -149,7 +149,7 @@ funcion serie_escribir(p, datos) {
 funcion serie_drenar(p) { tcdrain(p["fd"]) }
 
 /// Lee lo disponible ahora (texto de bytes, puede ser "").
-funcion serie_leer(p) {
+funcion serie_leer(&mut p) {
     sea partes = [p["pendiente"]]
     p["pendiente"] = ""
     mientras (verdadero) {
@@ -161,11 +161,11 @@ funcion serie_leer(p) {
 }
 
 /// Lee hasta tener `n` bytes o vencer el tiempo (ms).
-funcion serie_leer_exacto(p, n, tiempo_max = nulo) {
+funcion serie_leer_exacto(&mut p, n, tiempo_max = nulo) {
     sea fin = tiempo_ms() + (tiempo_max ?? 1000)
     sea acum = ""
     mientras (longitud(acum) < n y tiempo_ms() < fin) {
-        sea x = serie_leer(p)
+        sea x = serie_leer(&mut p)
         si (x == "") { dormir(1) } sino { acum = acum + x }
     }
     si (longitud(acum) > n) {
@@ -176,7 +176,7 @@ funcion serie_leer_exacto(p, n, tiempo_max = nulo) {
 }
 
 /// Lee una línea (sin el delimitador) o nulo si vence el tiempo.
-funcion serie_leer_linea(p, tiempo_max = nulo, delimitador = nulo) {
+funcion serie_leer_linea(&mut p, tiempo_max = nulo, delimitador = nulo) {
     sea del_ = delimitador ?? "\n"
     sea fin = tiempo_ms() + (tiempo_max ?? 1000)
     sea acum = ""
@@ -192,29 +192,29 @@ funcion serie_leer_linea(p, tiempo_max = nulo, delimitador = nulo) {
             p["pendiente"] = acum + p["pendiente"]
             retornar nulo
         }
-        sea x = serie_leer(p)
+        sea x = serie_leer(&mut p)
         si (x == "") { dormir(1) } sino { acum = acum + x }
     }
 }
 
 /// Todas las líneas que lleguen durante `ms` milisegundos.
-funcion serie_lineas(p, ms) {
+funcion serie_lineas(&mut p, ms) {
     sea fin = tiempo_ms() + ms
     sea r = []
     mientras (tiempo_ms() < fin) {
-        sea l = serie_leer_linea(p, fin - tiempo_ms(), nulo)
+        sea l = serie_leer_linea(&mut p, fin - tiempo_ms(), nulo)
         si (l != nulo) { r.agregar(l) }
     }
     retornar r
 }
 
 /// Descarta lo pendiente de entrada y salida.
-funcion serie_vaciar(p) {
+funcion serie_vaciar(&mut p) {
     tcflush(p["fd"], _se_k()["TCIOFLUSH"])
     p["pendiente"] = ""
 }
 
-funcion serie_cerrar(p) {
+funcion serie_cerrar(&mut p) {
     si (p["abierto"]) {
         close(p["fd"])
         c_liberar(p["buf"])
@@ -264,7 +264,7 @@ funcion serie_pty() {
 /// "cobs".
 funcion serie_analizador(tipo_a, opciones = nulo) { retornar {"t": tipo_a, "o": opciones ?? {}, "buf": "", "dentro": falso} }
 
-funcion serie_alimentar(a, datos) {
+funcion serie_alimentar(&mut a, datos) {
     a["buf"] = a["buf"] + datos
     sea r = []
     sea t = a["t"]
@@ -502,18 +502,18 @@ funcion serie_modbus_respuesta(datos, cantidad = nulo) {
 /// Hace una petición Modbus por el puerto y espera la respuesta.
 /// opciones: "tiempo_ms" (1000), "descartar" (verdadero: tira lo que
 /// hubiera llegado antes de la petición).
-funcion serie_modbus(p, unidad, funcion_m, direccion, valor, opciones = nulo) {
+funcion serie_modbus(&mut p, unidad, funcion_m, direccion, valor, opciones = nulo) {
     sea op = opciones ?? {}
     sea tiempo_max = op["tiempo_ms"] ?? 1000
-    si (op["descartar"] ?? verdadero) { serie_leer(p) }
+    si (op["descartar"] ?? verdadero) { serie_leer(&mut p) }
     serie_escribir(p, serie_modbus_peticion(unidad, funcion_m, direccion, valor))
     // Largo esperado.
-    sea cab = serie_leer_exacto(p, 3, tiempo_max)
+    sea cab = serie_leer_exacto(&mut p, 3, tiempo_max)
     si (longitud(cab) < 3) { lanzar "modbus: sin respuesta" }
     sea f = byte_en(cab, 1)
     sea resto = 0
     si (f >= 128) { resto = 2 } sino si (f <= 4) { resto = byte_en(cab, 2) + 2 } sino { resto = 5 }
-    sea r = cab + serie_leer_exacto(p, resto, tiempo_max)
+    sea r = cab + serie_leer_exacto(&mut p, resto, tiempo_max)
     sea cant = nulo
     si (funcion_m == 1 o funcion_m == 2) { cant = valor }
     retornar serie_modbus_respuesta(r, cant)

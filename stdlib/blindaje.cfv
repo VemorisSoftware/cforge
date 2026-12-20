@@ -1023,10 +1023,10 @@ funcion _bl_conexion(rol, op) {
     retornar c
 }
 
-funcion _bl_fallar(c, alerta, msj) {
+funcion _bl_fallar(&mut c, alerta, msj) {
     c["error"] = msj
     si (c["quic"] == falso y c["cerrado"] == falso) {
-        intentar { _bl_registro(c, 21, char_de(2) + char_de(alerta)) } capturar (e) { }
+        intentar { _bl_registro(&mut c, 21, char_de(2) + char_de(alerta)) } capturar (e) { }
     }
     c["cerrado"] = verdadero
     lanzar "blindaje: " + msj
@@ -1039,14 +1039,14 @@ funcion _bl_nonce(k) {
     retornar _bl_xor(k["iv"], _bl_ceros(4) + s)
 }
 
-funcion _bl_sellar(k, aad, texto) {
+funcion _bl_sellar(&mut k, aad, texto) {
     sea n = _bl_nonce(k)
     k["sec"] = k["sec"] + 1
     si (k["aead"] == "aes") { retornar aes_gcm_cifrar(k["clave"], n, texto, aad) }
     retornar chacha20_poly1305_cifrar(k["clave"], n, texto, aad)
 }
 
-funcion _bl_abrir(k, aad, cifrado) {
+funcion _bl_abrir(&mut k, aad, cifrado) {
     sea n = _bl_nonce(k)
     k["sec"] = k["sec"] + 1
     si (k["aead"] == "aes") { retornar aes_gcm_descifrar(k["clave"], n, cifrado, aad) }
@@ -1059,7 +1059,7 @@ funcion _bl_claves(c, secreto) {
 }
 
 // Envía un registro (cifrado si ya hay claves).
-funcion _bl_registro(c, tipo_r, datos) {
+funcion _bl_registro(&mut c, tipo_r, datos) {
     sea p = 0
     mientras (p < longitud(datos) o (longitud(datos) == 0 y p == 0)) {
         sea trozo = subtexto(datos, p, minimo(longitud(datos), p + 16384))
@@ -1070,7 +1070,7 @@ funcion _bl_registro(c, tipo_r, datos) {
         } sino {
             sea interno = trozo + char_de(tipo_r)
             sea aad = char_de(23) + (char_de(3) + char_de(3)) + _bl_u16(longitud(interno) + 16)
-            c["salida"] = c["salida"] + aad + _bl_sellar(c["escribir"], aad, interno)
+            c["salida"] = c["salida"] + aad + _bl_sellar(&mut c["escribir"], aad, interno)
         }
         p = p + 16384
         si (longitud(datos) == 0) { romper }
@@ -1080,20 +1080,20 @@ funcion _bl_registro(c, tipo_r, datos) {
 funcion _bl_mensaje(tipo_m, cuerpo) { retornar char_de(tipo_m) + _bl_v24(cuerpo) }
 
 // Envía un mensaje de handshake y lo agrega a la transcripción.
-funcion _bl_enviar_hs(c, msj, nivel) {
+funcion _bl_enviar_hs(&mut c, msj, nivel) {
     c["transcripcion"] = c["transcripcion"] + msj
-    si (c["quic"]) { c["quic_salida"][nivel] = c["quic_salida"][nivel] + msj } sino { _bl_registro(c, 22, msj) }
+    si (c["quic"]) { c["quic_salida"][nivel] = c["quic_salida"][nivel] + msj } sino { _bl_registro(&mut c, 22, msj) }
 }
 
 /// Bytes pendientes de enviar (y los quita).
-funcion blindaje_salida(c) {
+funcion blindaje_salida(&mut c) {
     sea s = c["salida"]
     c["salida"] = ""
     retornar s
 }
 
 /// Datos de la aplicación recibidos (y los quita).
-funcion blindaje_leer(c) {
+funcion blindaje_leer(&mut c) {
     sea s = c["app"]
     c["app"] = ""
     retornar s
@@ -1103,42 +1103,42 @@ funcion blindaje_leer(c) {
 funcion blindaje_listo(c) { retornar c["estado"] == "conectado" }
 
 /// Cifra datos de la aplicación para enviarlos.
-funcion blindaje_escribir(c, datos) {
+funcion blindaje_escribir(&mut c, datos) {
     si (c["estado"] != "conectado") { lanzar "blindaje: el handshake no terminó" }
     si (c["cerrado"]) { lanzar "blindaje: la conexión está cerrada" }
-    _bl_registro(c, 23, datos)
+    _bl_registro(&mut c, 23, datos)
 }
 
 /// Avisa el cierre (close_notify).
-funcion blindaje_aviso_cierre(c) {
+funcion blindaje_aviso_cierre(&mut c) {
     si (c["cerrado"] == falso) {
-        _bl_registro(c, 21, char_de(1) + char_de(0))
+        _bl_registro(&mut c, 21, char_de(1) + char_de(0))
         c["cerrado"] = verdadero
     }
 }
 
 /// Pide renovar las claves (KeyUpdate); solicitar: que el otro también renueve.
-funcion blindaje_renovar_claves(c, solicitar) {
+funcion blindaje_renovar_claves(&mut c, solicitar) {
     sea v = 0
     si (solicitar) { v = 1 }
-    _bl_registro(c, 22, _bl_mensaje(24, char_de(v)))
-    _bl_actualizar(c, "escribir")
+    _bl_registro(&mut c, 22, _bl_mensaje(24, char_de(v)))
+    _bl_actualizar(&mut c, "escribir")
 }
 
-funcion _bl_actualizar(c, lado) {
+funcion _bl_actualizar(&mut c, lado) {
     sea s = c["suite"]
     sea nuevo = blindaje_expandir_etiqueta(s["hash"], c[lado]["secreto"], "traffic upd", "", _bl_hlen(s["hash"]))
     c[lado] = _bl_claves(c, nuevo)
 }
 
 /// Procesa bytes recibidos de la red.
-funcion blindaje_entrada(c, datos) {
+funcion blindaje_entrada(&mut c, datos) {
     c["entrada"] = c["entrada"] + datos
     mientras (longitud(c["entrada"]) >= 5) {
         sea d = c["entrada"]
         sea tipo_r = byte_en(d, 0)
         sea largo = _bl_l16(d, 3)
-        si (largo > 16384 + 256) { _bl_fallar(c, 22, "registro demasiado largo") }
+        si (largo > 16384 + 256) { _bl_fallar(&mut c, 22, "registro demasiado largo") }
         si (longitud(d) < 5 + largo) { romper }
         sea cuerpo = subtexto(d, 5, 5 + largo)
         c["entrada"] = subtexto(d, 5 + largo, longitud(d))
@@ -1146,22 +1146,22 @@ funcion blindaje_entrada(c, datos) {
             // ChangeCipherSpec de compatibilidad: se ignora.
         } sino si (tipo_r == 23 y c["leer"] != nulo) {
             sea plano = ""
-            intentar { plano = _bl_abrir(c["leer"], subtexto(d, 0, 5), cuerpo) } capturar (e) { _bl_fallar(c, 20, "no se pudo descifrar un registro (bad_record_mac)") }
+            intentar { plano = _bl_abrir(&mut c["leer"], subtexto(d, 0, 5), cuerpo) } capturar (e) { _bl_fallar(&mut c, 20, "no se pudo descifrar un registro (bad_record_mac)") }
             // Quita el relleno de ceros y saca el tipo interno.
             sea n = longitud(plano)
             mientras (n > 0 y byte_en(plano, n - 1) == 0) { n = n - 1 }
-            si (n == 0) { _bl_fallar(c, 10, "registro interno vacío") }
+            si (n == 0) { _bl_fallar(&mut c, 10, "registro interno vacío") }
             sea interno = byte_en(plano, n - 1)
-            _bl_despachar(c, interno, subtexto(plano, 0, n - 1))
+            _bl_despachar(&mut c, interno, subtexto(plano, 0, n - 1))
         } sino si (tipo_r == 22 y c["leer"] == nulo) {
-            _bl_despachar(c, 22, cuerpo)
+            _bl_despachar(&mut c, 22, cuerpo)
         } sino si (tipo_r == 21 y c["leer"] == nulo) {
-            _bl_despachar(c, 21, cuerpo)
-        } sino { _bl_fallar(c, 10, "registro inesperado de tipo " + tipo_r) }
+            _bl_despachar(&mut c, 21, cuerpo)
+        } sino { _bl_fallar(&mut c, 10, "registro inesperado de tipo " + tipo_r) }
     }
 }
 
-funcion _bl_despachar(c, tipo_r, datos) {
+funcion _bl_despachar(&mut c, tipo_r, datos) {
     si (tipo_r == 21) {
         sea nivel = byte_en(datos, 0)
         sea desc = byte_en(datos, 1)
@@ -1174,25 +1174,25 @@ funcion _bl_despachar(c, tipo_r, datos) {
         lanzar "blindaje: " + c["error"]
     }
     si (tipo_r == 23) {
-        si (c["estado"] != "conectado") { _bl_fallar(c, 10, "datos antes de terminar el handshake") }
+        si (c["estado"] != "conectado") { _bl_fallar(&mut c, 10, "datos antes de terminar el handshake") }
         c["app"] = c["app"] + datos
         retornar nulo
     }
-    si (tipo_r != 22) { _bl_fallar(c, 10, "tipo de contenido desconocido") }
+    si (tipo_r != 22) { _bl_fallar(&mut c, 10, "tipo de contenido desconocido") }
     c["hs"] = c["hs"] + datos
-    _bl_mensajes(c, "hs")
+    _bl_mensajes(&mut c, "hs")
 }
 
 /// Modo QUIC: datos de handshake recibidos en un nivel ("inicial",
 /// "handshake" o "aplicacion").
-funcion blindaje_quic_recibir(c, nivel, datos) {
+funcion blindaje_quic_recibir(&mut c, nivel, datos) {
     c["quic_hs"][nivel] = c["quic_hs"][nivel] + datos
     c["nivel_leer"] = nivel
-    _bl_mensajes_quic(c, nivel)
+    _bl_mensajes_quic(&mut c, nivel)
 }
 
 /// Modo QUIC: mensajes de handshake para enviar en un nivel (y los quita).
-funcion blindaje_quic_salida(c, nivel) {
+funcion blindaje_quic_salida(&mut c, nivel) {
     sea s = c["quic_salida"][nivel]
     c["quic_salida"][nivel] = ""
     retornar s
@@ -1201,25 +1201,25 @@ funcion blindaje_quic_salida(c, nivel) {
 /// Modo QUIC: secretos por nivel {"handshake"/"aplicacion": {"cliente", "servidor"}} y el hash.
 funcion blindaje_quic_secretos(c) { retornar c["secretos"] }
 
-funcion _bl_mensajes_quic(c, nivel) {
+funcion _bl_mensajes_quic(&mut c, nivel) {
     mientras (longitud(c["quic_hs"][nivel]) >= 4) {
         sea d = c["quic_hs"][nivel]
         sea largo = _bl_l24(d, 1)
         si (longitud(d) < 4 + largo) { romper }
         sea msj = subtexto(d, 0, 4 + largo)
         c["quic_hs"][nivel] = subtexto(d, 4 + largo, longitud(d))
-        _bl_procesar(c, byte_en(msj, 0), subtexto(msj, 4, longitud(msj)), msj)
+        _bl_procesar(&mut c, byte_en(msj, 0), subtexto(msj, 4, longitud(msj)), msj)
     }
 }
 
-funcion _bl_mensajes(c, campo) {
+funcion _bl_mensajes(&mut c, campo) {
     mientras (longitud(c[campo]) >= 4) {
         sea d = c[campo]
         sea largo = _bl_l24(d, 1)
         si (longitud(d) < 4 + largo) { romper }
         sea msj = subtexto(d, 0, 4 + largo)
         c[campo] = subtexto(d, 4 + largo, longitud(d))
-        _bl_procesar(c, byte_en(msj, 0), subtexto(msj, 4, longitud(msj)), msj)
+        _bl_procesar(&mut c, byte_en(msj, 0), subtexto(msj, 4, longitud(msj)), msj)
     }
 }
 
@@ -1238,8 +1238,8 @@ funcion _bl_extensiones(d) {
 
 funcion _bl_ext(t, cuerpo) { retornar _bl_u16(t) + _bl_v16(cuerpo) }
 
-funcion _bl_procesar(c, tipo_m, cuerpo, msj) {
-    si (c["rol"] == "cliente") { _bl_cliente_msj(c, tipo_m, cuerpo, msj) } sino { _bl_servidor_msj(c, tipo_m, cuerpo, msj) }
+funcion _bl_procesar(&mut c, tipo_m, cuerpo, msj) {
+    si (c["rol"] == "cliente") { _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) } sino { _bl_servidor_msj(&mut c, tipo_m, cuerpo, msj) }
 }
 
 // ---------- cliente ----------
@@ -1281,12 +1281,12 @@ funcion blindaje_cliente(nombre_servidor, opciones = nulo) {
     si (c["quic"] == falso) { c["sesion"] = bytes_aleatorios(32) }
     sea grupos = _bl_grupos_op(op)
     c["par"] = _bl_par_grupo(grupos[0])
-    _bl_enviar_ch(c, nulo)
+    _bl_enviar_ch(&mut c, nulo)
     c["estado"] = "esperando_sh"
     retornar c
 }
 
-funcion _bl_enviar_ch(c, cookie) {
+funcion _bl_enviar_ch(&mut c, cookie) {
     sea op = c["op"]
     sea suites = op["suites"] ?? [4865, 4867, 4866]
     sea ss = ""
@@ -1310,7 +1310,7 @@ funcion _bl_enviar_ch(c, cookie) {
     si (cookie != nulo) { exts = exts + _bl_ext(44, cookie) }
     si (c["quic"]) { exts = exts + _bl_ext(57, op["quic_parametros"] ?? "") }
     sea cuerpo = (char_de(3) + char_de(3)) + c["aleatorio"] + _bl_v8(c["sesion"]) + _bl_v16(ss) + (char_de(1) + char_de(0)) + _bl_v16(exts)
-    _bl_enviar_hs(c, _bl_mensaje(1, cuerpo), "inicial")
+    _bl_enviar_hs(&mut c, _bl_mensaje(1, cuerpo), "inicial")
 }
 
 funcion _bl_es_ip(n) {
@@ -1331,7 +1331,7 @@ funcion _bl_digitos(t) {
     retornar verdadero
 }
 
-funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
+funcion _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) {
     sea st = c["estado"]
     si (tipo_m == 2 y st == "esperando_sh") {
         sea aleatorio = subtexto(cuerpo, 2, 34)
@@ -1339,30 +1339,30 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
         sea p = 35 + ls
         sea suite = _bl_l16(cuerpo, p)
         sea exts = _bl_extensiones(subtexto(cuerpo, p + 5, longitud(cuerpo)))
-        si (tiene_clave(_BL_SUITES, "" + suite) == falso o contiene(c["op"]["suites"] ?? [4865, 4867, 4866], suite) == falso) { _bl_fallar(c, 47, "el servidor eligió una suite que no se ofreció") }
-        si ((exts["43"] ?? "") != (char_de(3) + char_de(4))) { _bl_fallar(c, 70, "el servidor no habla TLS 1.3") }
+        si (tiene_clave(_BL_SUITES, "" + suite) == falso o contiene(c["op"]["suites"] ?? [4865, 4867, 4866], suite) == falso) { _bl_fallar(&mut c, 47, "el servidor eligió una suite que no se ofreció") }
+        si ((exts["43"] ?? "") != (char_de(3) + char_de(4))) { _bl_fallar(&mut c, 70, "el servidor no habla TLS 1.3") }
         c["suite"] = _BL_SUITES["" + suite]
         c["suite_id"] = suite
         sea alg = c["suite"]["hash"]
         si (hex_de_bytes(aleatorio) == _BL_HRR) {
             // HelloRetryRequest: otro grupo y quizás una cookie.
-            si (c["hrr"]) { _bl_fallar(c, 10, "segundo HelloRetryRequest") }
+            si (c["hrr"]) { _bl_fallar(&mut c, 10, "segundo HelloRetryRequest") }
             c["hrr"] = verdadero
             sea g = _BL_GRUPO_NOMBRE["" + _bl_l16(exts["51"] ?? (char_de(0) + char_de(0)), 0)] ?? nulo
-            si (g == nulo o contiene(_bl_grupos_op(c["op"]), g) == falso o g == c["par"]["grupo"]) { _bl_fallar(c, 47, "HelloRetryRequest con un grupo no ofrecido") }
+            si (g == nulo o contiene(_bl_grupos_op(c["op"]), g) == falso o g == c["par"]["grupo"]) { _bl_fallar(&mut c, 47, "HelloRetryRequest con un grupo no ofrecido") }
             c["par"] = _bl_par_grupo(g)
             c["transcripcion"] = _bl_mensaje(254, _bl_hash(alg, c["transcripcion"])) + msj
-            _bl_enviar_ch(c, exts["44"] ?? nulo)
+            _bl_enviar_ch(&mut c, exts["44"] ?? nulo)
             retornar nulo
         }
         sea ks = exts["51"] ?? ""
-        si (longitud(ks) < 4) { _bl_fallar(c, 109, "falta key_share") }
+        si (longitud(ks) < 4) { _bl_fallar(&mut c, 109, "falta key_share") }
         sea g = _BL_GRUPO_NOMBRE["" + _bl_l16(ks, 0)] ?? ""
-        si (g != c["par"]["grupo"]) { _bl_fallar(c, 47, "key_share de otro grupo") }
+        si (g != c["par"]["grupo"]) { _bl_fallar(&mut c, 47, "key_share de otro grupo") }
         sea compartido = _bl_compartido(c["par"], subtexto(ks, 4, 4 + _bl_l16(ks, 2)))
         c["grupo"] = g
         c["transcripcion"] = c["transcripcion"] + msj
-        _bl_secretos_hs(c, compartido)
+        _bl_secretos_hs(&mut c, compartido)
         c["leer"] = _bl_claves(c, c["secretos"]["handshake"]["servidor"])
         c["estado"] = "esperando_ee"
         c["nivel_escribir"] = "handshake"
@@ -1374,7 +1374,7 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
         si (tiene_clave(exts, "16")) {
             sea a = exts["16"]
             c["alpn"] = subtexto(a, 3, 3 + byte_en(a, 2))
-            si (contiene(c["op"]["alpn"] ?? [], c["alpn"]) == falso) { _bl_fallar(c, 120, "ALPN no ofrecido") }
+            si (contiene(c["op"]["alpn"] ?? [], c["alpn"]) == falso) { _bl_fallar(&mut c, 120, "ALPN no ofrecido") }
         }
         si (tiene_clave(exts, "57")) { c["quic_parametros_par"] = exts["57"] }
         c["estado"] = "esperando_cert"
@@ -1399,7 +1399,7 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
             p = p + 3 + l
             sea le = _bl_l16(cuerpo, p)
             p = p + 2 + le
-            intentar { cadena.agregar(blindaje_certificado(der)) } capturar (e) { _bl_fallar(c, 42, "certificado ilegible: " + e) }
+            intentar { cadena.agregar(blindaje_certificado(der)) } capturar (e) { _bl_fallar(&mut c, 42, "certificado ilegible: " + e) }
         }
         c["cadena_par"] = cadena
         si ((c["op"]["verificar"] ?? verdadero) != falso) {
@@ -1409,7 +1409,7 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
                 sea alerta = 42
                 si (contiene(motivo, "vencido")) { alerta = 45 }
                 si (contiene(motivo, "raíz")) { alerta = 48 }
-                _bl_fallar(c, alerta, motivo)
+                _bl_fallar(&mut c, alerta, motivo)
             }
         }
         c["estado"] = "esperando_cv"
@@ -1421,8 +1421,8 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
         sea alg = c["suite"]["hash"]
         sea contenido = _bl_repetir(" ", 64) + "TLS 1.3, server CertificateVerify" + char_de(0) + _bl_hash(alg, c["transcripcion"])
         sea nombre = _BL_ESQUEMAS["" + esquema] ?? nulo
-        si (nombre == nulo o texto_empieza_con(nombre, "rsa_sha")) { _bl_fallar(c, 47, "esquema de firma no permitido: " + esquema) }
-        si (longitud(c["cadena_par"]) == 0 o _bl_verificar(c["cadena_par"][0]["clave"], nombre, contenido, firma) == falso) { _bl_fallar(c, 51, "la firma del servidor (CertificateVerify) no es válida") }
+        si (nombre == nulo o texto_empieza_con(nombre, "rsa_sha")) { _bl_fallar(&mut c, 47, "esquema de firma no permitido: " + esquema) }
+        si (longitud(c["cadena_par"]) == 0 o _bl_verificar(c["cadena_par"][0]["clave"], nombre, contenido, firma) == falso) { _bl_fallar(&mut c, 51, "la firma del servidor (CertificateVerify) no es válida") }
         c["esquema"] = nombre
         c["transcripcion"] = c["transcripcion"] + msj
         c["estado"] = "esperando_fin"
@@ -1431,15 +1431,15 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
     si (tipo_m == 20 y (st == "esperando_fin" o (st == "esperando_cert" y c["op"]["psk"] != nulo))) {
         sea alg = c["suite"]["hash"]
         sea esperado = _bl_finished(alg, c["secretos"]["handshake"]["servidor"], c["transcripcion"])
-        si (comparar_seguro(cuerpo, esperado) == falso) { _bl_fallar(c, 51, "Finished del servidor inválido") }
+        si (comparar_seguro(cuerpo, esperado) == falso) { _bl_fallar(&mut c, 51, "Finished del servidor inválido") }
         c["transcripcion"] = c["transcripcion"] + msj
-        _bl_secretos_app(c)
+        _bl_secretos_app(&mut c)
         // CCS de compatibilidad, certificado vacío si lo pidieron y Finished.
-        si (c["quic"] == falso) { _bl_registro(c, 20, char_de(1)) }
+        si (c["quic"] == falso) { _bl_registro(&mut c, 20, char_de(1)) }
         c["escribir"] = _bl_claves(c, c["secretos"]["handshake"]["cliente"])
-        si (tiene_clave(c, "pide_cert")) { _bl_enviar_hs(c, _bl_mensaje(11, _bl_v8(c["pide_cert"]) + _bl_v24("")), "handshake") }
+        si (tiene_clave(c, "pide_cert")) { _bl_enviar_hs(&mut c, _bl_mensaje(11, _bl_v8(c["pide_cert"]) + _bl_v24("")), "handshake") }
         sea fin = _bl_finished(alg, c["secretos"]["handshake"]["cliente"], c["transcripcion"])
-        _bl_enviar_hs(c, _bl_mensaje(20, fin), "handshake")
+        _bl_enviar_hs(&mut c, _bl_mensaje(20, fin), "handshake")
         c["escribir"] = _bl_claves(c, c["secretos"]["aplicacion"]["cliente"])
         c["leer"] = _bl_claves(c, c["secretos"]["aplicacion"]["servidor"])
         c["estado"] = "conectado"
@@ -1448,12 +1448,12 @@ funcion _bl_cliente_msj(c, tipo_m, cuerpo, msj) {
     si (st == "conectado") {
         si (tipo_m == 4) { retornar nulo }
         si (tipo_m == 24) {
-            _bl_actualizar(c, "leer")
-            si (byte_en(cuerpo, 0) == 1) { blindaje_renovar_claves(c, falso) }
+            _bl_actualizar(&mut c, "leer")
+            si (byte_en(cuerpo, 0) == 1) { blindaje_renovar_claves(&mut c, falso) }
             retornar nulo
         }
     }
-    _bl_fallar(c, 10, "mensaje de handshake inesperado " + tipo_m + " en " + st)
+    _bl_fallar(&mut c, 10, "mensaje de handshake inesperado " + tipo_m + " en " + st)
 }
 
 funcion _bl_repetir(t, n) {
@@ -1471,7 +1471,7 @@ funcion _bl_finished(alg, base, transcripcion) {
     retornar _bl_hmac(alg, clave, _bl_hash(alg, transcripcion))
 }
 
-funcion _bl_secretos_hs(c, compartido) {
+funcion _bl_secretos_hs(&mut c, compartido) {
     sea alg = c["suite"]["hash"]
     sea hl = _bl_hlen(alg)
     sea temprano = _bl_extraer(alg, "", _bl_ceros(hl))
@@ -1483,7 +1483,7 @@ funcion _bl_secretos_hs(c, compartido) {
     c["secretos"]["handshake"] = {"cliente": _bl_derivar(alg, hs, "c hs traffic", c["transcripcion"]), "servidor": _bl_derivar(alg, hs, "s hs traffic", c["transcripcion"])}
 }
 
-funcion _bl_secretos_app(c) {
+funcion _bl_secretos_app(&mut c) {
     sea alg = c["suite"]["hash"]
     sea hl = _bl_hlen(alg)
     sea derivado = _bl_derivar(alg, c["secreto_hs"], "derived", "")
@@ -1513,7 +1513,7 @@ funcion blindaje_servidor(opciones = nulo) {
     retornar c
 }
 
-funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
+funcion _bl_servidor_msj(&mut c, tipo_m, cuerpo, msj) {
     sea st = c["estado"]
     si (tipo_m == 1 y (st == "esperando_ch" o st == "esperando_ch2")) {
         sea op = c["op"]
@@ -1539,12 +1539,12 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
             si (_bl_l16(vs, k) == 772) { tiene13 = verdadero }
             k = k + 2
         }
-        si (tiene13 == falso) { _bl_fallar(c, 70, "el cliente no ofrece TLS 1.3") }
+        si (tiene13 == falso) { _bl_fallar(&mut c, 70, "el cliente no ofrece TLS 1.3") }
         // Suite.
         sea suite = nulo
         para s en op["suites"] ?? [4865, 4867, 4866] { si (suite == nulo y contiene(ofrecidas, s)) { suite = s } }
-        si (suite == nulo) { _bl_fallar(c, 40, "no hay suites en común") }
-        si (st == "esperando_ch2" y suite != c["suite_id"]) { _bl_fallar(c, 47, "cambió la suite tras HelloRetryRequest") }
+        si (suite == nulo) { _bl_fallar(&mut c, 40, "no hay suites en común") }
+        si (st == "esperando_ch2" y suite != c["suite_id"]) { _bl_fallar(&mut c, 47, "cambió la suite tras HelloRetryRequest") }
         c["suite"] = _BL_SUITES["" + suite]
         c["suite_id"] = suite
         sea alg = c["suite"]["hash"]
@@ -1563,7 +1563,7 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
                 q = q + 1 + l
             }
             para pref en op["alpn"] { si (c["alpn"] == nulo y contiene(lista, pref)) { c["alpn"] = pref } }
-            si (c["alpn"] == nulo) { _bl_fallar(c, 120, "ningún protocolo ALPN en común") }
+            si (c["alpn"] == nulo) { _bl_fallar(&mut c, 120, "ningún protocolo ALPN en común") }
         }
         // Grupos y claves.
         sea mis = _bl_grupos_op(op)
@@ -1588,13 +1588,13 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
         si (elegido == nulo) {
             sea otro = nulo
             para g en mis { si (otro == nulo y contiene(grupos_cli, g)) { otro = g } }
-            si (otro == nulo o st == "esperando_ch2") { _bl_fallar(c, 40, "no hay grupos en común") }
+            si (otro == nulo o st == "esperando_ch2") { _bl_fallar(&mut c, 40, "no hay grupos en común") }
             // HelloRetryRequest.
             c["transcripcion"] = _bl_mensaje(254, _bl_hash(alg, msj))
             sea ext_hrr = _bl_ext(43, (char_de(3) + char_de(4))) + _bl_ext(51, _bl_u16(_BL_GRUPO_ID[otro]))
             sea hrr = (char_de(3) + char_de(3)) + bytes_de_hex(_BL_HRR) + _bl_v8(c["sesion"]) + _bl_u16(suite) + char_de(0) + _bl_v16(ext_hrr)
-            _bl_enviar_hs(c, _bl_mensaje(2, hrr), "inicial")
-            si (c["quic"] == falso) { _bl_registro(c, 20, char_de(1)) }
+            _bl_enviar_hs(&mut c, _bl_mensaje(2, hrr), "inicial")
+            si (c["quic"] == falso) { _bl_registro(&mut c, 20, char_de(1)) }
             c["ccs_enviado"] = verdadero
             c["estado"] = "esperando_ch2"
             retornar nulo
@@ -1614,7 +1614,7 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
             esquema = 1027
             si ((clave["curva"] ?? "P-256") == "P-384") { esquema = 1283 }
         }
-        si (contiene(acepta, esquema) == falso) { _bl_fallar(c, 40, "el cliente no acepta la firma de nuestro certificado") }
+        si (contiene(acepta, esquema) == falso) { _bl_fallar(&mut c, 40, "el cliente no acepta la firma de nuestro certificado") }
         // ServerHello.
         sea par = _bl_par_grupo(elegido)
         sea compartido = _bl_compartido(par, compartes[elegido])
@@ -1622,30 +1622,30 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
         c["transcripcion"] = c["transcripcion"] + msj
         sea ext_sh = _bl_ext(43, (char_de(3) + char_de(4))) + _bl_ext(51, _bl_u16(_BL_GRUPO_ID[elegido]) + _bl_v16(par["publica"]))
         sea sh = (char_de(3) + char_de(3)) + bytes_aleatorios(32) + _bl_v8(c["sesion"]) + _bl_u16(suite) + char_de(0) + _bl_v16(ext_sh)
-        _bl_enviar_hs(c, _bl_mensaje(2, sh), "inicial")
-        si (c["quic"] == falso y (c["ccs_enviado"] ?? falso) == falso) { _bl_registro(c, 20, char_de(1)) }
-        _bl_secretos_hs(c, compartido)
+        _bl_enviar_hs(&mut c, _bl_mensaje(2, sh), "inicial")
+        si (c["quic"] == falso y (c["ccs_enviado"] ?? falso) == falso) { _bl_registro(&mut c, 20, char_de(1)) }
+        _bl_secretos_hs(&mut c, compartido)
         c["escribir"] = _bl_claves(c, c["secretos"]["handshake"]["servidor"])
         c["leer"] = _bl_claves(c, c["secretos"]["handshake"]["cliente"])
         // EncryptedExtensions.
         sea ee = ""
         si (c["alpn"] != nulo) { ee = ee + _bl_ext(16, _bl_v16(_bl_v8(c["alpn"]))) }
         si (c["quic"]) { ee = ee + _bl_ext(57, op["quic_parametros"] ?? "") }
-        _bl_enviar_hs(c, _bl_mensaje(8, _bl_v16(ee)), "handshake")
+        _bl_enviar_hs(&mut c, _bl_mensaje(8, _bl_v16(ee)), "handshake")
         // Certificate.
         sea lista = ""
         para der en op["cadena"] { lista = lista + _bl_v24(der) + _bl_u16(0) }
-        _bl_enviar_hs(c, _bl_mensaje(11, char_de(0) + _bl_v24(lista)), "handshake")
+        _bl_enviar_hs(&mut c, _bl_mensaje(11, char_de(0) + _bl_v24(lista)), "handshake")
         // CertificateVerify.
         sea contenido = _bl_repetir(" ", 64) + "TLS 1.3, server CertificateVerify" + char_de(0) + _bl_hash(alg, c["transcripcion"])
         sea firma = ""
         si (clave["tipo"] == "ed25519") { firma = ed25519_firmar(clave["semilla"], contenido) }
         sino si (esquema == 1027) { firma = _bl_ecdsa_firmar(_bl_curva("P-256"), clave["privada"], sha256_bytes(contenido)) }
         sino { firma = _bl_ecdsa_firmar(_bl_curva("P-384"), clave["privada"], _bl_hash(384, contenido)) }
-        _bl_enviar_hs(c, _bl_mensaje(15, _bl_u16(esquema) + _bl_v16(firma)), "handshake")
+        _bl_enviar_hs(&mut c, _bl_mensaje(15, _bl_u16(esquema) + _bl_v16(firma)), "handshake")
         // Finished.
-        _bl_enviar_hs(c, _bl_mensaje(20, _bl_finished(alg, c["secretos"]["handshake"]["servidor"], c["transcripcion"])), "handshake")
-        _bl_secretos_app(c)
+        _bl_enviar_hs(&mut c, _bl_mensaje(20, _bl_finished(alg, c["secretos"]["handshake"]["servidor"], c["transcripcion"])), "handshake")
+        _bl_secretos_app(&mut c)
         c["escribir"] = _bl_claves(c, c["secretos"]["aplicacion"]["servidor"])
         c["estado"] = "esperando_fin_cli"
         retornar nulo
@@ -1658,18 +1658,18 @@ funcion _bl_servidor_msj(c, tipo_m, cuerpo, msj) {
     si (tipo_m == 20 y st == "esperando_fin_cli") {
         sea alg = c["suite"]["hash"]
         sea esperado = _bl_finished(alg, c["secretos"]["handshake"]["cliente"], c["transcripcion"])
-        si (comparar_seguro(cuerpo, esperado) == falso) { _bl_fallar(c, 51, "Finished del cliente inválido") }
+        si (comparar_seguro(cuerpo, esperado) == falso) { _bl_fallar(&mut c, 51, "Finished del cliente inválido") }
         c["transcripcion"] = c["transcripcion"] + msj
         c["leer"] = _bl_claves(c, c["secretos"]["aplicacion"]["cliente"])
         c["estado"] = "conectado"
         retornar nulo
     }
     si (st == "conectado" y tipo_m == 24) {
-        _bl_actualizar(c, "leer")
-        si (byte_en(cuerpo, 0) == 1) { blindaje_renovar_claves(c, falso) }
+        _bl_actualizar(&mut c, "leer")
+        si (byte_en(cuerpo, 0) == 1) { blindaje_renovar_claves(&mut c, falso) }
         retornar nulo
     }
-    _bl_fallar(c, 10, "mensaje de handshake inesperado " + tipo_m + " en " + st)
+    _bl_fallar(&mut c, 10, "mensaje de handshake inesperado " + tipo_m + " en " + st)
 }
 
 /// Resumen de la conexión: versión, suite, grupo, ALPN, SNI, esquema de
@@ -1836,21 +1836,21 @@ funcion _bl_clave_ec(d, curva) {
 
 // ---------- sobre sockets ----------
 
-funcion _bl_vaciar(c) {
-    sea s = blindaje_salida(c)
+funcion _bl_vaciar(&mut c) {
+    sea s = blindaje_salida(&mut c)
     si (longitud(s) > 0) { net_enviar(c["fd"], s) }
 }
 
-funcion _bl_handshake(c) {
-    _bl_vaciar(c)
+funcion _bl_handshake(&mut c) {
+    _bl_vaciar(&mut c)
     mientras (c["estado"] != "conectado") {
         sea d = net_recibir(c["fd"], 65536)
         si (d == "") { lanzar "blindaje: la conexión se cerró durante el handshake" }
-        intentar { blindaje_entrada(c, d) } capturar (e) {
-            intentar { _bl_vaciar(c) } capturar (e2) { }
+        intentar { blindaje_entrada(&mut c, d) } capturar (e) {
+            intentar { _bl_vaciar(&mut c) } capturar (e2) { }
             lanzar e
         }
-        _bl_vaciar(c)
+        _bl_vaciar(&mut c)
     }
 }
 
@@ -1861,7 +1861,7 @@ funcion blindaje_conectar(host, puerto, opciones = nulo) {
     sea op = opciones ?? {}
     sea c = blindaje_cliente(op["sni"] ?? host, op)
     c["fd"] = fd
-    intentar { _bl_handshake(c) } capturar (e) {
+    intentar { _bl_handshake(&mut c) } capturar (e) {
         net_cerrar(fd)
         lanzar e
     }
@@ -1896,7 +1896,7 @@ funcion blindaje_aceptar(escucha, opciones = nulo) {
     si (fd < 0) { lanzar "blindaje: accept falló" }
     sea c = blindaje_servidor(opciones)
     c["fd"] = fd
-    intentar { _bl_handshake(c) } capturar (e) {
+    intentar { _bl_handshake(&mut c) } capturar (e) {
         net_cerrar(fd)
         lanzar e
     }
@@ -1904,37 +1904,37 @@ funcion blindaje_aceptar(escucha, opciones = nulo) {
 }
 
 /// Envía datos cifrados.
-funcion blindaje_enviar(c, datos) {
-    blindaje_escribir(c, datos)
-    _bl_vaciar(c)
+funcion blindaje_enviar(&mut c, datos) {
+    blindaje_escribir(&mut c, datos)
+    _bl_vaciar(&mut c)
 }
 
 /// Recibe datos (espera hasta que llegue algo); "" si el otro cerró.
-funcion blindaje_recibir(c) {
+funcion blindaje_recibir(&mut c) {
     mientras (longitud(c["app"]) == 0 y c["cerrado_par"] == falso) {
         sea d = net_recibir(c["fd"], 65536)
-        si (d == "") { retornar blindaje_leer(c) }
-        blindaje_entrada(c, d)
-        _bl_vaciar(c)
+        si (d == "") { retornar blindaje_leer(&mut c) }
+        blindaje_entrada(&mut c, d)
+        _bl_vaciar(&mut c)
     }
-    retornar blindaje_leer(c)
+    retornar blindaje_leer(&mut c)
 }
 
 /// Todo hasta que el otro cierre.
-funcion blindaje_recibir_todo(c) {
+funcion blindaje_recibir_todo(&mut c) {
     sea r = ""
     mientras (verdadero) {
-        sea d = blindaje_recibir(c)
+        sea d = blindaje_recibir(&mut c)
         si (d == "") { retornar r }
         r = r + d
     }
 }
 
 /// Cierra con close_notify.
-funcion blindaje_cerrar(c) {
+funcion blindaje_cerrar(&mut c) {
     intentar {
-        blindaje_aviso_cierre(c)
-        _bl_vaciar(c)
+        blindaje_aviso_cierre(&mut c)
+        _bl_vaciar(&mut c)
     } capturar (e) { }
     net_cerrar(c["fd"])
 }

@@ -19,7 +19,7 @@ importar "json"
 
 funcion cobro_nuevo(ttl_s) { retornar {"claves": {}, "ttl": (ttl_s ?? 86400) * 1000, "reloj": nulo} }
 
-funcion cobro_con_reloj(c, reloj) { c["reloj"] = reloj  retornar c }
+funcion cobro_con_reloj(&mut c, reloj) { c["reloj"] = reloj  retornar c }
 
 funcion _cb_ahora(c) {
     si (c != nulo) { si (c["reloj"] != nulo) { retornar c["reloj"]() } }
@@ -28,7 +28,7 @@ funcion _cb_ahora(c) {
 
 /// Ejecuta f() una sola vez por clave: los reintentos con la misma clave y
 /// el mismo cuerpo reciben el mismo resultado; con otro cuerpo, error.
-funcion cobro_idempotente(c, clave, cuerpo, f) {
+funcion cobro_idempotente(&mut c, clave, cuerpo, f) {
     si (clave == nulo o longitud("" + clave) < 8 o longitud("" + clave) > 255) { lanzar "cobro: falta una clave de idempotencia válida (8 a 255 caracteres)" }
     sea ahora = _cb_ahora(c)
     sea huella = sha256("" + cuerpo)
@@ -115,7 +115,7 @@ funcion cobro_pago(monto, moneda = nulo, datos = nulo) {
     retornar {"id": "pago_" + hex_de_bytes(bytes_aleatorios(8)), "monto": monto, "moneda": texto_mayusculas(moneda ?? "CLP"), "estado": "pendiente", "reembolsado": 0, "historial": [["pendiente", cfv_fecha_ahora_ms()]], "datos": datos ?? {}}
 }
 
-funcion cobro_cambiar(p, estado) {
+funcion cobro_cambiar(&mut p, estado) {
     sea ok = falso
     para e en _CB_TRANSICIONES[p["estado"]] { si (e == estado) { ok = verdadero } }
     si (ok == falso) { lanzar "cobro: no se puede pasar de " + p["estado"] + " a " + estado }
@@ -125,7 +125,7 @@ funcion cobro_cambiar(p, estado) {
 }
 
 /// Reembolso parcial o total (nulo = lo que queda).
-funcion cobro_reembolsar(p, monto = nulo) {
+funcion cobro_reembolsar(&mut p, monto = nulo) {
     si (p["estado"] != "capturado" y p["estado"] != "reembolsado") { lanzar "cobro: solo se reembolsa un pago capturado" }
     sea queda = p["monto"] - p["reembolsado"]
     sea m = monto ?? queda

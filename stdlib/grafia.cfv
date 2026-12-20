@@ -525,7 +525,7 @@ funcion _gf_coincide_adelante(f, b, buf, ultimo, n, pred) {
 }
 
 // Aplica los registros de búsqueda anidados; devuelve el nuevo búfer.
-funcion _gf_aplicar_registros(f, tabla, buf, pos, recs, profundidad) {
+funcion _gf_aplicar_registros(&mut f, tabla, &mut buf, pos, recs, profundidad) {
     sea b2 = buf
     // Las posiciones cambian si un GSUB anidado cambia el largo: se ajustan.
     sea p = pos
@@ -533,7 +533,7 @@ funcion _gf_aplicar_registros(f, tabla, buf, pos, recs, profundidad) {
         sea si = r[0]
         si (si < longitud(p)) {
             sea antes = longitud(b2)
-            sea res = _gf_aplicar_en(f, tabla, b2, p[si], r[1], profundidad + 1)
+            sea res = _gf_aplicar_en(&mut f, tabla, &mut b2, p[si], r[1], profundidad + 1)
             b2 = res[0]
             sea delta = longitud(b2) - antes
             si (delta != 0) {
@@ -562,7 +562,7 @@ funcion _gf_leer_registros(d, o, n) {
 
 // Contexto (GSUB 5 / GPOS 7) y encadenado (GSUB 6 / GPOS 8).
 // Devuelve [búfer, aplicó].
-funcion _gf_contexto(f, tabla, b, buf, i, so, encadenado, profundidad) {
+funcion _gf_contexto(&mut f, tabla, b, &mut buf, i, so, encadenado, profundidad) {
     sea d = f["d"]
     sea fmt = _gf_u16(d, so)
     sea g = buf[i]["g"]
@@ -578,7 +578,7 @@ funcion _gf_contexto(f, tabla, b, buf, i, so, encadenado, profundidad) {
         sea r = 0
         mientras (r < nr) {
             sea ro = so2 + _gf_u16(d, so2 + 2 + 2 * r)
-            sea res = _gf_regla(f, tabla, b, buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg }, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg }, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg })
+            sea res = _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg }, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg }, funcion(sec, k, gg) { retornar _gf_u16(d, sec + 2 * k) == gg })
             si (res != nulo) { retornar [res, verdadero] }
             r = r + 1
         }
@@ -608,7 +608,7 @@ funcion _gf_contexto(f, tabla, b, buf, i, so, encadenado, profundidad) {
         sea r = 0
         mientras (r < nr) {
             sea ro = so2 + _gf_u16(d, so2 + 2 + 2 * r)
-            sea res = _gf_regla(f, tabla, b, buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_clase(f, cdb, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cdi, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cda, gg) == _gf_u16(d, sec + 2 * k) })
+            sea res = _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, funcion(sec, k, gg) { retornar _gf_clase(f, cdb, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cdi, gg) == _gf_u16(d, sec + 2 * k) }, funcion(sec, k, gg) { retornar _gf_clase(f, cda, gg) == _gf_u16(d, sec + 2 * k) })
             si (res != nulo) { retornar [res, verdadero] }
             r = r + 1
         }
@@ -649,13 +649,13 @@ funcion _gf_contexto(f, tabla, b, buf, i, so, encadenado, profundidad) {
         si (pos == nulo) { retornar [buf, falso] }
         si (_gf_coincide_atras(f, b, buf, i, nb, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, bo + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
         si (_gf_coincide_adelante(f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar _gf_cubre(f, so + _gf_u16(d, ao + 2 * k), gg) >= 0 }) == falso) { retornar [buf, falso] }
-        retornar [_gf_aplicar_registros(f, tabla, buf, pos, _gf_leer_registros(d, lo, nl), profundidad), verdadero]
+        retornar [_gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, lo, nl), profundidad), verdadero]
     }
     retornar [buf, falso]
 }
 
 // Una regla de los formatos 1 y 2 (con o sin encadenado).
-funcion _gf_regla(f, tabla, b, buf, i, ro, encadenado, profundidad, pb, pi, pa) {
+funcion _gf_regla(&mut f, tabla, b, &mut buf, i, ro, encadenado, profundidad, pb, pi, pa) {
     sea d = f["d"]
     si (encadenado) {
         sea nb = _gf_u16(d, ro)
@@ -672,14 +672,14 @@ funcion _gf_regla(f, tabla, b, buf, i, ro, encadenado, profundidad, pb, pi, pa) 
         si (pos == nulo) { retornar nulo }
         si (_gf_coincide_atras(f, b, buf, i, nb, funcion(k, gg) { retornar pb(bo, k, gg) }) == falso) { retornar nulo }
         si (_gf_coincide_adelante(f, b, buf, pos[longitud(pos) - 1], na, funcion(k, gg) { retornar pa(ao, k, gg) }) == falso) { retornar nulo }
-        retornar _gf_aplicar_registros(f, tabla, buf, pos, _gf_leer_registros(d, p + 2, nl), profundidad)
+        retornar _gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, p + 2, nl), profundidad)
     }
     sea ni = _gf_u16(d, ro)
     sea nl = _gf_u16(d, ro + 2)
     sea io = ro + 4
     sea pos = _gf_coincide_entrada(f, b, buf, i, ni, funcion(k, gg) { retornar pi(io, k - 1, gg) })
     si (pos == nulo) { retornar nulo }
-    retornar _gf_aplicar_registros(f, tabla, buf, pos, _gf_leer_registros(d, io + 2 * (ni - 1), nl), profundidad)
+    retornar _gf_aplicar_registros(&mut f, tabla, &mut buf, pos, _gf_leer_registros(d, io + 2 * (ni - 1), nl), profundidad)
 }
 
 // ---------- GSUB ----------
@@ -691,25 +691,25 @@ funcion _gf_copia_glifo(x, g) {
     retornar r
 }
 
-funcion _gf_lig_id(f) {
+funcion _gf_lig_id(&mut f) {
     f["sig_lig"] = (f["sig_lig"] ?? 0) + 1
     retornar f["sig_lig"]
 }
 
 // Aplica una búsqueda en la posición i. Devuelve [búfer, aplicó].
-funcion _gf_aplicar_en(f, tabla, buf, i, idx, profundidad) {
+funcion _gf_aplicar_en(&mut f, tabla, &mut buf, i, idx, profundidad) {
     si (profundidad > 10 o i >= longitud(buf)) { retornar [buf, falso] }
     sea b = _gf_busqueda(f, tabla, idx)
     si (_gf_ignorar(f, b, buf[i]["g"])) { retornar [buf, falso] }
     para s en b["subs"] {
         sea r = nulo
-        si (tabla == "GSUB") { r = _gf_gsub_sub(f, b, s[0], s[1], buf, i, profundidad) } sino { r = _gf_gpos_sub(f, b, s[0], s[1], buf, i, profundidad) }
+        si (tabla == "GSUB") { r = _gf_gsub_sub(&mut f, b, s[0], s[1], &mut buf, i, profundidad) } sino { r = _gf_gpos_sub(&mut f, b, s[0], s[1], &mut buf, i, profundidad) }
         si (r[1]) { retornar r }
     }
     retornar [buf, falso]
 }
 
-funcion _gf_gsub_sub(f, b, t, so, buf, i, profundidad) {
+funcion _gf_gsub_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
     sea d = f["d"]
     sea x = buf[i]
     sea g = x["g"]
@@ -764,7 +764,7 @@ funcion _gf_gsub_sub(f, b, t, so, buf, i, profundidad) {
                     si (buf[pos[k]]["cluster"] < cl) { cl = buf[pos[k]]["cluster"] }
                     k = k + 1
                 }
-                sea id = _gf_lig_id(f)
+                sea id = _gf_lig_id(&mut f)
                 x["g"] = lig
                 x["lig_id"] = id
                 x["lig_n"] = nc
@@ -791,8 +791,8 @@ funcion _gf_gsub_sub(f, b, t, so, buf, i, profundidad) {
         }
         retornar [buf, falso]
     }
-    si (t == 5) { retornar _gf_contexto(f, "GSUB", b, buf, i, so, falso, profundidad) }
-    si (t == 6) { retornar _gf_contexto(f, "GSUB", b, buf, i, so, verdadero, profundidad) }
+    si (t == 5) { retornar _gf_contexto(&mut f, "GSUB", b, &mut buf, i, so, falso, profundidad) }
+    si (t == 6) { retornar _gf_contexto(&mut f, "GSUB", b, &mut buf, i, so, verdadero, profundidad) }
     si (t == 8) {
         // Sustitución encadenada en reversa (de un glifo).
         sea ci = _gf_cubre(f, so + _gf_u16(d, so + 2), g)
@@ -828,7 +828,7 @@ funcion _gf_valor(d, o, fmt) {
     retornar [v, p - o]
 }
 
-funcion _gf_sumar_valor(x, v) {
+funcion _gf_sumar_valor(&mut x, v) {
     x["dx"] = x["dx"] + v[0]
     x["dy"] = x["dy"] + v[1]
     x["ax"] = x["ax"] + v[2]
@@ -843,13 +843,13 @@ funcion _gf_marca(f, d, marcas, mi) {
     retornar [_gf_u16(d, r), _gf_ancla(d, marcas + _gf_u16(d, r + 2))]
 }
 
-funcion _gf_unir_marca(x, base_i, ancla_base, ancla_marca) {
+funcion _gf_unir_marca(&mut x, base_i, ancla_base, ancla_marca) {
     x["adj"] = base_i
     x["mdx"] = ancla_base[0] - ancla_marca[0]
     x["mdy"] = ancla_base[1] - ancla_marca[1]
 }
 
-funcion _gf_gpos_sub(f, b, t, so, buf, i, profundidad) {
+funcion _gf_gpos_sub(&mut f, b, t, so, &mut buf, i, profundidad) {
     sea d = f["d"]
     sea x = buf[i]
     sea g = x["g"]
@@ -888,7 +888,7 @@ funcion _gf_gpos_sub(f, b, t, so, buf, i, profundidad) {
                 sea gg = _gf_u16(d, r)
                 si (g2 < gg) { z = m - 1 } sino si (g2 > gg) { a = m + 1 } sino {
                     _gf_sumar_valor(x, _gf_valor(d, r + 2, vf1)[0])
-                    _gf_sumar_valor(buf[j], _gf_valor(d, r + 2 + l1, vf2)[0])
+                    _gf_sumar_valor(&mut buf[j], _gf_valor(d, r + 2 + l1, vf2)[0])
                     si (l2 > 0) { f["salto"] = j + 1 } sino { f["salto"] = j }
                     retornar [buf, verdadero]
                 }
@@ -902,7 +902,7 @@ funcion _gf_gpos_sub(f, b, t, so, buf, i, profundidad) {
         si (c1 >= n1 o c2 >= n2) { retornar [buf, falso] }
         sea r = so + 16 + (c1 * n2 + c2) * (l1 + l2)
         _gf_sumar_valor(x, _gf_valor(d, r, vf1)[0])
-        _gf_sumar_valor(buf[j], _gf_valor(d, r + l1, vf2)[0])
+        _gf_sumar_valor(&mut buf[j], _gf_valor(d, r + l1, vf2)[0])
         si (l2 > 0) { f["salto"] = j + 1 } sino { f["salto"] = j }
         retornar [buf, verdadero]
     }
@@ -942,14 +942,14 @@ funcion _gf_gpos_sub(f, b, t, so, buf, i, profundidad) {
         _gf_unir_marca(x, j, _gf_ancla(d, arr + ao), mm[1])
         retornar [buf, verdadero]
     }
-    si (t == 7) { retornar _gf_contexto(f, "GPOS", b, buf, i, so, falso, profundidad) }
-    si (t == 8) { retornar _gf_contexto(f, "GPOS", b, buf, i, so, verdadero, profundidad) }
+    si (t == 7) { retornar _gf_contexto(&mut f, "GPOS", b, &mut buf, i, so, falso, profundidad) }
+    si (t == 8) { retornar _gf_contexto(&mut f, "GPOS", b, &mut buf, i, so, verdadero, profundidad) }
     retornar [buf, falso]
 }
 
 // ---------- kern antiguo ----------
 
-funcion _gf_kern_antiguo(f, buf) {
+funcion _gf_kern_antiguo(f, &mut buf) {
     sea t = f["t"]["kern"] ?? nulo
     si (t == nulo) { retornar nulo }
     sea d = f["d"]
@@ -992,7 +992,7 @@ sea _GF_RASGOS_GPOS = ["kern", "mark", "mkmk", "dist", "curs"]
 /// Devuelve [{"glifo", "cluster", "avance_x", "avance_y", "desplaz_x",
 /// "desplaz_y"}] en unidades de la fuente; cluster es el índice del punto de
 /// código en el texto.
-funcion grafia_moldear(f, texto, opciones = nulo) {
+funcion grafia_moldear(&mut f, texto, opciones = nulo) {
     sea op = opciones ?? {}
     sea cps = []
     sea i = 0
@@ -1023,13 +1023,13 @@ funcion grafia_moldear(f, texto, opciones = nulo) {
         si (tl == 8) {
             sea j = longitud(buf) - 1
             mientras (j >= 0) {
-                buf = _gf_aplicar_en(f, "GSUB", buf, j, li, 0)[0]
+                buf = _gf_aplicar_en(&mut f, "GSUB", &mut buf, j, li, 0)[0]
                 j = j - 1
             }
         } sino {
             sea j = 0
             mientras (j < longitud(buf)) {
-                sea r = _gf_aplicar_en(f, "GSUB", buf, j, li, 0)
+                sea r = _gf_aplicar_en(&mut f, "GSUB", buf, j, li, 0)
                 buf = r[0]
                 j = j + 1
             }
@@ -1044,7 +1044,7 @@ funcion grafia_moldear(f, texto, opciones = nulo) {
         sea j = 0
         mientras (j < longitud(buf)) {
             f["salto"] = -1
-            _gf_aplicar_en(f, "GPOS", buf, j, li, 0)
+            _gf_aplicar_en(&mut f, "GPOS", buf, j, li, 0)
             si (f["salto"] > j) { j = f["salto"] } sino { j = j + 1 }
         }
     }
@@ -1071,9 +1071,9 @@ funcion grafia_moldear(f, texto, opciones = nulo) {
 }
 
 /// Ancho total del texto moldeado, en unidades de la fuente.
-funcion grafia_ancho(f, texto, opciones = nulo) {
+funcion grafia_ancho(&mut f, texto, opciones = nulo) {
     sea t = 0
-    para g en grafia_moldear(f, texto, opciones) { t = t + g["avance_x"] }
+    para g en grafia_moldear(&mut f, texto, opciones) { t = t + g["avance_x"] }
     retornar t
 }
 

@@ -48,7 +48,7 @@ funcion motor_crear(titulo: texto, ancho: numero, alto: numero, fps: numero): ma
     retornar estado
 }
 
-funcion motor_frame(juego: mapa): booleano {
+funcion motor_frame(&mut juego: mapa): booleano {
     si (no juego["corriendo"]) { retornar falso }
 
     // Procesar eventos
@@ -139,7 +139,7 @@ funcion textura_actualizar(textura, img) {
 
 // Carga PNG, JPEG o BMP como textura. Cacheada por ruta: llamarla en cada
 // fotograma no vuelve a leer, decodificar ni subir la imagen.
-funcion motor_textura(juego: mapa, ruta) {
+funcion motor_textura(&mut juego: mapa, ruta) {
     sea cache = juego["_texturas"] ?? nulo
     si (cache == nulo) {
         cache = {}
@@ -172,14 +172,14 @@ funcion motor_dibujar(juego: mapa, textura, x, y, ancho = nulo, alto = nulo) {
 }
 
 // Presenta un lienzo de graficos.cfv a pantalla completa (o en x, y).
-funcion motor_dibujar_lienzo(juego: mapa, l, x = 0, y = 0) {
+funcion motor_dibujar_lienzo(&mut juego: mapa, l, x = 0, y = 0) {
     sea clave = "_lienzo_" + l["ancho"] + "x" + l["alto"]
     si (tiene_clave(juego, clave) == falso) { juego[clave] = textura_desde_imagen(juego["ren"], l) } sino { textura_actualizar(juego[clave], l) }
     sdl_dibujar_textura(juego["ren"], juego[clave]["tex"], x, y, l["ancho"], l["alto"], 0)
 }
 
 // Texto con fuentes TrueType de C-Forge (sin SDL_ttf), cacheado por texto.
-funcion motor_texto(juego: mapa, f, texto, x, y, tam, color) {
+funcion motor_texto(&mut juego: mapa, &mut f, texto, x, y, tam, color) {
     si (tiene_clave(juego, "_textos") == falso) { juego["_textos"] = {} }
     sea clave = texto + "|" + tam + "|" + color
     si (tiene_clave(juego["_textos"], clave) == falso) {
@@ -187,9 +187,9 @@ funcion motor_texto(juego: mapa, f, texto, x, y, tam, color) {
             _juego_vaciar_cache(juego["_textos"])
             juego["_textos"] = {}
         }
-        sea m = texto_medir(f, texto, tam)
+        sea m = texto_medir(&mut f, texto, tam)
         sea l = lienzo_crear(maximo(1, techo(m["ancho"]) + 2), maximo(1, techo(m["alto"]) + 2))
-        lienzo_texto(l, f, texto, 1, 1, tam, color)
+        lienzo_texto(l, &mut f, texto, 1, 1, tam, color)
         juego["_textos"][clave] = textura_desde_imagen(juego["ren"], l)
     }
     sea t = juego["_textos"][clave]
@@ -228,7 +228,7 @@ funcion motor_fps_real(juego: mapa): numero {
 
 // ── Cámara ─────────────────────────────────────────────────────────────────
 
-funcion camara_seguir(juego: mapa, ex: numero, ey: numero, eancho: numero, ealto: numero): nulo {
+funcion camara_seguir(&mut juego: mapa, ex: numero, ey: numero, eancho: numero, ealto: numero): nulo {
     juego["cam_x"] = ex + eancho / 2 - juego["ancho"] / 2
     juego["cam_y"] = ey + ealto / 2 - juego["alto"] / 2
 }
@@ -291,13 +291,13 @@ funcion entidad_colision(a: mapa, b: mapa): booleano {
 
 sea GRAVEDAD = 800.0
 
-funcion fisica_aplicar(e: mapa, delta: numero): nulo {
+funcion fisica_aplicar(&mut e: mapa, delta: numero): nulo {
     e["vy"] = e["vy"] + GRAVEDAD * delta
     e["x"] = e["x"] + e["vx"] * delta
     e["y"] = e["y"] + e["vy"] * delta
 }
 
-funcion fisica_resolver_suelo(e: mapa, suelo_y: numero): nulo {
+funcion fisica_resolver_suelo(&mut e: mapa, suelo_y: numero): nulo {
     si (e["y"] + e["alto"] >= suelo_y) {
         e["y"] = suelo_y - e["alto"]
         e["vy"] = 0
@@ -307,7 +307,7 @@ funcion fisica_resolver_suelo(e: mapa, suelo_y: numero): nulo {
     }
 }
 
-funcion fisica_resolver_colision(e: mapa, plat: mapa): booleano {
+funcion fisica_resolver_colision(&mut e: mapa, plat: mapa): booleano {
     si (no entidad_colision(e, plat)) { retornar falso }
     // Resolver desde abajo (caer sobre plataforma)
     sea pie = e["y"] + e["alto"]
@@ -321,7 +321,7 @@ funcion fisica_resolver_colision(e: mapa, plat: mapa): booleano {
     retornar falso
 }
 
-funcion fisica_borde_pantalla(e: mapa, ancho: numero, alto: numero): nulo {
+funcion fisica_borde_pantalla(&mut e: mapa, ancho: numero, alto: numero): nulo {
     si (e["x"] < 0) { e["x"] = 0; e["vx"] = 0 }
     si (e["x"] + e["ancho"] > ancho) { e["x"] = ancho - e["ancho"]; e["vx"] = 0 }
     si (e["y"] + e["alto"] > alto) {
@@ -367,7 +367,7 @@ funcion tilemap_tile_en(tiles: lista, tam: numero, x: numero, y: numero): numero
     retornar fila_tiles[col]
 }
 
-funcion tilemap_colision_entidad(e: mapa, tiles: lista, tam: numero): nulo {
+funcion tilemap_colision_entidad(&mut e: mapa, tiles: lista, tam: numero): nulo {
     // Comprobar pies (esquina inferior izquierda y derecha)
     sea tile_pie_izq = tilemap_tile_en(tiles, tam, e["x"] + 2, e["y"] + e["alto"] + 1)
     sea tile_pie_der = tilemap_tile_en(tiles, tam, e["x"] + e["ancho"] - 2, e["y"] + e["alto"] + 1)
@@ -466,7 +466,7 @@ funcion hud_panel(ren: numero, x: numero, y: numero, ancho: numero, alto: numero
 
 // ── Gestor de escenas ─────────────────────────────────────────────────────
 
-funcion escena_cambiar(juego: mapa, nombre: texto): nulo {
+funcion escena_cambiar(&mut juego: mapa, nombre: texto): nulo {
     juego["escena"] = nombre
 }
 
