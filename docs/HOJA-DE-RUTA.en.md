@@ -241,6 +241,12 @@ These come first because they are already underway:
   reporting platform.
 - **`GOBERNANZA.md`:** how decisions are made, who maintains C-Forge and the
   continuity commitment.
+- **Cryptography with processor instructions:** AES-NI and PCLMULQDQ on
+  x86-64 and the ARMv8 cryptography extensions, with the software AES from
+  6.28.1 as the fallback where they are missing. It requires the compiler to
+  emit them and to detect the processor at startup. Measured goal: AES-GCM
+  faster than in 6.28.0 (4,539 KiB/s) and `make dudect` with no evidence of
+  a leak.
 
 ## How we work
 

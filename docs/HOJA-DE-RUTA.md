@@ -246,6 +246,12 @@ Van primero porque ya están empezados:
   de informes.
 - **`GOBERNANZA.md`:** cómo se decide, quién mantiene y el compromiso de
   continuidad.
+- **Criptografía con las instrucciones del procesador:** AES-NI y
+  PCLMULQDQ en x86-64 y las extensiones de criptografía de ARMv8, con el
+  AES por software de la 6.28.1 como respaldo donde no existan. Pide que el
+  compilador sepa emitirlas y detectar el procesador al arrancar. Meta
+  medida: AES-GCM más rápido que en la 6.28.0 (4 539 KiB/s) y `make dudect`
+  sin evidencia de fuga.
 
 ## Cómo trabajamos
 
