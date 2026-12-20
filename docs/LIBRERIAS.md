@@ -19,7 +19,8 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 | Que cargan una biblioteca del sistema (`extern`) | 34 |
 | Propuestos para el núcleo | 18 |
 | Propuestos para quedarse en el repo `cforge` (interop y herramientas del compilador) | 8 |
-| Propuestos como paquetes oficiales | 243 |
+| Propuestos para `cforge-cripto` (repo aparte, no apto para producción hasta auditar) | 13 |
+| Propuestos para `cforge-paquetes` | 230 |
 
 ## Cómo se midió (y sus límites)
 
@@ -27,7 +28,8 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 - **Vectores oficiales:** la prueba menciona RFC, NIST, FIPS, Wycheproof o una especificación. No comprueba que se usen todos los vectores del estándar.
 - **Doc:** líneas de comentario en el propio módulo (✅ ≥ 15, 🟡 5–14, ❌ < 5). Ningún módulo tiene todavía página propia de documentación con ejemplos probados.
 - **Equivalentes:** la librería más usada o más fuerte de cada lenguaje para lo mismo, según el estado del ecosistema a diciembre de 2026. «—» = no hay una referencia clara.
-- **Destino:** propuesta, no decisión (ver PLAN-LIBRERIAS.md §3).
+- **Destino:** decidido el 20 dic 2026 (ver PLAN-LIBRERIAS.md §3); la mudanza termina antes de la 7.0.
+- **Compresión:** el compresor zstd de `compacta` todavía no comprime de verdad: solo achica las rachas de un mismo byte (bloques RLE) y guarda el resto sin comprimir (bloques crudos). LZ4, Snappy y gzip sí comprimen.
 - Nada en esta tabla es una medición de velocidad, memoria ni seguridad. **Ningún módulo de criptografía está auditado** y ninguno se debe usar en producción hasta que lo esté.
 
 
@@ -35,19 +37,19 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 
 | Módulo | Para qué | Líneas | Aserciones | Oficial | Doc | Usa del sistema | Nivel | Rust | C++ | Destino |
 |---|---|---:|---:|:---:|:---:|---|:---:|---|---|---|
-| `apreton` / `noise_protocol` | Protocolo Noise | 267 | 14 | — | ✅ | — | B | snow | noise-c | `cripto/apreton` |
-| `blindaje` / `rustls` | TLS 1.3 propio (cliente y servidor) | 1940 | 17 | — | ✅ | libc | B | rustls | OpenSSL, BoringSSL | `cripto/blindaje` |
-| `cadena` / `evm` | Ethereum/EVM: Keccak, RLP, transacciones | 671 | 21 | — | ✅ | — | B | alloy, ethers | — | `cripto/cadena` |
-| `certifica` / `acme` | Certificados ACME (RFC 8555) | 552 | 9 | sí | ✅ | — | C | instant-acme | — | `cripto/certifica` |
-| `clave` / `password` | Hash de contraseñas (bcrypt, scrypt, PBKDF2) | 587 | 14 | sí | ✅ | — | B | password-hash, bcrypt, scrypt | libsodium | `cripto/clave` |
-| `crypto` | API de cripto segura por defecto | 194 | 67 | sí | ✅ | — | A | RustCrypto, ring | libsodium, OpenSSL | `cripto/crypto` |
-| `curva` / `secp256k1` | secp256k1 (ECDSA y Schnorr) | 604 | 16 | sí | ✅ | — | B | k256, secp256k1 | libsecp256k1 | `cripto/curva` |
-| `federa` / `oidc` | OAuth 2.0 y OpenID Connect | 475 | 21 | — | ✅ | — | B | oauth2, openidconnect | — | `cripto/federa` |
-| `paseo` / `paseto` | Tokens PASETO v4.public | 167 | 11 | sí | ✅ | — | B | pasetors, rusty_paseto | libpaseto | `cripto/paseo` |
-| `secretos` / `secrets` | Secretos cifrados en el repositorio | 149 | 13 | — | ✅ | — | B | age | — | `cripto/secretos` |
-| `segundo_factor` / `totp` | TOTP y HOTP | 143 | 17 | sí | ✅ | — | B | totp-rs | — | `cripto/segundo_factor` |
-| `semilla` / `hdwallet` | BIP-39 y BIP-32 | 533 | 20 | — | ✅ | — | B | bip39, bitcoin | libwally | `cripto/semilla` |
-| `sobre` / `envelope` | Cifrar archivos con clave pública | 206 | 12 | sí | ✅ | — | B | age | libsodium (sealed boxes) | `cripto/sobre` |
+| `apreton` / `noise_protocol` | Protocolo Noise | 267 | 14 | — | ✅ | — | B | snow | noise-c | `cforge-cripto/apreton` |
+| `blindaje` / `rustls` | TLS 1.3 propio (cliente y servidor) | 1940 | 17 | — | ✅ | libc | B | rustls | OpenSSL, BoringSSL | `cforge-cripto/blindaje` |
+| `cadena` / `evm` | Ethereum/EVM: Keccak, RLP, transacciones | 671 | 21 | — | ✅ | — | B | alloy, ethers | — | `cforge-cripto/cadena` |
+| `certifica` / `acme` | Certificados ACME (RFC 8555) | 552 | 9 | sí | ✅ | — | C | instant-acme | — | `cforge-cripto/certifica` |
+| `clave` / `password` | Hash de contraseñas (bcrypt, scrypt, PBKDF2) | 587 | 14 | sí | ✅ | — | B | password-hash, bcrypt, scrypt | libsodium | `cforge-cripto/clave` |
+| `crypto` | API de cripto segura por defecto | 194 | 67 | sí | ✅ | — | A | RustCrypto, ring | libsodium, OpenSSL | `cforge-cripto/crypto` |
+| `curva` / `secp256k1` | secp256k1 (ECDSA y Schnorr) | 604 | 16 | sí | ✅ | — | B | k256, secp256k1 | libsecp256k1 | `cforge-cripto/curva` |
+| `federa` / `oidc` | OAuth 2.0 y OpenID Connect | 475 | 21 | — | ✅ | — | B | oauth2, openidconnect | — | `cforge-cripto/federa` |
+| `paseo` / `paseto` | Tokens PASETO v4.public | 167 | 11 | sí | ✅ | — | B | pasetors, rusty_paseto | libpaseto | `cforge-cripto/paseo` |
+| `secretos` / `secrets` | Secretos cifrados en el repositorio | 149 | 13 | — | ✅ | — | B | age | — | `cforge-cripto/secretos` |
+| `segundo_factor` / `totp` | TOTP y HOTP | 143 | 17 | sí | ✅ | — | B | totp-rs | — | `cforge-cripto/segundo_factor` |
+| `semilla` / `hdwallet` | BIP-39 y BIP-32 | 533 | 20 | — | ✅ | — | B | bip39, bitcoin | libwally | `cforge-cripto/semilla` |
+| `sobre` / `envelope` | Cifrar archivos con clave pública | 206 | 12 | sí | ✅ | — | B | age | libsodium (sealed boxes) | `cforge-cripto/sobre` |
 | `tls` | Activar HTTPS (OpenSSL del sistema) | 25 | 0 | — | ✅ | libc | D | native-tls | OpenSSL | **núcleo** |
 
 ## JSON y serialización
@@ -150,7 +152,7 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 | Módulo | Para qué | Líneas | Aserciones | Oficial | Doc | Usa del sistema | Nivel | Rust | C++ | Destino |
 |---|---|---:|---:|:---:|:---:|---|:---:|---|---|---|
 | `archivador` / `archive` | ZIP y TAR seguros | 263 | 33 | sí | ✅ | — | A | zip, tar | libarchive, libzip | `datos/archivador` |
-| `compacta` / `compress` | Zstd, LZ4, Snappy y gzip | 1246 | 20 | — | ✅ | — | B | zstd, lz4_flex, snap, flate2 | zstd, lz4, zlib | `datos/compacta` |
+| `compacta` / `compress` | LZ4, Snappy y gzip; zstd todavía no comprime de verdad (solo RLE y bloques crudos) | 1246 | 20 | — | ✅ | — | B | zstd, lz4_flex, snap, flate2 | zstd, lz4, zlib | `datos/compacta` |
 
 ## Imágenes
 

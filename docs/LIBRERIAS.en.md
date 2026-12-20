@@ -19,7 +19,8 @@ This document is an **inventory**, not a performance measurement. The comparison
 | Loading a system library (`extern`) | 34 |
 | Proposed for the core | 18 |
 | Proposed to stay in the `cforge` repo (interop and compiler tools) | 8 |
-| Proposed as official packages | 243 |
+| Proposed for `cforge-cripto` (separate repo, not for production until audited) | 13 |
+| Proposed for `cforge-paquetes` | 230 |
 
 ## How it was measured (and its limits)
 
@@ -27,7 +28,8 @@ This document is an **inventory**, not a performance measurement. The comparison
 - **Official vectors:** the test mentions an RFC, NIST, FIPS, Wycheproof or a spec. It does not check that every vector of the standard is used.
 - **Doc:** comment lines inside the module (✅ ≥ 15, 🟡 5–14, ❌ < 5). No module has its own documentation page with tested examples yet.
 - **Equivalents:** the most used or strongest library in each language for the same job, as of December 2026. "—" = no clear reference.
-- **Destination:** a proposal, not a decision (see PLAN-LIBRERIAS.en.md §3).
+- **Destination:** decided on Dec 20, 2026 (see PLAN-LIBRERIAS.en.md §3); the move finishes before 7.0.
+- **Compression:** `compacta`'s zstd compressor does not really compress yet: it only shrinks runs of a single byte (RLE blocks) and stores everything else uncompressed (raw blocks). LZ4, Snappy and gzip do compress.
 - Nothing in this table measures speed, memory or security. **No cryptography module has been audited**, and none should be used in production until it is.
 
 
@@ -35,19 +37,19 @@ This document is an **inventory**, not a performance measurement. The comparison
 
 | Module | Purpose | Lines | Assertions | Official | Doc | Uses from the system | Level | Rust | C++ | Destination |
 |---|---|---:|---:|:---:|:---:|---|:---:|---|---|---|
-| `apreton` / `noise_protocol` | Noise Protocol | 267 | 14 | — | ✅ | — | B | snow | noise-c | `cripto/apreton` |
-| `blindaje` / `rustls` | In-house TLS 1.3 (client and server) | 1940 | 17 | — | ✅ | libc | B | rustls | OpenSSL, BoringSSL | `cripto/blindaje` |
-| `cadena` / `evm` | Ethereum/EVM: Keccak, RLP, transactions | 671 | 21 | — | ✅ | — | B | alloy, ethers | — | `cripto/cadena` |
-| `certifica` / `acme` | ACME certificates (RFC 8555) | 552 | 9 | yes | ✅ | — | C | instant-acme | — | `cripto/certifica` |
-| `clave` / `password` | Password hashing (bcrypt, scrypt, PBKDF2) | 587 | 14 | yes | ✅ | — | B | password-hash, bcrypt, scrypt | libsodium | `cripto/clave` |
-| `crypto` | Safe-by-default crypto API | 194 | 67 | yes | ✅ | — | A | RustCrypto, ring | libsodium, OpenSSL | `cripto/crypto` |
-| `curva` / `secp256k1` | secp256k1 (ECDSA and Schnorr) | 604 | 16 | yes | ✅ | — | B | k256, secp256k1 | libsecp256k1 | `cripto/curva` |
-| `federa` / `oidc` | OAuth 2.0 and OpenID Connect | 475 | 21 | — | ✅ | — | B | oauth2, openidconnect | — | `cripto/federa` |
-| `paseo` / `paseto` | PASETO v4.public tokens | 167 | 11 | yes | ✅ | — | B | pasetors, rusty_paseto | libpaseto | `cripto/paseo` |
-| `secretos` / `secrets` | Encrypted secrets in the repo | 149 | 13 | — | ✅ | — | B | age | — | `cripto/secretos` |
-| `segundo_factor` / `totp` | TOTP and HOTP | 143 | 17 | yes | ✅ | — | B | totp-rs | — | `cripto/segundo_factor` |
-| `semilla` / `hdwallet` | BIP-39 and BIP-32 | 533 | 20 | — | ✅ | — | B | bip39, bitcoin | libwally | `cripto/semilla` |
-| `sobre` / `envelope` | Public-key file encryption | 206 | 12 | yes | ✅ | — | B | age | libsodium (sealed boxes) | `cripto/sobre` |
+| `apreton` / `noise_protocol` | Noise Protocol | 267 | 14 | — | ✅ | — | B | snow | noise-c | `cforge-cripto/apreton` |
+| `blindaje` / `rustls` | In-house TLS 1.3 (client and server) | 1940 | 17 | — | ✅ | libc | B | rustls | OpenSSL, BoringSSL | `cforge-cripto/blindaje` |
+| `cadena` / `evm` | Ethereum/EVM: Keccak, RLP, transactions | 671 | 21 | — | ✅ | — | B | alloy, ethers | — | `cforge-cripto/cadena` |
+| `certifica` / `acme` | ACME certificates (RFC 8555) | 552 | 9 | yes | ✅ | — | C | instant-acme | — | `cforge-cripto/certifica` |
+| `clave` / `password` | Password hashing (bcrypt, scrypt, PBKDF2) | 587 | 14 | yes | ✅ | — | B | password-hash, bcrypt, scrypt | libsodium | `cforge-cripto/clave` |
+| `crypto` | Safe-by-default crypto API | 194 | 67 | yes | ✅ | — | A | RustCrypto, ring | libsodium, OpenSSL | `cforge-cripto/crypto` |
+| `curva` / `secp256k1` | secp256k1 (ECDSA and Schnorr) | 604 | 16 | yes | ✅ | — | B | k256, secp256k1 | libsecp256k1 | `cforge-cripto/curva` |
+| `federa` / `oidc` | OAuth 2.0 and OpenID Connect | 475 | 21 | — | ✅ | — | B | oauth2, openidconnect | — | `cforge-cripto/federa` |
+| `paseo` / `paseto` | PASETO v4.public tokens | 167 | 11 | yes | ✅ | — | B | pasetors, rusty_paseto | libpaseto | `cforge-cripto/paseo` |
+| `secretos` / `secrets` | Encrypted secrets in the repo | 149 | 13 | — | ✅ | — | B | age | — | `cforge-cripto/secretos` |
+| `segundo_factor` / `totp` | TOTP and HOTP | 143 | 17 | yes | ✅ | — | B | totp-rs | — | `cforge-cripto/segundo_factor` |
+| `semilla` / `hdwallet` | BIP-39 and BIP-32 | 533 | 20 | — | ✅ | — | B | bip39, bitcoin | libwally | `cforge-cripto/semilla` |
+| `sobre` / `envelope` | Public-key file encryption | 206 | 12 | yes | ✅ | — | B | age | libsodium (sealed boxes) | `cforge-cripto/sobre` |
 | `tls` | Enable HTTPS (system OpenSSL) | 25 | 0 | — | ✅ | libc | D | native-tls | OpenSSL | **core** |
 
 ## JSON and serialization
@@ -150,7 +152,7 @@ This document is an **inventory**, not a performance measurement. The comparison
 | Module | Purpose | Lines | Assertions | Official | Doc | Uses from the system | Level | Rust | C++ | Destination |
 |---|---|---:|---:|:---:|:---:|---|:---:|---|---|---|
 | `archivador` / `archive` | Safe ZIP and TAR | 263 | 33 | yes | ✅ | — | A | zip, tar | libarchive, libzip | `datos/archivador` |
-| `compacta` / `compress` | Zstd, LZ4, Snappy and gzip | 1246 | 20 | — | ✅ | — | B | zstd, lz4_flex, snap, flate2 | zstd, lz4, zlib | `datos/compacta` |
+| `compacta` / `compress` | LZ4, Snappy and gzip; zstd does not really compress yet (RLE and raw blocks only) | 1246 | 20 | — | ✅ | — | B | zstd, lz4_flex, snap, flate2 | zstd, lz4, zlib | `datos/compacta` |
 
 ## Images
 

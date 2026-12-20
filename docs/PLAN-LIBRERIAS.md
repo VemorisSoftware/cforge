@@ -5,7 +5,7 @@
 **Meta:** que las librerías de C-Forge sean mejores que las de Rust y C++,
 medido honestamente. Go, Python y los demás sirven solo de referencia.
 
-**Estado:** propuesta (20 dic 2026). Nada de esto cambia la stdlib ni el
+**Estado:** aprobado el 20 dic 2026, con las decisiones del §3. Nada de esto cambia la stdlib ni el
 compilador: la stdlib se está pasando al modelo de propiedad en la 6.29 y no
 se toca hasta que termine. El inventario completo, módulo por módulo, está en
 [LIBRERIAS.md](LIBRERIAS.md).
@@ -190,45 +190,54 @@ compilador (como RustCrypto, Tokio o Serde respecto de Rust).
 |---|---|---:|
 | **Núcleo** (`stdlib/` en `cforge`) | `aleatorio`, `algoritmos`, `base64`, `colecciones`, `concurrencia`, `errores`, `fecha`, `agenda` (fecha y zonas juntas), `io`, `json`, `lista`, `mapa`, `matematica`, `numero`, `rastreo`, `regex`, `unicode`, `tls` | 18 |
 | **Repo `cforge`**, fuera de la stdlib | Interop y herramientas del propio compilador: `puente`, `bindgen`, `java`, `dotnet`, `apple`, `navegador`, `analiza`, `revisar` | 8 |
-| **`VemorisSoftware/cforge-paquetes`** | Los 243 restantes, en familias: `cripto`, `datos`, `red`, `bd`, `texto`, `async`, `terminal`, `imagenes`, `graficos`, `juegos`, `audio`, `gui`, `ciencia`, `geo`, `documentos`, `sistema`, `web`, `observabilidad`, `seguridad`, `herramientas` | 243 |
+| **`VemorisSoftware/cforge-cripto`** | La criptografía: `crypto`, `blindaje`, `apreton`, `cadena`, `certifica`, `clave`, `curva`, `federa`, `paseo`, `secretos`, `segundo_factor`, `semilla`, `sobre` | 13 |
+| **`VemorisSoftware/cforge-paquetes`** | Los 230 restantes, en familias: `datos`, `red`, `bd`, `texto`, `async`, `terminal`, `imagenes`, `graficos`, `juegos`, `audio`, `gui`, `ciencia`, `geo`, `documentos`, `sistema`, `web`, `observabilidad`, `seguridad`, `herramientas` | 230 |
 
 El destino de cada módulo está en la última columna de
 [LIBRERIAS.md](LIBRERIAS.md).
 
-### Cómo se organiza `cforge-paquetes` (propuesta, no se crea todavía)
+### Cómo se organizan los dos repos
 
 ```
 cforge-paquetes/
-  cripto/blindaje/        cforge.toml, src/, pruebas/, LEEME.md, README.md
-  cripto/crypto/
-  datos/molde/
+  datos/molde/            cforge.toml, src/, pruebas/, LEEME.md, README.md
+  red/web/
   …
-  vectores/               Wycheproof, NIST y suites oficiales (commit fijado)
+  vectores/               suites oficiales (commit fijado)
   comparativa/            bancos contra Rust y C++ (§4)
   .github/workflows/      CI por familia + medición nocturna
+
+cforge-cripto/
+  blindaje/  crypto/  …   un paquete por carpeta
+  vectores/               Wycheproof y NIST (commit fijado)
+  medicion/               Wycheproof, dudect y bancos contra RustCrypto y OpenSSL
+  SECURITY.md             política de seguridad propia
 ```
+
+`cforge-cripto` tiene reglas más estrictas: dos revisiones por PR, ningún
+cambio sin vectores oficiales que lo cubran, avisos de seguridad privados y
+«no apta para producción» en cada paquete hasta la auditoría externa.
 
 - **Un repo, muchos paquetes** (como RustCrypto y Boost): un PR puede cambiar
   dos paquetes relacionados a la vez, y el CI corre solo lo que cambió.
 - **Cada paquete exporta sus dos idiomas desde un solo archivo.** Los 217
   alias en inglés desaparecen como archivos aparte.
 - **Niveles de soporte** en cada paquete: estable, vista previa o
-  experimental. Criptografía: «no apta para producción» hasta su auditoría.
+  experimental.
 - **Nada se rompe:** cada versión de C-Forge trae fijada una versión de los
   paquetes oficiales, así que `importar "blindaje"` sigue funcionando sin
   red. `cforge pkg` permite actualizar un paquete antes de la siguiente
   versión del compilador.
 
-### Lo que hay que decidir (tu decisión)
+### Decisiones (20 dic 2026)
 
-1. **¿Cuándo?** Mover módulos fuera de la stdlib toca COMPATIBILIDAD.md. Mi
-   propuesta es que la mudanza termine antes de la 7.0 (16 jun 2027) y que
-   en la 6.x no se rompa nada gracias a los paquetes incluidos.
-2. **¿Un repo o varios?** Propongo uno (`cforge-paquetes`). La alternativa
-   es separar cripto en `cforge-cripto` para auditarla aparte.
-3. **¿`red` y `web` al núcleo?** Hoy dependen de funciones del runtime. Los
-   propuse como paquetes, pero eso exige que el runtime exponga sockets con
-   una API estable (§6).
+1. **Cuándo:** la mudanza termina antes de la 7.0 (16 jun 2027). Cada
+   versión 6.x trae los paquetes oficiales incluidos, así que nada se rompe.
+2. **Repos:** la criptografía va en `cforge-cripto`, con su propio
+   `SECURITY.md`, revisiones más estrictas y «no apta para producción» hasta
+   la auditoría. El resto va en `cforge-paquetes`.
+3. **`red` y `web`:** pasan a paquetes, cuando el runtime tenga la API
+   estable de sockets (§6, issue 4).
 
 ## 4. Método de medición
 
@@ -266,7 +275,7 @@ Cada fase termina con su tabla de mediciones en `docs/` y nada se anuncia
 antes.
 
 **Fase 0 (ahora, sin tocar la stdlib).** Este inventario. Crear
-`cforge-paquetes` con la estructura, el CI y `comparativa/` vacía. Traer los
+`cforge-cripto` y `cforge-paquetes` con la estructura y el CI. Traer los
 vectores (Wycheproof y NIST). Primera **línea base**: correr Wycheproof y
 dudect contra la cripto de `main` tal como está, y medirla contra RustCrypto
 y OpenSSL. Solo se mide; los arreglos esperan a que termine la 6.29.

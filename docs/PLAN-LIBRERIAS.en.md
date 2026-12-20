@@ -5,7 +5,7 @@
 **Goal:** make C-Forge's libraries better than Rust's and C++'s, measured
 honestly. Go, Python and the rest are only a reference.
 
-**Status:** proposal (Dec 20, 2026). Nothing here changes the stdlib or the
+**Status:** approved on Dec 20, 2026, with the decisions in §3. Nothing here changes the stdlib or the
 compiler: the stdlib is being moved to the ownership model in 6.29 and is not
 touched until that is done. The full module-by-module inventory is in
 [LIBRERIAS.en.md](LIBRERIAS.en.md).
@@ -190,45 +190,52 @@ waiting for the compiler (as RustCrypto, Tokio or Serde are to Rust).
 |---|---|---:|
 | **Core** (`stdlib/` in `cforge`) | `aleatorio`, `algoritmos`, `base64`, `colecciones`, `concurrencia`, `errores`, `fecha`, `agenda` (dates and zones together), `io`, `json`, `lista`, `mapa`, `matematica`, `numero`, `rastreo`, `regex`, `unicode`, `tls` | 18 |
 | **`cforge` repo**, outside the stdlib | The compiler's own interop and tools: `puente`, `bindgen`, `java`, `dotnet`, `apple`, `navegador`, `analiza`, `revisar` | 8 |
-| **`VemorisSoftware/cforge-paquetes`** | The other 243, in families: `cripto`, `datos`, `red`, `bd`, `texto`, `async`, `terminal`, `imagenes`, `graficos`, `juegos`, `audio`, `gui`, `ciencia`, `geo`, `documentos`, `sistema`, `web`, `observabilidad`, `seguridad`, `herramientas` | 243 |
+| **`VemorisSoftware/cforge-cripto`** | Cryptography: `crypto`, `blindaje`, `apreton`, `cadena`, `certifica`, `clave`, `curva`, `federa`, `paseo`, `secretos`, `segundo_factor`, `semilla`, `sobre` | 13 |
+| **`VemorisSoftware/cforge-paquetes`** | The other 230, in families: `datos`, `red`, `bd`, `texto`, `async`, `terminal`, `imagenes`, `graficos`, `juegos`, `audio`, `gui`, `ciencia`, `geo`, `documentos`, `sistema`, `web`, `observabilidad`, `seguridad`, `herramientas` | 230 |
 
 Each module's destination is in the last column of
 [LIBRERIAS.en.md](LIBRERIAS.en.md).
 
-### How `cforge-paquetes` is laid out (proposal, not created yet)
+### How the two repos are laid out
 
 ```
 cforge-paquetes/
-  cripto/blindaje/        cforge.toml, src/, pruebas/, LEEME.md, README.md
-  cripto/crypto/
-  datos/molde/
+  datos/molde/            cforge.toml, src/, pruebas/, LEEME.md, README.md
+  red/web/
   …
-  vectores/               Wycheproof, NIST and official suites (pinned commit)
+  vectores/               official suites (pinned commit)
   comparativa/            benchmarks against Rust and C++ (§4)
   .github/workflows/      CI per family + nightly measurement
+
+cforge-cripto/
+  blindaje/  crypto/  …   one package per folder
+  vectores/               Wycheproof and NIST (pinned commit)
+  medicion/               Wycheproof, dudect and benchmarks vs RustCrypto and OpenSSL
+  SECURITY.md             its own security policy
 ```
+
+`cforge-cripto` has stricter rules: two reviews per PR, no change without
+official vectors covering it, private security advisories, and "not
+suitable for production" on every package until the external audit.
 
 - **One repo, many packages** (like RustCrypto and Boost): a PR can change
   two related packages at once, and CI runs only what changed.
 - **Each package exports both languages from a single file.** The 217
   English aliases stop being separate files.
 - **Support levels** for each package: stable, preview or experimental.
-  Cryptography: "not suitable for production" until audited.
 - **Nothing breaks:** each C-Forge release ships a pinned version of the
   official packages, so `importar "blindaje"` keeps working offline.
   `cforge pkg` can update a package before the next compiler release.
 
-### Decisions needed (yours)
+### Decisions (Dec 20, 2026)
 
-1. **When?** Moving modules out of the stdlib touches COMPATIBILIDAD.md. My
-   proposal is that the move finishes before 7.0 (Jun 16, 2027) and that
-   nothing breaks in 6.x thanks to the bundled packages.
-2. **One repo or several?** I propose one (`cforge-paquetes`). The
-   alternative is splitting cryptography into `cforge-cripto` so it can be
-   audited separately.
-3. **`red` and `web` in the core?** Today they depend on runtime functions.
-   I proposed them as packages, but that requires the runtime to expose
-   sockets through a stable API (§6).
+1. **When:** the move finishes before 7.0 (Jun 16, 2027). Each 6.x release
+   bundles the official packages, so nothing breaks.
+2. **Repos:** cryptography goes in `cforge-cripto`, with its own
+   `SECURITY.md`, stricter reviews and "not suitable for production" until
+   audited. Everything else goes in `cforge-paquetes`.
+3. **`red` and `web`:** become packages once the runtime has the stable
+   sockets API (§6, issue 4).
 
 ## 4. Measurement method
 
@@ -266,7 +273,7 @@ Each phase ends with its measurement table in `docs/`, and nothing is
 announced before that.
 
 **Phase 0 (now, without touching the stdlib).** This inventory. Create
-`cforge-paquetes` with its layout, CI and an empty `comparativa/`. Bring in
+`cforge-cripto` and `cforge-paquetes` with their layout and CI. Bring in
 the vectors (Wycheproof and NIST). First **baseline**: run Wycheproof and
 dudect against the crypto on `main` as it is, and measure it against
 RustCrypto and OpenSSL. Measurement only; fixes wait until 6.29 is done.
