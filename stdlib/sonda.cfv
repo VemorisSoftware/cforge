@@ -357,7 +357,7 @@ funcion sonda_decodificar(datos, enlace = nulo) {
     sea p = 0
     sea tipo_eth = -1
     si (e == 1) {
-        si (longitud(datos) < 14) { retornar _snd_fin(r, datos, 0) }
+        si (longitud(datos) < 14) { retornar _snd_fin(&mut r, datos, 0) }
         r["ethernet"] = {"destino": sonda_mac_texto(subtexto(datos, 0, 6)), "origen": sonda_mac_texto(subtexto(datos, 6, 12)), "tipo": _snd_u16(datos, 12)}
         r["capas"].agregar("ethernet")
         tipo_eth = _snd_u16(datos, 12)
@@ -372,13 +372,13 @@ funcion sonda_decodificar(datos, enlace = nulo) {
             p = p + 4
         }
     } sino si (e == 113) {
-        si (longitud(datos) < 16) { retornar _snd_fin(r, datos, 0) }
+        si (longitud(datos) < 16) { retornar _snd_fin(&mut r, datos, 0) }
         r["sll"] = {"tipo_paquete": _snd_u16(datos, 0), "origen": sonda_mac_texto(subtexto(datos, 6, 12) + char_de(0) + char_de(0))}
         r["capas"].agregar("sll")
         tipo_eth = _snd_u16(datos, 14)
         p = 16
     } sino si (e == 276) {
-        si (longitud(datos) < 20) { retornar _snd_fin(r, datos, 0) }
+        si (longitud(datos) < 20) { retornar _snd_fin(&mut r, datos, 0) }
         r["sll"] = {"interfaz": _snd_u32(datos, 4), "tipo_paquete": byte_en(datos, 10)}
         r["capas"].agregar("sll")
         tipo_eth = _snd_u16(datos, 0)
@@ -394,34 +394,34 @@ funcion sonda_decodificar(datos, enlace = nulo) {
     sino si (e == 229) { tipo_eth = 34525 }
     sino {
         r["resumen"] = "enlace " + e + " sin decodificar"
-        retornar _snd_fin(r, datos, 0)
+        retornar _snd_fin(&mut r, datos, 0)
     }
-    si (tipo_eth == 2054) { retornar _snd_arp(r, datos, p) }
-    si (tipo_eth == 2048) { retornar _snd_ipv4(r, datos, p) }
-    si (tipo_eth == 34525) { retornar _snd_ipv6(r, datos, p) }
-    retornar _snd_fin(r, datos, p)
+    si (tipo_eth == 2054) { retornar _snd_arp(&mut r, datos, p) }
+    si (tipo_eth == 2048) { retornar _snd_ipv4(&mut r, datos, p) }
+    si (tipo_eth == 34525) { retornar _snd_ipv6(&mut r, datos, p) }
+    retornar _snd_fin(&mut r, datos, p)
 }
 
-funcion _snd_fin(r, datos, p) {
+funcion _snd_fin(&mut r, datos, p) {
     r["carga"] = subtexto(datos, minimo(p, longitud(datos)), longitud(datos))
     r["resumen"] = r["resumen"] ?? _snd_resumen(r)
     retornar r
 }
 
-funcion _snd_arp(r, d, p) {
-    si (p + 28 > longitud(d)) { retornar _snd_fin(r, d, p) }
+funcion _snd_arp(&mut r, d, p) {
+    si (p + 28 > longitud(d)) { retornar _snd_fin(&mut r, d, p) }
     sea op = _snd_u16(d, p + 6)
     r["arp"] = {"operacion": op, "mac_origen": sonda_mac_texto(subtexto(d, p + 8, p + 14)), "ip_origen": sonda_ipv4_texto(subtexto(d, p + 14, p + 18)),
         "mac_destino": sonda_mac_texto(subtexto(d, p + 18, p + 24)), "ip_destino": sonda_ipv4_texto(subtexto(d, p + 24, p + 28))}
     r["capas"].agregar("arp")
-    retornar _snd_fin(r, d, p + 28)
+    retornar _snd_fin(&mut r, d, p + 28)
 }
 
-funcion _snd_ipv4(r, d, p) {
-    si (p + 20 > longitud(d)) { retornar _snd_fin(r, d, p) }
+funcion _snd_ipv4(&mut r, d, p) {
+    si (p + 20 > longitud(d)) { retornar _snd_fin(&mut r, d, p) }
     sea vih = byte_en(d, p)
     sea ihl = (vih % 16) * 4
-    si (piso(vih / 16) != 4 o ihl < 20 o p + ihl > longitud(d)) { retornar _snd_fin(r, d, p) }
+    si (piso(vih / 16) != 4 o ihl < 20 o p + ihl > longitud(d)) { retornar _snd_fin(&mut r, d, p) }
     sea total = _snd_u16(d, p + 2)
     sea banderas = _snd_u16(d, p + 6)
     sea ip = {"version": 4, "ihl": ihl, "tos": byte_en(d, p + 1), "largo_total": total, "id": _snd_u16(d, p + 4), "no_fragmentar": piso(banderas / 16384) % 2 == 1,
@@ -433,12 +433,12 @@ funcion _snd_ipv4(r, d, p) {
     sea fin = longitud(d)
     si (total >= ihl y p + total < fin) { fin = p + total }
     sea cuerpo = subtexto(d, p + ihl, fin)
-    si (ip["desplazamiento"] > 0) { retornar _snd_fin(r, cuerpo, 0) }
-    retornar _snd_transporte(r, ip["protocolo"], cuerpo, subtexto(d, p + 12, p + 16), subtexto(d, p + 16, p + 20))
+    si (ip["desplazamiento"] > 0) { retornar _snd_fin(&mut r, cuerpo, 0) }
+    retornar _snd_transporte(&mut r, ip["protocolo"], cuerpo, subtexto(d, p + 12, p + 16), subtexto(d, p + 16, p + 20))
 }
 
-funcion _snd_ipv6(r, d, p) {
-    si (p + 40 > longitud(d)) { retornar _snd_fin(r, d, p) }
+funcion _snd_ipv6(&mut r, d, p) {
+    si (p + 40 > longitud(d)) { retornar _snd_fin(&mut r, d, p) }
     sea w = _snd_u32(d, p)
     sea ip = {"version": 6, "clase": piso(w / 1048576) % 256, "flujo": w % 1048576, "largo_carga": _snd_u16(d, p + 4), "siguiente": byte_en(d, p + 6),
         "saltos": byte_en(d, p + 7), "origen": sonda_ipv6_texto(subtexto(d, p + 8, p + 24)), "destino": sonda_ipv6_texto(subtexto(d, p + 24, p + 40)), "extensiones": []}
@@ -457,13 +457,13 @@ funcion _snd_ipv6(r, d, p) {
             q = q + 8
             si (ip["fragmento"]["desplazamiento"] > 0) {
                 ip["protocolo"] = prox
-                retornar _snd_fin(r, subtexto(d, q, fin), 0)
+                retornar _snd_fin(&mut r, subtexto(d, q, fin), 0)
             }
         } sino { q = q + (byte_en(d, q + 1) + 1) * 8 }
         siguiente = prox
     }
     ip["protocolo"] = siguiente
-    retornar _snd_transporte(r, siguiente, subtexto(d, q, fin), subtexto(d, p + 8, p + 24), subtexto(d, p + 24, p + 40))
+    retornar _snd_transporte(&mut r, siguiente, subtexto(d, q, fin), subtexto(d, p + 8, p + 24), subtexto(d, p + 24, p + 40))
 }
 
 funcion _snd_pseudo(origen, destino, proto, largo) {
@@ -471,10 +471,10 @@ funcion _snd_pseudo(origen, destino, proto, largo) {
     retornar origen + destino + bytes_entero(largo, 4, 0) + bytes_entero(0, 3, 0) + char_de(proto)
 }
 
-funcion _snd_transporte(r, proto, c, origen, destino) {
+funcion _snd_transporte(&mut r, proto, c, origen, destino) {
     si (proto == 6 y longitud(c) >= 20) {
         sea off = piso(byte_en(c, 12) / 16) * 4
-        si (off < 20 o off > longitud(c)) { retornar _snd_fin(r, c, 0) }
+        si (off < 20 o off > longitud(c)) { retornar _snd_fin(&mut r, c, 0) }
         sea fl = byte_en(c, 13) + (byte_en(c, 12) % 2) * 256
         sea nombres = ["FIN", "SYN", "RST", "PSH", "ACK", "URG", "ECE", "CWR", "NS"]
         sea activas = []
@@ -489,8 +489,8 @@ funcion _snd_transporte(r, proto, c, origen, destino) {
         r["tcp"] = t
         r["capas"].agregar("tcp")
         sea carga = subtexto(c, off, longitud(c))
-        _snd_aplicacion(r, t["puerto_origen"], t["puerto_destino"], carga, verdadero)
-        retornar _snd_fin(r, carga, 0)
+        _snd_aplicacion(&mut r, t["puerto_origen"], t["puerto_destino"], carga, verdadero)
+        retornar _snd_fin(&mut r, carga, 0)
     }
     si (proto == 17 y longitud(c) >= 8) {
         sea u = {"puerto_origen": _snd_u16(c, 0), "puerto_destino": _snd_u16(c, 2), "largo": _snd_u16(c, 4), "suma": _snd_u16(c, 6)}
@@ -502,8 +502,8 @@ funcion _snd_transporte(r, proto, c, origen, destino) {
         r["udp"] = u
         r["capas"].agregar("udp")
         sea carga = subtexto(c, 8, fin)
-        _snd_aplicacion(r, u["puerto_origen"], u["puerto_destino"], carga, falso)
-        retornar _snd_fin(r, carga, 0)
+        _snd_aplicacion(&mut r, u["puerto_origen"], u["puerto_destino"], carga, falso)
+        retornar _snd_fin(&mut r, carga, 0)
     }
     si (proto == 1 y longitud(c) >= 4) {
         r["icmp"] = {"tipo": byte_en(c, 0), "codigo": byte_en(c, 1), "suma": _snd_u16(c, 2), "suma_valida": sonda_suma_verificacion(c) == 0}
@@ -512,7 +512,7 @@ funcion _snd_transporte(r, proto, c, origen, destino) {
             r["icmp"]["secuencia"] = _snd_u16(c, 6)
         }
         r["capas"].agregar("icmp")
-        retornar _snd_fin(r, subtexto(c, 8, longitud(c)), 0)
+        retornar _snd_fin(&mut r, subtexto(c, 8, longitud(c)), 0)
     }
     si (proto == 58 y longitud(c) >= 4) {
         r["icmpv6"] = {"tipo": byte_en(c, 0), "codigo": byte_en(c, 1), "suma": _snd_u16(c, 2),
@@ -523,9 +523,9 @@ funcion _snd_transporte(r, proto, c, origen, destino) {
         }
         si (longitud(c) >= 24 y (byte_en(c, 0) == 135 o byte_en(c, 0) == 136)) { r["icmpv6"]["objetivo"] = sonda_ipv6_texto(subtexto(c, 8, 24)) }
         r["capas"].agregar("icmpv6")
-        retornar _snd_fin(r, subtexto(c, 4, longitud(c)), 0)
+        retornar _snd_fin(&mut r, subtexto(c, 4, longitud(c)), 0)
     }
-    retornar _snd_fin(r, c, 0)
+    retornar _snd_fin(&mut r, c, 0)
 }
 
 funcion _snd_opciones_tcp(bo) {
@@ -557,7 +557,7 @@ funcion _snd_opciones_tcp(bo) {
 }
 
 // DNS sobre UDP 53 o 5353 (y TCP 53 con el largo delante).
-funcion _snd_aplicacion(r, po, pd, carga, es_tcp) {
+funcion _snd_aplicacion(&mut r, po, pd, carga, es_tcp) {
     si (po != 53 y pd != 53 y po != 5353 y pd != 5353) { retornar nulo }
     sea c = carga
     si (es_tcp) {
@@ -743,7 +743,7 @@ funcion _snd_tokens(t) {
 funcion sonda_filtro(expr) {
     sea st = {"t": _snd_tokens(expr), "i": 0}
     si (longitud(st["t"]) == 0) { retornar {"op": "todo"} }
-    sea a = _snd_f_o(st)
+    sea a = _snd_f_o(&mut st)
     si (st["i"] < longitud(st["t"])) { lanzar "sonda: filtro inválido cerca de '" + st["t"][st["i"]] + "'" }
     retornar a
 }
@@ -753,100 +753,100 @@ funcion _snd_ver(st) {
     retornar nulo
 }
 
-funcion _snd_tomar(st) {
+funcion _snd_tomar(&mut st) {
     sea v = _snd_ver(st)
     si (v == nulo) { lanzar "sonda: el filtro termina antes de tiempo" }
     st["i"] = st["i"] + 1
     retornar v
 }
 
-funcion _snd_f_o(st) {
-    sea a = _snd_f_y(st)
+funcion _snd_f_o(&mut st) {
+    sea a = _snd_f_y(&mut st)
     mientras (_snd_ver(st) == "or") {
-        _snd_tomar(st)
-        a = {"op": "o", "a": a, "b": _snd_f_y(st)}
+        _snd_tomar(&mut st)
+        a = {"op": "o", "a": a, "b": _snd_f_y(&mut st)}
     }
     retornar a
 }
 
-funcion _snd_f_y(st) {
-    sea a = _snd_f_no(st)
+funcion _snd_f_y(&mut st) {
+    sea a = _snd_f_no(&mut st)
     mientras (verdadero) {
         sea v = _snd_ver(st)
         si (v == "and") {
-            _snd_tomar(st)
-            a = {"op": "y", "a": a, "b": _snd_f_no(st)}
+            _snd_tomar(&mut st)
+            a = {"op": "y", "a": a, "b": _snd_f_no(&mut st)}
         } sino si (v != nulo y v != "or" y v != ")") {
             // tcpdump permite omitir "and" tras un calificador: "tcp port 80".
-            a = {"op": "y", "a": a, "b": _snd_f_no(st)}
+            a = {"op": "y", "a": a, "b": _snd_f_no(&mut st)}
         } sino { retornar a }
     }
 }
 
-funcion _snd_f_no(st) {
+funcion _snd_f_no(&mut st) {
     si (_snd_ver(st) == "not") {
-        _snd_tomar(st)
-        retornar {"op": "no", "a": _snd_f_no(st)}
+        _snd_tomar(&mut st)
+        retornar {"op": "no", "a": _snd_f_no(&mut st)}
     }
     si (_snd_ver(st) == "(") {
-        _snd_tomar(st)
-        sea a = _snd_f_o(st)
-        si (_snd_tomar(st) != ")") { lanzar "sonda: falta ')' en el filtro" }
+        _snd_tomar(&mut st)
+        sea a = _snd_f_o(&mut st)
+        si (_snd_tomar(&mut st) != ")") { lanzar "sonda: falta ')' en el filtro" }
         retornar a
     }
-    retornar _snd_f_primitiva(st)
+    retornar _snd_f_primitiva(&mut st)
 }
 
-funcion _snd_f_primitiva(st) {
-    sea v = _snd_tomar(st)
+funcion _snd_f_primitiva(&mut st) {
+    sea v = _snd_tomar(&mut st)
     sea protos = ["tcp", "udp", "icmp", "icmp6", "arp", "ip", "ip6", "vlan", "dns", "ether"]
     // "len > 100", "less 64", "greater 1000".
     si (v == "len") {
-        sea op = _snd_tomar(st)
-        retornar {"op": "largo", "cmp": op, "n": a_numero(_snd_tomar(st))}
+        sea op = _snd_tomar(&mut st)
+        retornar {"op": "largo", "cmp": op, "n": a_numero(_snd_tomar(&mut st))}
     }
-    si (v == "less") { retornar {"op": "largo", "cmp": "<=", "n": a_numero(_snd_tomar(st))} }
-    si (v == "greater") { retornar {"op": "largo", "cmp": ">=", "n": a_numero(_snd_tomar(st))} }
+    si (v == "less") { retornar {"op": "largo", "cmp": "<=", "n": a_numero(_snd_tomar(&mut st))} }
+    si (v == "greater") { retornar {"op": "largo", "cmp": ">=", "n": a_numero(_snd_tomar(&mut st))} }
     sea dir = "cualquiera"
     si (v == "src" o v == "dst") {
         dir = v
         si (_snd_ver(st) == "or" o _snd_ver(st) == "and") {
             // "src or dst host X"
-            sea conj = _snd_tomar(st)
-            sea v2 = _snd_tomar(st)
+            sea conj = _snd_tomar(&mut st)
+            sea v2 = _snd_tomar(&mut st)
             si (v2 != "src" y v2 != "dst") { lanzar "sonda: se esperaba src o dst" }
             dir = "cualquiera"
             si (conj == "and") { dir = "ambos" }
         }
-        v = _snd_tomar(st)
+        v = _snd_tomar(&mut st)
     }
     si (v == "ether") {
-        sea w = _snd_tomar(st)
+        sea w = _snd_tomar(&mut st)
         si (w == "src" o w == "dst") {
             dir = w
-            w = _snd_tomar(st)
+            w = _snd_tomar(&mut st)
         }
         si (w != "host") { retornar {"op": "proto", "p": "ethernet"} }
-        retornar {"op": "mac", "dir": dir, "mac": texto_minusculas(_snd_tomar(st))}
+        retornar {"op": "mac", "dir": dir, "mac": texto_minusculas(_snd_tomar(&mut st))}
     }
-    si (v == "host") { retornar {"op": "host", "dir": dir, "ip": _snd_tomar(st)} }
+    si (v == "host") { retornar {"op": "host", "dir": dir, "ip": _snd_tomar(&mut st)} }
     si (v == "net") {
-        sea red = _snd_tomar(st)
+        sea red = _snd_tomar(&mut st)
         si (_snd_ver(st) == "mask") {
-            _snd_tomar(st)
-            red = red + "/" + _snd_mascara_bits(_snd_tomar(st))
+            _snd_tomar(&mut st)
+            red = red + "/" + _snd_mascara_bits(_snd_tomar(&mut st))
         }
         retornar {"op": "red", "dir": dir, "red": red}
     }
-    si (v == "port") { retornar {"op": "puerto", "dir": dir, "desde": a_numero(_snd_tomar(st)), "hasta": nulo} }
+    si (v == "port") { retornar {"op": "puerto", "dir": dir, "desde": a_numero(_snd_tomar(&mut st)), "hasta": nulo} }
     si (v == "portrange") {
-        sea rango = texto_dividir(_snd_tomar(st), "-")
+        sea rango = texto_dividir(_snd_tomar(&mut st), "-")
         retornar {"op": "puerto", "dir": dir, "desde": a_numero(rango[0]), "hasta": a_numero(rango[1])}
     }
     si (lista_contiene(protos, v)) {
         // "tcp port 80" = "tcp and port 80"; "vlan 100".
         si (v == "vlan" y _snd_ver(st) != nulo y texto_indice("0123456789", subtexto(_snd_ver(st), 0, 1)) >= 0) {
-            retornar {"op": "vlan", "id": a_numero(_snd_tomar(st))}
+            retornar {"op": "vlan", "id": a_numero(_snd_tomar(&mut st))}
         }
         retornar {"op": "proto", "p": v}
     }
@@ -1141,7 +1141,7 @@ funcion sonda_abrir(interfaz, opciones = nulo) {
     retornar {"fd": fd, "interfaz": interfaz, "filtro": f, "largo_maximo": op["largo_maximo"] ?? 65535, "buffer": c_reservar(65536), "enlace": 1, "espera": -1}
 }
 
-funcion _snd_espera(cap, ms) {
+funcion _snd_espera(&mut cap, ms) {
     si (cap["espera"] == ms) { retornar nulo }
     sea tv = c_reservar(16)
     c_escribir64(tv, 0, piso(ms / 1000))
@@ -1153,13 +1153,13 @@ funcion _snd_espera(cap, ms) {
 
 /// Siguiente paquete ({"tiempo", "datos", "largo_original", "decodificado"})
 /// o nulo si pasan espera_ms sin ninguno que cumpla el filtro.
-funcion sonda_siguiente(cap, espera_ms = nulo) {
+funcion sonda_siguiente(&mut cap, espera_ms = nulo) {
     __sonda_declaraciones()
     sea limite = tiempo_ms() + (espera_ms ?? 1000)
     mientras (verdadero) {
         sea resta = limite - tiempo_ms()
         si (resta <= 0) { retornar nulo }
-        _snd_espera(cap, maximo(1, resta))
+        _snd_espera(&mut cap, maximo(1, resta))
         sea n = recvfrom(cap["fd"], cap["buffer"], 65536, 0, 0, 0)
         si (n > 0) {
             sea datos = c_bytes(cap["buffer"], minimo(n, cap["largo_maximo"]))
@@ -1182,7 +1182,7 @@ funcion sonda_inyectar(cap, datos) {
 }
 
 /// Cierra una captura en vivo.
-funcion sonda_cerrar(cap) {
+funcion sonda_cerrar(&mut cap) {
     __sonda_declaraciones()
     si (cap["fd"] >= 0) {
         close(cap["fd"])

@@ -57,61 +57,61 @@ funcion _sb_es_op(st, o) {
     retornar f[0] == "op" y f[1] == o
 }
 
-funcion _sb_suma(st) {
-    sea e = _sb_producto(st)
+funcion _sb_suma(&mut st) {
+    sea e = _sb_producto(&mut st)
     mientras (_sb_es_op(st, "+") o _sb_es_op(st, "-")) {
         sea o = _sb_ver(st)[1]
         st["i"] = st["i"] + 1
-        sea d = _sb_producto(st)
+        sea d = _sb_producto(&mut st)
         si (o == "+") { e = ["+", e, d] } sino { e = ["+", e, ["*", _sb_n(-1), d]] }
     }
     retornar e
 }
 
-funcion _sb_producto(st) {
-    sea e = _sb_unario(st)
+funcion _sb_producto(&mut st) {
+    sea e = _sb_unario(&mut st)
     sea seguir = verdadero
     mientras (seguir) {
         si (_sb_es_op(st, "*") o _sb_es_op(st, "/")) {
             sea o = _sb_ver(st)[1]
             st["i"] = st["i"] + 1
-            sea d = _sb_unario(st)
+            sea d = _sb_unario(&mut st)
             si (o == "*") { e = ["*", e, d] } sino { e = ["*", e, ["^", d, _sb_n(-1)]] }
         } sino {
             // Multiplicación implícita: "2x", "3(x+1)", "x sen(x)".
             sea f = _sb_ver(st)
-            si (f[0] == "id" o f[0] == "num" o (f[0] == "op" y f[1] == "(")) { e = ["*", e, _sb_unario(st)] } sino { seguir = falso }
+            si (f[0] == "id" o f[0] == "num" o (f[0] == "op" y f[1] == "(")) { e = ["*", e, _sb_unario(&mut st)] } sino { seguir = falso }
         }
     }
     retornar e
 }
 
-funcion _sb_unario(st) {
+funcion _sb_unario(&mut st) {
     si (_sb_es_op(st, "-")) {
         st["i"] = st["i"] + 1
-        retornar ["*", _sb_n(-1), _sb_unario(st)]
+        retornar ["*", _sb_n(-1), _sb_unario(&mut st)]
     }
-    si (_sb_es_op(st, "+")) { st["i"] = st["i"] + 1  retornar _sb_unario(st) }
-    retornar _sb_potencia(st)
+    si (_sb_es_op(st, "+")) { st["i"] = st["i"] + 1  retornar _sb_unario(&mut st) }
+    retornar _sb_potencia(&mut st)
 }
 
-funcion _sb_potencia(st) {
-    sea b = _sb_atomo(st)
+funcion _sb_potencia(&mut st) {
+    sea b = _sb_atomo(&mut st)
     si (_sb_es_op(st, "^")) {
         st["i"] = st["i"] + 1
-        retornar ["^", b, _sb_unario(st)]
+        retornar ["^", b, _sb_unario(&mut st)]
     }
     retornar b
 }
 
-funcion _sb_atomo(st) {
+funcion _sb_atomo(&mut st) {
     sea f = _sb_ver(st)
     st["i"] = st["i"] + 1
     si (f[0] == "num") { retornar _sb_n(f[1]) }
     si (f[0] == "id") {
         si (tiene_clave(_SB_FUN, f[1]) y _sb_es_op(st, "(")) {
             st["i"] = st["i"] + 1
-            sea a = _sb_suma(st)
+            sea a = _sb_suma(&mut st)
             si (_sb_es_op(st, ")") == falso) { lanzar "simbolo: falta ')' después de " + f[1] }
             st["i"] = st["i"] + 1
             retornar ["fn", _SB_FUN[f[1]], a]
@@ -121,7 +121,7 @@ funcion _sb_atomo(st) {
         retornar ["var", f[1]]
     }
     si (f[0] == "op" y f[1] == "(") {
-        sea e = _sb_suma(st)
+        sea e = _sb_suma(&mut st)
         si (_sb_es_op(st, ")") == falso) { lanzar "simbolo: falta ')'" }
         st["i"] = st["i"] + 1
         retornar e
@@ -134,7 +134,7 @@ funcion _sb_atomo(st) {
 funcion simbolo_leer(texto) {
     sea st = {"f": _sb_fichas("" + texto), "i": 0}
     si (longitud(st["f"]) == 0) { lanzar "simbolo: expresión vacía" }
-    sea e = _sb_suma(st)
+    sea e = _sb_suma(&mut st)
     si (st["i"] < longitud(st["f"])) { lanzar "simbolo: sobra '" + _sb_ver(st)[1] + "'" }
     retornar simbolo_simplificar(e)
 }
@@ -142,8 +142,8 @@ funcion simbolo_leer(texto) {
 // ── Simplificación ────────────────────────────────────────────────────────
 
 // Aplana sumas y productos anidados.
-funcion _sb_terminos(e, op, r) {
-    si (e[0] == op) { _sb_terminos(e[1], op, r)  _sb_terminos(e[2], op, r) } sino { r.agregar(e) }
+funcion _sb_terminos(e, op, &mut r) {
+    si (e[0] == op) { _sb_terminos(e[1], op, &mut r)  _sb_terminos(e[2], op, &mut r) } sino { r.agregar(e) }
     retornar r
 }
 

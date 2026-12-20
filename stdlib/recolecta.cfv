@@ -182,7 +182,7 @@ funcion _rc_ruta_defecto(ruta) {
 }
 
 /// Guarda una cabecera Set-Cookie recibida desde url.
-funcion recolecta_guardar_cookie(s, url, cabecera) {
+funcion recolecta_guardar_cookie(&mut s, url, cabecera) {
     sea u = recolecta_partes(url)
     sea partes = texto_dividir("" + cabecera, ";")
     sea par = texto_recortar(partes[0])
@@ -277,7 +277,7 @@ funcion recolecta_sesion(opciones = nulo) {
 
 /// Petición con cookies y redirecciones. Devuelve {"estado", "url"
 /// (final), "cabeceras", "cuerpo", "doc" (HTML ya leído o nulo)}.
-funcion recolecta_pedir(s, metodo, url, cuerpo, cabeceras = nulo) {
+funcion recolecta_pedir(&mut s, metodo, url, cuerpo, cabeceras = nulo) {
     sea m = texto_mayusculas(metodo)
     sea u = url
     sea c = cuerpo
@@ -291,7 +291,7 @@ funcion recolecta_pedir(s, metodo, url, cuerpo, cabeceras = nulo) {
         sea ck = recolecta_cookies_para(s, u)
         si (ck != "") { cab["Cookie"] = ck }
         sea r = s["transporte"](m, u, cab, c)
-        para sc en (r["set_cookie"] ?? []) { recolecta_guardar_cookie(s, u, sc) }
+        para sc en (r["set_cookie"] ?? []) { recolecta_guardar_cookie(&mut s, u, sc) }
         s["historial"].agregar({"metodo": m, "url": u, "estado": r["estado"]})
         sea loc = (r["cabeceras"] ?? {})["location"] ?? nulo
         si (r["estado"] >= 300 y r["estado"] < 400 y loc != nulo) {
@@ -309,7 +309,7 @@ funcion recolecta_pedir(s, metodo, url, cuerpo, cabeceras = nulo) {
     }
 }
 
-funcion recolecta_get(s, url, cabeceras = nulo) { retornar recolecta_pedir(s, "GET", url, nulo, cabeceras) }
+funcion recolecta_get(&mut s, url, cabeceras = nulo) { retornar recolecta_pedir(&mut s, "GET", url, nulo, cabeceras) }
 
 funcion _rc_form(campos) {
     sea l = []
@@ -335,13 +335,13 @@ funcion _rc_cod(t) {
 }
 
 /// POST de un formulario (mapa o lista de pares).
-funcion recolecta_post(s, url, campos) {
+funcion recolecta_post(&mut s, url, campos) {
     sea pares = campos
     si (tipo(campos) == "mapa") {
         pares = []
         para k en claves(campos) { pares.agregar([k, campos[k]]) }
     }
-    retornar recolecta_pedir(s, "POST", url, _rc_form(pares), {"Content-Type": "application/x-www-form-urlencoded"})
+    retornar recolecta_pedir(&mut s, "POST", url, _rc_form(pares), {"Content-Type": "application/x-www-form-urlencoded"})
 }
 
 // ── Formularios y enlaces ─────────────────────────────────────────────────
@@ -398,7 +398,7 @@ funcion recolecta_formularios(pagina, base = nulo) {
 }
 
 /// Completa y envía un formulario: cambios {nombre: valor} reemplaza o agrega.
-funcion recolecta_enviar(s, formulario, cambios = nulo, boton = nulo) {
+funcion recolecta_enviar(&mut s, formulario, cambios = nulo, boton = nulo) {
     sea pares = []
     sea usados = {}
     para p en formulario["campos"] {
@@ -408,11 +408,11 @@ funcion recolecta_enviar(s, formulario, cambios = nulo, boton = nulo) {
     }
     si (cambios != nulo) { para k en claves(cambios) { si (tiene_clave(usados, k) == falso) { pares.agregar([k, cambios[k]]) } } }
     si (boton != nulo) { para bt en formulario["botones"] { si (bt[0] == boton) { pares.agregar(bt) } } }
-    si (formulario["metodo"] == "POST") { retornar recolecta_pedir(s, "POST", formulario["accion"], _rc_form(pares), {"Content-Type": "application/x-www-form-urlencoded"}) }
+    si (formulario["metodo"] == "POST") { retornar recolecta_pedir(&mut s, "POST", formulario["accion"], _rc_form(pares), {"Content-Type": "application/x-www-form-urlencoded"}) }
     sea u = formulario["accion"]
     sea i = texto_indice(u, "?")
     si (i >= 0) { u = subcadena(u, 0, i) }
-    retornar recolecta_get(s, u + "?" + _rc_form(pares))
+    retornar recolecta_get(&mut s, u + "?" + _rc_form(pares))
 }
 
 /// Enlaces absolutos (sin fragmento, sin repetir) de una página.
@@ -556,7 +556,7 @@ funcion recolecta_sitemap(texto) {
 /// mismo_host (verdadero), robots (verdadero), filtro (f(url) → bool),
 /// visitar (f(pagina) se llama por cada página), espera_ms (por host).
 /// Devuelve la lista de URLs visitadas.
-funcion recolecta_rastrear(s, inicio, opciones = nulo) {
+funcion recolecta_rastrear(&mut s, inicio, opciones = nulo) {
     sea o = opciones ?? {}
     sea maxp = o["max_paginas"] ?? 50
     sea mismo = o["mismo_host"] ?? verdadero
@@ -582,7 +582,7 @@ funcion recolecta_rastrear(s, inicio, opciones = nulo) {
             si (tiene_clave(robots, base) == falso) {
                 sea rr = {"reglas": [], "espera_s": nulo, "sitemaps": []}
                 intentar {
-                    sea rp = recolecta_get(s, base + "/robots.txt")
+                    sea rp = recolecta_get(&mut s, base + "/robots.txt")
                     si (rp["estado"] == 200) { rr = recolecta_robots(rp["cuerpo"], s["agente"]) }
                 } capturar (e) { }
                 robots[base] = rr
@@ -597,7 +597,7 @@ funcion recolecta_rastrear(s, inicio, opciones = nulo) {
             }
             ultimo[p["host"]] = tiempo_ms()
             sea pag = nulo
-            intentar { pag = recolecta_get(s, u) } capturar (e) { pag = nulo }
+            intentar { pag = recolecta_get(&mut s, u) } capturar (e) { pag = nulo }
             si (pag != nulo) {
                 hechas.agregar(u)
                 si (visitar != nulo) { visitar(pag) }

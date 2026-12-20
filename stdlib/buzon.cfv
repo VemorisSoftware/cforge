@@ -169,7 +169,7 @@ funcion buzon_tubo() {
 
 // ---------- sockets ----------
 
-funcion _bz_peer(sock, t) {
+funcion _bz_peer(&mut sock, t) {
     sea props = {"Socket-Type": sock["tipo"]}
     si (sock["identidad"] != nulo) { props["Identity"] = sock["identidad"] }
     t["enviar"](buzon_saludo(sock["servidor"]) + buzon_comando("READY", props))
@@ -179,7 +179,7 @@ funcion _bz_peer(sock, t) {
 }
 
 // Termina el apretón de manos con el peer (lee su saludo y READY).
-funcion _bz_listo(sock, pr) {
+funcion _bz_listo(&mut sock, &mut pr) {
     si (pr["listo"]) { retornar pr }
     sea g = pr["t"]["recibir"](64)
     si (byte_en(g, 0) != 255 o byte_en(g, 9) != 127) { lanzar "buzon: saludo ZMTP inválido" }
@@ -221,8 +221,8 @@ funcion _bz_leer_trama(pr) {
 }
 
 // Lee un mensaje completo del peer (atiende comandos de suscripción).
-funcion _bz_leer_mensaje(sock, pr) {
-    _bz_listo(sock, pr)
+funcion _bz_leer_mensaje(&mut sock, &mut pr) {
+    _bz_listo(&mut sock, &mut pr)
     sea partes = []
     mientras (verdadero) {
         sea f = _bz_leer_trama(pr)
@@ -272,7 +272,7 @@ funcion buzon_conectar(tipo_s, url, opciones = nulo) {
         sea hp = _bz_url(url)
         t = _bz_tcp_cliente(hp[0], hp[1])
     }
-    _bz_peer(s, t)
+    _bz_peer(&mut s, t)
     retornar s
 }
 
@@ -280,7 +280,7 @@ funcion buzon_conectar(tipo_s, url, opciones = nulo) {
 funcion buzon_socket(tipo_s, transporte, opciones = nulo) {
     sea s = _bz_nuevo(tipo_s, opciones)
     s["servidor"] = (opciones ?? {})["servidor"] ?? falso
-    _bz_peer(s, transporte)
+    _bz_peer(&mut s, transporte)
     retornar s
 }
 
@@ -306,19 +306,19 @@ funcion buzon_escuchar(tipo_s, url, opciones = nulo) {
 }
 
 /// Acepta un peer en un socket que escucha (bloquea hasta que llegue).
-funcion buzon_aceptar(s) {
+funcion buzon_aceptar(&mut s) {
     sea fd = accept(s["escucha"], c_reservar(16), c_reservar(4))
     si (fd < 0) { lanzar "buzon: accept falló" }
-    _bz_peer(s, _bz_fd_transporte(fd))
+    _bz_peer(&mut s, _bz_fd_transporte(fd))
 }
 
 /// Suscribe un SUB a un prefijo ("" = todo).
-funcion buzon_suscribir(s, prefijo) {
+funcion buzon_suscribir(&mut s, prefijo) {
     s["subs"].agregar("" + prefijo)
     para pr en s["peers"] { si (pr["listo"]) { pr["t"]["enviar"](_bz_trama(0, _bz_b(1) + prefijo)) } }
 }
 
-funcion buzon_desuscribir(s, prefijo) {
+funcion buzon_desuscribir(&mut s, prefijo) {
     s["subs"] = _bz_sin(s["subs"], prefijo)
     para pr en s["peers"] { si (pr["listo"]) { pr["t"]["enviar"](_bz_trama(0, _bz_b(0) + prefijo)) } }
 }
@@ -329,7 +329,7 @@ funcion _bz_partes(m) {
 }
 
 /// Envía un mensaje (texto o lista de partes) según el patrón del socket.
-funcion buzon_enviar(s, mensaje) {
+funcion buzon_enviar(&mut s, mensaje) {
     sea partes = _bz_partes(mensaje)
     sea t = s["tipo"]
     si (longitud(s["peers"]) == 0) { lanzar "buzon: no hay peers conectados" }
@@ -338,7 +338,7 @@ funcion buzon_enviar(s, mensaje) {
         sea pr = s["peers"][s["turno"] % longitud(s["peers"])]
         s["turno"] = s["turno"] + 1
         s["actual"] = pr
-        _bz_listo(s, pr)
+        _bz_listo(&mut s, pr)
         sea env = [""]
         para p en partes { env.agregar(p) }
         pr["t"]["enviar"](buzon_mensaje(env))
@@ -352,8 +352,8 @@ funcion buzon_enviar(s, mensaje) {
         s["pendiente_rep"] = nulo
     } sino si (t == "PUB" o t == "XPUB") {
         para pr en s["peers"] {
-            _bz_listo(s, pr)
-            _bz_procesar_subs(s, pr)
+            _bz_listo(&mut s, pr)
+            _bz_procesar_subs(&mut s, pr)
             sea va = falso
             para sub en pr["subs"] { si (texto_empieza_con(partes[0], sub)) { va = verdadero } }
             si (va) { pr["t"]["enviar"](buzon_mensaje(partes)) }
@@ -368,7 +368,7 @@ funcion buzon_enviar(s, mensaje) {
             i = i + 1
         }
         para pr en s["peers"] {
-            _bz_listo(s, pr)
+            _bz_listo(&mut s, pr)
             si (pr["identidad"] == dest) {
                 pr["t"]["enviar"](buzon_mensaje(resto))
                 retornar nulo
@@ -379,25 +379,25 @@ funcion buzon_enviar(s, mensaje) {
         // PUSH, DEALER, PAIR: turno rotativo.
         sea pr = s["peers"][s["turno"] % longitud(s["peers"])]
         s["turno"] = s["turno"] + 1
-        _bz_listo(s, pr)
+        _bz_listo(&mut s, pr)
         pr["t"]["enviar"](buzon_mensaje(partes))
     }
 }
 
 // En transportes en memoria, lee las suscripciones pendientes del peer.
-funcion _bz_procesar_subs(s, pr) {
+funcion _bz_procesar_subs(&mut s, &mut pr) {
     sea hay = pr["t"]["hay"] ?? nulo
     si (hay == nulo) { retornar nulo }
-    mientras (hay()) { _bz_leer_mensaje(s, pr) }
+    mientras (hay()) { _bz_leer_mensaje(&mut s, &mut pr) }
 }
 
 /// Recibe un mensaje (lista de partes). Para ROUTER, la primera parte es
 /// la identidad del remitente.
-funcion buzon_recibir(s) {
+funcion buzon_recibir(&mut s) {
     sea t = s["tipo"]
     si (t == "REQ") {
         si (s["esperando"] == falso) { lanzar "buzon: REQ debe enviar antes de recibir" }
-        sea m = _bz_leer_mensaje(s, s["actual"])
+        sea m = _bz_leer_mensaje(&mut s, &mut s["actual"])
         s["esperando"] = falso
         // Quita el delimitador vacío.
         sea r = []
@@ -417,8 +417,8 @@ funcion buzon_recibir(s) {
         si (hay != nulo y hay()) { pr = x }
     }
     s["turno"] = s["turno"] + 1
-    sea m = _bz_leer_mensaje(s, pr)
-    mientras (m == nulo) { m = _bz_leer_mensaje(s, pr) }
+    sea m = _bz_leer_mensaje(&mut s, pr)
+    mientras (m == nulo) { m = _bz_leer_mensaje(&mut s, pr) }
     si (t == "REP") {
         // Sobre: todo hasta el delimitador vacío.
         sea sobre = []
@@ -447,13 +447,13 @@ funcion buzon_recibir(s) {
         // Filtro local también (por si el PUB no filtra).
         sea va = falso
         para sub en s["subs"] { si (texto_empieza_con(m[0], sub)) { va = verdadero } }
-        si (va == falso) { retornar buzon_recibir(s) }
+        si (va == falso) { retornar buzon_recibir(&mut s) }
     }
     retornar m
 }
 
 /// Cierra el socket y sus conexiones.
-funcion buzon_cerrar(s) {
+funcion buzon_cerrar(&mut s) {
     para pr en s["peers"] { pr["t"]["cerrar"]() }
     si (s["escucha"] != nulo) { close(s["escucha"]) }
     s["peers"] = []

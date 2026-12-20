@@ -205,7 +205,7 @@ funcion veloz_cliente(nombre_servidor, opciones = nulo) {
     top["quic_parametros"] = _vz_mis_parametros(q)
     si (tiene_clave(top, "alpn") == falso) { top["alpn"] = ["h3"] }
     q["tls"] = blindaje_cliente(nombre_servidor, top)
-    _vz_tls_salida(q)
+    _vz_tls_salida(&mut q)
     retornar q
 }
 
@@ -231,9 +231,9 @@ funcion _vz_iniciales(q, dcid) {
 }
 
 // Pasa lo que TLS quiere enviar a los búferes CRYPTO e instala claves nuevas.
-funcion _vz_tls_salida(q) {
+funcion _vz_tls_salida(&mut q) {
     para nivel en ["inicial", "handshake", "aplicacion"] {
-        sea s = blindaje_quic_salida(q["tls"], nivel)
+        sea s = blindaje_quic_salida(&mut q["tls"], nivel)
         si (longitud(s) > 0) { q["espacios"][nivel]["crypto"] = q["espacios"][nivel]["crypto"] + s }
     }
     sea sec = blindaje_quic_secretos(q["tls"])
@@ -255,22 +255,22 @@ funcion _vz_tls_salida(q) {
         q["alpn"] = q["tls"]["alpn"]
         q["par"] = _vz_leer_parametros(q["tls"]["quic_parametros_par"] ?? "")
         q["max_datos_par"] = q["par"]["4"] ?? 0
-        _vz_validar_parametros(q)
+        _vz_validar_parametros(&mut q)
         q["eventos"].agregar({"tipo": "conectado"})
         si (q["rol"] == "servidor") { q["hd_pendiente"] = verdadero }
     }
 }
 
-funcion _vz_validar_parametros(q) {
+funcion _vz_validar_parametros(&mut q) {
     sea p = q["par"]
-    si ((p["15"] ?? "") != q["dcid_par_inicial"]) { _vz_fallar(q, 8, "initial_source_connection_id no coincide") }
+    si ((p["15"] ?? "") != q["dcid_par_inicial"]) { _vz_fallar(&mut q, 8, "initial_source_connection_id no coincide") }
     si (q["rol"] == "cliente") {
-        si ((p["0"] ?? "") != q["odcid"]) { _vz_fallar(q, 8, "original_destination_connection_id no coincide") }
-        si (q["retry_scid"] != nulo y (p["16"] ?? "") != q["retry_scid"]) { _vz_fallar(q, 8, "retry_source_connection_id no coincide") }
+        si ((p["0"] ?? "") != q["odcid"]) { _vz_fallar(&mut q, 8, "original_destination_connection_id no coincide") }
+        si (q["retry_scid"] != nulo y (p["16"] ?? "") != q["retry_scid"]) { _vz_fallar(&mut q, 8, "retry_source_connection_id no coincide") }
     }
 }
 
-funcion _vz_fallar(q, codigo, msj) {
+funcion _vz_fallar(&mut q, codigo, msj) {
     q["error"] = msj
     q["cerrar"] = {"codigo": codigo, "razon": msj}
     lanzar "veloz: " + msj
@@ -279,7 +279,7 @@ funcion _vz_fallar(q, codigo, msj) {
 // ---------- recepción ----------
 
 /// Procesa un datagrama UDP recibido (ahora: milisegundos).
-funcion veloz_recibir(q, datos, ahora) {
+funcion veloz_recibir(&mut q, datos, ahora) {
     q["ultimo_rec"] = ahora
     sea p = 0
     mientras (p < longitud(datos)) {
@@ -294,7 +294,7 @@ funcion veloz_recibir(q, datos, ahora) {
             si (version != 1) { retornar nulo }
             sea tipo_p = piso(b0 / 16) % 4
             si (tipo_p == 3) {
-                _vz_retry(q, subtexto(datos, p, longitud(datos)), scid)
+                _vz_retry(&mut q, subtexto(datos, p, longitud(datos)), scid)
                 retornar nulo
             }
             sea token = ""
@@ -326,20 +326,20 @@ funcion veloz_recibir(q, datos, ahora) {
                 q["dcid"] = scid
                 q["dcid_par_inicial"] = scid
             }
-            si (nivel != "") { _vz_paquete(q, nivel, pkt, pn_pos, ahora) }
+            si (nivel != "") { _vz_paquete(&mut q, nivel, pkt, pn_pos, ahora) }
             p = fin
         } sino si (bits_y(b0, 64) == 0) {
             // Relleno o basura al final del datagrama.
             p = longitud(datos)
         } sino {
             sea pn_pos = 1 + longitud(q["scid"])
-            _vz_paquete(q, "aplicacion", subtexto(datos, p, longitud(datos)), pn_pos, ahora)
+            _vz_paquete(&mut q, "aplicacion", subtexto(datos, p, longitud(datos)), pn_pos, ahora)
             p = longitud(datos)
         }
     }
 }
 
-funcion _vz_paquete(q, nivel, pkt, pn_pos, ahora) {
+funcion _vz_paquete(&mut q, nivel, pkt, pn_pos, ahora) {
     sea e = q["espacios"][nivel]
     si (e["leer"] == nulo) { retornar nulo }
     sea r = _vz_desproteger(e["leer"], pkt, pn_pos, e["mayor"] + 1)
@@ -351,11 +351,11 @@ funcion _vz_paquete(q, nivel, pkt, pn_pos, ahora) {
     e["recibidos"].agregar(r["pn"])
     si (r["pn"] > e["mayor"]) { e["mayor"] = r["pn"] }
     si (nivel == "handshake" y q["rol"] == "servidor") { q["espacios"]["inicial"]["enviados"] = {} }
-    si (_vz_marcos(q, nivel, r["carga"], ahora)) { e["ack"] = verdadero }
+    si (_vz_marcos(&mut q, nivel, r["carga"], ahora)) { e["ack"] = verdadero }
 }
 
 // Procesa los marcos; devuelve si alguno pide ACK.
-funcion _vz_marcos(q, nivel, d, ahora) {
+funcion _vz_marcos(&mut q, nivel, d, ahora) {
     sea e = q["espacios"][nivel]
     sea pide = falso
     sea p = 0
@@ -397,7 +397,7 @@ funcion _vz_marcos(q, nivel, d, ahora) {
             sea err = _vz_leer_varint(d, id[1])
             sea fin_t = _vz_leer_varint(d, err[1])
             p = fin_t[1]
-            sea f = _vz_flujo(q, id[0])
+            sea f = _vz_flujo(&mut q, id[0])
             f["reiniciado"] = err[0]
             q["eventos"].agregar({"tipo": "reinicio", "id": id[0], "codigo": err[0]})
             pide = verdadero
@@ -410,7 +410,7 @@ funcion _vz_marcos(q, nivel, d, ahora) {
             sea l = _vz_leer_varint(d, off[1])
             sea datos = subtexto(d, l[1], l[1] + l[0])
             p = l[1] + l[0]
-            _vz_crypto_recibido(q, nivel, off[0], datos)
+            _vz_crypto_recibido(&mut q, nivel, off[0], datos)
             pide = verdadero
         } sino si (tipo_m == 7) {
             sea l = _vz_leer_varint(d, p)
@@ -433,7 +433,7 @@ funcion _vz_marcos(q, nivel, d, ahora) {
             }
             sea datos = subtexto(d, p, p + largo)
             p = p + largo
-            _vz_flujo_recibido(q, id[0], off, datos, bits_y(tipo_m, 1) != 0)
+            _vz_flujo_recibido(&mut q, id[0], off, datos, bits_y(tipo_m, 1) != 0)
             pide = verdadero
         } sino si (tipo_m == 16) {
             sea m = _vz_leer_varint(d, p)
@@ -444,7 +444,7 @@ funcion _vz_marcos(q, nivel, d, ahora) {
             sea id = _vz_leer_varint(d, p)
             sea m = _vz_leer_varint(d, id[1])
             p = m[1]
-            sea f = _vz_flujo(q, id[0])
+            sea f = _vz_flujo(&mut q, id[0])
             si (m[0] > f["max_env"]) { f["max_env"] = m[0] }
             pide = verdadero
         } sino si (tipo_m == 18 o tipo_m == 19 o tipo_m == 20 o tipo_m == 22 o tipo_m == 23) {
@@ -491,7 +491,7 @@ funcion _vz_marcos(q, nivel, d, ahora) {
             } sino { p = longitud(d) }
             pide = verdadero
         } sino {
-            _vz_fallar(q, 7, "marco desconocido " + tipo_m)
+            _vz_fallar(&mut q, 7, "marco desconocido " + tipo_m)
         }
     }
     retornar pide
@@ -504,7 +504,7 @@ funcion _vz_confirmar(q, e, lo, hi) {
     }
 }
 
-funcion _vz_crypto_recibido(q, nivel, off, datos) {
+funcion _vz_crypto_recibido(&mut q, nivel, off, datos) {
     sea e = q["espacios"][nivel]
     si (off + longitud(datos) <= e["crypto_rec_off"]) { retornar nulo }
     e["crypto_rec"]["" + off] = datos
@@ -520,7 +520,7 @@ funcion _vz_crypto_recibido(q, nivel, off, datos) {
                 e["crypto_rec_off"] = o + longitud(dd)
                 quitar_clave(e["crypto_rec"], k)
                 si (q["tls"] != nulo) {
-                    intentar { blindaje_quic_recibir(q["tls"], nivel, nuevo) } capturar (err) {
+                    intentar { blindaje_quic_recibir(&mut q["tls"], nivel, nuevo) } capturar (err) {
                         q["error"] = err
                         q["cerrar"] = {"codigo": 256 + 40, "razon": "" + err}
                         lanzar err
@@ -530,12 +530,12 @@ funcion _vz_crypto_recibido(q, nivel, off, datos) {
             } sino si (o + longitud(dd) <= e["crypto_rec_off"]) { quitar_clave(e["crypto_rec"], k) }
         }
     }
-    _vz_tls_salida(q)
+    _vz_tls_salida(&mut q)
 }
 
 // ---------- flujos ----------
 
-funcion _vz_flujo(q, id) {
+funcion _vz_flujo(&mut q, id) {
     si (tiene_clave(q["flujos"], "" + id) == falso) {
         sea propio = (id % 2 == 0) == (q["rol"] == "cliente")
         sea uni = piso(id / 2) % 2 == 1
@@ -553,8 +553,8 @@ funcion _vz_flujo(q, id) {
     retornar q["flujos"]["" + id]
 }
 
-funcion _vz_flujo_recibido(q, id, off, datos, fin) {
-    sea f = _vz_flujo(q, id)
+funcion _vz_flujo_recibido(&mut q, id, off, datos, fin) {
+    sea f = _vz_flujo(&mut q, id)
     si (fin) { f["fin_rec"] = off + longitud(datos) }
     si (off + longitud(datos) > f["rec_off"] o longitud(datos) == 0) {
         f["rec"]["" + off] = datos
@@ -577,7 +577,7 @@ funcion _vz_flujo_recibido(q, id, off, datos, fin) {
 }
 
 /// Abre un flujo propio (bidireccional o no). Devuelve su número.
-funcion veloz_flujo_abrir(q, bidireccional) {
+funcion veloz_flujo_abrir(&mut q, bidireccional) {
     sea id = 0
     si (bidireccional) {
         id = q["sig_bidi"]
@@ -586,20 +586,20 @@ funcion veloz_flujo_abrir(q, bidireccional) {
         id = q["sig_uni"]
         q["sig_uni"] = id + 4
     }
-    _vz_flujo(q, id)
+    _vz_flujo(&mut q, id)
     retornar id
 }
 
 /// Encola datos en un flujo (fin: es lo último).
-funcion veloz_flujo_escribir(q, id, datos, fin) {
-    sea f = _vz_flujo(q, id)
+funcion veloz_flujo_escribir(&mut q, id, datos, fin) {
+    sea f = _vz_flujo(&mut q, id)
     f["env"] = f["env"] + datos
     si (fin) { f["fin_env"] = verdadero }
 }
 
 /// Lee lo recibido en un flujo: {"datos", "fin"}.
-funcion veloz_flujo_leer(q, id) {
-    sea f = _vz_flujo(q, id)
+funcion veloz_flujo_leer(&mut q, id) {
+    sea f = _vz_flujo(&mut q, id)
     sea d = f["buf"]
     f["buf"] = ""
     sea fin = f["fin_rec"] != nulo y f["rec_off"] >= f["fin_rec"]
@@ -607,27 +607,27 @@ funcion veloz_flujo_leer(q, id) {
 }
 
 /// Flujos que abrió el otro lado desde la última llamada.
-funcion veloz_flujos_nuevos(q) {
+funcion veloz_flujos_nuevos(&mut q) {
     sea r = q["nuevos"]
     q["nuevos"] = []
     retornar r
 }
 
 /// Eventos pendientes (conectado, flujo, datos, cerrado…), y los quita.
-funcion veloz_eventos(q) {
+funcion veloz_eventos(&mut q) {
     sea r = q["eventos"]
     q["eventos"] = []
     retornar r
 }
 
 /// Cierra la conexión con un código de aplicación.
-funcion veloz_cerrar(q, codigo = nulo, razon = nulo) {
+funcion veloz_cerrar(&mut q, codigo = nulo, razon = nulo) {
     q["cerrar"] = {"codigo": codigo ?? 0, "razon": razon ?? "", "app": verdadero}
 }
 
 // ---------- Retry ----------
 
-funcion _vz_retry(q, pkt, scid) {
+funcion _vz_retry(&mut q, pkt, scid) {
     si (q["rol"] != "cliente" o q["retry_scid"] != nulo o longitud(pkt) < 16) { retornar nulo }
     // Etiqueta de integridad (RFC 9001 5.8).
     sea sin_tag = subtexto(pkt, 0, longitud(pkt) - 16)
@@ -713,7 +713,7 @@ funcion _vz_marco_bytes(fr) {
 }
 
 // Arma la carga de un paquete de un nivel; [carga, marcos, pide_ack].
-funcion _vz_carga(q, nivel, espacio_max, ahora) {
+funcion _vz_carga(&mut q, nivel, espacio_max, ahora) {
     sea e = q["espacios"][nivel]
     sea carga = ""
     sea marcos = []
@@ -821,7 +821,7 @@ funcion _vz_cierre_paquete(q, ahora) {
 }
 
 /// Datagramas para enviar ahora (con retransmisiones si venció el plazo).
-funcion veloz_salida(q, ahora) {
+funcion veloz_salida(&mut q, ahora) {
     si (q["estado"] == "cerrado") { retornar [] }
     si (q["cerrar"] != nulo) {
         q["estado"] = "cerrado"
@@ -852,7 +852,7 @@ funcion veloz_salida(q, ahora) {
             sea e = q["espacios"][nivel]
             si (e["escribir"] != nulo y 1200 - longitud(dg) > 80 y tiene_inicial == falso) {
                 sea espacio = 1200 - longitud(dg) - 60
-                sea cm = _vz_carga(q, nivel, espacio, ahora)
+                sea cm = _vz_carga(&mut q, nivel, espacio, ahora)
                 si (longitud(cm[0]) > 0) {
                     sea carga = cm[0]
                     // El cliente rellena (con marcos PADDING) los datagramas con Initial
@@ -1063,11 +1063,11 @@ funcion veloz_huffman_decodificar(d) {
 funcion _vz_h3_marco(tipo_m, datos) { retornar veloz_varint(tipo_m) + veloz_varint(longitud(datos)) + datos }
 
 // Abre el flujo de control con SETTINGS (una vez).
-funcion _vz_h3_control(q) {
+funcion _vz_h3_control(&mut q) {
     si (tiene_clave(q, "h3_control")) { retornar nulo }
-    sea id = veloz_flujo_abrir(q, falso)
+    sea id = veloz_flujo_abrir(&mut q, falso)
     q["h3_control"] = id
-    veloz_flujo_escribir(q, id, veloz_varint(0) + _vz_h3_marco(4, veloz_varint(1) + veloz_varint(0) + veloz_varint(7) + veloz_varint(0)), falso)
+    veloz_flujo_escribir(&mut q, id, veloz_varint(0) + _vz_h3_marco(4, veloz_varint(1) + veloz_varint(0) + veloz_varint(7) + veloz_varint(0)), falso)
 }
 
 // Lee marcos HTTP/3 completos de un búfer: [marcos, resto].
@@ -1087,23 +1087,23 @@ funcion _vz_h3_marcos(buf) {
 }
 
 /// Prepara una solicitud HTTP/3 en un flujo nuevo. Devuelve el flujo.
-funcion veloz_h3_solicitar(q, metodo, autoridad, ruta, cabeceras = nulo, cuerpo = nulo) {
-    _vz_h3_control(q)
-    sea id = veloz_flujo_abrir(q, verdadero)
+funcion veloz_h3_solicitar(&mut q, metodo, autoridad, ruta, cabeceras = nulo, cuerpo = nulo) {
+    _vz_h3_control(&mut q)
+    sea id = veloz_flujo_abrir(&mut q, verdadero)
     sea cab = [[":method", metodo], [":scheme", "https"], [":authority", autoridad], [":path", ruta]]
     para c en cabeceras ?? [] { cab.agregar(c) }
     sea d = _vz_h3_marco(1, veloz_qpack_codificar(cab))
     si (cuerpo != nulo y longitud(cuerpo) > 0) { d = d + _vz_h3_marco(0, cuerpo) }
-    veloz_flujo_escribir(q, id, d, verdadero)
+    veloz_flujo_escribir(&mut q, id, d, verdadero)
     q["h3_resp"] = q["h3_resp"] ?? {}
     q["h3_resp"]["" + id] = {"buf": "", "cabeceras": nulo, "cuerpo": "", "fin": falso}
     retornar id
 }
 
 /// Respuesta de una solicitud: {"estado", "cabeceras", "cuerpo", "fin"}.
-funcion veloz_h3_respuesta(q, id) {
+funcion veloz_h3_respuesta(&mut q, id) {
     sea r = q["h3_resp"]["" + id]
-    sea l = veloz_flujo_leer(q, id)
+    sea l = veloz_flujo_leer(&mut q, id)
     r["buf"] = r["buf"] + l["datos"]
     sea m = _vz_h3_marcos(r["buf"])
     r["buf"] = m[1]
@@ -1123,9 +1123,9 @@ funcion veloz_h3_respuesta(q, id) {
 /// Servidor HTTP/3: atiende las solicitudes completas con manejador(req)
 /// → {"estado", "cabeceras", "cuerpo"}. req: {"metodo", "ruta",
 /// "autoridad", "cabeceras", "cuerpo"}.
-funcion veloz_h3_atender(q, manejador) {
+funcion veloz_h3_atender(&mut q, manejador) {
     si (q["estado"] != "conectado") { retornar 0 }
-    _vz_h3_control(q)
+    _vz_h3_control(&mut q)
     q["h3_req"] = q["h3_req"] ?? {}
     sea atendidas = 0
     para k en claves(q["flujos"]) {
@@ -1134,7 +1134,7 @@ funcion veloz_h3_atender(q, manejador) {
             si (tiene_clave(q["h3_req"], k) == falso) { q["h3_req"][k] = {"buf": "", "cabeceras": nulo, "cuerpo": "", "listo": falso} }
             sea st = q["h3_req"][k]
             si (st["listo"] == falso) {
-                sea l = veloz_flujo_leer(q, f["id"])
+                sea l = veloz_flujo_leer(&mut q, f["id"])
                 st["buf"] = st["buf"] + l["datos"]
                 sea m = _vz_h3_marcos(st["buf"])
                 st["buf"] = m[1]
@@ -1158,7 +1158,7 @@ funcion veloz_h3_atender(q, manejador) {
                     cab.agregar(["content-length", "" + longitud(cuerpo)])
                     sea d = _vz_h3_marco(1, veloz_qpack_codificar(cab))
                     si (longitud(cuerpo) > 0) { d = d + _vz_h3_marco(0, cuerpo) }
-                    veloz_flujo_escribir(q, f["id"], d, verdadero)
+                    veloz_flujo_escribir(&mut q, f["id"], d, verdadero)
                     atendidas = atendidas + 1
                 }
             }
@@ -1203,24 +1203,24 @@ funcion veloz_http3_get(url, opciones = nulo) {
     sea resp = nulo
     mientras (tiempo_ms() - inicio < limite) {
         sea ahora = tiempo_ms()
-        para dg en veloz_salida(q, ahora) { udp_enviar(s, u["host"], u["puerto"], dg) }
+        para dg en veloz_salida(&mut q, ahora) { udp_enviar(s, u["host"], u["puerto"], dg) }
         si (q["estado"] == "cerrado") { romper }
         sea llego = falso
         sea r = udp_recibir(s)
         mientras (r != nulo) {
-            veloz_recibir(q, r["datos"], tiempo_ms())
+            veloz_recibir(&mut q, r["datos"], tiempo_ms())
             llego = verdadero
             r = udp_recibir(s)
         }
-        si (veloz_conectado(q) y id == nulo) { id = veloz_h3_solicitar(q, op["metodo"] ?? "GET", u["autoridad"], u["ruta"], op["cabeceras"] ?? [], op["cuerpo"] ?? nulo) }
+        si (veloz_conectado(q) y id == nulo) { id = veloz_h3_solicitar(&mut q, op["metodo"] ?? "GET", u["autoridad"], u["ruta"], op["cabeceras"] ?? [], op["cuerpo"] ?? nulo) }
         si (id != nulo) {
-            resp = veloz_h3_respuesta(q, id)
+            resp = veloz_h3_respuesta(&mut q, id)
             si (resp["fin"]) { romper }
         }
         si (llego == falso) { dormir(2) }
     }
-    veloz_cerrar(q, 256, "")
-    para dg en veloz_salida(q, tiempo_ms()) { udp_enviar(s, u["host"], u["puerto"], dg) }
+    veloz_cerrar(&mut q, 256, "")
+    para dg en veloz_salida(&mut q, tiempo_ms()) { udp_enviar(s, u["host"], u["puerto"], dg) }
     udp_cerrar(s)
     si (resp == nulo o resp["fin"] == falso) {
         si (q["error"] != nulo) { lanzar "veloz: " + q["error"] }
@@ -1245,7 +1245,7 @@ funcion veloz_http3_servir(puerto, opciones, manejador) {
             hubo = verdadero
             sea clave = r["origen"] + ":" + r["puerto"]
             si (tiene_clave(conexiones, clave) == falso) { conexiones[clave] = {"q": veloz_servidor(op), "host": r["origen"], "puerto": r["puerto"]} }
-            intentar { veloz_recibir(conexiones[clave]["q"], r["datos"], tiempo_ms()) } capturar (e) { }
+            intentar { veloz_recibir(&mut conexiones[clave]["q"], r["datos"], tiempo_ms()) } capturar (e) { }
             r = udp_recibir(s)
         }
         para clave en claves(conexiones) {
@@ -1257,7 +1257,7 @@ funcion veloz_http3_servir(puerto, opciones, manejador) {
         si (hubo == falso) { dormir(2) }
     }
     // Deja salir lo último.
-    para clave en claves(conexiones) { para dg en veloz_salida(conexiones[clave]["q"], tiempo_ms()) { udp_enviar(s, conexiones[clave]["host"], conexiones[clave]["puerto"], dg) } }
+    para clave en claves(conexiones) { para dg en veloz_salida(&mut conexiones[clave]["q"], tiempo_ms()) { udp_enviar(s, conexiones[clave]["host"], conexiones[clave]["puerto"], dg) } }
     udp_cerrar(s)
     retornar total
 }

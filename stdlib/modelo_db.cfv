@@ -309,20 +309,20 @@ funcion modelo_no(cond) { retornar {"op": "NOT", "l": [cond]} }
 
 // ── Consultas ─────────────────────────────────────────────────────────────
 
-funcion _md_ph(st) {
+funcion _md_ph(&mut st) {
     st["n"] = st["n"] + 1
     si (st["d"] == "postgres") { retornar "$" + st["n"] }
     retornar "?"
 }
 
-funcion _md_param(st, v, col) {
+funcion _md_param(&mut st, v, col) {
     sea x = v
     si (st["d"] == "sqlite" y (v == verdadero o v == falso)) {
         si (v) { x = 1 } sino { x = 0 }
     }
     si (col != nulo y col["tipo"] == "json" y v != nulo y tipo(v) != "texto") { x = json_texto(v) }
     st["params"].agregar(x)
-    retornar _md_ph(st)
+    retornar _md_ph(&mut st)
 }
 
 // "c" o "tabla.c" → columna validada y citada.
@@ -347,7 +347,7 @@ funcion _md_col_ref(st, nombre) {
     retornar hallada
 }
 
-funcion _md_cond(st, c) {
+funcion _md_cond(&mut st, c) {
     sea op = c["op"]
     si (op == "AND" o op == "OR") {
         si (longitud(c["l"]) == 0) {
@@ -355,22 +355,22 @@ funcion _md_cond(st, c) {
             retornar "1 = 0"
         }
         sea partes = []
-        para x en c["l"] { partes.agregar("(" + _md_cond(st, x) + ")") }
+        para x en c["l"] { partes.agregar("(" + _md_cond(&mut st, x) + ")") }
         retornar unir(partes, " " + op + " ")
     }
-    si (op == "NOT") { retornar "NOT (" + _md_cond(st, c["l"][0]) + ")" }
+    si (op == "NOT") { retornar "NOT (" + _md_cond(&mut st, c["l"][0]) + ")" }
     sea ref = _md_col_ref(st, c["c"])
     si (op == "IS NULL" o op == "IS NOT NULL") { retornar ref["sql"] + " " + op }
     si (op == "IN") {
         si (longitud(c["v"]) == 0) { retornar "1 = 0" }
         sea phs = []
-        para v en c["v"] { phs.agregar(_md_param(st, v, ref["col"])) }
+        para v en c["v"] { phs.agregar(_md_param(&mut st, v, ref["col"])) }
         retornar ref["sql"] + " IN (" + unir(phs, ", ") + ")"
     }
-    si (op == "BETWEEN") { retornar ref["sql"] + " BETWEEN " + _md_param(st, c["v"][0], ref["col"]) + " AND " + _md_param(st, c["v"][1], ref["col"]) }
+    si (op == "BETWEEN") { retornar ref["sql"] + " BETWEEN " + _md_param(&mut st, c["v"][0], ref["col"]) + " AND " + _md_param(&mut st, c["v"][1], ref["col"]) }
     si (c["v"] == nulo y op == "=") { retornar ref["sql"] + " IS NULL" }
     si (c["v"] == nulo y op == "<>") { retornar ref["sql"] + " IS NOT NULL" }
-    retornar ref["sql"] + " " + op + " " + _md_param(st, c["v"], ref["col"])
+    retornar ref["sql"] + " " + op + " " + _md_param(&mut st, c["v"], ref["col"])
 }
 
 /// SELECT. opciones: columnas ([...] o nulo = todas), donde, orden
@@ -423,7 +423,7 @@ funcion modelo_sql(q, dialecto = nulo) {
             si (tipo_ != "INNER" y tipo_ != "LEFT") { lanzar "modelo_db: tipo de unión desconocido " + tipo_ }
             s = s + " " + tipo_ + " JOIN " + _md_q(d, u["tabla"]["nombre"]) + " ON " + _md_col_ref(st, u["en"][0])["sql"] + " = " + _md_col_ref(st, u["en"][1])["sql"]
         }
-        si (q["donde"] != nulo) { s = s + " WHERE " + _md_cond(st, q["donde"]) }
+        si (q["donde"] != nulo) { s = s + " WHERE " + _md_cond(&mut st, q["donde"]) }
         si (longitud(q["agrupar"]) > 0) {
             sea l = []
             para c en q["agrupar"] { l.agregar(_md_col_ref(st, c)["sql"]) }
@@ -460,7 +460,7 @@ funcion modelo_sql(q, dialecto = nulo) {
             sea phs = []
             para c en cols {
                 si (tiene_clave(f, c) == falso) { lanzar "modelo_db: todas las filas deben tener las mismas columnas" }
-                phs.agregar(_md_param(st, f[c], t["columnas"][c]))
+                phs.agregar(_md_param(&mut st, f[c], t["columnas"][c]))
             }
             si (longitud(claves(f)) != longitud(cols)) { lanzar "modelo_db: todas las filas deben tener las mismas columnas" }
             grupos.agregar("(" + unir(phs, ", ") + ")")
@@ -483,12 +483,12 @@ funcion modelo_sql(q, dialecto = nulo) {
         sea sets = []
         para k en claves(q["cambios"]) {
             si (tiene_clave(t["columnas"], k) == falso) { lanzar "modelo_db: no existe la columna " + t["nombre"] + "." + k }
-            sets.agregar(_md_q(d, k) + " = " + _md_param(st, q["cambios"][k], t["columnas"][k]))
+            sets.agregar(_md_q(d, k) + " = " + _md_param(&mut st, q["cambios"][k], t["columnas"][k]))
         }
         si (longitud(sets) == 0) { lanzar "modelo_db: UPDATE sin cambios" }
-        retornar {"sql": "UPDATE " + _md_q(d, t["nombre"]) + " SET " + unir(sets, ", ") + " WHERE " + _md_cond(st, q["donde"]), "params": st["params"]}
+        retornar {"sql": "UPDATE " + _md_q(d, t["nombre"]) + " SET " + unir(sets, ", ") + " WHERE " + _md_cond(&mut st, q["donde"]), "params": st["params"]}
     }
-    si (q["k"] == "delete") { retornar {"sql": "DELETE FROM " + _md_q(d, t["nombre"]) + " WHERE " + _md_cond(st, q["donde"]), "params": st["params"]} }
+    si (q["k"] == "delete") { retornar {"sql": "DELETE FROM " + _md_q(d, t["nombre"]) + " WHERE " + _md_cond(&mut st, q["donde"]), "params": st["params"]} }
     lanzar "modelo_db: consulta desconocida"
 }
 

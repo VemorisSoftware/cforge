@@ -46,7 +46,7 @@ funcion _se_con_query(url, k, v) {
 }
 
 // Negocia y abre el WebSocket. Devuelve {"enviar", "recibir", "cerrar", "id"}.
-funcion _se_transporte_red(url, op) {
+funcion _se_transporte_red(url, &mut op) {
     sea destino = url
     sea id = nulo
     si ((op["sin_negociar"] ?? falso) == falso) {
@@ -73,7 +73,7 @@ funcion _se_transporte_red(url, op) {
     }
     si ((op["token"] ?? nulo) != nulo) { destino = _se_con_query(destino, "access_token", op["token"]) }
     sea conn = ws_conectar_url(_se_ws_url(destino))
-    retornar {"id": id, "enviar": funcion(t) { ws_enviar(conn, t) }, "recibir": funcion() { retornar ws_recibir(conn) }, "cerrar": funcion() { intentar { ws_cerrar(conn) } capturar (e) { nulo } }}
+    retornar {"id": id, "enviar": funcion(t) { ws_enviar(conn, t) }, "recibir": funcion() { retornar ws_recibir(&mut conn) }, "cerrar": funcion() { intentar { ws_cerrar(&mut conn) } capturar (e) { nulo } }}
 }
 
 // ---------- conexión ----------
@@ -86,14 +86,14 @@ funcion senal_conectar(url, opciones = nulo) {
     sea op = {}
     para k en claves(opciones ?? {}) { op[k] = opciones[k] }
     sea c = {"url": url, "op": op, "t": nulo, "sig": 0, "manejadores": {}, "resultados": {}, "items": {}, "estado": "desconectado", "eventos": {}, "pendientes": [], "cierre": nulo}
-    _se_abrir(c)
+    _se_abrir(&mut c)
     retornar c
 }
 
-funcion _se_abrir(c) {
+funcion _se_abrir(&mut c) {
     sea fab = c["op"]["transporte"] ?? nulo
     sea t = nulo
-    si (fab != nulo) { t = fab(c["url"], c["op"]) } sino { t = _se_transporte_red(c["url"], c["op"]) }
+    si (fab != nulo) { t = fab(c["url"], c["op"]) } sino { t = _se_transporte_red(c["url"], &mut c["op"]) }
     c["t"] = t
     c["pendientes"] = []
     t["enviar"](senal_saludo())
@@ -114,7 +114,7 @@ funcion _se_abrir(c) {
 
 /// Registra un método del cliente (lo llama el servidor). fn(args); si
 /// devuelve un valor y el servidor espera resultado, se le responde.
-funcion senal_en(c, metodo, fn) {
+funcion senal_en(&mut c, metodo, fn) {
     sea k = texto_minusculas(metodo)
     si (tiene_clave(c["manejadores"], k) == falso) { c["manejadores"][k] = [] }
     c["manejadores"][k].agregar(fn)
@@ -124,20 +124,20 @@ funcion senal_quitar(c, metodo) { quitar_clave(c["manejadores"], texto_minuscula
 
 /// Eventos de la conexión: "cerrada" (fn(error)), "reconectando"
 /// (fn(error)) y "reconectada" (fn(id)).
-funcion senal_al(c, evento, fn) { c["eventos"][evento] = fn }
+funcion senal_al(&mut c, evento, fn) { c["eventos"][evento] = fn }
 
 funcion _se_evento(c, ev, arg) {
     sea f = c["eventos"][ev] ?? nulo
     si (f != nulo) { f(arg) }
 }
 
-funcion _se_enviar(c, m) {
+funcion _se_enviar(&mut c, m) {
     si (c["estado"] != "conectado") { lanzar "senal: la conexión no está activa (" + c["estado"] + ")" }
     sea fallo = nulo
     intentar { c["t"]["enviar"](senal_codificar(m)) } capturar (e) { fallo = "" + e }
     si (fallo != nulo) {
         // Se cayó al escribir: reconecta (si se pidió) y reintenta una vez.
-        _se_caida(c, fallo)
+        _se_caida(&mut c, fallo)
         c["t"]["enviar"](senal_codificar(m))
     }
 }
@@ -148,13 +148,13 @@ funcion _se_dormir(c, ms) {
 }
 
 // Siguiente mensaje (de lo pendiente o del transporte). Maneja la caída.
-funcion _se_mensaje(c) {
+funcion _se_mensaje(&mut c) {
     mientras (longitud(c["pendientes"]) == 0) {
         sea b = nulo
         sea fallo = nulo
         intentar { b = c["t"]["recibir"]() } capturar (e) { fallo = "" + e }
         si (b == nulo) {
-            _se_caida(c, fallo ?? "conexión cerrada")
+            _se_caida(&mut c, fallo ?? "conexión cerrada")
         } sino {
             para m en senal_decodificar(b) { c["pendientes"].agregar(m) }
         }
@@ -171,7 +171,7 @@ funcion _se_mensaje(c) {
 }
 
 // La conexión se cayó: falla lo que esperaba y reconecta si se pidió.
-funcion _se_caida(c, motivo) {
+funcion _se_caida(&mut c, motivo) {
     sea esperas = c["op"]["reconectar"] ?? nulo
     si (esperas == verdadero) { esperas = [0, 2000, 10000, 30000] }
     para k en claves(c["resultados"]) { si (c["resultados"][k] == nulo) { c["resultados"][k] = {"__error__": "conexión perdida: " + motivo} } }
@@ -187,7 +187,7 @@ funcion _se_caida(c, motivo) {
         _se_dormir(c, ms)
         sea ok = falso
         intentar {
-            _se_abrir(c)
+            _se_abrir(&mut c)
             ok = verdadero
         } capturar (e) { ok = falso }
         si (ok) {
@@ -201,7 +201,7 @@ funcion _se_caida(c, motivo) {
 }
 
 // Procesa un mensaje: llama manejadores, guarda resultados e ítems.
-funcion _se_procesar(c, m) {
+funcion _se_procesar(&mut c, m) {
     sea t = m["type"] ?? 0
     si (t == 1) {
         sea hs = c["manejadores"][texto_minusculas(m["target"])] ?? []
@@ -213,9 +213,9 @@ funcion _se_procesar(c, m) {
         sea iid = m["invocationId"] ?? nulo
         si (iid != nulo) {
             // El servidor espera un resultado (client results).
-            si (longitud(hs) == 0) { _se_enviar(c, {"type": 3, "invocationId": iid, "error": "Client didn't provide a result."}) }
-            sino si (err != nulo) { _se_enviar(c, {"type": 3, "invocationId": iid, "error": err}) }
-            sino { _se_enviar(c, {"type": 3, "invocationId": iid, "result": res}) }
+            si (longitud(hs) == 0) { _se_enviar(&mut c, {"type": 3, "invocationId": iid, "error": "Client didn't provide a result."}) }
+            sino si (err != nulo) { _se_enviar(&mut c, {"type": 3, "invocationId": iid, "error": err}) }
+            sino { _se_enviar(&mut c, {"type": 3, "invocationId": iid, "result": res}) }
         }
     } sino si (t == 2) {
         sea k = "" + m["invocationId"]
@@ -226,7 +226,7 @@ funcion _se_procesar(c, m) {
         si (tiene_clave(m, "error")) { c["resultados"][k] = {"__error__": m["error"]} } sino { c["resultados"][k] = {"valor": m["result"] ?? nulo} }
     } sino si (t == 7) {
         si ((m["allowReconnect"] ?? falso) == falso) { c["cierre"] = "sin_reconexion" }
-        _se_caida(c, "el servidor cerró la conexión" + _se_motivo(m))
+        _se_caida(&mut c, "el servidor cerró la conexión" + _se_motivo(m))
     }
     // 6 (Ping) no necesita respuesta.
     retornar m
@@ -237,14 +237,14 @@ funcion _se_motivo(m) {
     retornar ""
 }
 
-funcion _se_id(c) {
+funcion _se_id(&mut c) {
     sea i = "" + c["sig"]
     c["sig"] = c["sig"] + 1
     retornar i
 }
 
-funcion _se_esperar(c, id) {
-    mientras ((c["resultados"][id] ?? nulo) == nulo) { _se_procesar(c, _se_mensaje(c)) }
+funcion _se_esperar(&mut c, id) {
+    mientras ((c["resultados"][id] ?? nulo) == nulo) { _se_procesar(&mut c, _se_mensaje(&mut c)) }
     sea r = c["resultados"][id]
     quitar_clave(c["resultados"], id)
     si (tiene_clave(r, "__error__")) { lanzar "senal: " + r["__error__"] }
@@ -252,20 +252,20 @@ funcion _se_esperar(c, id) {
 }
 
 /// Invoca un método del hub y espera su resultado.
-funcion senal_invocar(c, metodo, args = nulo) {
-    sea id = _se_id(c)
-    _se_enviar(c, {"type": 1, "invocationId": id, "target": metodo, "arguments": args ?? []})
+funcion senal_invocar(&mut c, metodo, args = nulo) {
+    sea id = _se_id(&mut c)
+    _se_enviar(&mut c, {"type": 1, "invocationId": id, "target": metodo, "arguments": args ?? []})
     c["resultados"][id] = nulo
-    retornar _se_esperar(c, id)
+    retornar _se_esperar(&mut c, id)
 }
 
 /// Llama a un método del hub sin esperar respuesta.
-funcion senal_enviar(c, metodo, args = nulo) { _se_enviar(c, {"type": 1, "target": metodo, "arguments": args ?? []}) }
+funcion senal_enviar(&mut c, metodo, args = nulo) { _se_enviar(&mut c, {"type": 1, "target": metodo, "arguments": args ?? []}) }
 
 /// Flujo del servidor: llama fn(item) por cada elemento; si fn devuelve
 /// falso, cancela. Devuelve cuántos recibió.
-funcion senal_flujo_cada(c, metodo, args, fn) {
-    sea id = _se_id(c)
+funcion senal_flujo_cada(&mut c, metodo, args, fn) {
+    sea id = _se_id(&mut c)
     sea n = [0]
     sea cancelado = [falso]
     c["items"][id] = funcion(x) {
@@ -273,13 +273,13 @@ funcion senal_flujo_cada(c, metodo, args, fn) {
             n[0] = n[0] + 1
             si (fn(x) == falso) {
                 cancelado[0] = verdadero
-                _se_enviar(c, {"type": 5, "invocationId": id})
+                _se_enviar(&mut c, {"type": 5, "invocationId": id})
             }
         }
     }
-    _se_enviar(c, {"type": 4, "invocationId": id, "target": metodo, "arguments": args ?? []})
+    _se_enviar(&mut c, {"type": 4, "invocationId": id, "target": metodo, "arguments": args ?? []})
     c["resultados"][id] = nulo
-    intentar { _se_esperar(c, id) } capturar (e) {
+    intentar { _se_esperar(&mut c, id) } capturar (e) {
         quitar_clave(c["items"], id)
         si (cancelado[0] == falso) { lanzar e }
     }
@@ -288,9 +288,9 @@ funcion senal_flujo_cada(c, metodo, args, fn) {
 }
 
 /// Flujo del servidor completo, como lista.
-funcion senal_flujo(c, metodo, args) {
+funcion senal_flujo(&mut c, metodo, args) {
     sea l = []
-    senal_flujo_cada(c, metodo, args, funcion(x) {
+    senal_flujo_cada(&mut c, metodo, args, funcion(x) {
         l.agregar(x)
         retornar verdadero
     })
@@ -298,21 +298,21 @@ funcion senal_flujo(c, metodo, args) {
 }
 
 /// Procesa el siguiente mensaje entrante (bloquea) y lo devuelve.
-funcion senal_atender(c) { retornar _se_procesar(c, _se_mensaje(c)) }
+funcion senal_atender(&mut c) { retornar _se_procesar(&mut c, _se_mensaje(&mut c)) }
 
 /// Espera a que el servidor llame a un método del cliente y devuelve sus
 /// argumentos (también corre los manejadores registrados).
-funcion senal_esperar(c, metodo) {
+funcion senal_esperar(&mut c, metodo) {
     mientras (verdadero) {
-        sea m = senal_atender(c)
+        sea m = senal_atender(&mut c)
         si ((m["type"] ?? 0) == 1 y texto_minusculas(m["target"]) == texto_minusculas(metodo)) { retornar m["arguments"] ?? [] }
     }
 }
 
 /// Manda un ping (mantiene viva la conexión durante esperas largas).
-funcion senal_ping(c) { _se_enviar(c, {"type": 6}) }
+funcion senal_ping(&mut c) { _se_enviar(&mut c, {"type": 6}) }
 
-funcion senal_cerrar(c) {
+funcion senal_cerrar(&mut c) {
     si (c["estado"] == "conectado") {
         c["cierre"] = "sin_reconexion"
         c["estado"] = "desconectado"
@@ -337,7 +337,7 @@ funcion senal_hub_memoria(metodos) {
             "id": cn["id"],
             "enviar": funcion(t) {
                 si (cn["vivo"] == falso) { lanzar "senal: conexión cerrada" }
-                _se_hub_entrada(hub, cn, t)
+                _se_hub_entrada(&mut hub, &mut cn, t)
             },
             "recibir": funcion() {
                 si (longitud(cn["salida"]) == 0 o cn["vivo"] == falso) { retornar nulo }
@@ -351,20 +351,20 @@ funcion senal_hub_memoria(metodos) {
     retornar {"hub": hub, "transporte": fab}
 }
 
-funcion _se_hub_a(cn, m) { si (cn["vivo"]) { cn["salida"].agregar(senal_codificar(m)) } }
+funcion _se_hub_a(&mut cn, m) { si (cn["vivo"]) { cn["salida"].agregar(senal_codificar(m)) } }
 
-funcion _se_hub_entrada(hub, cn, t) {
+funcion _se_hub_entrada(&mut hub, &mut cn, t) {
     para m en senal_decodificar(t) {
         si (cn["saludo"] == falso) {
             si (hub["rechazar"] != nulo) { cn["salida"].agregar(senal_codificar({"error": hub["rechazar"]})) } sino si ((m["protocol"] ?? "") != "json") { cn["salida"].agregar(senal_codificar({"error": "protocolo no soportado"})) } sino { cn["salida"].agregar(senal_codificar({})) }
             cn["saludo"] = verdadero
         } sino {
-            _se_hub_mensaje(hub, cn, m)
+            _se_hub_mensaje(&mut hub, &mut cn, m)
         }
     }
 }
 
-funcion _se_hub_mensaje(hub, cn, m) {
+funcion _se_hub_mensaje(&mut hub, &mut cn, m) {
     sea t = m["type"] ?? 0
     si (t == 6) { retornar nulo }
     si (t == 5) {
@@ -375,20 +375,20 @@ funcion _se_hub_mensaje(hub, cn, m) {
     sea fn = hub["metodos"][m["target"]] ?? nulo
     sea iid = m["invocationId"] ?? nulo
     si (fn == nulo) {
-        si (iid != nulo) { _se_hub_a(cn, {"type": 3, "invocationId": iid, "error": "Failed to invoke '" + m["target"] + "' due to an error on the server. HubException: Method does not exist."}) }
+        si (iid != nulo) { _se_hub_a(&mut cn, {"type": 3, "invocationId": iid, "error": "Failed to invoke '" + m["target"] + "' due to an error on the server. HubException: Method does not exist."}) }
         retornar nulo
     }
     sea ctx = {"id": cn["id"]}
     ctx["todos"] = funcion(met, args) { para x en hub["conexiones"] { _se_hub_a(x, {"type": 1, "target": met, "arguments": args}) } }
     ctx["otros"] = funcion(met, args) { para x en hub["conexiones"] { si (x["id"] != cn["id"]) { _se_hub_a(x, {"type": 1, "target": met, "arguments": args}) } } }
-    ctx["llamador"] = funcion(met, args) { _se_hub_a(cn, {"type": 1, "target": met, "arguments": args}) }
+    ctx["llamador"] = funcion(met, args) { _se_hub_a(&mut cn, {"type": 1, "target": met, "arguments": args}) }
     ctx["unir"] = funcion(g) {
         si (tiene_clave(hub["grupos"], g) == falso) { hub["grupos"][g] = [] }
         hub["grupos"][g].agregar(cn)
     }
     ctx["grupo"] = funcion(g, met, args) { para x en hub["grupos"][g] ?? [] { _se_hub_a(x, {"type": 1, "target": met, "arguments": args}) } }
     ctx["cerrar"] = funcion(error, permitir) {
-        _se_hub_a(cn, {"type": 7, "error": error, "allowReconnect": permitir ?? falso})
+        _se_hub_a(&mut cn, {"type": 7, "error": error, "allowReconnect": permitir ?? falso})
         cn["cerrando"] = verdadero
     }
     sea r = nulo
@@ -400,17 +400,17 @@ funcion _se_hub_mensaje(hub, cn, m) {
     }
     si (iid == nulo) { retornar nulo }
     si (err != nulo) {
-        _se_hub_a(cn, {"type": 3, "invocationId": iid, "error": "An unexpected error occurred invoking '" + m["target"] + "' on the server. HubException: " + err})
+        _se_hub_a(&mut cn, {"type": 3, "invocationId": iid, "error": "An unexpected error occurred invoking '" + m["target"] + "' on the server. HubException: " + err})
         retornar nulo
     }
     si (t == 4) {
         // Los ítems se mandan de a uno; una cancelación llega entre medio
         // solo en la vida real, aquí se respeta si ya estaba marcada.
         para x en r {
-            si ((cn["flujos"]["" + iid] ?? "") != "cancelado") { _se_hub_a(cn, {"type": 2, "invocationId": iid, "item": x}) }
+            si ((cn["flujos"]["" + iid] ?? "") != "cancelado") { _se_hub_a(&mut cn, {"type": 2, "invocationId": iid, "item": x}) }
         }
-        _se_hub_a(cn, {"type": 3, "invocationId": iid})
+        _se_hub_a(&mut cn, {"type": 3, "invocationId": iid})
         retornar nulo
     }
-    si (r == nulo) { _se_hub_a(cn, {"type": 3, "invocationId": iid}) } sino { _se_hub_a(cn, {"type": 3, "invocationId": iid, "result": r}) }
+    si (r == nulo) { _se_hub_a(&mut cn, {"type": 3, "invocationId": iid}) } sino { _se_hub_a(&mut cn, {"type": 3, "invocationId": iid, "result": r}) }
 }

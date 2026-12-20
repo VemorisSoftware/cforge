@@ -52,7 +52,7 @@ funcion _wasi_tam(lista) {
     retornar n
 }
 
-funcion _wasi_funciones(ref, op) {
+funcion _wasi_funciones(&mut ref, op) {
     sea args = op["args"] ?? ["programa"]
     sea entorno = []
     para k en claves(op["entorno"] ?? {}) { entorno.agregar(k + "=" + op["entorno"][k]) }
@@ -138,8 +138,8 @@ funcion _wasi_funciones(ref, op) {
 }
 
 // Importaciones para el módulo: WASI y, para lo que no esté, ENOSYS.
-funcion _wasi_importaciones(m, ref, op) {
-    sea w = _wasi_funciones(ref, op)
+funcion _wasi_importaciones(m, &mut ref, op) {
+    sea w = _wasi_funciones(&mut ref, op)
     sea imp = {}
     para k en claves(op["importaciones"] ?? {}) { imp[k] = op["importaciones"][k] }
     sea propias = imp["wasi_snapshot_preview1"] ?? {}
@@ -172,11 +172,11 @@ funcion wasi_instanciar(datos, opciones = nulo) {
     sea m = datos
     si (tipo(datos) == "texto") { m = huesped_modulo(datos) }
     sea ref = {"inst": nulo, "codigo": nulo, "salida": [], "errores": []}
-    sea inst = huesped_instanciar(m, _wasi_importaciones(m, ref, op))
+    sea inst = huesped_instanciar(m, _wasi_importaciones(m, &mut ref, op))
     ref["inst"] = inst
     inst["wasi"] = ref
     // Reactores (bibliotecas): _initialize prepara el runtime de C/Rust.
-    si (tiene_clave(m["exportaciones"], "_initialize")) { huesped_llamar(inst, "_initialize", []) }
+    si (tiene_clave(m["exportaciones"], "_initialize")) { huesped_llamar(&mut inst, "_initialize", []) }
     retornar inst
 }
 
@@ -186,7 +186,7 @@ funcion wasi_ejecutar(datos, opciones = nulo) {
     sea inst = wasi_instanciar(datos, opciones)
     sea ref = inst["wasi"]
     intentar {
-        huesped_llamar(inst, "_start", [])
+        huesped_llamar(&mut inst, "_start", [])
         si (ref["codigo"] == nulo) { ref["codigo"] = 0 }
     } capturar (e) {
         si (ref["codigo"] == nulo) { lanzar e }

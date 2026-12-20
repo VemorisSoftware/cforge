@@ -33,7 +33,7 @@ funcion _hy_linea(st) {
     retornar n
 }
 
-funcion _hy_ws(st) {
+funcion _hy_ws(&mut st) {
     sea t = st["t"]
     mientras (st["i"] < longitud(t)) {
         sea b = byte_en(t, st["i"])
@@ -50,13 +50,13 @@ funcion _hy_ws(st) {
 
 funcion _hy_es_id(b) { retornar (b >= 97 y b <= 122) o (b >= 65 y b <= 90) o (b >= 48 y b <= 57) o b == 95 }
 
-funcion _hy_ident(st) {
-    _hy_ws(st)
-    retornar _hy_ident_pegado(st)
+funcion _hy_ident(&mut st) {
+    _hy_ws(&mut st)
+    retornar _hy_ident_pegado(&mut st)
 }
 
 // Identificador justo en la posición actual (sin saltar espacios): "$ at 0".
-funcion _hy_ident_pegado(st) {
+funcion _hy_ident_pegado(&mut st) {
     sea t = st["t"]
     sea k = st["i"]
     mientras (k < longitud(t) y _hy_es_id(byte_en(t, k))) { k = k + 1 }
@@ -65,24 +65,24 @@ funcion _hy_ident_pegado(st) {
     retornar r
 }
 
-funcion _hy_mirar(st, s) {
-    _hy_ws(st)
+funcion _hy_mirar(&mut st, s) {
+    _hy_ws(&mut st)
     retornar subtexto(st["t"], st["i"], st["i"] + longitud(s)) == s
 }
 
-funcion _hy_mirar_palabra(st, s) {
-    si (_hy_mirar(st, s) == falso) { retornar falso }
+funcion _hy_mirar_palabra(&mut st, s) {
+    si (_hy_mirar(&mut st, s) == falso) { retornar falso }
     sea k = st["i"] + longitud(s)
     retornar k >= longitud(st["t"]) o _hy_es_id(byte_en(st["t"], k)) == falso
 }
 
-funcion _hy_esperar(st, s) {
-    si (_hy_mirar(st, s) == falso) { _hy_err(st, "se esperaba '" + s + "'") }
+funcion _hy_esperar(&mut st, s) {
+    si (_hy_mirar(&mut st, s) == falso) { _hy_err(st, "se esperaba '" + s + "'") }
     st["i"] = st["i"] + longitud(s)
 }
 
-funcion _hy_texto_lit(st) {
-    _hy_esperar(st, "\"")
+funcion _hy_texto_lit(&mut st) {
+    _hy_esperar(&mut st, "\"")
     sea t = st["t"]
     sea r = ""
     mientras (verdadero) {
@@ -116,8 +116,8 @@ funcion _hy_hex(h) {
     retornar v
 }
 
-funcion _hy_entero(st) {
-    _hy_ws(st)
+funcion _hy_entero(&mut st) {
+    _hy_ws(&mut st)
     sea t = st["t"]
     sea k = st["i"]
     si (subtexto(t, k, k + 2) == "0x") {
@@ -149,128 +149,128 @@ funcion huella_compilar(texto) {
     sea st = {"t": texto, "i": 0}
     sea reglas = []
     mientras (verdadero) {
-        _hy_ws(st)
+        _hy_ws(&mut st)
         si (st["i"] >= longitud(texto)) { romper }
-        si (_hy_mirar_palabra(st, "import") o _hy_mirar_palabra(st, "include")) {
-            sea que = _hy_ident(st)
-            sea m = _hy_texto_lit(st)
+        si (_hy_mirar_palabra(&mut st, "import") o _hy_mirar_palabra(&mut st, "include")) {
+            sea que = _hy_ident(&mut st)
+            sea m = _hy_texto_lit(&mut st)
             si (que == "include") { _hy_err(st, "include no está soportado: une los archivos antes de compilar") }
             si (m != "hash" y m != "math") { _hy_err(st, "módulo '" + m + "' no soportado") }
             continuar
         }
-        reglas.agregar(_hy_regla(st, reglas))
+        reglas.agregar(_hy_regla(&mut st, reglas))
     }
     retornar {"reglas": reglas}
 }
 
-funcion _hy_regla(st, previas) {
+funcion _hy_regla(&mut st, previas) {
     sea mods = []
-    mientras (_hy_mirar_palabra(st, "private") o _hy_mirar_palabra(st, "global")) { mods.agregar(_hy_ident(st)) }
-    si (_hy_ident(st) != "rule") { _hy_err(st, "se esperaba 'rule'") }
-    sea nombre = _hy_ident(st)
+    mientras (_hy_mirar_palabra(&mut st, "private") o _hy_mirar_palabra(&mut st, "global")) { mods.agregar(_hy_ident(&mut st)) }
+    si (_hy_ident(&mut st) != "rule") { _hy_err(st, "se esperaba 'rule'") }
+    sea nombre = _hy_ident(&mut st)
     si (nombre == "") { _hy_err(st, "regla sin nombre") }
     para p en previas { si (p["nombre"] == nombre) { _hy_err(st, "regla repetida " + nombre) } }
     sea etiquetas = []
-    si (_hy_mirar(st, ":")) {
-        _hy_esperar(st, ":")
-        mientras (_hy_mirar(st, "{") == falso) { etiquetas.agregar(_hy_ident(st)) }
+    si (_hy_mirar(&mut st, ":")) {
+        _hy_esperar(&mut st, ":")
+        mientras (_hy_mirar(&mut st, "{") == falso) { etiquetas.agregar(_hy_ident(&mut st)) }
     }
-    _hy_esperar(st, "{")
+    _hy_esperar(&mut st, "{")
     sea r = {"nombre": nombre, "privada": lista_contiene(mods, "private"), "global": lista_contiene(mods, "global"), "etiquetas": etiquetas, "meta": {}, "cadenas": [], "condicion": nulo}
-    si (_hy_mirar_palabra(st, "meta")) {
-        _hy_ident(st)
-        _hy_esperar(st, ":")
-        mientras (_hy_mirar_palabra(st, "strings") == falso y _hy_mirar_palabra(st, "condition") == falso) {
-            sea k = _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "meta")) {
+        _hy_ident(&mut st)
+        _hy_esperar(&mut st, ":")
+        mientras (_hy_mirar_palabra(&mut st, "strings") == falso y _hy_mirar_palabra(&mut st, "condition") == falso) {
+            sea k = _hy_ident(&mut st)
             si (k == "") { _hy_err(st, "meta inválida") }
-            _hy_esperar(st, "=")
-            si (_hy_mirar(st, "\"")) { r["meta"][k] = _hy_texto_lit(st) }
-            sino si (_hy_mirar_palabra(st, "true")) {
-                _hy_ident(st)
+            _hy_esperar(&mut st, "=")
+            si (_hy_mirar(&mut st, "\"")) { r["meta"][k] = _hy_texto_lit(&mut st) }
+            sino si (_hy_mirar_palabra(&mut st, "true")) {
+                _hy_ident(&mut st)
                 r["meta"][k] = verdadero
-            } sino si (_hy_mirar_palabra(st, "false")) {
-                _hy_ident(st)
+            } sino si (_hy_mirar_palabra(&mut st, "false")) {
+                _hy_ident(&mut st)
                 r["meta"][k] = falso
             } sino {
                 sea neg = falso
-                si (_hy_mirar(st, "-")) {
-                    _hy_esperar(st, "-")
+                si (_hy_mirar(&mut st, "-")) {
+                    _hy_esperar(&mut st, "-")
                     neg = verdadero
                 }
-                sea v = _hy_entero(st)
+                sea v = _hy_entero(&mut st)
                 si (neg) { v = 0 - v }
                 r["meta"][k] = v
             }
         }
     }
-    si (_hy_mirar_palabra(st, "strings")) {
-        _hy_ident(st)
-        _hy_esperar(st, ":")
+    si (_hy_mirar_palabra(&mut st, "strings")) {
+        _hy_ident(&mut st)
+        _hy_esperar(&mut st, ":")
         sea anon = 0
-        mientras (_hy_mirar(st, "$")) {
-            _hy_esperar(st, "$")
-            sea id = "$" + _hy_ident_pegado(st)
+        mientras (_hy_mirar(&mut st, "$")) {
+            _hy_esperar(&mut st, "$")
+            sea id = "$" + _hy_ident_pegado(&mut st)
             si (id == "$") {
                 id = "$" + anon
                 anon = anon + 1
             }
             para c en r["cadenas"] { si (c["id"] == id) { _hy_err(st, "cadena repetida " + id) } }
-            _hy_esperar(st, "=")
-            r["cadenas"].agregar(_hy_cadena(st, id))
+            _hy_esperar(&mut st, "=")
+            r["cadenas"].agregar(_hy_cadena(&mut st, id))
         }
     }
-    si (_hy_ident(st) != "condition") { _hy_err(st, "falta 'condition' en la regla " + nombre) }
-    _hy_esperar(st, ":")
+    si (_hy_ident(&mut st) != "condition") { _hy_err(st, "falta 'condition' en la regla " + nombre) }
+    _hy_esperar(&mut st, ":")
     st["regla"] = r
     st["previas"] = previas
-    r["condicion"] = _hy_c_o(st)
-    _hy_esperar(st, "}")
+    r["condicion"] = _hy_c_o(&mut st)
+    _hy_esperar(&mut st, "}")
     // Toda cadena tiene que usarse (como en YARA).
     retornar r
 }
 
-funcion _hy_cadena(st, id) {
-    _hy_ws(st)
+funcion _hy_cadena(&mut st, id) {
+    _hy_ws(&mut st)
     sea c = {"id": id, "tipo": "", "nocase": falso, "wide": falso, "ascii": falso, "fullword": falso, "private": falso, "xor": nulo}
-    si (_hy_mirar(st, "\"")) {
+    si (_hy_mirar(&mut st, "\"")) {
         c["tipo"] = "texto"
-        c["valor"] = _hy_texto_lit(st)
-    } sino si (_hy_mirar(st, "{")) {
+        c["valor"] = _hy_texto_lit(&mut st)
+    } sino si (_hy_mirar(&mut st, "{")) {
         c["tipo"] = "hex"
-        _hy_esperar(st, "{")
+        _hy_esperar(&mut st, "{")
         sea fin = bytes_buscar(st["t"], "}", st["i"])
         si (fin < 0) { _hy_err(st, "hexadecimal sin cerrar") }
         c["patron"] = _hy_hex_compilar(subtexto(st["t"], st["i"], fin))
         st["i"] = fin + 1
-    } sino si (_hy_mirar(st, "/")) {
+    } sino si (_hy_mirar(&mut st, "/")) {
         c["tipo"] = "regex"
-        sea re = _hy_regex_lit(st)
+        sea re = _hy_regex_lit(&mut st)
         c["regex"] = re
     } sino { _hy_err(st, "cadena inválida " + id) }
     mientras (verdadero) {
-        si (_hy_mirar_palabra(st, "nocase")) { c["nocase"] = verdadero }
-        sino si (_hy_mirar_palabra(st, "wide")) { c["wide"] = verdadero }
-        sino si (_hy_mirar_palabra(st, "ascii")) { c["ascii"] = verdadero }
-        sino si (_hy_mirar_palabra(st, "fullword")) { c["fullword"] = verdadero }
-        sino si (_hy_mirar_palabra(st, "private")) { c["private"] = verdadero }
-        sino si (_hy_mirar_palabra(st, "xor")) {
-            _hy_ident(st)
+        si (_hy_mirar_palabra(&mut st, "nocase")) { c["nocase"] = verdadero }
+        sino si (_hy_mirar_palabra(&mut st, "wide")) { c["wide"] = verdadero }
+        sino si (_hy_mirar_palabra(&mut st, "ascii")) { c["ascii"] = verdadero }
+        sino si (_hy_mirar_palabra(&mut st, "fullword")) { c["fullword"] = verdadero }
+        sino si (_hy_mirar_palabra(&mut st, "private")) { c["private"] = verdadero }
+        sino si (_hy_mirar_palabra(&mut st, "xor")) {
+            _hy_ident(&mut st)
             c["xor"] = [0, 255]
-            si (_hy_mirar(st, "(")) {
-                _hy_esperar(st, "(")
-                sea a = _hy_entero(st)
+            si (_hy_mirar(&mut st, "(")) {
+                _hy_esperar(&mut st, "(")
+                sea a = _hy_entero(&mut st)
                 sea b = a
-                si (_hy_mirar(st, "-")) {
-                    _hy_esperar(st, "-")
-                    b = _hy_entero(st)
+                si (_hy_mirar(&mut st, "-")) {
+                    _hy_esperar(&mut st, "-")
+                    b = _hy_entero(&mut st)
                 }
-                _hy_esperar(st, ")")
+                _hy_esperar(&mut st, ")")
                 c["xor"] = [a, b]
             }
             continuar
-        } sino si (_hy_mirar_palabra(st, "base64") o _hy_mirar_palabra(st, "base64wide")) { _hy_err(st, "base64 no está soportado todavía") }
+        } sino si (_hy_mirar_palabra(&mut st, "base64") o _hy_mirar_palabra(&mut st, "base64wide")) { _hy_err(st, "base64 no está soportado todavía") }
         sino { romper }
-        _hy_ident(st)
+        _hy_ident(&mut st)
     }
     si (c["wide"] == falso) { c["ascii"] = verdadero }
     si (c["tipo"] == "regex" y c["nocase"]) { c["regex"]["nocase"] = verdadero }
@@ -283,27 +283,27 @@ funcion _hy_cadena(st, id) {
 // {"t": "alt", "ops": [[tokens], ...]}.
 funcion _hy_hex_compilar(h) {
     sea st = {"t": h, "i": 0}
-    sea r = _hy_hex_seq(st)
-    _hy_ws(st)
+    sea r = _hy_hex_seq(&mut st)
+    _hy_ws(&mut st)
     si (st["i"] < longitud(h)) { lanzar "huella: hexadecimal inválido cerca de '" + subtexto(h, st["i"], st["i"] + 5) + "'" }
     retornar r
 }
 
-funcion _hy_hex_seq(st) {
+funcion _hy_hex_seq(&mut st) {
     sea r = []
     mientras (verdadero) {
-        _hy_ws(st)
+        _hy_ws(&mut st)
         si (st["i"] >= longitud(st["t"])) { retornar r }
         sea c = subtexto(st["t"], st["i"], st["i"] + 1)
         si (c == "|" o c == ")") { retornar r }
         si (c == "(") {
             st["i"] = st["i"] + 1
-            sea ops = [_hy_hex_seq(st)]
-            mientras (_hy_mirar(st, "|")) {
+            sea ops = [_hy_hex_seq(&mut st)]
+            mientras (_hy_mirar(&mut st, "|")) {
                 st["i"] = st["i"] + 1
-                ops.agregar(_hy_hex_seq(st))
+                ops.agregar(_hy_hex_seq(&mut st))
             }
-            _hy_esperar(st, ")")
+            _hy_esperar(&mut st, ")")
             r.agregar({"t": "alt", "ops": ops})
         } sino si (c == "[") {
             st["i"] = st["i"] + 1
@@ -340,14 +340,14 @@ funcion _hy_hex_seq(st) {
 }
 
 // Devuelve las posiciones finales posibles al casar tokens desde p.
-funcion _hy_hex_casar(toks, k, datos, p, salida) {
+funcion _hy_hex_casar(toks, k, datos, p, &mut salida) {
     si (k == longitud(toks)) {
         salida.agregar(p)
         retornar nulo
     }
     sea t = toks[k]
     si (t["t"] == "b") {
-        si (p < longitud(datos) y bits_y(byte_en(datos, p), t["m"]) == t["v"]) { _hy_hex_casar(toks, k + 1, datos, p + 1, salida) }
+        si (p < longitud(datos) y bits_y(byte_en(datos, p), t["m"]) == t["v"]) { _hy_hex_casar(toks, k + 1, datos, p + 1, &mut salida) }
         retornar nulo
     }
     si (t["t"] == "salto") {
@@ -355,22 +355,22 @@ funcion _hy_hex_casar(toks, k, datos, p, salida) {
         si (mx < 0) { mx = longitud(datos) - p }
         sea j = t["min"]
         mientras (j <= mx y p + j <= longitud(datos)) {
-            _hy_hex_casar(toks, k + 1, datos, p + j, salida)
+            _hy_hex_casar(toks, k + 1, datos, p + j, &mut salida)
             j = j + 1
         }
         retornar nulo
     }
     para op en t["ops"] {
         sea fines = []
-        _hy_hex_casar(op, 0, datos, p, fines)
-        para f en fines { _hy_hex_casar(toks, k + 1, datos, f, salida) }
+        _hy_hex_casar(op, 0, datos, p, &mut fines)
+        para f en fines { _hy_hex_casar(toks, k + 1, datos, f, &mut salida) }
     }
 }
 
 // ---------- expresiones regulares (sobre bytes) ----------
 
-funcion _hy_regex_lit(st) {
-    _hy_esperar(st, "/")
+funcion _hy_regex_lit(&mut st) {
+    _hy_esperar(&mut st, "/")
     sea t = st["t"]
     sea k = st["i"]
     mientras (k < longitud(t) y byte_en(t, k) != 47) {
@@ -391,27 +391,27 @@ funcion _hy_regex_lit(st) {
 
 funcion _hy_re_compilar(p) {
     sea st = {"p": p, "i": 0}
-    sea r = _hy_re_alt(st)
+    sea r = _hy_re_alt(&mut st)
     si (st["i"] < longitud(p)) { lanzar "huella: expresión regular inválida cerca de " + subtexto(p, st["i"], longitud(p)) }
     retornar r
 }
 
-funcion _hy_re_alt(st) {
-    sea ops = [_hy_re_seq(st)]
+funcion _hy_re_alt(&mut st) {
+    sea ops = [_hy_re_seq(&mut st)]
     mientras (st["i"] < longitud(st["p"]) y subtexto(st["p"], st["i"], st["i"] + 1) == "|") {
         st["i"] = st["i"] + 1
-        ops.agregar(_hy_re_seq(st))
+        ops.agregar(_hy_re_seq(&mut st))
     }
     si (longitud(ops) == 1) { retornar ops[0] }
     retornar {"t": "alt", "ops": ops}
 }
 
-funcion _hy_re_seq(st) {
+funcion _hy_re_seq(&mut st) {
     sea items = []
     mientras (st["i"] < longitud(st["p"])) {
         sea c = subtexto(st["p"], st["i"], st["i"] + 1)
         si (c == "|" o c == ")") { romper }
-        sea at = _hy_re_atomo(st)
+        sea at = _hy_re_atomo(&mut st)
         // Cuantificador.
         si (st["i"] < longitud(st["p"])) {
             sea q = subtexto(st["p"], st["i"], st["i"] + 1)
@@ -475,7 +475,7 @@ funcion _hy_re_escape_clase(e) {
     retornar r
 }
 
-funcion _hy_re_byte_escape(st) {
+funcion _hy_re_byte_escape(&mut st) {
     // Tras "\": devuelve el byte literal de un escape simple.
     sea e = subtexto(st["p"], st["i"], st["i"] + 1)
     st["i"] = st["i"] + 1
@@ -492,13 +492,13 @@ funcion _hy_re_byte_escape(st) {
     retornar byte_en(e, 0)
 }
 
-funcion _hy_re_atomo(st) {
+funcion _hy_re_atomo(&mut st) {
     sea p = st["p"]
     sea c = subtexto(p, st["i"], st["i"] + 1)
     st["i"] = st["i"] + 1
     si (c == "(") {
         si (subtexto(p, st["i"], st["i"] + 2) == "?:") { st["i"] = st["i"] + 2 }
-        sea a = _hy_re_alt(st)
+        sea a = _hy_re_alt(&mut st)
         si (subtexto(p, st["i"], st["i"] + 1) != ")") { lanzar "huella: falta ')' en la expresión regular" }
         st["i"] = st["i"] + 1
         retornar a
@@ -541,14 +541,14 @@ funcion _hy_re_atomo(st) {
                     }
                     continuar
                 }
-                desde = _hy_re_byte_escape(st)
+                desde = _hy_re_byte_escape(&mut st)
             } sino { desde = byte_en(x, 0) }
             sea hasta = desde
             si (subtexto(p, st["i"], st["i"] + 1) == "-" y subtexto(p, st["i"] + 1, st["i"] + 2) != "]") {
                 st["i"] = st["i"] + 1
                 sea y2 = subtexto(p, st["i"], st["i"] + 1)
                 st["i"] = st["i"] + 1
-                si (y2 == "\\") { hasta = _hy_re_byte_escape(st) } sino { hasta = byte_en(y2, 0) }
+                si (y2 == "\\") { hasta = _hy_re_byte_escape(&mut st) } sino { hasta = byte_en(y2, 0) }
             }
             k = desde
             mientras (k <= hasta) {
@@ -575,7 +575,7 @@ funcion _hy_re_atomo(st) {
             st["i"] = st["i"] + 1
             retornar {"t": "limite", "neg": e == "B"}
         }
-        retornar {"t": "byte", "v": _hy_re_byte_escape(st)}
+        retornar {"t": "byte", "v": _hy_re_byte_escape(&mut st)}
     }
     retornar {"t": "byte", "v": byte_en(c, 0)}
 }
@@ -686,7 +686,7 @@ funcion _hy_bordes_ok(c, d, ini, fin, ancho) {
     retornar _hy_palabra(d, ini - 1) == falso y _hy_palabra(d, fin) == falso
 }
 
-funcion _hy_buscar_literal(aguja, d, nocase, salida, c, ancho) {
+funcion _hy_buscar_literal(aguja, d, nocase, &mut salida, c, ancho) {
     sea n = longitud(aguja)
     si (n == 0) { retornar nulo }
     si (nocase == falso) {
@@ -743,8 +743,8 @@ funcion _hy_casar_cadena(c, d) {
             }
         } sino { variantes.agregar(c["valor"]) }
         para v en variantes {
-            si (c["ascii"]) { _hy_buscar_literal(v, d, c["nocase"], r, c, falso) }
-            si (c["wide"]) { _hy_buscar_literal(_hy_ancho(v), d, c["nocase"], r, c, verdadero) }
+            si (c["ascii"]) { _hy_buscar_literal(v, d, c["nocase"], &mut r, c, falso) }
+            si (c["wide"]) { _hy_buscar_literal(_hy_ancho(v), d, c["nocase"], &mut r, c, verdadero) }
         }
     } sino si (t == "hex") {
         sea primero = c["patron"][0]
@@ -752,7 +752,7 @@ funcion _hy_casar_cadena(c, d) {
         mientras (p < longitud(d)) {
             si (primero["t"] != "b" o bits_y(byte_en(d, p), primero["m"]) == primero["v"]) {
                 sea fines = []
-                _hy_hex_casar(c["patron"], 0, d, p, fines)
+                _hy_hex_casar(c["patron"], 0, d, p, &mut fines)
                 si (longitud(fines) > 0) {
                     // El más corto, como YARA con saltos variables.
                     sea mejor = fines[0]
@@ -806,309 +806,309 @@ funcion _hy_casar_cadena(c, d) {
 
 // ---------- condiciones ----------
 
-funcion _hy_c_o(st) {
-    sea a = _hy_c_y(st)
-    mientras (_hy_mirar_palabra(st, "or")) {
-        _hy_ident(st)
-        a = {"op": "o", "a": a, "b": _hy_c_y(st)}
+funcion _hy_c_o(&mut st) {
+    sea a = _hy_c_y(&mut st)
+    mientras (_hy_mirar_palabra(&mut st, "or")) {
+        _hy_ident(&mut st)
+        a = {"op": "o", "a": a, "b": _hy_c_y(&mut st)}
     }
     retornar a
 }
 
-funcion _hy_c_y(st) {
-    sea a = _hy_c_no(st)
-    mientras (_hy_mirar_palabra(st, "and")) {
-        _hy_ident(st)
-        a = {"op": "y", "a": a, "b": _hy_c_no(st)}
+funcion _hy_c_y(&mut st) {
+    sea a = _hy_c_no(&mut st)
+    mientras (_hy_mirar_palabra(&mut st, "and")) {
+        _hy_ident(&mut st)
+        a = {"op": "y", "a": a, "b": _hy_c_no(&mut st)}
     }
     retornar a
 }
 
-funcion _hy_c_no(st) {
-    si (_hy_mirar_palabra(st, "not")) {
-        _hy_ident(st)
-        retornar {"op": "no", "a": _hy_c_no(st)}
+funcion _hy_c_no(&mut st) {
+    si (_hy_mirar_palabra(&mut st, "not")) {
+        _hy_ident(&mut st)
+        retornar {"op": "no", "a": _hy_c_no(&mut st)}
     }
-    retornar _hy_c_rel(st)
+    retornar _hy_c_rel(&mut st)
 }
 
-funcion _hy_c_rel(st) {
-    sea a = _hy_c_bits(st)
+funcion _hy_c_rel(&mut st) {
+    sea a = _hy_c_bits(&mut st)
     para op en ["==", "!=", "<=", ">=", "<", ">"] {
-        si (_hy_mirar(st, op)) {
-            _hy_esperar(st, op)
-            retornar {"op": "cmp", "c": op, "a": a, "b": _hy_c_bits(st)}
+        si (_hy_mirar(&mut st, op)) {
+            _hy_esperar(&mut st, op)
+            retornar {"op": "cmp", "c": op, "a": a, "b": _hy_c_bits(&mut st)}
         }
     }
     para op en ["contains", "icontains", "startswith", "endswith", "iequals"] {
-        si (_hy_mirar_palabra(st, op)) {
-            _hy_ident(st)
-            retornar {"op": "texto", "c": op, "a": a, "b": _hy_c_bits(st)}
+        si (_hy_mirar_palabra(&mut st, op)) {
+            _hy_ident(&mut st)
+            retornar {"op": "texto", "c": op, "a": a, "b": _hy_c_bits(&mut st)}
         }
     }
     retornar a
 }
 
-funcion _hy_c_bits(st) {
-    sea a = _hy_c_desp(st)
+funcion _hy_c_bits(&mut st) {
+    sea a = _hy_c_desp(&mut st)
     mientras (verdadero) {
-        si (_hy_mirar(st, "|") y _hy_mirar(st, "||") == falso) {
-            _hy_esperar(st, "|")
-            a = {"op": "ar", "c": "|", "a": a, "b": _hy_c_desp(st)}
-        } sino si (_hy_mirar(st, "^")) {
-            _hy_esperar(st, "^")
-            a = {"op": "ar", "c": "^", "a": a, "b": _hy_c_desp(st)}
-        } sino si (_hy_mirar(st, "&") y _hy_mirar(st, "&&") == falso) {
-            _hy_esperar(st, "&")
-            a = {"op": "ar", "c": "&", "a": a, "b": _hy_c_desp(st)}
+        si (_hy_mirar(&mut st, "|") y _hy_mirar(&mut st, "||") == falso) {
+            _hy_esperar(&mut st, "|")
+            a = {"op": "ar", "c": "|", "a": a, "b": _hy_c_desp(&mut st)}
+        } sino si (_hy_mirar(&mut st, "^")) {
+            _hy_esperar(&mut st, "^")
+            a = {"op": "ar", "c": "^", "a": a, "b": _hy_c_desp(&mut st)}
+        } sino si (_hy_mirar(&mut st, "&") y _hy_mirar(&mut st, "&&") == falso) {
+            _hy_esperar(&mut st, "&")
+            a = {"op": "ar", "c": "&", "a": a, "b": _hy_c_desp(&mut st)}
         } sino { retornar a }
     }
 }
 
-funcion _hy_c_desp(st) {
-    sea a = _hy_c_suma(st)
-    mientras (_hy_mirar(st, "<<") o _hy_mirar(st, ">>")) {
+funcion _hy_c_desp(&mut st) {
+    sea a = _hy_c_suma(&mut st)
+    mientras (_hy_mirar(&mut st, "<<") o _hy_mirar(&mut st, ">>")) {
         sea op = subtexto(st["t"], st["i"], st["i"] + 2)
         st["i"] = st["i"] + 2
-        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_suma(st)}
+        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_suma(&mut st)}
     }
     retornar a
 }
 
-funcion _hy_c_suma(st) {
-    sea a = _hy_c_mul(st)
-    mientras (_hy_mirar(st, "+") o (_hy_mirar(st, "-") y _hy_mirar(st, "->") == falso)) {
+funcion _hy_c_suma(&mut st) {
+    sea a = _hy_c_mul(&mut st)
+    mientras (_hy_mirar(&mut st, "+") o (_hy_mirar(&mut st, "-") y _hy_mirar(&mut st, "->") == falso)) {
         sea op = subtexto(st["t"], st["i"], st["i"] + 1)
         st["i"] = st["i"] + 1
-        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_mul(st)}
+        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_mul(&mut st)}
     }
     retornar a
 }
 
-funcion _hy_c_mul(st) {
-    sea a = _hy_c_unario(st)
-    mientras (_hy_mirar(st, "*") o _hy_mirar(st, "\\") o (_hy_mirar(st, "%") y _hy_ws_y_fin_porc(st) == falso)) {
+funcion _hy_c_mul(&mut st) {
+    sea a = _hy_c_unario(&mut st)
+    mientras (_hy_mirar(&mut st, "*") o _hy_mirar(&mut st, "\\") o (_hy_mirar(&mut st, "%") y _hy_ws_y_fin_porc(&mut st) == falso)) {
         sea op = subtexto(st["t"], st["i"], st["i"] + 1)
         st["i"] = st["i"] + 1
-        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_unario(st)}
+        a = {"op": "ar", "c": op, "a": a, "b": _hy_c_unario(&mut st)}
     }
     retornar a
 }
 
-funcion _hy_ws_y_fin_porc(st) {
+funcion _hy_ws_y_fin_porc(&mut st) {
     // "50% of": el % pertenece al cuantificador, no al módulo.
     sea guardado = st["i"]
     st["i"] = st["i"] + 1
-    sea es = _hy_mirar_palabra(st, "of")
+    sea es = _hy_mirar_palabra(&mut st, "of")
     st["i"] = guardado
     retornar es
 }
 
-funcion _hy_c_unario(st) {
-    si (_hy_mirar(st, "-")) {
-        _hy_esperar(st, "-")
-        retornar {"op": "ar", "c": "-", "a": {"op": "num", "v": 0}, "b": _hy_c_unario(st)}
+funcion _hy_c_unario(&mut st) {
+    si (_hy_mirar(&mut st, "-")) {
+        _hy_esperar(&mut st, "-")
+        retornar {"op": "ar", "c": "-", "a": {"op": "num", "v": 0}, "b": _hy_c_unario(&mut st)}
     }
-    si (_hy_mirar(st, "~")) {
-        _hy_esperar(st, "~")
-        retornar {"op": "inv", "a": _hy_c_unario(st)}
+    si (_hy_mirar(&mut st, "~")) {
+        _hy_esperar(&mut st, "~")
+        retornar {"op": "inv", "a": _hy_c_unario(&mut st)}
     }
-    retornar _hy_c_prim(st)
+    retornar _hy_c_prim(&mut st)
 }
 
-funcion _hy_c_rango(st) {
-    _hy_esperar(st, "(")
-    sea a = _hy_c_bits(st)
-    _hy_esperar(st, "..")
-    sea b = _hy_c_bits(st)
-    _hy_esperar(st, ")")
+funcion _hy_c_rango(&mut st) {
+    _hy_esperar(&mut st, "(")
+    sea a = _hy_c_bits(&mut st)
+    _hy_esperar(&mut st, "..")
+    sea b = _hy_c_bits(&mut st)
+    _hy_esperar(&mut st, ")")
     retornar [a, b]
 }
 
-funcion _hy_c_conjunto(st) {
+funcion _hy_c_conjunto(&mut st) {
     // "them" o ($a, $b*, …): lista de patrones de identificador.
-    si (_hy_mirar_palabra(st, "them")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "them")) {
+        _hy_ident(&mut st)
         retornar {"tipo": "cadenas", "pats": ["$*"]}
     }
-    _hy_esperar(st, "(")
+    _hy_esperar(&mut st, "(")
     sea pats = []
     sea reglas = []
     mientras (verdadero) {
-        si (_hy_mirar(st, "$")) {
-            _hy_esperar(st, "$")
-            sea id = "$" + _hy_ident_pegado(st)
-            si (_hy_mirar(st, "*")) {
-                _hy_esperar(st, "*")
+        si (_hy_mirar(&mut st, "$")) {
+            _hy_esperar(&mut st, "$")
+            sea id = "$" + _hy_ident_pegado(&mut st)
+            si (_hy_mirar(&mut st, "*")) {
+                _hy_esperar(&mut st, "*")
                 id = id + "*"
             }
             pats.agregar(id)
         } sino {
-            sea nm = _hy_ident(st)
-            si (_hy_mirar(st, "*")) {
-                _hy_esperar(st, "*")
+            sea nm = _hy_ident(&mut st)
+            si (_hy_mirar(&mut st, "*")) {
+                _hy_esperar(&mut st, "*")
                 nm = nm + "*"
             }
             reglas.agregar(nm)
         }
-        si (_hy_mirar(st, ",")) { _hy_esperar(st, ",") } sino { romper }
+        si (_hy_mirar(&mut st, ",")) { _hy_esperar(&mut st, ",") } sino { romper }
     }
-    _hy_esperar(st, ")")
+    _hy_esperar(&mut st, ")")
     si (longitud(reglas) > 0) { retornar {"tipo": "reglas", "pats": reglas} }
     retornar {"tipo": "cadenas", "pats": pats}
 }
 
-funcion _hy_c_cuantificador(st) {
-    si (_hy_mirar_palabra(st, "any")) {
-        _hy_ident(st)
+funcion _hy_c_cuantificador(&mut st) {
+    si (_hy_mirar_palabra(&mut st, "any")) {
+        _hy_ident(&mut st)
         retornar {"q": "any"}
     }
-    si (_hy_mirar_palabra(st, "all")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "all")) {
+        _hy_ident(&mut st)
         retornar {"q": "all"}
     }
-    si (_hy_mirar_palabra(st, "none")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "none")) {
+        _hy_ident(&mut st)
         retornar {"q": "none"}
     }
-    sea n = _hy_c_unario(st)
-    si (_hy_mirar(st, "%")) {
-        _hy_esperar(st, "%")
+    sea n = _hy_c_unario(&mut st)
+    si (_hy_mirar(&mut st, "%")) {
+        _hy_esperar(&mut st, "%")
         retornar {"q": "porc", "n": n}
     }
     retornar {"q": "n", "n": n}
 }
 
-funcion _hy_c_prim(st) {
-    si (_hy_mirar(st, "(")) {
-        _hy_esperar(st, "(")
-        sea a = _hy_c_o(st)
-        _hy_esperar(st, ")")
+funcion _hy_c_prim(&mut st) {
+    si (_hy_mirar(&mut st, "(")) {
+        _hy_esperar(&mut st, "(")
+        sea a = _hy_c_o(&mut st)
+        _hy_esperar(&mut st, ")")
         retornar a
     }
-    si (_hy_mirar_palabra(st, "true")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "true")) {
+        _hy_ident(&mut st)
         retornar {"op": "num", "v": verdadero}
     }
-    si (_hy_mirar_palabra(st, "false")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "false")) {
+        _hy_ident(&mut st)
         retornar {"op": "num", "v": falso}
     }
-    si (_hy_mirar_palabra(st, "filesize")) {
-        _hy_ident(st)
+    si (_hy_mirar_palabra(&mut st, "filesize")) {
+        _hy_ident(&mut st)
         retornar {"op": "tam"}
     }
-    si (_hy_mirar(st, "\"")) { retornar {"op": "num", "v": _hy_texto_lit(st)} }
-    si (_hy_mirar_palabra(st, "for")) {
-        _hy_ident(st)
-        sea q = _hy_c_cuantificador(st)
-        si (_hy_mirar_palabra(st, "of")) {
-            _hy_ident(st)
-            sea conj = _hy_c_conjunto(st)
-            _hy_esperar(st, ":")
-            _hy_esperar(st, "(")
-            sea cuerpo = _hy_c_o(st)
-            _hy_esperar(st, ")")
+    si (_hy_mirar(&mut st, "\"")) { retornar {"op": "num", "v": _hy_texto_lit(&mut st)} }
+    si (_hy_mirar_palabra(&mut st, "for")) {
+        _hy_ident(&mut st)
+        sea q = _hy_c_cuantificador(&mut st)
+        si (_hy_mirar_palabra(&mut st, "of")) {
+            _hy_ident(&mut st)
+            sea conj = _hy_c_conjunto(&mut st)
+            _hy_esperar(&mut st, ":")
+            _hy_esperar(&mut st, "(")
+            sea cuerpo = _hy_c_o(&mut st)
+            _hy_esperar(&mut st, ")")
             retornar {"op": "for_of", "q": q, "conj": conj, "cuerpo": cuerpo}
         }
-        sea var = _hy_ident(st)
-        si (_hy_ident(st) != "in") { _hy_err(st, "se esperaba 'in' en el for") }
+        sea var = _hy_ident(&mut st)
+        si (_hy_ident(&mut st) != "in") { _hy_err(st, "se esperaba 'in' en el for") }
         sea dom = nulo
-        _hy_esperar(st, "(")
-        sea a = _hy_c_bits(st)
-        si (_hy_mirar(st, "..")) {
-            _hy_esperar(st, "..")
-            dom = {"rango": [a, _hy_c_bits(st)]}
+        _hy_esperar(&mut st, "(")
+        sea a = _hy_c_bits(&mut st)
+        si (_hy_mirar(&mut st, "..")) {
+            _hy_esperar(&mut st, "..")
+            dom = {"rango": [a, _hy_c_bits(&mut st)]}
         } sino {
             sea vals = [a]
-            mientras (_hy_mirar(st, ",")) {
-                _hy_esperar(st, ",")
-                vals.agregar(_hy_c_bits(st))
+            mientras (_hy_mirar(&mut st, ",")) {
+                _hy_esperar(&mut st, ",")
+                vals.agregar(_hy_c_bits(&mut st))
             }
             dom = {"lista": vals}
         }
-        _hy_esperar(st, ")")
-        _hy_esperar(st, ":")
-        _hy_esperar(st, "(")
-        sea cuerpo = _hy_c_o(st)
-        _hy_esperar(st, ")")
+        _hy_esperar(&mut st, ")")
+        _hy_esperar(&mut st, ":")
+        _hy_esperar(&mut st, "(")
+        sea cuerpo = _hy_c_o(&mut st)
+        _hy_esperar(&mut st, ")")
         retornar {"op": "for_in", "q": q, "var": var, "dom": dom, "cuerpo": cuerpo}
     }
-    si (_hy_mirar_palabra(st, "any") o _hy_mirar_palabra(st, "all") o _hy_mirar_palabra(st, "none")) {
-        sea q = _hy_c_cuantificador(st)
-        si (_hy_ident(st) != "of") { _hy_err(st, "se esperaba 'of'") }
-        sea conj = _hy_c_conjunto(st)
+    si (_hy_mirar_palabra(&mut st, "any") o _hy_mirar_palabra(&mut st, "all") o _hy_mirar_palabra(&mut st, "none")) {
+        sea q = _hy_c_cuantificador(&mut st)
+        si (_hy_ident(&mut st) != "of") { _hy_err(st, "se esperaba 'of'") }
+        sea conj = _hy_c_conjunto(&mut st)
         sea rango = nulo
-        si (_hy_mirar_palabra(st, "in")) {
-            _hy_ident(st)
-            rango = _hy_c_rango(st)
+        si (_hy_mirar_palabra(&mut st, "in")) {
+            _hy_ident(&mut st)
+            rango = _hy_c_rango(&mut st)
         }
         retornar {"op": "of", "q": q, "conj": conj, "rango": rango}
     }
-    si (_hy_mirar(st, "$")) {
-        _hy_esperar(st, "$")
-        sea id = "$" + _hy_ident_pegado(st)
-        si (_hy_mirar_palabra(st, "at")) {
-            _hy_ident(st)
-            retornar {"op": "at", "id": id, "pos": _hy_c_bits(st)}
+    si (_hy_mirar(&mut st, "$")) {
+        _hy_esperar(&mut st, "$")
+        sea id = "$" + _hy_ident_pegado(&mut st)
+        si (_hy_mirar_palabra(&mut st, "at")) {
+            _hy_ident(&mut st)
+            retornar {"op": "at", "id": id, "pos": _hy_c_bits(&mut st)}
         }
-        si (_hy_mirar_palabra(st, "in")) {
-            _hy_ident(st)
-            retornar {"op": "en", "id": id, "rango": _hy_c_rango(st)}
+        si (_hy_mirar_palabra(&mut st, "in")) {
+            _hy_ident(&mut st)
+            retornar {"op": "en", "id": id, "rango": _hy_c_rango(&mut st)}
         }
         retornar {"op": "cad", "id": id}
     }
-    si (_hy_mirar(st, "#")) {
-        _hy_esperar(st, "#")
-        sea id = "$" + _hy_ident_pegado(st)
-        si (_hy_mirar_palabra(st, "in")) {
-            _hy_ident(st)
-            retornar {"op": "cuenta", "id": id, "rango": _hy_c_rango(st)}
+    si (_hy_mirar(&mut st, "#")) {
+        _hy_esperar(&mut st, "#")
+        sea id = "$" + _hy_ident_pegado(&mut st)
+        si (_hy_mirar_palabra(&mut st, "in")) {
+            _hy_ident(&mut st)
+            retornar {"op": "cuenta", "id": id, "rango": _hy_c_rango(&mut st)}
         }
         retornar {"op": "cuenta", "id": id, "rango": nulo}
     }
-    si (_hy_mirar(st, "@") o _hy_mirar(st, "!")) {
+    si (_hy_mirar(&mut st, "@") o _hy_mirar(&mut st, "!")) {
         sea que = subtexto(st["t"], st["i"], st["i"] + 1)
         st["i"] = st["i"] + 1
-        sea id = "$" + _hy_ident_pegado(st)
+        sea id = "$" + _hy_ident_pegado(&mut st)
         sea idx = {"op": "num", "v": 1}
-        si (_hy_mirar(st, "[")) {
-            _hy_esperar(st, "[")
-            idx = _hy_c_bits(st)
-            _hy_esperar(st, "]")
+        si (_hy_mirar(&mut st, "[")) {
+            _hy_esperar(&mut st, "[")
+            idx = _hy_c_bits(&mut st)
+            _hy_esperar(&mut st, "]")
         }
         si (que == "@") { retornar {"op": "pos", "id": id, "i": idx} }
         retornar {"op": "largo", "id": id, "i": idx}
     }
-    _hy_ws(st)
+    _hy_ws(&mut st)
     sea c = subtexto(st["t"], st["i"], st["i"] + 1)
     si (texto_indice("0123456789", c) >= 0) {
-        sea n = _hy_entero(st)
-        si (_hy_mirar(st, "%") y _hy_ws_y_fin_porc(st)) {
-            _hy_esperar(st, "%")
-            _hy_ident(st)
-            sea conj = _hy_c_conjunto(st)
+        sea n = _hy_entero(&mut st)
+        si (_hy_mirar(&mut st, "%") y _hy_ws_y_fin_porc(&mut st)) {
+            _hy_esperar(&mut st, "%")
+            _hy_ident(&mut st)
+            sea conj = _hy_c_conjunto(&mut st)
             retornar {"op": "of", "q": {"q": "porc", "n": {"op": "num", "v": n}}, "conj": conj, "rango": nulo}
         }
-        si (_hy_mirar_palabra(st, "of")) {
-            _hy_ident(st)
-            sea conj = _hy_c_conjunto(st)
+        si (_hy_mirar_palabra(&mut st, "of")) {
+            _hy_ident(&mut st)
+            sea conj = _hy_c_conjunto(&mut st)
             sea rango = nulo
-            si (_hy_mirar_palabra(st, "in")) {
-                _hy_ident(st)
-                rango = _hy_c_rango(st)
+            si (_hy_mirar_palabra(&mut st, "in")) {
+                _hy_ident(&mut st)
+                rango = _hy_c_rango(&mut st)
             }
             retornar {"op": "of", "q": {"q": "n", "n": {"op": "num", "v": n}}, "conj": conj, "rango": rango}
         }
         retornar {"op": "num", "v": n}
     }
-    sea nm = _hy_ident(st)
+    sea nm = _hy_ident(&mut st)
     si (nm == "") { _hy_err(st, "expresión inválida cerca de '" + subtexto(st["t"], st["i"], st["i"] + 10) + "'") }
     para f en ["uint8", "uint16", "uint32", "int8", "int16", "int32", "uint8be", "uint16be", "uint32be", "int8be", "int16be", "int32be"] {
         si (nm == f) {
-            _hy_esperar(st, "(")
-            sea a = _hy_c_bits(st)
-            _hy_esperar(st, ")")
+            _hy_esperar(&mut st, "(")
+            sea a = _hy_c_bits(&mut st)
+            _hy_esperar(&mut st, ")")
             retornar {"op": "leer", "f": f, "a": a}
         }
     }
@@ -1140,11 +1140,11 @@ funcion _hy_bool(v) {
     retornar v != 0
 }
 
-funcion _hy_cuant(q, n_ok, total, ctx) {
+funcion _hy_cuant(q, n_ok, total, &mut ctx) {
     si (q["q"] == "any") { retornar n_ok >= 1 }
     si (q["q"] == "all") { retornar n_ok == total }
     si (q["q"] == "none") { retornar n_ok == 0 }
-    sea n = _hy_ev(q["n"], ctx)
+    sea n = _hy_ev(q["n"], &mut ctx)
     si (n == nulo) { retornar falso }
     si (q["q"] == "porc") { retornar n_ok * 100 >= n * total }
     retornar n_ok >= n
@@ -1155,14 +1155,14 @@ funcion _hy_m(ctx, id) {
     retornar ctx["m"][id]
 }
 
-funcion _hy_ev(n, ctx) {
+funcion _hy_ev(n, &mut ctx) {
     sea op = n["op"]
     si (op == "num") { retornar n["v"] }
     si (op == "tam") { retornar longitud(ctx["datos"]) }
-    si (op == "y") { retornar _hy_bool(_hy_ev(n["a"], ctx)) y _hy_bool(_hy_ev(n["b"], ctx)) }
-    si (op == "o") { retornar _hy_bool(_hy_ev(n["a"], ctx)) o _hy_bool(_hy_ev(n["b"], ctx)) }
+    si (op == "y") { retornar _hy_bool(_hy_ev(n["a"], &mut ctx)) y _hy_bool(_hy_ev(n["b"], &mut ctx)) }
+    si (op == "o") { retornar _hy_bool(_hy_ev(n["a"], &mut ctx)) o _hy_bool(_hy_ev(n["b"], &mut ctx)) }
     si (op == "no") {
-        sea v = _hy_ev(n["a"], ctx)
+        sea v = _hy_ev(n["a"], &mut ctx)
         si (v == nulo) { retornar falso }
         retornar _hy_bool(v) == falso
     }
@@ -1176,8 +1176,8 @@ funcion _hy_ev(n, ctx) {
         si (id == "$") { id = ctx["actual"] }
         sea ms = _hy_m(ctx, id)
         si (n["rango"] == nulo) { retornar longitud(ms) }
-        sea a = _hy_ev(n["rango"][0], ctx)
-        sea b = _hy_ev(n["rango"][1], ctx)
+        sea a = _hy_ev(n["rango"][0], &mut ctx)
+        sea b = _hy_ev(n["rango"][1], &mut ctx)
         sea k = 0
         para m en ms { si (m[0] >= a y m[0] <= b) { k = k + 1 } }
         retornar k
@@ -1185,15 +1185,15 @@ funcion _hy_ev(n, ctx) {
     si (op == "at") {
         sea id = n["id"]
         si (id == "$") { id = ctx["actual"] }
-        sea pos = _hy_ev(n["pos"], ctx)
+        sea pos = _hy_ev(n["pos"], &mut ctx)
         para m en _hy_m(ctx, id) { si (m[0] == pos) { retornar verdadero } }
         retornar falso
     }
     si (op == "en") {
         sea id = n["id"]
         si (id == "$") { id = ctx["actual"] }
-        sea a = _hy_ev(n["rango"][0], ctx)
-        sea b = _hy_ev(n["rango"][1], ctx)
+        sea a = _hy_ev(n["rango"][0], &mut ctx)
+        sea b = _hy_ev(n["rango"][1], &mut ctx)
         para m en _hy_m(ctx, id) { si (m[0] >= a y m[0] <= b) { retornar verdadero } }
         retornar falso
     }
@@ -1201,14 +1201,14 @@ funcion _hy_ev(n, ctx) {
         sea id = n["id"]
         si (id == "$") { id = ctx["actual"] }
         sea ms = _hy_m(ctx, id)
-        sea i = _hy_ev(n["i"], ctx)
+        sea i = _hy_ev(n["i"], &mut ctx)
         si (i == nulo o i < 1 o i > longitud(ms)) { retornar nulo }
         si (op == "pos") { retornar ms[i - 1][0] }
         retornar ms[i - 1][1]
     }
     si (op == "cmp") {
-        sea a = _hy_ev(n["a"], ctx)
-        sea b = _hy_ev(n["b"], ctx)
+        sea a = _hy_ev(n["a"], &mut ctx)
+        sea b = _hy_ev(n["b"], &mut ctx)
         si (a == nulo o b == nulo) { retornar falso }
         si (tipo(a) == "booleano") { a = si(a, 1, 0) }
         si (tipo(b) == "booleano") { b = si(b, 1, 0) }
@@ -1221,8 +1221,8 @@ funcion _hy_ev(n, ctx) {
         retornar a >= b
     }
     si (op == "texto") {
-        sea a = _hy_ev(n["a"], ctx)
-        sea b = _hy_ev(n["b"], ctx)
+        sea a = _hy_ev(n["a"], &mut ctx)
+        sea b = _hy_ev(n["b"], &mut ctx)
         si (a == nulo o b == nulo) { retornar falso }
         sea c = n["c"]
         si (c == "contains") { retornar bytes_buscar(a, b, 0) >= 0 }
@@ -1232,8 +1232,8 @@ funcion _hy_ev(n, ctx) {
         retornar _hy_minusculas_bytes(a) == _hy_minusculas_bytes(b)
     }
     si (op == "ar") {
-        sea a = _hy_ev(n["a"], ctx)
-        sea b = _hy_ev(n["b"], ctx)
+        sea a = _hy_ev(n["a"], &mut ctx)
+        sea b = _hy_ev(n["b"], &mut ctx)
         si (a == nulo o b == nulo) { retornar nulo }
         si (tipo(a) == "booleano") { a = si(a, 1, 0) }
         si (tipo(b) == "booleano") { b = si(b, 1, 0) }
@@ -1258,12 +1258,12 @@ funcion _hy_ev(n, ctx) {
         retornar piso(a / potencia(2, b))
     }
     si (op == "inv") {
-        sea a = _hy_ev(n["a"], ctx)
+        sea a = _hy_ev(n["a"], &mut ctx)
         si (a == nulo) { retornar nulo }
         retornar -1 - a
     }
     si (op == "leer") {
-        sea p = _hy_ev(n["a"], ctx)
+        sea p = _hy_ev(n["a"], &mut ctx)
         sea f = n["f"]
         sea ancho = 1
         si (texto_contiene(f, "16")) { ancho = 2 }
@@ -1282,13 +1282,13 @@ funcion _hy_ev(n, ctx) {
             sea v = falso
             si (n["conj"]["tipo"] == "reglas") { v = ctx["resultados"][id] ?? falso }
             sino si (n["rango"] != nulo) {
-                sea a = _hy_ev(n["rango"][0], ctx)
-                sea b = _hy_ev(n["rango"][1], ctx)
+                sea a = _hy_ev(n["rango"][0], &mut ctx)
+                sea b = _hy_ev(n["rango"][1], &mut ctx)
                 para m en _hy_m(ctx, id) { si (m[0] >= a y m[0] <= b) { v = verdadero } }
             } sino { v = longitud(_hy_m(ctx, id)) > 0 }
             si (v) { ok = ok + 1 }
         }
-        retornar _hy_cuant(n["q"], ok, longitud(ids), ctx)
+        retornar _hy_cuant(n["q"], ok, longitud(ids), &mut ctx)
     }
     si (op == "for_of") {
         sea ids = _hy_ids(ctx, n["conj"])
@@ -1296,31 +1296,31 @@ funcion _hy_ev(n, ctx) {
         sea previo = ctx["actual"]
         para id en ids {
             ctx["actual"] = id
-            si (_hy_bool(_hy_ev(n["cuerpo"], ctx))) { ok = ok + 1 }
+            si (_hy_bool(_hy_ev(n["cuerpo"], &mut ctx))) { ok = ok + 1 }
         }
         ctx["actual"] = previo
-        retornar _hy_cuant(n["q"], ok, longitud(ids), ctx)
+        retornar _hy_cuant(n["q"], ok, longitud(ids), &mut ctx)
     }
     si (op == "for_in") {
         sea valores = []
         si (tiene_clave(n["dom"], "rango")) {
-            sea a = _hy_ev(n["dom"]["rango"][0], ctx)
-            sea b = _hy_ev(n["dom"]["rango"][1], ctx)
+            sea a = _hy_ev(n["dom"]["rango"][0], &mut ctx)
+            sea b = _hy_ev(n["dom"]["rango"][1], &mut ctx)
             si (a == nulo o b == nulo) { retornar falso }
             sea i = a
             mientras (i <= b) {
                 valores.agregar(i)
                 i = i + 1
             }
-        } sino { para e en n["dom"]["lista"] { valores.agregar(_hy_ev(e, ctx)) } }
+        } sino { para e en n["dom"]["lista"] { valores.agregar(_hy_ev(e, &mut ctx)) } }
         sea ok = 0
         sea previo = ctx["vars"][n["var"]] ?? nulo
         para v en valores {
             ctx["vars"][n["var"]] = v
-            si (_hy_bool(_hy_ev(n["cuerpo"], ctx))) { ok = ok + 1 }
+            si (_hy_bool(_hy_ev(n["cuerpo"], &mut ctx))) { ok = ok + 1 }
         }
         ctx["vars"][n["var"]] = previo
-        retornar _hy_cuant(n["q"], ok, longitud(valores), ctx)
+        retornar _hy_cuant(n["q"], ok, longitud(valores), &mut ctx)
     }
     si (op == "nombre") {
         si (tiene_clave(ctx["vars"], n["n"]) y ctx["vars"][n["n"]] != nulo) { retornar ctx["vars"][n["n"]] }
@@ -1347,7 +1347,7 @@ funcion huella_escanear(reglas, datos) {
         sea m = {}
         para c en r["cadenas"] { m[c["id"]] = _hy_casar_cadena(c, datos) }
         sea ctx = {"datos": datos, "m": m, "regla": r, "resultados": resultados, "actual": nulo, "vars": {}}
-        sea ok = _hy_bool(_hy_ev(r["condicion"], ctx))
+        sea ok = _hy_bool(_hy_ev(r["condicion"], &mut ctx))
         si (r["global"] y ok == falso) { globales_ok = falso }
         resultados[r["nombre"]] = ok
         casados[r["nombre"]] = m

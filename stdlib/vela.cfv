@@ -16,7 +16,7 @@ funcion _ve_op(o, k, d) {
     retornar d
 }
 
-funcion _ve_azar(est) {
+funcion _ve_azar(&mut est) {
     est[0] = (est[0] * 48271) % 2147483647
     retornar (est[0] - 1) / 2147483646
 }
@@ -61,7 +61,7 @@ funcion _ve_var(y, idx) {
 }
 
 // Mejor corte para un subconjunto de columnas.
-funcion _ve_corte(X, y, idx, columnas, regresion, min_hoja) {
+funcion _ve_corte(X, y, &mut idx, columnas, regresion, min_hoja) {
     sea mejor = nulo
     sea n = longitud(idx)
     sea base = 0
@@ -102,7 +102,7 @@ funcion _ve_corte(X, y, idx, columnas, regresion, min_hoja) {
     retornar mejor
 }
 
-funcion _ve_construir(X, y, idx, prof, o, est) {
+funcion _ve_construir(X, y, &mut idx, prof, o, &mut est) {
     sea regresion = o["regresion"]
     sea hoja = nulo
     si (regresion) { hoja = {"hoja": verdadero, "valor": _ve_media(y, idx), "n": longitud(idx)} } sino { hoja = {"hoja": verdadero, "valor": _ve_mayoria(y, idx), "n": longitud(idx), "cuentas": _ve_cuentas(y, idx)} }
@@ -116,7 +116,7 @@ funcion _ve_construir(X, y, idx, prof, o, est) {
         // Muestra sin reemplazo (Fisher–Yates parcial).
         sea i = 0
         mientras (i < o["max_columnas"]) {
-            sea j = i + piso(_ve_azar(est) * (m - i))
+            sea j = i + piso(_ve_azar(&mut est) * (m - i))
             sea t = columnas[i]  columnas[i] = columnas[j]  columnas[j] = t
             i = i + 1
         }
@@ -125,12 +125,12 @@ funcion _ve_construir(X, y, idx, prof, o, est) {
         mientras (i < o["max_columnas"]) { r.agregar(columnas[i])  i = i + 1 }
         columnas = r
     }
-    sea corte = _ve_corte(X, y, idx, columnas, regresion, o["min_hoja"])
+    sea corte = _ve_corte(X, y, &mut idx, columnas, regresion, o["min_hoja"])
     si (corte == nulo o corte["ganancia"] <= 0.0000000001) { retornar hoja }
     sea izq = []
     sea der = []
     para i en idx { si (X[i][corte["columna"]] <= corte["umbral"]) { izq.agregar(i) } sino { der.agregar(i) } }
-    retornar {"hoja": falso, "columna": corte["columna"], "umbral": corte["umbral"], "izq": _ve_construir(X, y, izq, prof + 1, o, est), "der": _ve_construir(X, y, der, prof + 1, o, est), "n": longitud(idx)}
+    retornar {"hoja": falso, "columna": corte["columna"], "umbral": corte["umbral"], "izq": _ve_construir(X, y, &mut izq, prof + 1, o, &mut est), "der": _ve_construir(X, y, &mut der, prof + 1, o, &mut est), "n": longitud(idx)}
 }
 
 funcion _ve_opciones(X, y, opciones, semilla_def) {
@@ -158,7 +158,7 @@ funcion vela_arbol(X, y, opciones = nulo) {
     sea idx = []
     sea i = 0
     mientras (i < longitud(X)) { idx.agregar(i)  i = i + 1 }
-    retornar {"tipo": "arbol", "raiz": _ve_construir(X, y, idx, 0, o, [o["semilla"] % 2147483646 + 1]), "regresion": o["regresion"]}
+    retornar {"tipo": "arbol", "raiz": _ve_construir(X, y, &mut idx, 0, o, [o["semilla"] % 2147483646 + 1]), "regresion": o["regresion"]}
 }
 
 /// Bosque aleatorio. opciones: arboles (50), semilla, max_columnas (√m),
@@ -174,8 +174,8 @@ funcion vela_bosque(X, y, opciones = nulo) {
     mientras (t < n_arboles) {
         sea idx = []
         sea i = 0
-        mientras (i < longitud(X)) { idx.agregar(piso(_ve_azar(est) * longitud(X)))  i = i + 1 }
-        arboles.agregar(_ve_construir(X, y, idx, 0, o, est))
+        mientras (i < longitud(X)) { idx.agregar(piso(_ve_azar(&mut est) * longitud(X)))  i = i + 1 }
+        arboles.agregar(_ve_construir(X, y, &mut idx, 0, o, &mut est))
         t = t + 1
     }
     retornar {"tipo": "bosque", "arboles": arboles, "regresion": o["regresion"]}

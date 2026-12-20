@@ -352,9 +352,9 @@ funcion _sc_de_ieee(b, p, ancho) {
 // El búfer es una lista de bytes (enteros) que se va completando hacia
 // adelante; los hijos quedan después de sus padres (offsets positivos).
 
-funcion _sc_rellenar(buf, a) { mientras (longitud(buf) % a != 0) { buf.agregar(0) } }
+funcion _sc_rellenar(&mut buf, a) { mientras (longitud(buf) % a != 0) { buf.agregar(0) } }
 
-funcion _sc_poner_int(buf, pos, v, n) {
+funcion _sc_poner_int(&mut buf, pos, v, n) {
     sea x = v
     sea neg = x < 0
     si (neg) { x = 0 - x - 1 }
@@ -388,7 +388,7 @@ funcion _sc_base(e, t) {
     retornar _sc_base(e, e["tipos"][t]["base"])
 }
 
-funcion _sc_poner_escalar(buf, pos, e, t, v) {
+funcion _sc_poner_escalar(&mut buf, pos, e, t, v) {
     sea b = _sc_base(e, t)
     sea info = _SC_ESCALARES[b]
     sea num = _sc_escalar_num(e, t, v)
@@ -399,10 +399,10 @@ funcion _sc_poner_escalar(buf, pos, e, t, v) {
             si (pos + k < longitud(buf)) { buf[pos + k] = bs[k] } sino { buf.agregar(bs[k]) }
             k = k + 1
         }
-    } sino { _sc_poner_int(buf, pos, piso(num), info[0]) }
+    } sino { _sc_poner_int(&mut buf, pos, piso(num), info[0]) }
 }
 
-funcion _sc_poner_struct(buf, pos, e, t, v) {
+funcion _sc_poner_struct(&mut buf, pos, e, t, v) {
     sea d = e["tipos"][t]
     // Ceros de relleno.
     sea k = longitud(buf)
@@ -412,24 +412,24 @@ funcion _sc_poner_struct(buf, pos, e, t, v) {
     }
     para c en d["campos"] {
         sea x = v[c["nombre"]] ?? 0
-        _sc_poner_inline(buf, pos + c["off"], e, c["tipo"], x)
+        _sc_poner_inline(&mut buf, pos + c["off"], e, c["tipo"], x)
     }
 }
 
-funcion _sc_poner_inline(buf, pos, e, t, v) {
+funcion _sc_poner_inline(&mut buf, pos, e, t, v) {
     si (tipo(t) == "mapa") {
         sea ta = _sc_tam_inline(e, t["vector"])
         sea i = 0
         mientras (i < t["fijo"]) {
             sea x = 0
             si (i < longitud(v ?? [])) { x = v[i] }
-            _sc_poner_inline(buf, pos + i * ta[0], e, t["vector"], x)
+            _sc_poner_inline(&mut buf, pos + i * ta[0], e, t["vector"], x)
             i = i + 1
         }
         retornar nulo
     }
     sea d = e["tipos"][t] ?? nulo
-    si (d != nulo y d["k"] == "struct") { _sc_poner_struct(buf, pos, e, t, v) } sino { _sc_poner_escalar(buf, pos, e, t, v) }
+    si (d != nulo y d["k"] == "struct") { _sc_poner_struct(&mut buf, pos, e, t, v) } sino { _sc_poner_escalar(&mut buf, pos, e, t, v) }
 }
 
 funcion _sc_def(e, t) {
@@ -467,12 +467,12 @@ funcion _sc_defecto(e, c) {
 }
 
 // Escribe un objeto (no en línea) al final del búfer y devuelve su posición.
-funcion _sc_objeto(buf, e, t, v) {
+funcion _sc_objeto(&mut buf, e, t, v) {
     si (t == "string") {
         sea s = "" + v
-        _sc_rellenar(buf, 4)
+        _sc_rellenar(&mut buf, 4)
         sea p = longitud(buf)
-        _sc_poner_int(buf, p, longitud(s), 4)
+        _sc_poner_int(&mut buf, p, longitud(s), 4)
         sea i = 0
         mientras (i < longitud(s)) {
             buf.agregar(byte_en(s, i))
@@ -481,17 +481,17 @@ funcion _sc_objeto(buf, e, t, v) {
         buf.agregar(0)
         retornar p
     }
-    si (tipo(t) == "mapa") { retornar _sc_vector(buf, e, t["vector"], v) }
-    retornar _sc_tabla(buf, e, t, v)
+    si (tipo(t) == "mapa") { retornar _sc_vector(&mut buf, e, t["vector"], v) }
+    retornar _sc_tabla(&mut buf, e, t, v)
 }
 
-funcion _sc_vector(buf, e, interno, v) {
+funcion _sc_vector(&mut buf, e, interno, v) {
     sea n = longitud(v)
     si (interno == "ubyte" y tipo(v) == "texto") {
         // Bytes como texto.
-        _sc_rellenar(buf, 4)
+        _sc_rellenar(&mut buf, 4)
         sea p = longitud(buf)
-        _sc_poner_int(buf, p, n, 4)
+        _sc_poner_int(&mut buf, p, n, 4)
         sea i = 0
         mientras (i < n) {
             buf.agregar(byte_en(v, i))
@@ -504,33 +504,33 @@ funcion _sc_vector(buf, e, interno, v) {
         // Los elementos deben quedar alineados: el largo va justo antes.
         mientras ((longitud(buf) + 4) % maximo(4, ta[1]) != 0) { buf.agregar(0) }
         sea p = longitud(buf)
-        _sc_poner_int(buf, p, n, 4)
+        _sc_poner_int(&mut buf, p, n, 4)
         sea i = 0
         mientras (i < n) {
-            _sc_poner_inline(buf, p + 4 + i * ta[0], e, interno, v[i])
+            _sc_poner_inline(&mut buf, p + 4 + i * ta[0], e, interno, v[i])
             i = i + 1
         }
         retornar p
     }
-    _sc_rellenar(buf, 4)
+    _sc_rellenar(&mut buf, 4)
     sea p = longitud(buf)
-    _sc_poner_int(buf, p, n, 4)
+    _sc_poner_int(&mut buf, p, n, 4)
     sea i = 0
     mientras (i < n) {
-        _sc_poner_int(buf, p + 4 + i * 4, 0, 4)
+        _sc_poner_int(&mut buf, p + 4 + i * 4, 0, 4)
         i = i + 1
     }
     i = 0
     mientras (i < n) {
-        sea hijo = _sc_objeto(buf, e, interno, v[i])
+        sea hijo = _sc_objeto(&mut buf, e, interno, v[i])
         sea loc = p + 4 + i * 4
-        _sc_poner_int(buf, loc, hijo - loc, 4)
+        _sc_poner_int(&mut buf, loc, hijo - loc, 4)
         i = i + 1
     }
     retornar p
 }
 
-funcion _sc_tabla(buf, e, t, v) {
+funcion _sc_tabla(&mut buf, e, t, v) {
     sea d = e["tipos"][t] ?? nulo
     si (d == nulo o d["k"] != "table") { lanzar "fbs: no es una tabla: " + t }
     // Campos presentes: [id, tamaño, alineación, campo, valor, en_linea].
@@ -582,27 +582,27 @@ funcion _sc_tabla(buf, e, t, v) {
     // Relleno para que la tabla (después del vtable) quede alineada.
     mientras ((longitud(buf) + tam_vt) % alin_t != 0) { buf.agregar(0) }
     sea pvt = longitud(buf)
-    _sc_poner_int(buf, pvt, tam_vt, 2)
-    _sc_poner_int(buf, pvt + 2, tam_t, 2)
+    _sc_poner_int(&mut buf, pvt, tam_vt, 2)
+    _sc_poner_int(&mut buf, pvt + 2, tam_t, 2)
     sea k = 0
     mientras (k < nslots) {
-        _sc_poner_int(buf, pvt + 4 + 2 * k, 0, 2)
+        _sc_poner_int(&mut buf, pvt + 4 + 2 * k, 0, 2)
         k = k + 1
     }
-    para f en pres { _sc_poner_int(buf, pvt + 4 + 2 * f["id"], f["off"], 2) }
+    para f en pres { _sc_poner_int(&mut buf, pvt + 4 + 2 * f["id"], f["off"], 2) }
     sea pt = longitud(buf)
-    _sc_poner_int(buf, pt, pt - pvt, 4)
+    _sc_poner_int(&mut buf, pt, pt - pvt, 4)
     k = pt + 4
     mientras (k < pt + tam_t) {
         buf.agregar(0)
         k = k + 1
     }
-    para f en pres { si (f["linea"]) { _sc_poner_inline(buf, pt + f["off"], e, f["c"]["tipo"], f["v"]) } }
+    para f en pres { si (f["linea"]) { _sc_poner_inline(&mut buf, pt + f["off"], e, f["c"]["tipo"], f["v"]) } }
     para f en pres {
         si (f["linea"] == falso) {
-            sea hijo = _sc_objeto(buf, e, f["c"]["tipo"], f["v"])
+            sea hijo = _sc_objeto(&mut buf, e, f["c"]["tipo"], f["v"])
             sea loc = pt + f["off"]
-            _sc_poner_int(buf, loc, hijo - loc, 4)
+            _sc_poner_int(&mut buf, loc, hijo - loc, 4)
         }
     }
     retornar pt
@@ -621,9 +621,9 @@ funcion sin_copia_codificar(esquema, valor, tipo_raiz = nulo) {
             i = i + 1
         }
     }
-    sea p = _sc_tabla(buf, esquema, t, valor)
-    _sc_poner_int(buf, 0, p, 4)
-    _sc_rellenar(buf, 8)
+    sea p = _sc_tabla(&mut buf, esquema, t, valor)
+    _sc_poner_int(&mut buf, 0, p, 4)
+    _sc_rellenar(&mut buf, 8)
     sea partes = []
     para x en buf { partes.agregar(bytes_entero(x, 1, 0)) }
     retornar unir(partes, "")

@@ -141,7 +141,7 @@ funcion _gq_bloque(t) {
 // ── Sintaxis ──────────────────────────────────────────────────────────────
 
 funcion _gq_ver(p) { retornar p["toks"][p["i"]] }
-funcion _gq_tomar(p) {
+funcion _gq_tomar(&mut p) {
     sea t = p["toks"][p["i"]]
     p["i"] = p["i"] + 1
     retornar t
@@ -150,120 +150,120 @@ funcion _gq_es(p, v) {
     sea t = _gq_ver(p)
     retornar (t["t"] == "p" o t["t"] == "n") y t["v"] == v
 }
-funcion _gq_acepta(p, v) {
-    si (_gq_es(p, v)) { _gq_tomar(p)  retornar verdadero }
+funcion _gq_acepta(&mut p, v) {
+    si (_gq_es(p, v)) { _gq_tomar(&mut p)  retornar verdadero }
     retornar falso
 }
 funcion _gq_error(p, msg) {
     sea t = _gq_ver(p)
     lanzar "grafo: " + msg + " (línea " + t["l"] + ", columna " + t["c"] + ")"
 }
-funcion _gq_espera(p, v) { si (_gq_acepta(p, v) == falso) { _gq_error(p, "se esperaba '" + v + "' y llegó '" + _gq_ver(p)["v"] + "'") } }
-funcion _gq_nombre(p) {
-    sea t = _gq_tomar(p)
+funcion _gq_espera(&mut p, v) { si (_gq_acepta(&mut p, v) == falso) { _gq_error(p, "se esperaba '" + v + "' y llegó '" + _gq_ver(p)["v"] + "'") } }
+funcion _gq_nombre(&mut p) {
+    sea t = _gq_tomar(&mut p)
     si (t["t"] != "n") { p["i"] = p["i"] - 1  _gq_error(p, "se esperaba un nombre") }
     retornar t["v"]
 }
 
-funcion _gq_valor(p, constante) {
+funcion _gq_valor(&mut p, constante) {
     sea t = _gq_ver(p)
     si (t["t"] == "p" y t["v"] == "$") {
         si (constante) { _gq_error(p, "no se permiten variables aquí") }
-        _gq_tomar(p)
-        retornar {"k": "var", "n": _gq_nombre(p)}
+        _gq_tomar(&mut p)
+        retornar {"k": "var", "n": _gq_nombre(&mut p)}
     }
-    si (t["t"] == "int") { _gq_tomar(p)  retornar {"k": "int", "v": a_numero(t["v"])} }
-    si (t["t"] == "float") { _gq_tomar(p)  retornar {"k": "float", "v": a_numero(t["v"])} }
-    si (t["t"] == "s") { _gq_tomar(p)  retornar {"k": "string", "v": t["v"]} }
+    si (t["t"] == "int") { _gq_tomar(&mut p)  retornar {"k": "int", "v": a_numero(t["v"])} }
+    si (t["t"] == "float") { _gq_tomar(&mut p)  retornar {"k": "float", "v": a_numero(t["v"])} }
+    si (t["t"] == "s") { _gq_tomar(&mut p)  retornar {"k": "string", "v": t["v"]} }
     si (t["t"] == "n") {
-        _gq_tomar(p)
+        _gq_tomar(&mut p)
         si (t["v"] == "true") { retornar {"k": "bool", "v": verdadero} }
         si (t["v"] == "false") { retornar {"k": "bool", "v": falso} }
         si (t["v"] == "null") { retornar {"k": "null"} }
         retornar {"k": "enum", "v": t["v"]}
     }
-    si (_gq_acepta(p, "[")) {
+    si (_gq_acepta(&mut p, "[")) {
         sea l = []
-        mientras (_gq_es(p, "]") == falso) { l.agregar(_gq_valor(p, constante)) }
-        _gq_tomar(p)
+        mientras (_gq_es(p, "]") == falso) { l.agregar(_gq_valor(&mut p, constante)) }
+        _gq_tomar(&mut p)
         retornar {"k": "list", "v": l}
     }
-    si (_gq_acepta(p, "{")) {
+    si (_gq_acepta(&mut p, "{")) {
         sea campos = []
         mientras (_gq_es(p, "}") == falso) {
-            sea n = _gq_nombre(p)
-            _gq_espera(p, ":")
-            campos.agregar([n, _gq_valor(p, constante)])
+            sea n = _gq_nombre(&mut p)
+            _gq_espera(&mut p, ":")
+            campos.agregar([n, _gq_valor(&mut p, constante)])
         }
-        _gq_tomar(p)
+        _gq_tomar(&mut p)
         retornar {"k": "object", "v": campos}
     }
     _gq_error(p, "valor inesperado '" + t["v"] + "'")
 }
 
-funcion _gq_tipo(p) {
+funcion _gq_tipo(&mut p) {
     sea t = nulo
-    si (_gq_acepta(p, "[")) {
-        sea interno = _gq_tipo(p)
-        _gq_espera(p, "]")
+    si (_gq_acepta(&mut p, "[")) {
+        sea interno = _gq_tipo(&mut p)
+        _gq_espera(&mut p, "]")
         t = {"k": "lista", "de": interno}
-    } sino { t = {"k": "nombre", "n": _gq_nombre(p)} }
-    si (_gq_acepta(p, "!")) { retornar {"k": "nonull", "de": t} }
+    } sino { t = {"k": "nombre", "n": _gq_nombre(&mut p)} }
+    si (_gq_acepta(&mut p, "!")) { retornar {"k": "nonull", "de": t} }
     retornar t
 }
 
-funcion _gq_args(p, constante) {
+funcion _gq_args(&mut p, constante) {
     sea r = []
-    si (_gq_acepta(p, "(")) {
+    si (_gq_acepta(&mut p, "(")) {
         mientras (_gq_es(p, ")") == falso) {
-            sea n = _gq_nombre(p)
-            _gq_espera(p, ":")
-            r.agregar([n, _gq_valor(p, constante)])
+            sea n = _gq_nombre(&mut p)
+            _gq_espera(&mut p, ":")
+            r.agregar([n, _gq_valor(&mut p, constante)])
         }
-        _gq_tomar(p)
+        _gq_tomar(&mut p)
     }
     retornar r
 }
 
-funcion _gq_directivas(p) {
+funcion _gq_directivas(&mut p) {
     sea r = []
     mientras (_gq_es(p, "@")) {
-        _gq_tomar(p)
-        sea n = _gq_nombre(p)
-        r.agregar({"n": n, "args": _gq_args(p, falso)})
+        _gq_tomar(&mut p)
+        sea n = _gq_nombre(&mut p)
+        r.agregar({"n": n, "args": _gq_args(&mut p, falso)})
     }
     retornar r
 }
 
-funcion _gq_seleccion(p) {
+funcion _gq_seleccion(&mut p) {
     sea r = []
     sea t0 = _gq_ver(p)
-    _gq_espera(p, "{")
+    _gq_espera(&mut p, "{")
     mientras (_gq_es(p, "}") == falso) {
         si (_gq_ver(p)["t"] == "fin") { _gq_error(p, "falta '}'") }
         sea t = _gq_ver(p)
-        si (_gq_acepta(p, "...")) {
+        si (_gq_acepta(&mut p, "...")) {
             si (_gq_es(p, "on") o _gq_es(p, "{") o _gq_es(p, "@")) {
                 sea tc = nulo
-                si (_gq_acepta(p, "on")) { tc = _gq_nombre(p) }
-                sea dirs = _gq_directivas(p)
-                r.agregar({"k": "inline", "tipo": tc, "dirs": dirs, "sel": _gq_seleccion(p), "l": t["l"], "c": t["c"]})
+                si (_gq_acepta(&mut p, "on")) { tc = _gq_nombre(&mut p) }
+                sea dirs = _gq_directivas(&mut p)
+                r.agregar({"k": "inline", "tipo": tc, "dirs": dirs, "sel": _gq_seleccion(&mut p), "l": t["l"], "c": t["c"]})
             } sino {
-                sea n = _gq_nombre(p)
-                r.agregar({"k": "spread", "n": n, "dirs": _gq_directivas(p), "l": t["l"], "c": t["c"]})
+                sea n = _gq_nombre(&mut p)
+                r.agregar({"k": "spread", "n": n, "dirs": _gq_directivas(&mut p), "l": t["l"], "c": t["c"]})
             }
         } sino {
-            sea n = _gq_nombre(p)
+            sea n = _gq_nombre(&mut p)
             sea alias = n
-            si (_gq_acepta(p, ":")) { n = _gq_nombre(p) }
-            sea args = _gq_args(p, falso)
-            sea dirs = _gq_directivas(p)
+            si (_gq_acepta(&mut p, ":")) { n = _gq_nombre(&mut p) }
+            sea args = _gq_args(&mut p, falso)
+            sea dirs = _gq_directivas(&mut p)
             sea sub = nulo
-            si (_gq_es(p, "{")) { sub = _gq_seleccion(p) }
+            si (_gq_es(p, "{")) { sub = _gq_seleccion(&mut p) }
             r.agregar({"k": "campo", "n": n, "alias": alias, "args": args, "dirs": dirs, "sel": sub, "l": t["l"], "c": t["c"]})
         }
     }
-    _gq_tomar(p)
+    _gq_tomar(&mut p)
     retornar r
 }
 
@@ -273,34 +273,34 @@ funcion grafo_analizar(texto) {
     sea ops = []
     sea frags = {}
     mientras (_gq_ver(p)["t"] != "fin") {
-        si (_gq_es(p, "{")) { ops.agregar({"tipo": "query", "nombre": nulo, "vars": [], "dirs": [], "sel": _gq_seleccion(p)}) } sino {
-            sea w = _gq_nombre(p)
+        si (_gq_es(p, "{")) { ops.agregar({"tipo": "query", "nombre": nulo, "vars": [], "dirs": [], "sel": _gq_seleccion(&mut p)}) } sino {
+            sea w = _gq_nombre(&mut p)
             si (w == "fragment") {
-                sea n = _gq_nombre(p)
+                sea n = _gq_nombre(&mut p)
                 si (n == "on") { _gq_error(p, "un fragmento no puede llamarse 'on'") }
-                _gq_espera(p, "on")
-                sea tc = _gq_nombre(p)
-                sea dirs = _gq_directivas(p)
-                frags[n] = {"tipo": tc, "dirs": dirs, "sel": _gq_seleccion(p)}
+                _gq_espera(&mut p, "on")
+                sea tc = _gq_nombre(&mut p)
+                sea dirs = _gq_directivas(&mut p)
+                frags[n] = {"tipo": tc, "dirs": dirs, "sel": _gq_seleccion(&mut p)}
             } sino {
                 si (w != "query" y w != "mutation" y w != "subscription") { p["i"] = p["i"] - 1  _gq_error(p, "se esperaba query, mutation o fragment") }
                 sea nombre = nulo
-                si (_gq_ver(p)["t"] == "n") { nombre = _gq_nombre(p) }
+                si (_gq_ver(p)["t"] == "n") { nombre = _gq_nombre(&mut p) }
                 sea vars = []
-                si (_gq_acepta(p, "(")) {
+                si (_gq_acepta(&mut p, "(")) {
                     mientras (_gq_es(p, ")") == falso) {
-                        _gq_espera(p, "$")
-                        sea vn = _gq_nombre(p)
-                        _gq_espera(p, ":")
-                        sea vt = _gq_tipo(p)
+                        _gq_espera(&mut p, "$")
+                        sea vn = _gq_nombre(&mut p)
+                        _gq_espera(&mut p, ":")
+                        sea vt = _gq_tipo(&mut p)
                         sea def = nulo
-                        si (_gq_acepta(p, "=")) { def = _gq_valor(p, verdadero) }
+                        si (_gq_acepta(&mut p, "=")) { def = _gq_valor(&mut p, verdadero) }
                         vars.agregar({"n": vn, "tipo": vt, "def": def})
                     }
-                    _gq_tomar(p)
+                    _gq_tomar(&mut p)
                 }
-                sea dirs = _gq_directivas(p)
-                ops.agregar({"tipo": w, "nombre": nombre, "vars": vars, "dirs": dirs, "sel": _gq_seleccion(p)})
+                sea dirs = _gq_directivas(&mut p)
+                ops.agregar({"tipo": w, "nombre": nombre, "vars": vars, "dirs": dirs, "sel": _gq_seleccion(&mut p)})
             }
         }
     }
@@ -310,38 +310,38 @@ funcion grafo_analizar(texto) {
 
 // ── Esquema (SDL) ─────────────────────────────────────────────────────────
 
-funcion _gq_desc(p) { si (_gq_ver(p)["t"] == "s") { retornar _gq_tomar(p)["v"] }  retornar nulo }
+funcion _gq_desc(&mut p) { si (_gq_ver(p)["t"] == "s") { retornar _gq_tomar(&mut p)["v"] }  retornar nulo }
 
-funcion _gq_campos_def(p, con_args) {
+funcion _gq_campos_def(&mut p, con_args) {
     sea r = []
-    _gq_espera(p, "{")
+    _gq_espera(&mut p, "{")
     mientras (_gq_es(p, "}") == falso) {
-        sea d = _gq_desc(p)
-        sea n = _gq_nombre(p)
+        sea d = _gq_desc(&mut p)
+        sea n = _gq_nombre(&mut p)
         sea args = []
-        si (con_args y _gq_acepta(p, "(")) {
+        si (con_args y _gq_acepta(&mut p, "(")) {
             mientras (_gq_es(p, ")") == falso) {
-                sea ad = _gq_desc(p)
-                sea an = _gq_nombre(p)
-                _gq_espera(p, ":")
-                sea at = _gq_tipo(p)
+                sea ad = _gq_desc(&mut p)
+                sea an = _gq_nombre(&mut p)
+                _gq_espera(&mut p, ":")
+                sea at = _gq_tipo(&mut p)
                 sea def = nulo
-                si (_gq_acepta(p, "=")) { def = _gq_valor(p, verdadero) }
-                _gq_directivas(p)
+                si (_gq_acepta(&mut p, "=")) { def = _gq_valor(&mut p, verdadero) }
+                _gq_directivas(&mut p)
                 args.agregar({"n": an, "tipo": at, "def": def, "desc": ad})
             }
-            _gq_tomar(p)
+            _gq_tomar(&mut p)
         }
-        _gq_espera(p, ":")
-        sea t = _gq_tipo(p)
+        _gq_espera(&mut p, ":")
+        sea t = _gq_tipo(&mut p)
         sea def = nulo
-        si (con_args == falso y _gq_acepta(p, "=")) { def = _gq_valor(p, verdadero) }
-        sea dirs = _gq_directivas(p)
+        si (con_args == falso y _gq_acepta(&mut p, "=")) { def = _gq_valor(&mut p, verdadero) }
+        sea dirs = _gq_directivas(&mut p)
         sea obsoleto = nulo
         para dd en dirs { si (dd["n"] == "deprecated") { obsoleto = "No longer supported" } }
         r.agregar({"n": n, "tipo": t, "args": args, "def": def, "desc": d, "obsoleto": obsoleto})
     }
-    _gq_tomar(p)
+    _gq_tomar(&mut p)
     retornar r
 }
 
@@ -353,48 +353,48 @@ funcion grafo_esquema(sdl) {
     sea raiz = {"query": "Query", "mutation": nulo, "subscription": nulo}
     sea hubo_mut = falso
     mientras (_gq_ver(p)["t"] != "fin") {
-        sea d = _gq_desc(p)
-        sea w = _gq_nombre(p)
-        si (w == "extend") { w = _gq_nombre(p) }
+        sea d = _gq_desc(&mut p)
+        sea w = _gq_nombre(&mut p)
+        si (w == "extend") { w = _gq_nombre(&mut p) }
         si (w == "schema") {
-            _gq_directivas(p)
-            _gq_espera(p, "{")
+            _gq_directivas(&mut p)
+            _gq_espera(&mut p, "{")
             mientras (_gq_es(p, "}") == falso) {
-                sea op = _gq_nombre(p)
-                _gq_espera(p, ":")
-                raiz[op] = _gq_nombre(p)
+                sea op = _gq_nombre(&mut p)
+                _gq_espera(&mut p, ":")
+                raiz[op] = _gq_nombre(&mut p)
             }
-            _gq_tomar(p)
+            _gq_tomar(&mut p)
         } sino {
             si (w == "directive") {
-                _gq_espera(p, "@")
-                _gq_nombre(p)
-                si (_gq_acepta(p, "(")) {
+                _gq_espera(&mut p, "@")
+                _gq_nombre(&mut p)
+                si (_gq_acepta(&mut p, "(")) {
                     sea nivel = 1
                     mientras (nivel > 0) {
-                        sea t = _gq_tomar(p)
+                        sea t = _gq_tomar(&mut p)
                         si (t["t"] == "fin") { lanzar "grafo: directiva sin cerrar" }
                         si (t["v"] == "(") { nivel = nivel + 1 }
                         si (t["v"] == ")") { nivel = nivel - 1 }
                     }
                 }
-                _gq_acepta(p, "repeatable")
-                _gq_espera(p, "on")
-                _gq_acepta(p, "|")
-                _gq_nombre(p)
-                mientras (_gq_acepta(p, "|")) { _gq_nombre(p) }
+                _gq_acepta(&mut p, "repeatable")
+                _gq_espera(&mut p, "on")
+                _gq_acepta(&mut p, "|")
+                _gq_nombre(&mut p)
+                mientras (_gq_acepta(&mut p, "|")) { _gq_nombre(&mut p) }
             } sino {
-                sea n = _gq_nombre(p)
-                si (w == "scalar") { _gq_directivas(p)  tipos[n] = {"k": "SCALAR", "n": n, "desc": d} }
+                sea n = _gq_nombre(&mut p)
+                si (w == "scalar") { _gq_directivas(&mut p)  tipos[n] = {"k": "SCALAR", "n": n, "desc": d} }
                 si (w == "type" o w == "interface") {
                     sea impl = []
-                    si (_gq_acepta(p, "implements")) {
-                        _gq_acepta(p, "&")
-                        impl.agregar(_gq_nombre(p))
-                        mientras (_gq_acepta(p, "&")) { impl.agregar(_gq_nombre(p)) }
+                    si (_gq_acepta(&mut p, "implements")) {
+                        _gq_acepta(&mut p, "&")
+                        impl.agregar(_gq_nombre(&mut p))
+                        mientras (_gq_acepta(&mut p, "&")) { impl.agregar(_gq_nombre(&mut p)) }
                     }
-                    _gq_directivas(p)
-                    sea campos = _gq_campos_def(p, verdadero)
+                    _gq_directivas(&mut p)
+                    sea campos = _gq_campos_def(&mut p, verdadero)
                     sea k = "OBJECT"
                     si (w == "interface") { k = "INTERFACE" }
                     si (tiene_clave(tipos, n) y tipos[n]["k"] == k) {
@@ -406,30 +406,30 @@ funcion grafo_esquema(sdl) {
                     }
                 }
                 si (w == "input") {
-                    _gq_directivas(p)
-                    sea campos = _gq_campos_def(p, falso)
+                    _gq_directivas(&mut p)
+                    sea campos = _gq_campos_def(&mut p, falso)
                     sea por = {}
                     para c en campos { por[c["n"]] = c }
                     tipos[n] = {"k": "INPUT_OBJECT", "n": n, "campos": campos, "por": por, "desc": d}
                 }
                 si (w == "enum") {
-                    _gq_directivas(p)
-                    _gq_espera(p, "{")
+                    _gq_directivas(&mut p)
+                    _gq_espera(&mut p, "{")
                     sea vals = []
                     mientras (_gq_es(p, "}") == falso) {
-                        _gq_desc(p)
-                        vals.agregar(_gq_nombre(p))
-                        _gq_directivas(p)
+                        _gq_desc(&mut p)
+                        vals.agregar(_gq_nombre(&mut p))
+                        _gq_directivas(&mut p)
                     }
-                    _gq_tomar(p)
+                    _gq_tomar(&mut p)
                     tipos[n] = {"k": "ENUM", "n": n, "valores": vals, "desc": d}
                 }
                 si (w == "union") {
-                    _gq_directivas(p)
-                    _gq_espera(p, "=")
-                    _gq_acepta(p, "|")
-                    sea miembros = [_gq_nombre(p)]
-                    mientras (_gq_acepta(p, "|")) { miembros.agregar(_gq_nombre(p)) }
+                    _gq_directivas(&mut p)
+                    _gq_espera(&mut p, "=")
+                    _gq_acepta(&mut p, "|")
+                    sea miembros = [_gq_nombre(&mut p)]
+                    mientras (_gq_acepta(&mut p, "|")) { miembros.agregar(_gq_nombre(&mut p)) }
                     tipos[n] = {"k": "UNION", "n": n, "miembros": miembros, "desc": d}
                 }
                 si (w != "scalar" y w != "type" y w != "interface" y w != "input" y w != "enum" y w != "union") { lanzar "grafo: definición desconocida " + w }
@@ -627,19 +627,19 @@ funcion _gq_cumple(g, tipo_obj, condicion) {
 }
 
 // Agrupa los campos por alias respetando el orden (CollectFields).
-funcion _gq_recoger(ctx, tipo_obj, sel, orden, grupos, vistos) {
+funcion _gq_recoger(ctx, tipo_obj, sel, &mut orden, &mut grupos, &mut vistos) {
     para s en sel {
         si (_gq_incluir(s["dirs"], ctx["vars"])) {
             si (s["k"] == "campo") {
                 si (tiene_clave(grupos, s["alias"]) == falso) { grupos[s["alias"]] = []  orden.agregar(s["alias"]) }
                 grupos[s["alias"]].agregar(s)
             }
-            si (s["k"] == "inline" y _gq_cumple(ctx["g"], tipo_obj, s["tipo"])) { _gq_recoger(ctx, tipo_obj, s["sel"], orden, grupos, vistos) }
+            si (s["k"] == "inline" y _gq_cumple(ctx["g"], tipo_obj, s["tipo"])) { _gq_recoger(ctx, tipo_obj, s["sel"], &mut orden, &mut grupos, &mut vistos) }
             si (s["k"] == "spread" y tiene_clave(vistos, s["n"]) == falso) {
                 vistos[s["n"]] = verdadero
                 sea f = ctx["doc"]["frags"][s["n"]] ?? nulo
                 si (f == nulo) { _gq_err_val("Fragmento desconocido \"" + s["n"] + "\".") }
-                si (_gq_cumple(ctx["g"], tipo_obj, f["tipo"])) { _gq_recoger(ctx, tipo_obj, f["sel"], orden, grupos, vistos) }
+                si (_gq_cumple(ctx["g"], tipo_obj, f["tipo"])) { _gq_recoger(ctx, tipo_obj, f["sel"], &mut orden, &mut grupos, &mut vistos) }
             }
         }
     }
@@ -653,9 +653,9 @@ funcion _gq_resolver_tipo(ctx, abstracto, valor) {
 }
 
 // Valor ordenado: {_GQ_S2: [claves en orden], …} para objetos.
-funcion _gq_completar(ctx, t, valor, campos, ruta) {
+funcion _gq_completar(&mut ctx, t, valor, campos, ruta) {
     si (t["k"] == "nonull") {
-        sea r = _gq_completar(ctx, t["de"], valor, campos, ruta)
+        sea r = _gq_completar(&mut ctx, t["de"], valor, campos, ruta)
         si (r == nulo) { lanzar {"nonull": verdadero, "msg": "No puede devolver null en el campo no nulo " + _gq_ruta_texto(ruta) + "."} }
         retornar r
     }
@@ -666,7 +666,7 @@ funcion _gq_completar(ctx, t, valor, campos, ruta) {
         sea i = 0
         mientras (i < longitud(valor)) {
             sea sub = ruta + [i]
-            r.agregar(_gq_campo_seguro(ctx, t["de"], valor[i], campos, sub))
+            r.agregar(_gq_campo_seguro(&mut ctx, t["de"], valor[i], campos, sub))
             i = i + 1
         }
         retornar r
@@ -696,7 +696,7 @@ funcion _gq_completar(ctx, t, valor, campos, ruta) {
     si (d["k"] == "INTERFACE" o d["k"] == "UNION") { concreto = _gq_resolver_tipo(ctx, t["n"], valor) }
     sea sel = []
     para c en campos { si (c["sel"] != nulo) { para s en c["sel"] { sel.agregar(s) } } }
-    retornar _gq_objeto(ctx, concreto, valor, sel, ruta)
+    retornar _gq_objeto(&mut ctx, concreto, valor, sel, ruta)
 }
 
 funcion _gq_ruta_texto(ruta) {
@@ -705,17 +705,17 @@ funcion _gq_ruta_texto(ruta) {
     retornar unir(r, ".")
 }
 
-funcion _gq_campo_seguro(ctx, t, valor, campos, ruta) {
+funcion _gq_campo_seguro(&mut ctx, t, valor, campos, ruta) {
     sea r = nulo
-    intentar { r = _gq_completar(ctx, t, valor, campos, ruta) } capturar (e) {
+    intentar { r = _gq_completar(&mut ctx, t, valor, campos, ruta) } capturar (e) {
         si (t["k"] == "nonull") { lanzar e }
-        _gq_anotar(ctx, e, ruta, campos)
+        _gq_anotar(&mut ctx, e, ruta, campos)
         r = nulo
     }
     retornar r
 }
 
-funcion _gq_anotar(ctx, e, ruta, campos) {
+funcion _gq_anotar(&mut ctx, e, ruta, campos) {
     si (tipo(e) == "mapa" y tiene_clave(e, "anotado")) { retornar nulo }
     sea msg = ""
     si (tipo(e) == "mapa") { msg = e["msg"] } sino {
@@ -727,13 +727,13 @@ funcion _gq_anotar(ctx, e, ruta, campos) {
     ctx["errores"].agregar(err)
 }
 
-funcion _gq_objeto(ctx, tipo_obj, padre, sel, ruta) {
+funcion _gq_objeto(&mut ctx, tipo_obj, padre, sel, ruta) {
     sea g = ctx["g"]
     sea d = g["tipos"][tipo_obj] ?? nulo
     si (d == nulo o d["k"] != "OBJECT") { lanzar _GQ_S1 + tipo_obj + " no es un tipo de objeto." }
     sea orden = []
     sea grupos = {}
-    _gq_recoger(ctx, tipo_obj, sel, orden, grupos, {})
+    _gq_recoger(ctx, tipo_obj, sel, &mut orden, &mut grupos, {})
     sea r = {_GQ_S2: orden}
     para alias en orden {
         sea campos = grupos[alias]
@@ -755,18 +755,18 @@ funcion _gq_objeto(ctx, tipo_obj, padre, sel, ruta) {
                     } capturar (e) { fallo = e }
                     si (fallo != nulo) {
                         si (def["tipo"]["k"] == "nonull") {
-                            _gq_anotar(ctx, fallo, sub, campos)
+                            _gq_anotar(&mut ctx, fallo, sub, campos)
                             lanzar {"nonull": verdadero, "msg": "", "anotado": verdadero}
                         }
-                        _gq_anotar(ctx, fallo, sub, campos)
+                        _gq_anotar(&mut ctx, fallo, sub, campos)
                         r[alias] = nulo
                     } sino {
-                        intentar { r[alias] = _gq_completar(ctx, def["tipo"], v, campos, sub) } capturar (e) {
+                        intentar { r[alias] = _gq_completar(&mut ctx, def["tipo"], v, campos, sub) } capturar (e) {
                             si (def["tipo"]["k"] == "nonull") {
-                                _gq_anotar(ctx, e, sub, campos)
+                                _gq_anotar(&mut ctx, e, sub, campos)
                                 lanzar {"nonull": verdadero, "msg": "", "anotado": verdadero}
                             }
-                            _gq_anotar(ctx, e, sub, campos)
+                            _gq_anotar(&mut ctx, e, sub, campos)
                             r[alias] = nulo
                         }
                     }
@@ -832,7 +832,7 @@ funcion _gq_sel_plana(ctx, campos, valor, ruta) {
     para c en campos { si (c["sel"] != nulo) { para s en c["sel"] { sel.agregar(s) } } }
     sea orden = []
     sea grupos = {}
-    _gq_recoger_intro(ctx, sel, orden, grupos)
+    _gq_recoger_intro(ctx, sel, &mut orden, &mut grupos)
     sea r = {_GQ_S2: orden}
     para alias en orden {
         sea f = grupos[alias][0]
@@ -843,16 +843,16 @@ funcion _gq_sel_plana(ctx, campos, valor, ruta) {
     retornar r
 }
 
-funcion _gq_recoger_intro(ctx, sel, orden, grupos) {
+funcion _gq_recoger_intro(ctx, sel, &mut orden, &mut grupos) {
     para s en sel {
         si (s["k"] == "campo") {
             si (tiene_clave(grupos, s["alias"]) == falso) { grupos[s["alias"]] = []  orden.agregar(s["alias"]) }
             grupos[s["alias"]].agregar(s)
         }
-        si (s["k"] == "inline") { _gq_recoger_intro(ctx, s["sel"], orden, grupos) }
+        si (s["k"] == "inline") { _gq_recoger_intro(ctx, s["sel"], &mut orden, &mut grupos) }
         si (s["k"] == "spread") {
             sea f = ctx["doc"]["frags"][s["n"]] ?? nulo
-            si (f != nulo) { _gq_recoger_intro(ctx, f["sel"], orden, grupos) }
+            si (f != nulo) { _gq_recoger_intro(ctx, f["sel"], &mut orden, &mut grupos) }
         }
     }
 }
@@ -943,8 +943,8 @@ funcion _gq_ejecutar_crudo(g, resolvedores, consulta, variables, operacion, cont
     sea ctx = {"g": g, "res": resolvedores ?? {}, "vars": vars, "doc": doc, "errores": errores, "contexto": contexto}
     sea datos = nulo
     sea raiz_val = (resolvedores ?? {})["__raiz"] ?? {}
-    intentar { datos = _gq_objeto(ctx, raiz, raiz_val, op["sel"], []) } capturar (e) {
-        _gq_anotar(ctx, e, [], nulo)
+    intentar { datos = _gq_objeto(&mut ctx, raiz, raiz_val, op["sel"], []) } capturar (e) {
+        _gq_anotar(&mut ctx, e, [], nulo)
         datos = nulo
     }
     // Errores de validación de campos (sin ruta de datos) van sin data.

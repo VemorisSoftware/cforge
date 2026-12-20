@@ -24,12 +24,12 @@ funcion composicion_nueva(opciones = nulo) {
     sea m = o["margenes"] ?? 56
     si (tipo(m) == "numero") { m = [m, m, m, m] }
     sea c = {"d": d, "m": m, "fuente": o["fuente"] ?? "Helvetica", "tam": o["tamano_texto"] ?? 11, "inter": o["interlineado"] ?? 1.4, "color": o["color"] ?? "#222222", "acento": o["color_acento"] ?? "#1f4e79", "encabezado": o["encabezado"] ?? nulo, "pie": o["pie"] ?? nulo, "y": 0, "pagina": 0}
-    _cp_nueva_pagina(c)
+    _cp_nueva_pagina(&mut c)
     retornar c
 }
 
-funcion _cp_nueva_pagina(c) {
-    documento_pagina(c["d"])
+funcion _cp_nueva_pagina(&mut c) {
+    documento_pagina(&mut c["d"])
     c["pagina"] = c["pagina"] + 1
     c["y"] = c["m"][0]
 }
@@ -38,8 +38,8 @@ funcion _cp_ancho_util(c) { retornar documento_ancho_pagina(c["d"]) - c["m"][1] 
 funcion _cp_fondo(c) { retornar documento_alto(c["d"]) - c["m"][2] }
 
 // Asegura alto libre; si no hay, pasa de página.
-funcion _cp_espacio(c, alto) {
-    si (c["y"] + alto > _cp_fondo(c) y c["y"] > c["m"][0] + 0.5) { _cp_nueva_pagina(c) }
+funcion _cp_espacio(&mut c, alto) {
+    si (c["y"] + alto > _cp_fondo(c) y c["y"] > c["m"][0] + 0.5) { _cp_nueva_pagina(&mut c) }
 }
 
 // "**negrita** y *cursiva* con `código`" → trozos [{"t", "b", "i", "m"}].
@@ -166,7 +166,7 @@ funcion _cp_dibujar_linea(c, l, x, y, tam, extra, color) {
     }
 }
 
-funcion _cp_bloque_texto(c, texto, opciones = nulo) {
+funcion _cp_bloque_texto(&mut c, texto, opciones = nulo) {
     sea o = opciones ?? {}
     sea tam = o["tamano"] ?? c["tam"]
     sea x = c["m"][3] + (o["sangria"] ?? 0)
@@ -180,7 +180,7 @@ funcion _cp_bloque_texto(c, texto, opciones = nulo) {
     sea esp = documento_ancho(" ", c["fuente"], tam)
     sea i = 0
     mientras (i < longitud(lineas)) {
-        _cp_espacio(c, alto_l)
+        _cp_espacio(&mut c, alto_l)
         sea l = lineas[i]
         sea w = _cp_ancho_linea(l, esp)
         sea extra = 0
@@ -195,37 +195,37 @@ funcion _cp_bloque_texto(c, texto, opciones = nulo) {
 }
 
 /// Párrafo. opciones: alinear ("justificado" | "izq" | "centro" | "der"), tamano, color, sangria.
-funcion composicion_parrafo(c, texto, opciones = nulo) {
-    _cp_bloque_texto(c, texto, opciones)
+funcion composicion_parrafo(&mut c, texto, opciones = nulo) {
+    _cp_bloque_texto(&mut c, texto, opciones)
     c["y"] = c["y"] + c["tam"] * 0.6
 }
 
 sea _CP_TAMANOS_TITULO = [0, 22, 17, 14, 12.5, 11.5, 11]
 
 /// Título de nivel 1 a 6 (no queda solo al final de una página).
-funcion composicion_titulo(c, texto, nivel = nulo) {
+funcion composicion_titulo(&mut c, texto, nivel = nulo) {
     sea n = minimo(maximo(nivel ?? 1, 1), 6)
     sea tam = _CP_TAMANOS_TITULO[n]
     // Necesita lugar para el título y al menos dos líneas más.
-    _cp_espacio(c, tam * 1.3 + c["tam"] * c["inter"] * 3)
+    _cp_espacio(&mut c, tam * 1.3 + c["tam"] * c["inter"] * 3)
     si (c["y"] > c["m"][0] + 1) { c["y"] = c["y"] + tam * 0.5 }
-    _cp_bloque_texto(c, texto, {"tamano": tam, "alinear": "izq", "negrita": verdadero, "color": c["acento"]})
+    _cp_bloque_texto(&mut c, texto, {"tamano": tam, "alinear": "izq", "negrita": verdadero, "color": c["acento"]})
     si (n <= 2) {
-        documento_linea(c["d"], c["m"][3], c["y"] + 1, c["m"][3] + _cp_ancho_util(c), c["y"] + 1, {"color": "#cccccc", "grosor": 0.6})
+        documento_linea(&mut c["d"], c["m"][3], c["y"] + 1, c["m"][3] + _cp_ancho_util(c), c["y"] + 1, {"color": "#cccccc", "grosor": 0.6})
         c["y"] = c["y"] + 6
     }
     c["y"] = c["y"] + tam * 0.3
 }
 
 /// Lista de elementos (texto con estilos). numerada = verdadero para 1. 2. 3.
-funcion composicion_lista(c, elementos, numerada) {
+funcion composicion_lista(&mut c, elementos, numerada) {
     sea k = 1
     para e en elementos {
         sea marca = "•"
         si (numerada == verdadero) { marca = k + "." }
-        _cp_espacio(c, c["tam"] * c["inter"])
-        documento_texto(c["d"], c["m"][3] + 6, c["y"], marca, {"fuente": c["fuente"], "tamano": c["tam"], "color": c["color"]})
-        _cp_bloque_texto(c, e, {"sangria": 22, "alinear": "izq"})
+        _cp_espacio(&mut c, c["tam"] * c["inter"])
+        documento_texto(&mut c["d"], c["m"][3] + 6, c["y"], marca, {"fuente": c["fuente"], "tamano": c["tam"], "color": c["color"]})
+        _cp_bloque_texto(&mut c, e, {"sangria": 22, "alinear": "izq"})
         c["y"] = c["y"] + c["tam"] * 0.2
         k = k + 1
     }
@@ -233,16 +233,16 @@ funcion composicion_lista(c, elementos, numerada) {
 }
 
 /// Cita con barra lateral.
-funcion composicion_cita(c, texto) {
+funcion composicion_cita(&mut c, texto) {
     sea y0 = c["y"]
     sea pag = c["pagina"]
-    _cp_bloque_texto(c, texto, {"sangria": 16, "alinear": "izq", "color": "#555555"})
-    si (c["pagina"] == pag) { documento_rect(c["d"], c["m"][3] + 4, y0, 3, c["y"] - y0, {"relleno": "#bbbbbb"}) }
+    _cp_bloque_texto(&mut c, texto, {"sangria": 16, "alinear": "izq", "color": "#555555"})
+    si (c["pagina"] == pag) { documento_rect(&mut c["d"], c["m"][3] + 4, y0, 3, c["y"] - y0, {"relleno": "#bbbbbb"}) }
     c["y"] = c["y"] + c["tam"] * 0.6
 }
 
 /// Bloque de código en Courier con fondo gris (sin cortar líneas).
-funcion composicion_codigo(c, texto) {
+funcion composicion_codigo(&mut c, texto) {
     sea tam = c["tam"] - 1.5
     sea alto_l = tam * 1.3
     sea lineas = texto_dividir(texto_reemplazar("" + texto, "\t", "    "), "\n")
@@ -251,14 +251,14 @@ funcion composicion_codigo(c, texto) {
         // Cuántas líneas caben en esta página.
         sea caben = piso((_cp_fondo(c) - c["y"] - 8) / alto_l)
         si (caben < 1) {
-            _cp_nueva_pagina(c)
+            _cp_nueva_pagina(&mut c)
             caben = piso((_cp_fondo(c) - c["y"] - 8) / alto_l)
         }
         sea n = minimo(caben, longitud(lineas) - i)
-        documento_rect(c["d"], c["m"][3], c["y"], _cp_ancho_util(c), n * alto_l + 8, {"relleno": "#f3f3f3"})
+        documento_rect(&mut c["d"], c["m"][3], c["y"], _cp_ancho_util(c), n * alto_l + 8, {"relleno": "#f3f3f3"})
         sea k = 0
         mientras (k < n) {
-            documento_texto(c["d"], c["m"][3] + 6, c["y"] + 4 + k * alto_l, lineas[i + k], {"fuente": "Courier", "tamano": tam, "color": "#333333"})
+            documento_texto(&mut c["d"], c["m"][3] + 6, c["y"] + 4 + k * alto_l, lineas[i + k], {"fuente": "Courier", "tamano": tam, "color": "#333333"})
             k = k + 1
         }
         c["y"] = c["y"] + n * alto_l + 8
@@ -268,33 +268,33 @@ funcion composicion_codigo(c, texto) {
 }
 
 /// Línea horizontal.
-funcion composicion_regla(c) {
-    _cp_espacio(c, 12)
-    documento_linea(c["d"], c["m"][3], c["y"] + 4, c["m"][3] + _cp_ancho_util(c), c["y"] + 4, {"color": "#bbbbbb", "grosor": 0.7})
+funcion composicion_regla(&mut c) {
+    _cp_espacio(&mut c, 12)
+    documento_linea(&mut c["d"], c["m"][3], c["y"] + 4, c["m"][3] + _cp_ancho_util(c), c["y"] + 4, {"color": "#bbbbbb", "grosor": 0.7})
     c["y"] = c["y"] + 12
 }
 
-funcion composicion_espacio(c, puntos) { c["y"] = c["y"] + puntos }
-funcion composicion_salto(c) { _cp_nueva_pagina(c) }
+funcion composicion_espacio(&mut c, puntos) { c["y"] = c["y"] + puntos }
+funcion composicion_salto(&mut c) { _cp_nueva_pagina(&mut c) }
 
 /// Imagen (JPEG o PNG) al ancho dado (por defecto el ancho útil), centrada.
-funcion composicion_imagen(c, datos, ancho = nulo, pie_ = nulo) {
+funcion composicion_imagen(&mut c, datos, ancho = nulo, pie_ = nulo) {
     sea w = minimo(ancho ?? _cp_ancho_util(c), _cp_ancho_util(c))
     sea x = c["m"][3] + (_cp_ancho_util(c) - w) / 2
     // Calcula el alto sin dibujar: ancho/alto del archivo.
     sea d2 = documento_nuevo({})
-    sea dim = documento_imagen(d2, datos, 0, 0, w)
-    _cp_espacio(c, dim[1] + 6)
-    documento_imagen(c["d"], datos, x, c["y"], w)
+    sea dim = documento_imagen(&mut d2, datos, 0, 0, w)
+    _cp_espacio(&mut c, dim[1] + 6)
+    documento_imagen(&mut c["d"], datos, x, c["y"], w)
     c["y"] = c["y"] + dim[1] + 6
-    si (pie_ != nulo) { _cp_bloque_texto(c, pie_, {"tamano": c["tam"] - 1.5, "alinear": "centro", "color": "#666666"}) }
+    si (pie_ != nulo) { _cp_bloque_texto(&mut c, pie_, {"tamano": c["tam"] - 1.5, "alinear": "centro", "color": "#666666"}) }
     c["y"] = c["y"] + c["tam"] * 0.5
 }
 
 /// Tabla. filas: lista de listas de textos (la primera es la cabecera si
 /// opciones.cabecera no es falso). opciones: anchos (proporciones),
 /// alinear (["izq", "der", …]), cebra (verdadero).
-funcion composicion_tabla(c, filas, opciones = nulo) {
+funcion composicion_tabla(&mut c, filas, opciones = nulo) {
     sea o = opciones ?? {}
     si (longitud(filas) == 0) { retornar nulo }
     sea n = longitud(filas[0])
@@ -335,7 +335,7 @@ funcion composicion_tabla(c, filas, opciones = nulo) {
     }
     sea dibujar = funcion(m, fondo, negrita) {
         sea x = c["m"][3]
-        si (fondo != nulo) { documento_rect(c["d"], x, c["y"], util, m["alto"], {"relleno": fondo}) }
+        si (fondo != nulo) { documento_rect(&mut c["d"], x, c["y"], util, m["alto"], {"relleno": fondo}) }
         sea k = 0
         mientras (k < n) {
             sea al = "izq"
@@ -354,7 +354,7 @@ funcion composicion_tabla(c, filas, opciones = nulo) {
             x = x + anchos[k]
             k = k + 1
         }
-        documento_linea(c["d"], c["m"][3], c["y"] + m["alto"], c["m"][3] + util, c["y"] + m["alto"], {"color": "#d0d0d0", "grosor": 0.5})
+        documento_linea(&mut c["d"], c["m"][3], c["y"] + m["alto"], c["m"][3] + util, c["y"] + m["alto"], {"color": "#d0d0d0", "grosor": 0.5})
         c["y"] = c["y"] + m["alto"]
     }
     sea cab = nulo
@@ -366,7 +366,7 @@ funcion composicion_tabla(c, filas, opciones = nulo) {
     sea dibujar_cab = funcion() {
         si (cab != nulo) {
             dibujar(cab, "#e8eef5", verdadero)
-            documento_linea(c["d"], c["m"][3], c["y"], c["m"][3] + util, c["y"], {"color": c["acento"], "grosor": 0.9})
+            documento_linea(&mut c["d"], c["m"][3], c["y"], c["m"][3] + util, c["y"], {"color": c["acento"], "grosor": 0.9})
         }
     }
     sea primera = verdadero
@@ -376,7 +376,7 @@ funcion composicion_tabla(c, filas, opciones = nulo) {
         sea necesita = m["alto"]
         si (primera y cab != nulo) { necesita = necesita + cab["alto"] }
         si (c["y"] + necesita > _cp_fondo(c)) {
-            _cp_nueva_pagina(c)
+            _cp_nueva_pagina(&mut c)
             dibujar_cab()
         } sino { si (primera) { dibujar_cab() } }
         primera = falso
@@ -407,12 +407,12 @@ funcion _cp_es_separador(linea) {
 
 /// Agrega Markdown: # títulos, párrafos, **negrita**, *cursiva*, `código`,
 /// listas (- y 1.), > citas, ``` bloques, tablas | a | b | y ---.
-funcion composicion_markdown(c, md) {
+funcion composicion_markdown(&mut c, md) {
     sea lineas = texto_dividir(texto_reemplazar("" + md, "\r\n", "\n"), "\n")
     sea i = 0
     sea parrafo = []
     sea cerrar_parrafo = funcion() {
-        si (longitud(parrafo) > 0) { composicion_parrafo(c, unir(parrafo, " ")) }
+        si (longitud(parrafo) > 0) { composicion_parrafo(&mut c, unir(parrafo, " ")) }
         parrafo = []
     }
     mientras (i < longitud(lineas)) {
@@ -427,19 +427,19 @@ funcion composicion_markdown(c, md) {
                 sea cod = []
                 i = i + 1
                 mientras (i < longitud(lineas) y texto_empieza_con(texto_recortar(lineas[i]), "```") == falso) { cod.agregar(lineas[i])  i = i + 1 }
-                composicion_codigo(c, unir(cod, "\n"))
+                composicion_codigo(&mut c, unir(cod, "\n"))
                 i = i + 1
             } sino {
                 si (texto_empieza_con(t, "#")) {
                     cerrar_parrafo()
                     sea n = 0
                     mientras (n < longitud(t) y subcadena(t, n, n + 1) == "#") { n = n + 1 }
-                    composicion_titulo(c, texto_recortar(subcadena(t, n, longitud(t))), n)
+                    composicion_titulo(&mut c, texto_recortar(subcadena(t, n, longitud(t))), n)
                     i = i + 1
                 } sino {
                     si (t == "---" o t == "***" o t == "___") {
                         cerrar_parrafo()
-                        composicion_regla(c)
+                        composicion_regla(&mut c)
                         i = i + 1
                     } sino {
                         si (texto_empieza_con(t, "> ") o t == ">") {
@@ -449,7 +449,7 @@ funcion composicion_markdown(c, md) {
                                 q.agregar(texto_recortar(subcadena(texto_recortar(lineas[i]), 1, longitud(texto_recortar(lineas[i])))))
                                 i = i + 1
                             }
-                            composicion_cita(c, unir(q, " "))
+                            composicion_cita(&mut c, unir(q, " "))
                         } sino {
                             sea es_vineta = texto_empieza_con(t, "- ") o texto_empieza_con(t, "* ") o texto_empieza_con(t, "+ ")
                             sea p_ = texto_indice(t, ". ")
@@ -478,7 +478,7 @@ funcion composicion_markdown(c, md) {
                                     // Recupera la posición: busca la primera línea que no es de la lista.
                                     i = 0
                                 }
-                                composicion_lista(c, items, es_num)
+                                composicion_lista(&mut c, items, es_num)
                                 // Avanza hasta después de la lista.
                                 si (i == 0) {
                                     i = _cp_fin_lista(lineas, l)
@@ -495,7 +495,7 @@ funcion composicion_markdown(c, md) {
                                     }
                                     i = i + 2
                                     mientras (i < longitud(lineas) y texto_empieza_con(texto_recortar(lineas[i]), "|")) { filas.agregar(_cp_celdas(lineas[i]))  i = i + 1 }
-                                    composicion_tabla(c, filas, {"alinear": al})
+                                    composicion_tabla(&mut c, filas, {"alinear": al})
                                 } sino {
                                     parrafo.agregar(t)
                                     i = i + 1

@@ -135,7 +135,7 @@ funcion transporte_obtener(url, opciones = nulo) {
     sea u = transporte_url(url)
     sea e = u["esquema"]
     si (e == "http" o e == "https") { retornar _tp_http(url, u, op) }
-    si (e == "ftp") { retornar _tp_ftp_obtener(u, op) }
+    si (e == "ftp") { retornar _tp_ftp_obtener(u, &mut op) }
     si (e == "file") { retornar _tp_respuesta("file", 0, _tp_rango(leer_archivo(_tp_ruta_local(u)), op), url) }
     si (e == "data") { retornar _tp_data(u, url) }
     si (e == "tftp") { retornar _tp_tftp_leer(u, op, url) }
@@ -179,8 +179,8 @@ funcion transporte_listar(url, opciones = nulo) {
     si ((op["detalle"] ?? falso) == verdadero) { cmd = "LIST" }
     sea ruta = _tp_ftp_ruta(u)
     si (ruta != "") { cmd = cmd + " " + ruta }
-    sea datos = _tp_ftp_transferir(c, cmd, nulo, op)
-    _tp_ftp_cerrar(c)
+    sea datos = _tp_ftp_transferir(&mut c, cmd, nulo, op)
+    _tp_ftp_cerrar(&mut c)
     sea r = []
     para l en texto_dividir(texto_reemplazar(datos, "\r\n", "\n"), "\n") {
         si (l != "") {
@@ -201,9 +201,9 @@ funcion transporte_info(url, opciones = nulo) {
     si (u["esquema"] == "ftp") {
         sea c = _tp_ftp_abrir(u, op)
         sea ruta = _tp_ftp_ruta(u)
-        sea t = _tp_ftp_cmd(c, "SIZE " + ruta)
-        sea m = _tp_ftp_cmd(c, "MDTM " + ruta)
-        _tp_ftp_cerrar(c)
+        sea t = _tp_ftp_cmd(&mut c, "SIZE " + ruta)
+        sea m = _tp_ftp_cmd(&mut c, "MDTM " + ruta)
+        _tp_ftp_cerrar(&mut c)
         si (t[0] != 213) { lanzar "transporte: SIZE falló: " + t[1] }
         sea fecha = nulo
         si (m[0] == 213) {
@@ -232,8 +232,8 @@ funcion transporte_borrar(url, opciones = nulo) {
     }
     si (u["esquema"] != "ftp") { lanzar "transporte: borrar solo con ftp:// o file://" }
     sea c = _tp_ftp_abrir(u, opciones ?? {})
-    sea r = _tp_ftp_cmd(c, "DELE " + _tp_ftp_ruta(u))
-    _tp_ftp_cerrar(c)
+    sea r = _tp_ftp_cmd(&mut c, "DELE " + _tp_ftp_ruta(u))
+    _tp_ftp_cerrar(&mut c)
     si (r[0] != 250) { lanzar "transporte: DELE falló: " + r[0] + " " + r[1] }
     retornar verdadero
 }
@@ -244,8 +244,8 @@ funcion transporte_ftp_comandos(url, comandos, opciones = nulo) {
     sea u = transporte_url(url)
     sea c = _tp_ftp_abrir(u, opciones ?? {})
     sea r = []
-    para cmd en comandos { r.agregar(_tp_ftp_cmd(c, cmd)) }
-    _tp_ftp_cerrar(c)
+    para cmd en comandos { r.agregar(_tp_ftp_cmd(&mut c, cmd)) }
+    _tp_ftp_cerrar(&mut c)
     retornar r
 }
 
@@ -316,7 +316,7 @@ funcion _tp_http(url, u, op) {
 
 // ---------- FTP ----------
 
-funcion _tp_ftp_linea(c) {
+funcion _tp_ftp_linea(&mut c) {
     mientras (verdadero) {
         sea k = texto_indice(c["buf"], "\n")
         si (k >= 0) {
@@ -332,15 +332,15 @@ funcion _tp_ftp_linea(c) {
 }
 
 // Respuesta FTP: [código, texto] (también multilínea "123-…" hasta "123 …").
-funcion _tp_ftp_respuesta(c) {
-    sea l = _tp_ftp_linea(c)
+funcion _tp_ftp_respuesta(&mut c) {
+    sea l = _tp_ftp_linea(&mut c)
     si (longitud(l) < 3) { lanzar "transporte: respuesta FTP inválida: " + l }
     sea cod = a_numero(subtexto(l, 0, 3))
     sea texto = subtexto(l, 4, longitud(l))
     si (subtexto(l, 3, 4) == "-") {
         sea fin = subtexto(l, 0, 3) + " "
         mientras (verdadero) {
-            sea s = _tp_ftp_linea(c)
+            sea s = _tp_ftp_linea(&mut c)
             si (texto_empieza_con(s, fin)) {
                 texto = texto + "\n" + subtexto(s, 4, longitud(s))
                 romper
@@ -351,30 +351,30 @@ funcion _tp_ftp_respuesta(c) {
     retornar [cod, texto]
 }
 
-funcion _tp_ftp_cmd(c, cmd) {
+funcion _tp_ftp_cmd(&mut c, cmd) {
     si (texto_contiene(cmd, "\r") o texto_contiene(cmd, "\n")) { lanzar "transporte: comando FTP con saltos de línea" }
     net_enviar(c["s"], cmd + "\r\n")
-    retornar _tp_ftp_respuesta(c)
+    retornar _tp_ftp_respuesta(&mut c)
 }
 
 funcion _tp_ftp_abrir(u, op) {
     sea s = net_conectar(u["host"], u["puerto"] ?? 21)
     net_espera(s, op["espera_ms"] ?? 15000)
     sea c = {"s": s, "buf": "", "host": u["host"]}
-    sea bienvenida = _tp_ftp_respuesta(c)
+    sea bienvenida = _tp_ftp_respuesta(&mut c)
     si (bienvenida[0] != 220) { lanzar "transporte: el servidor FTP no saluda: " + bienvenida[0] + " " + bienvenida[1] }
     sea usuario = u["usuario"] ?? (op["usuario"] ?? "anonymous")
     sea clave = u["clave"] ?? (op["clave"] ?? "cforge@")
-    sea r = _tp_ftp_cmd(c, "USER " + usuario)
-    si (r[0] == 331) { r = _tp_ftp_cmd(c, "PASS " + clave) }
+    sea r = _tp_ftp_cmd(&mut c, "USER " + usuario)
+    si (r[0] == 331) { r = _tp_ftp_cmd(&mut c, "PASS " + clave) }
     si (r[0] != 230 y r[0] != 202) { lanzar "transporte: inicio de sesión FTP rechazado: " + r[0] + " " + r[1] }
-    sea t = _tp_ftp_cmd(c, "TYPE I")
+    sea t = _tp_ftp_cmd(&mut c, "TYPE I")
     si (t[0] != 200) { lanzar "transporte: TYPE I falló: " + t[1] }
     retornar c
 }
 
-funcion _tp_ftp_cerrar(c) {
-    intentar { _tp_ftp_cmd(c, "QUIT") } capturar (e) { }
+funcion _tp_ftp_cerrar(&mut c) {
+    intentar { _tp_ftp_cmd(&mut c, "QUIT") } capturar (e) { }
     net_cerrar(c["s"])
 }
 
@@ -385,14 +385,14 @@ funcion _tp_ftp_ruta(u) {
     retornar r
 }
 
-funcion _tp_ftp_pasivo(c) {
-    sea r = _tp_ftp_cmd(c, "EPSV")
+funcion _tp_ftp_pasivo(&mut c) {
+    sea r = _tp_ftp_cmd(&mut c, "EPSV")
     si (r[0] == 229) {
         sea a = texto_indice(r[1], "(|||")
         sea b = texto_indice(r[1], "|)")
         retornar net_conectar(c["host"], a_numero(subtexto(r[1], a + 4, b)))
     }
-    r = _tp_ftp_cmd(c, "PASV")
+    r = _tp_ftp_cmd(&mut c, "PASV")
     si (r[0] != 227) { lanzar "transporte: el servidor no acepta modo pasivo: " + r[1] }
     sea a = texto_indice(r[1], "(")
     sea b = texto_indice(r[1], ")")
@@ -402,9 +402,9 @@ funcion _tp_ftp_pasivo(c) {
 }
 
 // Transferencia con canal de datos: si datos es nulo, descarga; si no, sube.
-funcion _tp_ftp_transferir(c, cmd, datos, op) {
-    sea d = _tp_ftp_pasivo(c)
-    sea r = _tp_ftp_cmd(c, cmd)
+funcion _tp_ftp_transferir(&mut c, cmd, datos, op) {
+    sea d = _tp_ftp_pasivo(&mut c)
+    sea r = _tp_ftp_cmd(&mut c, cmd)
     si (r[0] != 150 y r[0] != 125) {
         net_cerrar(d)
         lanzar "transporte: " + cmd + " falló: " + r[0] + " " + r[1]
@@ -431,30 +431,30 @@ funcion _tp_ftp_transferir(c, cmd, datos, op) {
         }
     }
     net_cerrar(d)
-    sea fin = _tp_ftp_respuesta(c)
+    sea fin = _tp_ftp_respuesta(&mut c)
     si (fin[0] != 226 y fin[0] != 250) { lanzar "transporte: la transferencia FTP terminó con " + fin[0] + " " + fin[1] }
     retornar recibido
 }
 
-funcion _tp_ftp_obtener(u, op) {
+funcion _tp_ftp_obtener(u, &mut op) {
     sea c = _tp_ftp_abrir(u, op)
     sea ruta = _tp_ftp_ruta(u)
     si (ruta == "" o texto_termina_con(ruta, "/")) {
         // Una carpeta: como curl, su listado.
         sea cmd = "LIST"
         si (ruta != "") { cmd = cmd + " " + ruta }
-        sea l = _tp_ftp_transferir(c, cmd, nulo, op)
-        _tp_ftp_cerrar(c)
+        sea l = _tp_ftp_transferir(&mut c, cmd, nulo, op)
+        _tp_ftp_cerrar(&mut c)
         retornar _tp_respuesta("ftp", 226, l, "ftp://" + u["host"] + "/" + ruta)
     }
-    sea t = _tp_ftp_cmd(c, "SIZE " + ruta)
+    sea t = _tp_ftp_cmd(&mut c, "SIZE " + ruta)
     si (t[0] == 213) { op["_total"] = a_numero(texto_recortar(t[1])) }
     si ((op["desde"] ?? 0) > 0) {
-        sea r = _tp_ftp_cmd(c, "REST " + op["desde"])
+        sea r = _tp_ftp_cmd(&mut c, "REST " + op["desde"])
         si (r[0] != 350) { lanzar "transporte: el servidor no permite reanudar: " + r[1] }
     }
-    sea datos = _tp_ftp_transferir(c, "RETR " + ruta, nulo, op)
-    _tp_ftp_cerrar(c)
+    sea datos = _tp_ftp_transferir(&mut c, "RETR " + ruta, nulo, op)
+    _tp_ftp_cerrar(&mut c)
     si ((op["hasta"] ?? nulo) != nulo) { datos = subtexto(datos, 0, minimo(longitud(datos), op["hasta"] - (op["desde"] ?? 0) + 1)) }
     retornar _tp_respuesta("ftp", 226, datos, "ftp://" + u["host"] + "/" + ruta)
 }
@@ -468,14 +468,14 @@ funcion _tp_ftp_enviar(u, datos, op) {
         sea i = 0
         mientras (i < longitud(partes) - 1) {
             si (acc == "") { acc = partes[i] } sino { acc = acc + "/" + partes[i] }
-            _tp_ftp_cmd(c, "MKD " + acc)
+            _tp_ftp_cmd(&mut c, "MKD " + acc)
             i = i + 1
         }
     }
     sea cmd = "STOR "
     si ((op["anexar"] ?? falso) == verdadero) { cmd = "APPE " }
-    _tp_ftp_transferir(c, cmd + ruta, datos, op)
-    _tp_ftp_cerrar(c)
+    _tp_ftp_transferir(&mut c, cmd + ruta, datos, op)
+    _tp_ftp_cerrar(&mut c)
     retornar _tp_respuesta("ftp", 226, "", "ftp://" + u["host"] + "/" + ruta)
 }
 

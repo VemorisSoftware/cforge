@@ -199,12 +199,12 @@ funcion manipulador_nuevo(opciones = nulo) {
         "arrastre": nulo, "encima": nulo}
 }
 
-funcion manipulador_modo(g, modo) { g["modo"] = modo }
-funcion manipulador_espacio(g, espacio) { g["espacio"] = espacio }
-funcion manipulador_ajuste(g, ajuste) { g["ajuste"] = ajuste }
+funcion manipulador_modo(&mut g, modo) { g["modo"] = modo }
+funcion manipulador_espacio(&mut g, espacio) { g["espacio"] = espacio }
+funcion manipulador_ajuste(&mut g, ajuste) { g["ajuste"] = ajuste }
 
 /// Cámara y rectángulo de la vista en pantalla (x0, y0 opcionales).
-funcion manipulador_camara(g, vista, proyeccion, ancho, alto, x0 = nulo, y0 = nulo) {
+funcion manipulador_camara(&mut g, vista, proyeccion, ancho, alto, x0 = nulo, y0 = nulo) {
     g["vista"] = vista
     g["proy"] = proyeccion
     g["ancho"] = ancho
@@ -217,7 +217,7 @@ funcion manipulador_camara(g, vista, proyeccion, ancho, alto, x0 = nulo, y0 = nu
 
 /// De un punto del mundo a la pantalla: [x, y, profundidad] (nulo si
 /// queda detrás de la cámara).
-funcion manipulador_a_pantalla(g, p) {
+funcion manipulador_a_pantalla(&mut g, p) {
     si (tiene_clave(g, "vp") == falso) { g["vp"] = manipulador_multiplicar(g["proy"], g["vista"]) }
     sea c = _mn_punto(g["vp"], p)
     si (c[3] <= 0.000001) { retornar nulo }
@@ -225,8 +225,8 @@ funcion manipulador_a_pantalla(g, p) {
 }
 
 /// Rayo del mundo bajo el píxel (x, y): {"origen", "dir"}.
-funcion manipulador_rayo(g, x, y) {
-    si (tiene_clave(g, "vp_inv") == falso) { manipulador_camara(g, g["vista"], g["proy"], g["ancho"], g["alto"], g["x0"], g["y0"]) }
+funcion manipulador_rayo(&mut g, x, y) {
+    si (tiene_clave(g, "vp_inv") == falso) { manipulador_camara(&mut g, g["vista"], g["proy"], g["ancho"], g["alto"], g["x0"], g["y0"]) }
     sea nx = ((x - g["x0"]) / g["ancho"]) * 2 - 1
     sea ny = 1 - ((y - g["y0"]) / g["alto"]) * 2
     sea a = _mn_punto(g["vp_inv"], [nx, ny, -1])
@@ -319,11 +319,11 @@ funcion _mn_modos(g) {
 
 // Partes del gizmo con su forma en pantalla. Cada una: {"parte", "modo",
 // "tipo", "puntos" (pantalla), "color", "eje"}.
-funcion _mn_partes(g, m) {
+funcion _mn_partes(&mut g, m) {
     sea fr = _mn_marco(g, m)
     sea o = fr["o"]
     sea L = fr["largo"]
-    sea so = manipulador_a_pantalla(g, o)
+    sea so = manipulador_a_pantalla(&mut g, o)
     sea r = []
     si (so == nulo) { retornar r }
     sea cam = _mn_dir_camara(g, o)
@@ -335,7 +335,7 @@ funcion _mn_partes(g, m) {
                 si (abs(_mn_dot(d, cam)) < 0.98) {
                     sea k = 1
                     si (modo == "escalar" y g["modo"] == "todo") { k = 0.7 }
-                    sea fin = manipulador_a_pantalla(g, _mn_add(o, _mn_mul(d, L * k)))
+                    sea fin = manipulador_a_pantalla(&mut g, _mn_add(o, _mn_mul(d, L * k)))
                     si (fin != nulo) {
                         r.agregar({"parte": e, "modo": modo, "tipo": "linea", "puntos": [[so[0], so[1]], [fin[0], fin[1]]], "color": _MN_COLORES[e], "eje": d})
                         si (modo == "mover") {
@@ -356,7 +356,7 @@ funcion _mn_partes(g, m) {
                 si (abs(_mn_dot(n, cam)) > 0.2) {
                     sea q = []
                     para c en [[0.25, 0.25], [0.45, 0.25], [0.45, 0.45], [0.25, 0.45]] {
-                        sea p = manipulador_a_pantalla(g, _mn_add(o, _mn_add(_mn_mul(a, L * c[0]), _mn_mul(b, L * c[1]))))
+                        sea p = manipulador_a_pantalla(&mut g, _mn_add(o, _mn_add(_mn_mul(a, L * c[0]), _mn_mul(b, L * c[1]))))
                         si (p != nulo) { q.agregar([p[0], p[1]]) }
                     }
                     si (longitud(q) == 4) { r.agregar({"parte": pl[0], "modo": modo, "tipo": "poligono", "puntos": q, "color": _MN_COLORES[pl[0]], "eje": n}) }
@@ -372,14 +372,14 @@ funcion _mn_partes(g, m) {
                 sea d = fr["ejes"][e]
                 sea pts = []
                 para p en _mn_anillo(g, o, d, L * 0.9, 48) {
-                    sea s = manipulador_a_pantalla(g, p)
+                    sea s = manipulador_a_pantalla(&mut g, p)
                     si (s != nulo) { pts.agregar([s[0], s[1]]) }
                 }
                 r.agregar({"parte": e, "modo": modo, "tipo": "anillo", "puntos": pts, "color": _MN_COLORES[e], "eje": d})
             }
             sea pts = []
             para p en _mn_anillo(g, o, cam, L * 1.1, 48) {
-                sea s = manipulador_a_pantalla(g, p)
+                sea s = manipulador_a_pantalla(&mut g, p)
                 si (s != nulo) { pts.agregar([s[0], s[1]]) }
             }
             r.agregar({"parte": "pantalla", "modo": modo, "tipo": "anillo", "puntos": pts, "color": _MN_COLORES["pantalla"], "eje": cam})
@@ -427,9 +427,9 @@ funcion _mn_tocar(g, partes, x, y) {
 /// Primitivas para dibujar: [{"parte", "modo", "tipo" (linea, flecha,
 /// cuadro, poligono, circulo, anillo), "puntos" (pantalla), "radio",
 /// "color" [r, g, b, a], "activa"}].
-funcion manipulador_dibujar(g, m) {
+funcion manipulador_dibujar(&mut g, m) {
     sea r = []
-    para p en _mn_partes(g, m) {
+    para p en _mn_partes(&mut g, m) {
         sea a = falso
         sea act = g["arrastre"] ?? g["encima"]
         si (act != nulo y act["parte"] == p["parte"] y act["modo"] == p["modo"]) { a = verdadero }
@@ -441,8 +441,8 @@ funcion manipulador_dibujar(g, m) {
 }
 
 /// ¿Qué parte hay bajo el ratón? {"parte", "modo"} o nulo.
-funcion manipulador_encima(g, m, x, y) {
-    sea p = _mn_tocar(g, _mn_partes(g, m), x, y)
+funcion manipulador_encima(&mut g, m, x, y) {
+    sea p = _mn_tocar(g, _mn_partes(&mut g, m), x, y)
     si (p == nulo) { retornar nulo }
     retornar {"parte": p["parte"], "modo": p["modo"]}
 }
@@ -506,15 +506,15 @@ funcion _mn_agarre(g, parte, rayo, m) {
 /// Pasa el ratón al gizmo. Devuelve {"matriz" (la nueva), "activo" (si se
 /// está arrastrando), "parte", "modo", "delta" (matriz del cambio desde el
 /// inicio del arrastre), "valor" (desplazamiento, grados o factor)}.
-funcion manipulador_raton(g, m, x, y, abajo) {
-    sea rayo = manipulador_rayo(g, x, y)
+funcion manipulador_raton(&mut g, m, x, y, abajo) {
+    sea rayo = manipulador_rayo(&mut g, x, y)
     si (abajo == falso) {
         g["arrastre"] = nulo
-        g["encima"] = manipulador_encima(g, m, x, y)
+        g["encima"] = manipulador_encima(&mut g, m, x, y)
         retornar {"matriz": m, "activo": falso, "parte": nulo, "modo": nulo, "delta": manipulador_identidad(), "valor": nulo}
     }
     si (g["arrastre"] == nulo) {
-        sea p = _mn_tocar(g, _mn_partes(g, m), x, y)
+        sea p = _mn_tocar(g, _mn_partes(&mut g, m), x, y)
         si (p == nulo) { retornar {"matriz": m, "activo": falso, "parte": nulo, "modo": nulo, "delta": manipulador_identidad(), "valor": nulo} }
         sea a = _mn_agarre(g, p, rayo, m)
         si (a == nulo) { retornar {"matriz": m, "activo": falso, "parte": nulo, "modo": nulo, "delta": manipulador_identidad(), "valor": nulo} }
@@ -597,7 +597,7 @@ funcion manipulador_raton(g, m, x, y, abajo) {
 funcion manipulador_activo(g) { retornar g["arrastre"] != nulo }
 
 /// Corta el arrastre y devuelve la matriz del inicio (para cancelar con Esc).
-funcion manipulador_cancelar(g) {
+funcion manipulador_cancelar(&mut g) {
     si (g["arrastre"] == nulo) { retornar nulo }
     sea m = g["arrastre"]["inicio"]
     g["arrastre"] = nulo
@@ -605,37 +605,37 @@ funcion manipulador_cancelar(g) {
 }
 
 /// Dibuja las primitivas en un lienzo de "vector".
-funcion manipulador_dibujar_vector(g, m, lienzo) {
-    para p en manipulador_dibujar(g, m) {
+funcion manipulador_dibujar_vector(&mut g, m, &mut lienzo) {
+    para p en manipulador_dibujar(&mut g, m) {
         sea c = p["color"]
-        vector_color(lienzo, [c[0], c[1], c[2], c[3] / 255])
-        vector_grosor(lienzo, 2.5)
-        vector_nuevo_camino(lienzo)
+        vector_color(&mut lienzo, [c[0], c[1], c[2], c[3] / 255])
+        vector_grosor(&mut lienzo, 2.5)
+        vector_nuevo_camino(&mut lienzo)
         sea t = p["tipo"]
         si (t == "linea" o t == "anillo") {
             sea k = 0
             para q en p["puntos"] {
-                si (k == 0) { vector_mover(lienzo, q[0], q[1]) } sino { vector_linea(lienzo, q[0], q[1]) }
+                si (k == 0) { vector_mover(&mut lienzo, q[0], q[1]) } sino { vector_linea(&mut lienzo, q[0], q[1]) }
                 k = k + 1
             }
-            vector_trazar(lienzo)
+            vector_trazar(&mut lienzo)
         } sino si (t == "poligono") {
             sea k = 0
             para q en p["puntos"] {
-                si (k == 0) { vector_mover(lienzo, q[0], q[1]) } sino { vector_linea(lienzo, q[0], q[1]) }
+                si (k == 0) { vector_mover(&mut lienzo, q[0], q[1]) } sino { vector_linea(&mut lienzo, q[0], q[1]) }
                 k = k + 1
             }
-            vector_cerrar(lienzo)
-            vector_rellenar(lienzo)
+            vector_cerrar(&mut lienzo)
+            vector_rellenar(&mut lienzo)
         } sino si (t == "flecha") {
-            vector_circulo(lienzo, p["puntos"][0][0], p["puntos"][0][1], 5)
-            vector_rellenar(lienzo)
+            vector_circulo(&mut lienzo, p["puntos"][0][0], p["puntos"][0][1], 5)
+            vector_rellenar(&mut lienzo)
         } sino si (t == "cuadro") {
-            vector_rectangulo(lienzo, p["puntos"][0][0] - 4, p["puntos"][0][1] - 4, 8, 8)
-            vector_rellenar(lienzo)
+            vector_rectangulo(&mut lienzo, p["puntos"][0][0] - 4, p["puntos"][0][1] - 4, 8, 8)
+            vector_rellenar(&mut lienzo)
         } sino si (t == "circulo") {
-            vector_circulo(lienzo, p["puntos"][0][0], p["puntos"][0][1], p["radio"])
-            vector_trazar(lienzo)
+            vector_circulo(&mut lienzo, p["puntos"][0][0], p["puntos"][0][1], p["radio"])
+            vector_trazar(&mut lienzo)
         }
     }
     retornar lienzo

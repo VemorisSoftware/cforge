@@ -53,11 +53,11 @@ funcion _aj_hex(t) {
 
 // ══ TOML ═══════════════════════════════════════════════════════════════════
 
-funcion _tm_ws(p) {
+funcion _tm_ws(&mut p) {
     mientras (p["i"] < p["n"] y (_aj_c(p["s"], p["i"]) == " " o _aj_c(p["s"], p["i"]) == "\t")) { p["i"] = p["i"] + 1 }
 }
 
-funcion _tm_comentario(p) {
+funcion _tm_comentario(&mut p) {
     si (_aj_c(p["s"], p["i"]) == "#") {
         mientras (p["i"] < p["n"] y byte_en(p["s"], p["i"]) != 10) {
             sea b = byte_en(p["s"], p["i"])
@@ -68,20 +68,20 @@ funcion _tm_comentario(p) {
 }
 
 // Espacios, saltos de línea y comentarios (dentro de arreglos).
-funcion _tm_ws_nl(p) {
+funcion _tm_ws_nl(&mut p) {
     mientras (p["i"] < p["n"]) {
         sea c = _aj_c(p["s"], p["i"])
         si (c == " " o c == "\t" o c == "\n") { p["i"] = p["i"] + 1 } sino {
             si (c == "\r" y _aj_c(p["s"], p["i"] + 1) == "\n") { p["i"] = p["i"] + 2 } sino {
-                si (c == "#") { _tm_comentario(p) } sino { retornar nulo }
+                si (c == "#") { _tm_comentario(&mut p) } sino { retornar nulo }
             }
         }
     }
 }
 
-funcion _tm_fin_linea(p) {
-    _tm_ws(p)
-    _tm_comentario(p)
+funcion _tm_fin_linea(&mut p) {
+    _tm_ws(&mut p)
+    _tm_comentario(&mut p)
     si (p["i"] >= p["n"]) { retornar nulo }
     sea c = _aj_c(p["s"], p["i"])
     si (c == "\n") { p["i"] = p["i"] + 1  retornar nulo }
@@ -89,7 +89,7 @@ funcion _tm_fin_linea(p) {
     _aj_error(p["s"], p["i"], "se esperaba fin de línea y llegó '" + c + "'")
 }
 
-funcion _tm_escape(p) {
+funcion _tm_escape(&mut p) {
     // p["i"] apunta después de la barra.
     sea c = _aj_c(p["s"], p["i"])
     p["i"] = p["i"] + 1
@@ -116,7 +116,7 @@ funcion _tm_control(p, multilinea) {
     si ((b < 32 y b != 9 y (multilinea == falso o (b != 10 y b != 13))) o b == 127) { _aj_error(p["s"], p["i"], "carácter de control en un texto") }
 }
 
-funcion _tm_texto(p) {
+funcion _tm_texto(&mut p) {
     sea s = p["s"]
     sea i = p["i"]
     si (subcadena(s, i, minimo(p["n"], i + 3)) == "\"\"\"") {
@@ -145,7 +145,7 @@ funcion _tm_texto(p) {
                     p["i"] = j
                 } sino {
                     p["i"] = p["i"] + 1
-                    r = r + _tm_escape(p)
+                    r = r + _tm_escape(&mut p)
                 }
             } sino {
                 _tm_control(p, verdadero)
@@ -189,7 +189,7 @@ funcion _tm_texto(p) {
         si (p["i"] >= p["n"] o _aj_c(s, p["i"]) == "\n") { _aj_error(s, i, "texto sin cerrar") }
         si (_aj_c(s, p["i"]) == "\\") {
             p["i"] = p["i"] + 1
-            r = r + _tm_escape(p)
+            r = r + _tm_escape(&mut p)
         } sino {
             _tm_control(p, falso)
             r = r + _aj_c(s, p["i"])
@@ -200,12 +200,12 @@ funcion _tm_texto(p) {
     retornar r
 }
 
-funcion _tm_clave_simple(p) {
-    _tm_ws(p)
+funcion _tm_clave_simple(&mut p) {
+    _tm_ws(&mut p)
     sea c = _aj_c(p["s"], p["i"])
     si (c == "\"" o c == "'") {
         si (subcadena(p["s"], p["i"], minimo(p["n"], p["i"] + 3)) == "\"\"\"" o subcadena(p["s"], p["i"], minimo(p["n"], p["i"] + 3)) == "'''") { _aj_error(p["s"], p["i"], "una clave no puede ser multilínea") }
-        retornar _tm_texto(p)
+        retornar _tm_texto(&mut p)
     }
     sea ini = p["i"]
     mientras (p["i"] < p["n"]) {
@@ -219,13 +219,13 @@ funcion _tm_clave_simple(p) {
     retornar subcadena(p["s"], ini, p["i"])
 }
 
-funcion _tm_clave(p) {
-    sea partes = [_tm_clave_simple(p)]
-    _tm_ws(p)
+funcion _tm_clave(&mut p) {
+    sea partes = [_tm_clave_simple(&mut p)]
+    _tm_ws(&mut p)
     mientras (_aj_c(p["s"], p["i"]) == ".") {
         p["i"] = p["i"] + 1
-        partes.agregar(_tm_clave_simple(p))
-        _tm_ws(p)
+        partes.agregar(_tm_clave_simple(&mut p))
+        _tm_ws(&mut p)
     }
     retornar partes
 }
@@ -337,19 +337,19 @@ funcion _tm_numero(p, crudo, pos) {
     retornar a_numero(l)
 }
 
-funcion _tm_valor(p) {
-    _tm_ws(p)
+funcion _tm_valor(&mut p) {
+    _tm_ws(&mut p)
     sea s = p["s"]
     sea c = _aj_c(s, p["i"])
-    si (c == "\"" o c == "'") { retornar _tm_texto(p) }
+    si (c == "\"" o c == "'") { retornar _tm_texto(&mut p) }
     si (c == "[") {
         p["i"] = p["i"] + 1
         sea r = []
         mientras (verdadero) {
-            _tm_ws_nl(p)
+            _tm_ws_nl(&mut p)
             si (_aj_c(s, p["i"]) == "]") { p["i"] = p["i"] + 1  retornar r }
-            r.agregar(_tm_valor(p))
-            _tm_ws_nl(p)
+            r.agregar(_tm_valor(&mut p))
+            _tm_ws_nl(&mut p)
             sea d = _aj_c(s, p["i"])
             si (d == ",") { p["i"] = p["i"] + 1 } sino {
                 si (d == "]") { p["i"] = p["i"] + 1  retornar r }
@@ -361,20 +361,20 @@ funcion _tm_valor(p) {
         p["i"] = p["i"] + 1
         sea r = {}
         sea fijos = {}
-        _tm_ws(p)
+        _tm_ws(&mut p)
         si (_aj_c(s, p["i"]) == "}") { p["i"] = p["i"] + 1  p["inmutables"].agregar(r)  retornar r }
         mientras (verdadero) {
             sea pos = p["i"]
-            sea k = _tm_clave(p)
+            sea k = _tm_clave(&mut p)
             si (_aj_c(s, p["i"]) != "=") { _aj_error(s, p["i"], "se esperaba '='") }
             p["i"] = p["i"] + 1
-            sea v = _tm_valor(p)
-            _tm_asignar(p, r, k, v, pos, fijos)
-            _tm_ws(p)
+            sea v = _tm_valor(&mut p)
+            _tm_asignar(p, &mut r, k, v, pos, &mut fijos)
+            _tm_ws(&mut p)
             sea d = _aj_c(s, p["i"])
             si (d == ",") {
                 p["i"] = p["i"] + 1
-                _tm_ws(p)
+                _tm_ws(&mut p)
                 si (_aj_c(s, p["i"]) == "}") { _aj_error(s, p["i"], "coma final en tabla en línea") }
             } sino {
                 si (d == "}") { p["i"] = p["i"] + 1  p["inmutables"].agregar(r)  retornar r }
@@ -409,7 +409,7 @@ funcion _tm_es_inmutable(p, m) {
 }
 
 // Asigna k (lista de partes) = v en la tabla t, creando tablas intermedias.
-funcion _tm_asignar(p, t, k, v, pos, fijos) {
+funcion _tm_asignar(p, &mut t, k, v, pos, &mut fijos) {
     sea actual = t
     sea i = 0
     sea ruta = ""
@@ -455,18 +455,18 @@ funcion ajustes_toml(texto, opciones = nulo) {
     sea fijos_actual = {}
     sea encabezados = {}
     mientras (verdadero) {
-        _tm_ws_nl(p)
+        _tm_ws_nl(&mut p)
         si (p["i"] >= p["n"]) { retornar raiz }
         sea pos = p["i"]
         si (_aj_c(s, p["i"]) == "[") {
             sea doble = _aj_c(s, p["i"] + 1) == "["
             p["i"] = p["i"] + 1
             si (doble) { p["i"] = p["i"] + 1 }
-            sea k = _tm_clave(p)
+            sea k = _tm_clave(&mut p)
             si (_aj_c(s, p["i"]) != "]" o (doble y _aj_c(s, p["i"] + 1) != "]")) { _aj_error(s, p["i"], "encabezado de tabla sin cerrar") }
             p["i"] = p["i"] + 1
             si (doble) { p["i"] = p["i"] + 1 }
-            _tm_fin_linea(p)
+            _tm_fin_linea(&mut p)
             // Recorre / crea el camino.
             sea t = raiz
             sea ruta = ""
@@ -512,10 +512,10 @@ funcion ajustes_toml(texto, opciones = nulo) {
             p["ruta_actual"] = ruta
             fijos_actual = {}
         } sino {
-            sea k = _tm_clave(p)
+            sea k = _tm_clave(&mut p)
             si (_aj_c(s, p["i"]) != "=") { _aj_error(s, p["i"], "se esperaba '=' después de la clave") }
             p["i"] = p["i"] + 1
-            sea v = _tm_valor(p)
+            sea v = _tm_valor(&mut p)
             // Tablas creadas con claves con punto: no se pueden reabrir.
             sea ruta = p["ruta_actual"] ?? ""
             sea j = 0
@@ -527,13 +527,13 @@ funcion ajustes_toml(texto, opciones = nulo) {
             }
             sea antes = {}
             para kk en claves(fijos_actual) { antes[kk] = verdadero }
-            _tm_asignar_raiz(p, actual, k, v, pos, fijos_actual)
-            _tm_fin_linea(p)
+            _tm_asignar_raiz(p, actual, k, v, pos, &mut fijos_actual)
+            _tm_fin_linea(&mut p)
         }
     }
 }
 
-funcion _tm_asignar_raiz(p, t, k, v, pos, fijos) {
+funcion _tm_asignar_raiz(p, &mut t, k, v, pos, &mut fijos) {
     sea actual = t
     sea i = 0
     sea ruta = p["ruta_actual"] ?? ""
@@ -632,7 +632,7 @@ funcion _tm_es_arreglo_tablas(v) {
     retornar verdadero
 }
 
-funcion _tm_escribir(m, ruta, salida) {
+funcion _tm_escribir(m, ruta, &mut salida) {
     sea simples = []
     para k en claves(m) {
         sea v = m[k]
@@ -649,19 +649,19 @@ funcion _tm_escribir(m, ruta, salida) {
         si (ruta != "") { sub = ruta + "." + sub }
         si (_tm_es_tabla(v)) {
             // Tabla que sólo tiene subtablas: no hace falta su encabezado.
-            _tm_escribir(v, sub, salida)
+            _tm_escribir(v, sub, &mut salida)
         }
         si (_tm_es_arreglo_tablas(v)) {
             para x en v {
                 salida.agregar("[[" + sub + "]]")
                 sea interno = []
-                _tm_escribir_arreglo(x, sub, salida)
+                _tm_escribir_arreglo(x, sub, &mut salida)
             }
         }
     }
 }
 
-funcion _tm_escribir_arreglo(m, ruta, salida) {
+funcion _tm_escribir_arreglo(m, ruta, &mut salida) {
     para k en claves(m) {
         sea v = m[k]
         si (v != nulo y _tm_es_tabla(v) == falso y _tm_es_arreglo_tablas(v) == falso) { salida.agregar(_tm_clave_texto(k) + " = " + _tm_valor_texto(v)) }
@@ -670,11 +670,11 @@ funcion _tm_escribir_arreglo(m, ruta, salida) {
     para k en claves(m) {
         sea v = m[k]
         sea sub = ruta + "." + _tm_clave_texto(k)
-        si (_tm_es_tabla(v)) { _tm_escribir(v, sub, salida) }
+        si (_tm_es_tabla(v)) { _tm_escribir(v, sub, &mut salida) }
         si (_tm_es_arreglo_tablas(v)) {
             para x en v {
                 salida.agregar("[[" + sub + "]]")
-                _tm_escribir_arreglo(x, sub, salida)
+                _tm_escribir_arreglo(x, sub, &mut salida)
             }
         }
     }
@@ -683,7 +683,7 @@ funcion _tm_escribir_arreglo(m, ruta, salida) {
 /// Escribe un mapa como TOML (los nulos se omiten).
 funcion ajustes_a_toml(m) {
     sea salida = []
-    _tm_escribir(m, "", salida)
+    _tm_escribir(m, "", &mut salida)
     mientras (longitud(salida) > 0 y salida[longitud(salida) - 1] == "") { quitar_ultimo(salida) }
     retornar unir(salida, "\n") + "\n"
 }
@@ -709,7 +709,7 @@ funcion _ym_col(p, i) {
 
 // Salta espacios, comentarios y líneas vacías. Devuelve la sangría de la
 // siguiente línea con contenido (o -1 si se acabó el documento).
-funcion _ym_saltar(p) {
+funcion _ym_saltar(&mut p) {
     mientras (p["i"] < p["n"]) {
         sea c = _ym_c(p, 0)
         si (c == " " o c == "\t" o c == "\r" o c == "\n") { p["i"] = p["i"] + 1 } sino {
@@ -725,21 +725,21 @@ funcion _ym_saltar(p) {
     retornar -1
 }
 
-funcion _ym_ws(p) {
+funcion _ym_ws(&mut p) {
     mientras (_ym_c(p, 0) == " " o _ym_c(p, 0) == "\t") { p["i"] = p["i"] + 1 }
 }
 
-funcion _ym_fin_linea(p) {
-    _ym_ws(p)
+funcion _ym_fin_linea(&mut p) {
+    _ym_ws(&mut p)
     si (_ym_c(p, 0) == "#") { mientras (p["i"] < p["n"] y _ym_c(p, 0) != "\n") { p["i"] = p["i"] + 1 } }
     retornar p["i"] >= p["n"] o _ym_c(p, 0) == "\n" o _ym_c(p, 0) == "\r"
 }
 
 // Lee &ancla y !etiqueta antes de un nodo.
-funcion _ym_propiedades(p) {
+funcion _ym_propiedades(&mut p) {
     sea r = {"ancla": nulo, "etiqueta": nulo}
     mientras (verdadero) {
-        _ym_ws(p)
+        _ym_ws(&mut p)
         sea c = _ym_c(p, 0)
         si (c == "&" o c == "!") {
             sea ini = p["i"] + 1
@@ -751,7 +751,7 @@ funcion _ym_propiedades(p) {
     }
 }
 
-funcion _ym_guardar(p, props, v) {
+funcion _ym_guardar(&mut p, props, v) {
     si (props["ancla"] != nulo) { p["anclas"][props["ancla"]] = v }
     retornar v
 }
@@ -811,7 +811,7 @@ funcion _ym_escalar(t) {
     retornar a_numero(t)
 }
 
-funcion _ym_doble(p) {
+funcion _ym_doble(&mut p) {
     sea ini = p["i"]
     p["i"] = p["i"] + 1
     sea r = ""
@@ -879,7 +879,7 @@ funcion _ym_sin_espacios_finales(r) {
     retornar r
 }
 
-funcion _ym_simple(p) {
+funcion _ym_simple(&mut p) {
     sea ini = p["i"]
     p["i"] = p["i"] + 1
     sea r = ""
@@ -910,7 +910,7 @@ funcion _ym_simple(p) {
 
 // Escalar sin comillas. en_flujo: termina también en , [ ] { }.
 // sangria: las líneas siguientes con más sangría continúan el escalar.
-funcion _ym_plano(p, en_flujo, sangria) {
+funcion _ym_plano(&mut p, en_flujo, sangria) {
     sea r = ""
     sea linea = ""
     mientras (verdadero) {
@@ -958,10 +958,10 @@ funcion _ym_plano(p, en_flujo, sangria) {
     retornar texto_recortar(r + _ym_sin_espacios_finales(linea))
 }
 
-funcion _ym_flujo(p) {
-    _ym_saltar_flujo(p)
-    sea props = _ym_propiedades(p)
-    _ym_saltar_flujo(p)
+funcion _ym_flujo(&mut p) {
+    _ym_saltar_flujo(&mut p)
+    sea props = _ym_propiedades(&mut p)
+    _ym_saltar_flujo(&mut p)
     sea c = _ym_c(p, 0)
     sea pos = p["i"]
     si (c == "*") {
@@ -975,20 +975,20 @@ funcion _ym_flujo(p) {
     si (c == "[") {
         p["i"] = p["i"] + 1
         sea r = []
-        _ym_guardar(p, props, r)
+        _ym_guardar(&mut p, props, r)
         mientras (verdadero) {
-            _ym_saltar_flujo(p)
+            _ym_saltar_flujo(&mut p)
             si (_ym_c(p, 0) == "]") { p["i"] = p["i"] + 1  retornar r }
             sea antes = p["i"]
-            sea v = _ym_flujo(p)
-            _ym_saltar_flujo(p)
+            sea v = _ym_flujo(&mut p)
+            _ym_saltar_flujo(&mut p)
             si (_ym_c(p, 0) == ":") {
                 // [a: 1] es una lista con un mapa de un par.
                 p["i"] = p["i"] + 1
                 sea m = {}
-                m["" + v] = _ym_flujo(p)
+                m["" + v] = _ym_flujo(&mut p)
                 v = m
-                _ym_saltar_flujo(p)
+                _ym_saltar_flujo(&mut p)
             }
             r.agregar(v)
             si (_ym_c(p, 0) == ",") { p["i"] = p["i"] + 1 } sino {
@@ -999,35 +999,35 @@ funcion _ym_flujo(p) {
     si (c == "{") {
         p["i"] = p["i"] + 1
         sea r = {}
-        _ym_guardar(p, props, r)
+        _ym_guardar(&mut p, props, r)
         mientras (verdadero) {
-            _ym_saltar_flujo(p)
+            _ym_saltar_flujo(&mut p)
             si (_ym_c(p, 0) == "}") { p["i"] = p["i"] + 1  retornar r }
             sea kpos = p["i"]
-            sea k = _ym_flujo(p)
-            _ym_saltar_flujo(p)
+            sea k = _ym_flujo(&mut p)
+            _ym_saltar_flujo(&mut p)
             sea v = nulo
             si (_ym_c(p, 0) == ":") {
                 p["i"] = p["i"] + 1
-                _ym_saltar_flujo(p)
-                si (_ym_c(p, 0) != "," y _ym_c(p, 0) != "}") { v = _ym_flujo(p) }
+                _ym_saltar_flujo(&mut p)
+                si (_ym_c(p, 0) != "," y _ym_c(p, 0) != "}") { v = _ym_flujo(&mut p) }
             }
-            _ym_poner(p, r, k, v, kpos)
-            _ym_saltar_flujo(p)
+            _ym_poner(p, &mut r, k, v, kpos)
+            _ym_saltar_flujo(&mut p)
             si (_ym_c(p, 0) == ",") { p["i"] = p["i"] + 1 } sino {
                 si (_ym_c(p, 0) != "}") { _aj_error(p["s"], p["i"], "se esperaba ',' o '}'") }
             }
         }
     }
-    si (c == "\"") { retornar _ym_guardar(p, props, _ym_etiquetar(p, props, _ym_doble(p), pos)) }
-    si (c == "'") { retornar _ym_guardar(p, props, _ym_etiquetar(p, props, _ym_simple(p), pos)) }
-    sea t = _ym_plano(p, verdadero, -1)
+    si (c == "\"") { retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, _ym_doble(&mut p), pos)) }
+    si (c == "'") { retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, _ym_simple(&mut p), pos)) }
+    sea t = _ym_plano(&mut p, verdadero, -1)
     sea v = _ym_escalar(t)
     si (props["etiqueta"] == "!!str") { v = t }
-    retornar _ym_guardar(p, props, _ym_etiquetar(p, props, v, pos))
+    retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, v, pos))
 }
 
-funcion _ym_saltar_flujo(p) {
+funcion _ym_saltar_flujo(&mut p) {
     mientras (p["i"] < p["n"]) {
         sea c = _ym_c(p, 0)
         si (c == " " o c == "\t" o c == "\n" o c == "\r") { p["i"] = p["i"] + 1 } sino {
@@ -1043,7 +1043,7 @@ funcion _ym_clave_texto(k) {
     retornar "" + k
 }
 
-funcion _ym_poner(p, m, k, v, pos) {
+funcion _ym_poner(p, &mut m, k, v, pos) {
     sea kt = _ym_clave_texto(k)
     si (kt == "<<") {
         // Clave de mezcla: copia lo que no esté ya.
@@ -1060,7 +1060,7 @@ funcion _ym_poner(p, m, k, v, pos) {
 }
 
 // Bloque | o >. Devuelve el texto.
-funcion _ym_bloque(p, sangria_padre) {
+funcion _ym_bloque(&mut p, sangria_padre) {
     sea ind = _ym_c(p, 0)
     p["i"] = p["i"] + 1
     sea mascar = "clip"
@@ -1072,7 +1072,7 @@ funcion _ym_bloque(p, sangria_padre) {
         si (_aj_es_digito(c)) { explicita = a_numero(c) }
         p["i"] = p["i"] + 1
     }
-    si (_ym_fin_linea(p) == falso) { _aj_error(p["s"], p["i"], "se esperaba fin de línea después del indicador de bloque") }
+    si (_ym_fin_linea(&mut p) == falso) { _aj_error(p["s"], p["i"], "se esperaba fin de línea después del indicador de bloque") }
     si (_ym_c(p, 0) == "\r") { p["i"] = p["i"] + 1 }
     si (_ym_c(p, 0) == "\n") { p["i"] = p["i"] + 1 }
     // Líneas del bloque.
@@ -1143,48 +1143,48 @@ funcion _ym_bloque(p, sangria_padre) {
 
 // Nodo en bloque que empieza en la posición actual (ya sin espacios), con
 // la sangría del contexto padre.
-funcion _ym_nodo(p, sangria) {
-    sea props = _ym_propiedades(p)
+funcion _ym_nodo(&mut p, sangria) {
+    sea props = _ym_propiedades(&mut p)
     // Si las propiedades terminan la línea, el nodo sigue abajo.
-    si (_ym_fin_linea(p)) {
-        sea s2 = _ym_saltar(p)
-        si (s2 < 0 o s2 < sangria o (s2 == sangria y _ym_c(p, 0) != "-")) { retornar _ym_guardar(p, props, _ym_etiquetar(p, props, nulo, p["i"])) }
-        retornar _ym_guardar(p, props, _ym_etiquetar(p, props, _ym_bloque_nodo(p, s2, props), p["i"]))
+    si (_ym_fin_linea(&mut p)) {
+        sea s2 = _ym_saltar(&mut p)
+        si (s2 < 0 o s2 < sangria o (s2 == sangria y _ym_c(p, 0) != "-")) { retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, nulo, p["i"])) }
+        retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, _ym_bloque_nodo(&mut p, s2, props), p["i"]))
     }
     sea col = _ym_col(p, p["i"])
     sea c = _ym_c(p, 0)
-    si (c == "|" o c == ">") { retornar _ym_guardar(p, props, _ym_etiquetar(p, props, _ym_bloque(p, sangria), p["i"])) }
+    si (c == "|" o c == ">") { retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, _ym_bloque(&mut p, sangria), p["i"])) }
     // Secuencia o mapa que empieza en esta misma línea ("- a", "k: v").
-    si ((c == "-" y _ym_blanco(_ym_c(p, 1))) o _ym_es_clave_bloque(p)) {
-        retornar _ym_guardar(p, props, _ym_bloque_nodo(p, col, props))
+    si ((c == "-" y _ym_blanco(_ym_c(p, 1))) o _ym_es_clave_bloque(&mut p)) {
+        retornar _ym_guardar(&mut p, props, _ym_bloque_nodo(&mut p, col, props))
     }
     si (c == "[" o c == "{" o c == "*" o c == "\"" o c == "'") {
         sea v = nulo
         sea antes = p["i"]
         si (c == "*" o c == "\"" o c == "'") {
-            v = _ym_flujo(p)
-        } sino { v = _ym_flujo(p) }
+            v = _ym_flujo(&mut p)
+        } sino { v = _ym_flujo(&mut p) }
         si (props["ancla"] != nulo) { p["anclas"][props["ancla"]] = v }
-        si (_ym_fin_linea(p) == falso) { _aj_error(p["s"], p["i"], "contenido inesperado después del valor") }
+        si (_ym_fin_linea(&mut p) == falso) { _aj_error(p["s"], p["i"], "contenido inesperado después del valor") }
         retornar _ym_etiquetar(p, props, v, antes)
     }
     sea pos = p["i"]
-    sea t = _ym_plano(p, falso, sangria)
+    sea t = _ym_plano(&mut p, falso, sangria)
     sea v = _ym_escalar(t)
     si (props["etiqueta"] == "!!str") { v = t }
-    retornar _ym_guardar(p, props, _ym_etiquetar(p, props, v, pos))
+    retornar _ym_guardar(&mut p, props, _ym_etiquetar(p, props, v, pos))
 }
 
 // ¿La línea actual es "clave: ..." (clave simple o entre comillas)?
-funcion _ym_es_clave_bloque(p) {
+funcion _ym_es_clave_bloque(&mut p) {
     sea j = p["i"]
     sea c = _aj_c(p["s"], j)
     si (c == "\"" o c == "'") {
         sea g = p["i"]
         intentar {
-            si (c == "\"") { _ym_doble(p) } sino { _ym_simple(p) }
+            si (c == "\"") { _ym_doble(&mut p) } sino { _ym_simple(&mut p) }
         } capturar (e) { p["i"] = g  retornar falso }
-        _ym_ws(p)
+        _ym_ws(&mut p)
         sea es = _ym_c(p, 0) == ":" y _ym_blanco(_ym_c(p, 1))
         p["i"] = g
         retornar es
@@ -1202,20 +1202,20 @@ funcion _ym_es_clave_bloque(p) {
 
 // Secuencia o mapa en bloque con sangría s (la posición está en su primer
 // elemento).
-funcion _ym_bloque_nodo(p, s, props) {
+funcion _ym_bloque_nodo(&mut p, s, props) {
     si (_ym_c(p, 0) == "-" y _ym_blanco(_ym_c(p, 1))) {
         sea r = []
-        si (props != nulo) { _ym_guardar(p, props, r) }
+        si (props != nulo) { _ym_guardar(&mut p, props, r) }
         mientras (verdadero) {
             p["i"] = p["i"] + 1
-            _ym_ws(p)
+            _ym_ws(&mut p)
             sea v = nulo
-            si (_ym_fin_linea(p)) {
-                sea s2 = _ym_saltar(p)
-                si (s2 > s) { v = _ym_nodo(p, s) }
-            } sino { v = _ym_nodo(p, s) }
+            si (_ym_fin_linea(&mut p)) {
+                sea s2 = _ym_saltar(&mut p)
+                si (s2 > s) { v = _ym_nodo(&mut p, s) }
+            } sino { v = _ym_nodo(&mut p, s) }
             r.agregar(v)
-            sea s3 = _ym_saltar(p)
+            sea s3 = _ym_saltar(&mut p)
             si (s3 != s o _ym_c(p, 0) != "-" o (_ym_blanco(_ym_c(p, 1)) == falso)) {
                 si (s3 > s) { _aj_error(p["s"], p["i"], "sangría inesperada") }
                 retornar r
@@ -1223,7 +1223,7 @@ funcion _ym_bloque_nodo(p, s, props) {
         }
     }
     sea m = {}
-    si (props != nulo) { _ym_guardar(p, props, m) }
+    si (props != nulo) { _ym_guardar(&mut p, props, m) }
     sea mezclados = {}
     mientras (verdadero) {
         sea kpos = p["i"]
@@ -1231,13 +1231,13 @@ funcion _ym_bloque_nodo(p, s, props) {
         sea c = _ym_c(p, 0)
         si (c == "?" y _ym_blanco(_ym_c(p, 1))) {
             p["i"] = p["i"] + 1
-            _ym_ws(p)
-            k = _ym_nodo(p, s)
-            _ym_saltar(p)
-            si (_ym_c(p, 0) == ":") { } sino { _ym_poner(p, m, k, nulo, kpos)  k = "$sin_valor" }
+            _ym_ws(&mut p)
+            k = _ym_nodo(&mut p, s)
+            _ym_saltar(&mut p)
+            si (_ym_c(p, 0) == ":") { } sino { _ym_poner(p, &mut m, k, nulo, kpos)  k = "$sin_valor" }
         } sino {
-            si (c == "\"") { k = _ym_doble(p) } sino {
-                si (c == "'") { k = _ym_simple(p) } sino {
+            si (c == "\"") { k = _ym_doble(&mut p) } sino {
+                si (c == "'") { k = _ym_simple(&mut p) } sino {
                     sea ini = p["i"]
                     mientras (p["i"] < p["n"] y (_ym_c(p, 0) != ":" o (_ym_blanco(_ym_c(p, 1)) == falso))) { p["i"] = p["i"] + 1 }
                     k = _ym_escalar(texto_recortar(subcadena(p["s"], ini, p["i"])))
@@ -1246,31 +1246,31 @@ funcion _ym_bloque_nodo(p, s, props) {
             }
         }
         si (k != "$sin_valor") {
-            _ym_ws(p)
+            _ym_ws(&mut p)
             si (_ym_c(p, 0) != ":") { _aj_error(p["s"], p["i"], "se esperaba ':'") }
             p["i"] = p["i"] + 1
-            _ym_ws(p)
+            _ym_ws(&mut p)
             sea v = nulo
-            si (_ym_fin_linea(p)) {
-                sea s2 = _ym_saltar(p)
+            si (_ym_fin_linea(&mut p)) {
+                sea s2 = _ym_saltar(&mut p)
                 // Una secuencia puede ir a la misma sangría que la clave.
                 si (s2 > s o (s2 == s y _ym_c(p, 0) == "-" y _ym_blanco(_ym_c(p, 1)))) {
-                    si (s2 == s) { v = _ym_bloque_nodo(p, s2, nulo) } sino { v = _ym_nodo(p, s) }
+                    si (s2 == s) { v = _ym_bloque_nodo(&mut p, s2, nulo) } sino { v = _ym_nodo(&mut p, s) }
                 }
-            } sino { v = _ym_nodo(p, s) }
+            } sino { v = _ym_nodo(&mut p, s) }
             p["mezclados"] = mezclados
             si (_ym_clave_texto(k) == "<<") {
                 sea antes = {}
                 para kk en claves(m) { antes[kk] = verdadero }
-                _ym_poner(p, m, k, v, kpos)
+                _ym_poner(p, &mut m, k, v, kpos)
                 para kk en claves(m) { si (tiene_clave(antes, kk) == falso) { mezclados[kk] = verdadero } }
             } sino {
-                _ym_poner(p, m, k, v, kpos)
+                _ym_poner(p, &mut m, k, v, kpos)
                 quitar_clave(mezclados, _ym_clave_texto(k))
             }
             p["mezclados"] = {}
         }
-        sea s3 = _ym_saltar(p)
+        sea s3 = _ym_saltar(&mut p)
         si (s3 != s o (_ym_c(p, 0) == "-" y _ym_blanco(_ym_c(p, 1)))) {
             si (s3 > s) { _aj_error(p["s"], p["i"], "sangría inesperada") }
             retornar m
@@ -1278,10 +1278,10 @@ funcion _ym_bloque_nodo(p, s, props) {
     }
 }
 
-funcion _ym_documento(p) {
-    sea s = _ym_saltar(p)
+funcion _ym_documento(&mut p) {
+    sea s = _ym_saltar(&mut p)
     si (s < 0) { retornar nulo }
-    retornar _ym_nodo(p, -1)
+    retornar _ym_nodo(&mut p, -1)
 }
 
 /// Lee todos los documentos de un texto YAML (separados por ---).
@@ -1296,7 +1296,7 @@ funcion ajustes_yaml_todos(texto, opciones = nulo) {
     mientras (verdadero) {
         // Directivas %YAML / %TAG y marcadores.
         mientras (verdadero) {
-            sea s = _ym_saltar(p)
+            sea s = _ym_saltar(&mut p)
             si (p["i"] >= p["n"]) { retornar docs }
             si (_ym_col(p, p["i"]) == 0 y _ym_c(p, 0) == "%") {
                 mientras (p["i"] < p["n"] y _ym_c(p, 0) != "\n") { p["i"] = p["i"] + 1 }
@@ -1310,12 +1310,12 @@ funcion ajustes_yaml_todos(texto, opciones = nulo) {
             explicito = verdadero
         }
         p["anclas"] = {}
-        _ym_ws(p)
+        _ym_ws(&mut p)
         sea v = nulo
-        si (_ym_fin_linea(p)) { v = _ym_documento(p) } sino { v = _ym_nodo(p, -1) }
+        si (_ym_fin_linea(&mut p)) { v = _ym_documento(&mut p) } sino { v = _ym_nodo(&mut p, -1) }
         si (explicito o v != nulo o hubo == falso) { docs.agregar(v) }
         hubo = verdadero
-        sea s4 = _ym_saltar(p)
+        sea s4 = _ym_saltar(&mut p)
         si (p["i"] < p["n"] y subcadena(p["s"], p["i"], minimo(p["n"], p["i"] + 3)) != "---" y subcadena(p["s"], p["i"], minimo(p["n"], p["i"] + 3)) != "...") { _aj_error(p["s"], p["i"], "contenido inesperado") }
     }
 }
@@ -1396,14 +1396,14 @@ funcion _ym_espacios(n) {
 
 funcion _ym_es_compuesto(v) { retornar (tipo(v) == "lista" y longitud(v) > 0) o (tipo(v) == "mapa" y longitud(claves(v)) > 0 y _tm_es_fecha_valor(v) == falso) }
 
-funcion _ym_escribir(v, sangria, salida, prefijo) {
+funcion _ym_escribir(v, sangria, &mut salida, prefijo) {
     si (tipo(v) == "lista" y longitud(v) > 0) {
         sea primero = verdadero
         para x en v {
             sea pre = _ym_espacios(sangria) + "- "
             si (primero y prefijo != nulo) { pre = prefijo + "- " }
             primero = falso
-            si (_ym_es_compuesto(x)) { _ym_escribir(x, sangria + 2, salida, pre) } sino { salida.agregar(pre + _ym_valor_linea(x, sangria + 2)) }
+            si (_ym_es_compuesto(x)) { _ym_escribir(x, sangria + 2, &mut salida, pre) } sino { salida.agregar(pre + _ym_valor_linea(x, sangria + 2)) }
         }
         retornar nulo
     }
@@ -1417,7 +1417,7 @@ funcion _ym_escribir(v, sangria, salida, prefijo) {
             sea x = v[k]
             si (_ym_es_compuesto(x)) {
                 salida.agregar(pre + kt + ":")
-                si (tipo(x) == "lista") { _ym_escribir(x, sangria, salida, nulo) } sino { _ym_escribir(x, sangria + 2, salida, nulo) }
+                si (tipo(x) == "lista") { _ym_escribir(x, sangria, &mut salida, nulo) } sino { _ym_escribir(x, sangria + 2, &mut salida, nulo) }
             } sino { salida.agregar(pre + kt + ": " + _ym_valor_linea(x, sangria + 2)) }
         }
         retornar nulo
@@ -1448,7 +1448,7 @@ funcion _ym_valor_linea(x, sangria) {
 /// Escribe un valor como YAML en bloque.
 funcion ajustes_a_yaml(v) {
     sea salida = []
-    _ym_escribir(v, 0, salida, nulo)
+    _ym_escribir(v, 0, &mut salida, nulo)
     retornar unir(salida, "\n") + "\n"
 }
 

@@ -525,7 +525,7 @@ funcion oido_estado(m, audio_cod) {
 }
 
 /// Pasa un token por el decodificador y devuelve los logits del siguiente.
-funcion oido_decodificar(m, estado, token) {
+funcion oido_decodificar(m, &mut estado, token) {
     sea h = m["hparams"]
     sea d = h["n_text_state"]
     si (estado["pos"] >= h["n_text_ctx"]) { lanzar "oido: contexto de texto lleno" }
@@ -570,7 +570,7 @@ funcion _oid_mel_modelo(m, muestras) { retornar oido_mel(muestras, m["filtros"],
 funcion oido_detectar_idioma(m, muestras) {
     si (m["multilingue"] == falso) { retornar {"idioma": "en", "probabilidades": {"en": 1.0}} }
     sea est = oido_estado(m, oido_codificar(m, _oid_mel_modelo(m, muestras)))
-    sea lg = oido_decodificar(m, est, m["sot"])
+    sea lg = oido_decodificar(m, &mut est, m["sot"])
     sea n = minimo(m["n_idiomas"], longitud(_OID_IDIOMAS))
     sea mx = -1e308
     sea mejor = 0
@@ -587,7 +587,7 @@ funcion oido_detectar_idioma(m, muestras) {
     retornar {"idioma": _OID_IDIOMAS[mejor], "probabilidades": pr}
 }
 
-funcion _oid_azar(e) {
+funcion _oid_azar(&mut e) {
     e["s"] = (e["s"] * 1103515245 + 12345) % 2147483648
     retornar e["s"] / 2147483648
 }
@@ -604,7 +604,7 @@ funcion oido_transcribir(m, muestras, opciones = nulo) {
     si (m["multilingue"]) {
         si (idioma == "auto") {
             sea e0 = oido_estado(m, cod)
-            sea lg = oido_decodificar(m, e0, m["sot"])
+            sea lg = oido_decodificar(m, &mut e0, m["sot"])
             sea mejor = 0
             para i en lista_rango(1, minimo(m["n_idiomas"], longitud(_OID_IDIOMAS))) {
                 si (lg[m["sot"] + 1 + i] > lg[m["sot"] + 1 + mejor]) { mejor = i }
@@ -623,7 +623,7 @@ funcion oido_transcribir(m, muestras, opciones = nulo) {
     prompt.agregar(m["sin_marcas"])
     sea est = oido_estado(m, cod)
     sea lg = nulo
-    para t en prompt { lg = oido_decodificar(m, est, t) }
+    para t en prompt { lg = oido_decodificar(m, &mut est, t) }
     sea temp = op["temperatura"] ?? 0
     sea azar = {"s": (op["semilla"] ?? 42) % 2147483648}
     sea limite = minimo(op["max_tokens"] ?? 224, m["hparams"]["n_text_ctx"] - longitud(prompt))
@@ -639,7 +639,7 @@ funcion oido_transcribir(m, muestras, opciones = nulo) {
             para j en lista_rango(0, m["eot"] + 1) { mx = maximo(mx, lg[j]) }
             sea suma = 0.0
             para j en lista_rango(0, m["eot"] + 1) { suma = suma + exponencial((lg[j] - mx) / temp) }
-            sea u = _oid_azar(azar) * suma
+            sea u = _oid_azar(&mut azar) * suma
             t = m["eot"]
             para j en lista_rango(0, m["eot"] + 1) {
                 u = u - exponencial((lg[j] - mx) / temp)
@@ -651,7 +651,7 @@ funcion oido_transcribir(m, muestras, opciones = nulo) {
         }
         si (t == m["eot"]) { romper }
         toks.agregar(t)
-        si (i + 1 < limite) { lg = oido_decodificar(m, est, t) }
+        si (i + 1 < limite) { lg = oido_decodificar(m, &mut est, t) }
     }
     retornar {"texto": oido_texto(m, toks), "tokens": toks, "idioma": idioma}
 }

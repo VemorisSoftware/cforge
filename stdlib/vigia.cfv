@@ -89,29 +89,29 @@ funcion vigia_nuevo(opciones = nulo) {
     retornar v
 }
 
-funcion _vg_vigilar_dir(v, dir) {
+funcion _vg_vigilar_dir(&mut v, dir) {
     sea mascara = _VG_IN_MODIFY + _VG_IN_CLOSE_WRITE + _VG_IN_MOVED_FROM + _VG_IN_MOVED_TO + _VG_IN_CREATE + _VG_IN_DELETE + _VG_IN_DELETE_SELF + _VG_IN_ATTRIB
     sea wd = inotify_add_watch(v["fd"], dir, mascara)
     si (wd >= 0) { v["wd"]["" + wd] = dir }
     si (v["o"]["recursivo"] ?? verdadero) {
         para n en listar_carpeta(dir) {
             sea r = _vg_unir(dir, n)
-            si (es_carpeta(r) y _vg_ignorado(v, r) == falso) { _vg_vigilar_dir(v, r) }
+            si (es_carpeta(r) y _vg_ignorado(v, r) == falso) { _vg_vigilar_dir(&mut v, r) }
         }
     }
 }
 
 /// Empieza a vigilar un archivo o carpeta.
-funcion vigia_agregar(v, ruta) {
+funcion vigia_agregar(&mut v, ruta) {
     sea r = "" + ruta
     mientras (longitud(r) > 1 y texto_termina_con(r, "/")) { r = subcadena(r, 0, longitud(r) - 1) }
     v["raices"].agregar(r)
     si (v["modo"] == "inotify") {
-        si (es_carpeta(r)) { _vg_vigilar_dir(v, r) } sino {
+        si (es_carpeta(r)) { _vg_vigilar_dir(&mut v, r) } sino {
             sea wd = inotify_add_watch(v["fd"], r, _VG_IN_MODIFY + _VG_IN_CLOSE_WRITE + _VG_IN_DELETE_SELF + _VG_IN_ATTRIB + _VG_IN_MOVED_FROM)
             si (wd >= 0) { v["wd"]["" + wd] = "=" + r }
         }
-    } sino { _vg_fotografiar(v, r, v["foto"]) }
+    } sino { _vg_fotografiar(v, r, &mut v["foto"]) }
 }
 
 // ── Sondeo ────────────────────────────────────────────────────────────────
@@ -132,13 +132,13 @@ funcion vigia_estado(ruta) {
     retornar r
 }
 
-funcion _vg_fotografiar(v, ruta, foto) {
+funcion _vg_fotografiar(v, ruta, &mut foto) {
     si (_vg_ignorado(v, ruta)) { retornar nulo }
     sea e = vigia_estado(ruta)
     si (e == nulo) { retornar nulo }
     foto[ruta] = e
     si (e["carpeta"] y (v["o"]["recursivo"] ?? verdadero o _vg_es_raiz(v, ruta))) {
-        para n en listar_carpeta(ruta) { _vg_fotografiar(v, _vg_unir(ruta, n), foto) }
+        para n en listar_carpeta(ruta) { _vg_fotografiar(v, _vg_unir(ruta, n), &mut foto) }
     }
 }
 
@@ -147,9 +147,9 @@ funcion _vg_es_raiz(v, ruta) {
     retornar falso
 }
 
-funcion _vg_sondear(v) {
+funcion _vg_sondear(&mut v) {
     sea nueva = {}
-    para r en v["raices"] { _vg_fotografiar(v, r, nueva) }
+    para r en v["raices"] { _vg_fotografiar(v, r, &mut nueva) }
     sea vieja = v["foto"]
     sea ev = []
     para k en claves(nueva) {
@@ -164,7 +164,7 @@ funcion _vg_sondear(v) {
 
 // ── inotify ───────────────────────────────────────────────────────────────
 
-funcion _vg_leer_inotify(v) {
+funcion _vg_leer_inotify(&mut v) {
     sea ev = []
     mientras (verdadero) {
         sea n = read(v["fd"], v["buf"], 65536)
@@ -188,7 +188,7 @@ funcion _vg_leer_inotify(v) {
                         ev.agregar({"tipo": "creado", "ruta": ruta, "carpeta": es_dir})
                         // Carpeta nueva: también se vigila (y lo que ya tenga).
                         si (es_dir y (v["o"]["recursivo"] ?? verdadero)) {
-                            _vg_vigilar_dir(v, ruta)
+                            _vg_vigilar_dir(&mut v, ruta)
                             para x en listar_carpeta(ruta) { ev.agregar({"tipo": "creado", "ruta": _vg_unir(ruta, x), "carpeta": es_carpeta(_vg_unir(ruta, x))}) }
                         }
                     }
@@ -259,21 +259,21 @@ funcion _vg_ordenar(ev) {
 /// Espera hasta espera_ms (0: sólo lo ya ocurrido) y devuelve los eventos
 /// [{"tipo": "creado"|"modificado"|"borrado"|"renombrado", "ruta",
 /// "desde" (en renombrado), "carpeta"}].
-funcion vigia_eventos(v, espera_ms = nulo) {
+funcion vigia_eventos(&mut v, espera_ms = nulo) {
     sea fin = tiempo_ms() + (espera_ms ?? 0)
     sea ev = []
     sea paso = 10
     si (v["modo"] == "sondeo") { paso = v["o"]["intervalo_ms"] ?? 250 }
     mientras (verdadero) {
         sea nuevos = []
-        si (v["modo"] == "inotify") { nuevos = _vg_leer_inotify(v) } sino { nuevos = _vg_sondear(v) }
+        si (v["modo"] == "inotify") { nuevos = _vg_leer_inotify(&mut v) } sino { nuevos = _vg_sondear(&mut v) }
         para e en nuevos { ev.agregar(e) }
         si (longitud(ev) > 0) {
             // Rebote: espera un poco más por si vienen más del mismo cambio.
             sea rebote = v["o"]["rebote_ms"] ?? 50
             si (rebote > 0) {
                 dormir(rebote)
-                si (v["modo"] == "inotify") { para e en _vg_leer_inotify(v) { ev.agregar(e) } } sino { para e en _vg_sondear(v) { ev.agregar(e) } }
+                si (v["modo"] == "inotify") { para e en _vg_leer_inotify(&mut v) { ev.agregar(e) } } sino { para e en _vg_sondear(&mut v) { ev.agregar(e) } }
             }
             retornar _vg_ordenar(ev)
         }
@@ -284,15 +284,15 @@ funcion vigia_eventos(v, espera_ms = nulo) {
 
 /// Llama f(evento) por cada cambio, para siempre (o hasta que f devuelva
 /// falso).
-funcion vigia_mirar(v, f) {
+funcion vigia_mirar(&mut v, f) {
     mientras (verdadero) {
-        para e en vigia_eventos(v, 1000) {
+        para e en vigia_eventos(&mut v, 1000) {
             si (f(e) == falso) { retornar nulo }
         }
     }
 }
 
-funcion vigia_cerrar(v) {
+funcion vigia_cerrar(&mut v) {
     si (v["modo"] == "inotify" y v["fd"] >= 0) {
         close(v["fd"])
         c_liberar(v["buf"])

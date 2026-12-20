@@ -88,7 +88,7 @@ funcion _c3_leer_comp(b, p, comp, normalizado) {
 // ---------- lectura ----------
 
 // Datos de un búfer (bin del GLB, data URI o archivo externo).
-funcion _c3_bufer(g, i, ctx) {
+funcion _c3_bufer(g, i, &mut ctx) {
     si (tiene_clave(ctx["cache"], "" + i)) { retornar ctx["cache"]["" + i] }
     sea bf = g["buffers"][i]
     sea d = nulo
@@ -124,7 +124,7 @@ funcion _c3_url_decodificar(t) {
 }
 
 // Lee un accesor: lista de elementos (números si SCALAR, si no listas).
-funcion _c3_accesor(g, i, ctx) {
+funcion _c3_accesor(g, i, &mut ctx) {
     si (tiene_clave(ctx["acc"], "" + i)) { retornar ctx["acc"]["" + i] }
     sea a = g["accessors"][i]
     sea n = a["count"]
@@ -135,7 +135,7 @@ funcion _c3_accesor(g, i, ctx) {
     sea r = []
     si ((a["bufferView"] ?? nulo) != nulo) {
         sea bv = g["bufferViews"][a["bufferView"]]
-        sea d = _c3_bufer(g, bv["buffer"], ctx)
+        sea d = _c3_bufer(g, bv["buffer"], &mut ctx)
         sea base = (bv["byteOffset"] ?? 0) + (a["byteOffset"] ?? 0)
         sea paso = bv["byteStride"] ?? (nc * tam_c)
         sea k = 0
@@ -171,11 +171,11 @@ funcion _c3_accesor(g, i, ctx) {
     sea sp = a["sparse"] ?? nulo
     si (sp != nulo) {
         sea ib = g["bufferViews"][sp["indices"]["bufferView"]]
-        sea id = _c3_bufer(g, ib["buffer"], ctx)
+        sea id = _c3_bufer(g, ib["buffer"], &mut ctx)
         sea ip = (ib["byteOffset"] ?? 0) + (sp["indices"]["byteOffset"] ?? 0)
         sea ic = sp["indices"]["componentType"]
         sea vb = g["bufferViews"][sp["values"]["bufferView"]]
-        sea vd = _c3_bufer(g, vb["buffer"], ctx)
+        sea vd = _c3_bufer(g, vb["buffer"], &mut ctx)
         sea vp = (vb["byteOffset"] ?? 0) + (sp["values"]["byteOffset"] ?? 0)
         sea k = 0
         mientras (k < sp["count"]) {
@@ -221,9 +221,9 @@ funcion _c3_triangulos(ind, modo) {
     retornar r
 }
 
-funcion _c3_primitiva(g, p, ctx) {
+funcion _c3_primitiva(g, p, &mut ctx) {
     sea at = p["attributes"]
-    sea pos = _c3_accesor(g, at["POSITION"], ctx)
+    sea pos = _c3_accesor(g, at["POSITION"], &mut ctx)
     sea n = longitud(pos)
     sea m = malla_nueva()
     para v en pos {
@@ -232,12 +232,12 @@ funcion _c3_primitiva(g, p, ctx) {
         m["posiciones"].agregar(v[2])
     }
     sea con_normales = (at["NORMAL"] ?? nulo) != nulo
-    si (con_normales) { para v en _c3_accesor(g, at["NORMAL"], ctx) {
+    si (con_normales) { para v en _c3_accesor(g, at["NORMAL"], &mut ctx) {
         m["normales"].agregar(v[0])
         m["normales"].agregar(v[1])
         m["normales"].agregar(v[2])
     } }
-    si ((at["TEXCOORD_0"] ?? nulo) != nulo) { para v en _c3_accesor(g, at["TEXCOORD_0"], ctx) {
+    si ((at["TEXCOORD_0"] ?? nulo) != nulo) { para v en _c3_accesor(g, at["TEXCOORD_0"], &mut ctx) {
         m["uvs"].agregar(v[0])
         m["uvs"].agregar(v[1])
     } } sino {
@@ -250,11 +250,11 @@ funcion _c3_primitiva(g, p, ctx) {
     }
     sea extra = {}
     para nombre en claves(at) {
-        si (nombre != "POSITION" y nombre != "NORMAL" y nombre != "TEXCOORD_0") { extra[nombre] = _c3_accesor(g, at[nombre], ctx) }
+        si (nombre != "POSITION" y nombre != "NORMAL" y nombre != "TEXCOORD_0") { extra[nombre] = _c3_accesor(g, at[nombre], &mut ctx) }
     }
     sea modo = p["mode"] ?? 4
     sea ind = []
-    si ((p["indices"] ?? nulo) != nulo) { ind = _c3_accesor(g, p["indices"], ctx) } sino {
+    si ((p["indices"] ?? nulo) != nulo) { ind = _c3_accesor(g, p["indices"], &mut ctx) } sino {
         sea k = 0
         mientras (k < n) {
             ind.agregar(k)
@@ -268,12 +268,12 @@ funcion _c3_primitiva(g, p, ctx) {
             m["normales"].agregar(0)
             k = k + 1
         }
-        malla_calcular_normales(m)
+        malla_calcular_normales(&mut m)
     }
     sea objetivos = []
     para t en p["targets"] ?? [] {
         sea o = {}
-        para nombre en claves(t) { o[nombre] = _c3_accesor(g, t[nombre], ctx) }
+        para nombre en claves(t) { o[nombre] = _c3_accesor(g, t[nombre], &mut ctx) }
         objetivos.agregar(o)
     }
     retornar {"malla": m, "material": p["material"] ?? nulo, "modo": modo, "atributos": extra, "objetivos": objetivos}
@@ -365,7 +365,7 @@ funcion carga3d_gltf(datos, opciones = nulo) {
     sea mallas = []
     para me en g["meshes"] ?? [] {
         sea prims = []
-        para p en me["primitives"] { prims.agregar(_c3_primitiva(g, p, ctx)) }
+        para p en me["primitives"] { prims.agregar(_c3_primitiva(g, p, &mut ctx)) }
         mallas.agregar({"nombre": me["name"] ?? "", "primitivas": prims, "pesos": me["weights"] ?? []})
     }
     sea materiales = []
@@ -383,7 +383,7 @@ funcion carga3d_gltf(datos, opciones = nulo) {
         sea x = {"nombre": im["name"] ?? "", "tipo": im["mimeType"] ?? "", "uri": im["uri"] ?? nulo, "datos": nulo}
         si ((im["bufferView"] ?? nulo) != nulo) {
             sea bv = g["bufferViews"][im["bufferView"]]
-            sea d = _c3_bufer(g, bv["buffer"], ctx)
+            sea d = _c3_bufer(g, bv["buffer"], &mut ctx)
             x["datos"] = subcadena(d, bv["byteOffset"] ?? 0, (bv["byteOffset"] ?? 0) + bv["byteLength"])
         } sino si (x["uri"] != nulo y texto_empieza_con(x["uri"], "data:")) { x["datos"] = base64_decodificar(subcadena(x["uri"], texto_indice(x["uri"], ",") + 1, longitud(x["uri"]))) }
         imagenes.agregar(x)
@@ -391,7 +391,7 @@ funcion carga3d_gltf(datos, opciones = nulo) {
     sea animaciones = []
     para an en g["animations"] ?? [] {
         sea muestras = []
-        para s en an["samplers"] { muestras.agregar({"tiempos": _c3_accesor(g, s["input"], ctx), "valores": _c3_accesor(g, s["output"], ctx), "interpolacion": s["interpolation"] ?? "LINEAR"}) }
+        para s en an["samplers"] { muestras.agregar({"tiempos": _c3_accesor(g, s["input"], &mut ctx), "valores": _c3_accesor(g, s["output"], &mut ctx), "interpolacion": s["interpolation"] ?? "LINEAR"}) }
         sea canales = []
         para c en an["channels"] { canales.agregar({"muestreo": c["sampler"], "nodo": c["target"]["node"] ?? nulo, "ruta": c["target"]["path"]}) }
         animaciones.agregar({"nombre": an["name"] ?? "", "muestreos": muestras, "canales": canales})
@@ -399,7 +399,7 @@ funcion carga3d_gltf(datos, opciones = nulo) {
     sea pieles = []
     para sk en g["skins"] ?? [] {
         sea inv = []
-        si ((sk["inverseBindMatrices"] ?? nulo) != nulo) { inv = _c3_accesor(g, sk["inverseBindMatrices"], ctx) }
+        si ((sk["inverseBindMatrices"] ?? nulo) != nulo) { inv = _c3_accesor(g, sk["inverseBindMatrices"], &mut ctx) }
         pieles.agregar({"nombre": sk["name"] ?? "", "articulaciones": sk["joints"], "inversas": inv, "esqueleto": sk["skeleton"] ?? nulo})
     }
     sea escenas = []

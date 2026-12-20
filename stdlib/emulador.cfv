@@ -285,7 +285,7 @@ funcion emulador_crear(arquitectura) {
 }
 
 /// Mapea memoria (dirección y tamaño múltiplos de 4096), llena de ceros.
-funcion emulador_mapear(e, dir, tam) {
+funcion emulador_mapear(&mut e, dir, tam) {
     si (dir % 4096 != 0 o tam % 4096 != 0 o tam <= 0) { lanzar "emulador: dirección y tamaño deben ser múltiplos de 4096" }
     sea p = cociente(dir, 4096)
     mientras (p < cociente(dir + tam, 4096)) {
@@ -305,7 +305,7 @@ funcion _emu_pagina(e, dir, que) {
 }
 
 /// Escribe bytes en memoria mapeada.
-funcion emulador_escribir(e, dir, datos) {
+funcion emulador_escribir(&mut e, dir, datos) {
     sea i = 0
     mientras (i < longitud(datos)) {
         sea pag = _emu_pagina(e, dir + i, "escritura")
@@ -340,7 +340,7 @@ funcion _emu_leer(e, dir, n) {
     retornar [h, l]
 }
 
-funcion _emu_escribir(e, dir, n, v) {
+funcion _emu_escribir(&mut e, dir, n, v) {
     sea i = 0
     mientras (i < n) {
         sea b = 0
@@ -349,10 +349,10 @@ funcion _emu_escribir(e, dir, n, v) {
         pag[(dir + i) % 4096] = b
         i = i + 1
     }
-    _emu_invalidar(e, dir, n)
+    _emu_invalidar(&mut e, dir, n)
 }
 
-funcion _emu_invalidar(e, dir, n) {
+funcion _emu_invalidar(&mut e, dir, n) {
     // Solo importa si se escribe sobre código ya decodificado.
     si (e["cod_min"] == nulo) { retornar nulo }
     si (dir + n > e["cod_min"] y dir < e["cod_max"]) { e["cache"] = {} }
@@ -391,7 +391,7 @@ funcion emulador_reg(e, nombre) { retornar _emu_num(_emu_reg_par(e, nombre)) }
 funcion emulador_reg_hex(e, nombre) { retornar "0x" + _emu_hex(_emu_reg_par(e, nombre)) }
 
 /// Fija un registro; el valor puede ser un número o un texto "0x…".
-funcion emulador_fijar_reg(e, nombre, valor) {
+funcion emulador_fijar_reg(&mut e, nombre, valor) {
     sea v = _emu_valor(valor)
     sea n = texto_minusculas(nombre)
     si (n == "rip" o n == "pc") {
@@ -405,7 +405,7 @@ funcion emulador_fijar_reg(e, nombre, valor) {
             retornar nulo
         }
         sea op = desarma_operando_x86(n)
-        _emu_x86_fijar_reg(e, op, _emu_masc(v, op["tam"]))
+        _emu_x86_fijar_reg(&mut e, op, _emu_masc(v, op["tam"]))
         retornar nulo
     }
     si (n == "nzcv") {
@@ -413,7 +413,7 @@ funcion emulador_fijar_reg(e, nombre, valor) {
         e["f"] = {"N": cociente(x, 8) % 2, "Z": cociente(x, 4) % 2, "C": cociente(x, 2) % 2, "V": x % 2}
         retornar nulo
     }
-    _emu_a64_fijar(e, n, v)
+    _emu_a64_fijar(&mut e, n, v)
     retornar nulo
 }
 
@@ -429,15 +429,15 @@ funcion emulador_banderas(e) {
 
 /// Ganchos: "instruccion" f(e, direccion, texto) antes de cada instrucción;
 /// "syscall" f(e) en syscall (x86-64) o svc (ARM64).
-funcion emulador_gancho(e, tipo_gancho, f) { e["ganchos"][tipo_gancho] = f }
+funcion emulador_gancho(&mut e, tipo_gancho, f) { e["ganchos"][tipo_gancho] = f }
 
 /// Detiene la ejecución al terminar la instrucción actual.
-funcion emulador_detener(e) { e["detener"] = verdadero }
+funcion emulador_detener(&mut e) { e["detener"] = verdadero }
 
 /// Ejecuta desde inicio hasta llegar a fin (sin ejecutarla), o hasta
 /// "maximo" instrucciones (0 = sin límite), hlt/int3 o emulador_detener.
 /// Devuelve {"instrucciones", "motivo": "fin" | "limite" | "hlt" | "detenido"}.
-funcion emulador_ejecutar(e, inicio, fin, maximo_ = nulo) {
+funcion emulador_ejecutar(&mut e, inicio, fin, maximo_ = nulo) {
     e["pc"] = inicio
     e["detener"] = falso
     sea n = 0
@@ -448,7 +448,7 @@ funcion emulador_ejecutar(e, inicio, fin, maximo_ = nulo) {
             romper
         }
         sea r = nulo
-        si (e["arq"] == "x86_64") { r = _emu_x86_paso(e) } sino { r = _emu_a64_paso(e) }
+        si (e["arq"] == "x86_64") { r = _emu_x86_paso(&mut e) } sino { r = _emu_a64_paso(&mut e) }
         n = n + 1
         si (r == "hlt") {
             motivo = "hlt"
@@ -463,7 +463,7 @@ funcion emulador_ejecutar(e, inicio, fin, maximo_ = nulo) {
     retornar {"instrucciones": n, "motivo": motivo}
 }
 
-funcion _emu_decodificar(e) {
+funcion _emu_decodificar(&mut e) {
     sea pc = e["pc"]
     sea clave = "" + pc
     sea c = e["cache"][clave] ?? nulo
@@ -505,7 +505,7 @@ funcion _emu_x86_reg(e, op) {
     retornar _emu_masc(e["r"][op["n"]], op["tam"])
 }
 
-funcion _emu_x86_fijar_reg(e, op, v) {
+funcion _emu_x86_fijar_reg(&mut e, op, v) {
     sea n = op["n"]
     si (op["alto"] ?? falso) {
         sea r = e["r"][n - 4]
@@ -543,13 +543,13 @@ funcion _emu_x86_leer(e, op, tam, siguiente) {
     retornar _emu_leer(e, _emu_x86_dir(e, op, siguiente), cociente(tam, 8))
 }
 
-funcion _emu_x86_escribir(e, op, tam, v, siguiente) {
-    si (op["t"] == "reg") { retornar _emu_x86_fijar_reg(e, op, _emu_masc(v, tam)) }
-    _emu_escribir(e, _emu_x86_dir(e, op, siguiente), cociente(tam, 8), v)
+funcion _emu_x86_escribir(&mut e, op, tam, v, siguiente) {
+    si (op["t"] == "reg") { retornar _emu_x86_fijar_reg(&mut e, op, _emu_masc(v, tam)) }
+    _emu_escribir(&mut e, _emu_x86_dir(e, op, siguiente), cociente(tam, 8), v)
     retornar nulo
 }
 
-funcion _emu_x86_szp(e, r, tam) {
+funcion _emu_x86_szp(&mut e, r, tam) {
     sea m = _emu_masc(r, tam)
     e["f"]["Z"] = si(_emu_cero(m), 1, 0)
     e["f"]["S"] = _emu_signo(m, tam)
@@ -597,13 +597,13 @@ funcion _emu_x86_cond(e, cc) {
     lanzar "emulador: condición desconocida " + cc
 }
 
-funcion _emu_x86_push(e, v) {
+funcion _emu_x86_push(&mut e, v) {
     sea sp = _emu_resta(e["r"][4], [0, 8], 0)[0]
     e["r"][4] = sp
-    _emu_escribir(e, _emu_dir(sp), 8, v)
+    _emu_escribir(&mut e, _emu_dir(sp), 8, v)
 }
 
-funcion _emu_x86_pop(e) {
+funcion _emu_x86_pop(&mut e) {
     sea sp = e["r"][4]
     sea v = _emu_leer(e, _emu_dir(sp), 8)
     e["r"][4] = _emu_suma(sp, [0, 8], 0)[0]
@@ -612,8 +612,8 @@ funcion _emu_x86_pop(e) {
 
 sea _EMU_CC = ["o", "no", "b", "ae", "e", "ne", "be", "a", "s", "ns", "p", "np", "l", "ge", "le", "g"]
 
-funcion _emu_x86_paso(e) {
-    sea c = _emu_decodificar(e)
+funcion _emu_x86_paso(&mut e) {
+    sea c = _emu_decodificar(&mut e)
     sea g = e["ganchos"]["instruccion"] ?? nulo
     si (g != nulo) { g(e, e["pc"], c["texto"]) }
     sea mn = c["mn"]
@@ -648,36 +648,36 @@ funcion _emu_x86_paso(e) {
             f["C"] = 0
             f["O"] = 0
         }
-        _emu_x86_szp(e, r, tam)
-        si (mn != "cmp" y mn != "test") { _emu_x86_escribir(e, a, tam, r, sig) }
+        _emu_x86_szp(&mut e, r, tam)
+        si (mn != "cmp" y mn != "test") { _emu_x86_escribir(&mut e, a, tam, r, sig) }
     } sino si (mn == "mov" o mn == "movabs") {
-        _emu_x86_escribir(e, a, tam, _emu_x86_leer(e, b, tam, sig), sig)
+        _emu_x86_escribir(&mut e, a, tam, _emu_x86_leer(e, b, tam, sig), sig)
     } sino si (mn == "movzx" o mn == "movsx" o mn == "movsxd") {
         sea t2 = b["tam"]
         sea v = _emu_x86_leer(e, b, t2, sig)
         si (mn != "movzx") { v = _emu_ext(v, t2) }
-        _emu_x86_escribir(e, a, tam, v, sig)
+        _emu_x86_escribir(&mut e, a, tam, v, sig)
     } sino si (mn == "lea") {
-        _emu_x86_escribir(e, a, tam, _emu_x86_dir_par(e, b, sig), sig)
+        _emu_x86_escribir(&mut e, a, tam, _emu_x86_dir_par(e, b, sig), sig)
     } sino si (mn == "push") {
-        _emu_x86_push(e, si(a["t"] == "imm", a["p"], _emu_x86_leer(e, a, 64, sig)))
+        _emu_x86_push(&mut e, si(a["t"] == "imm", a["p"], _emu_x86_leer(e, a, 64, sig)))
     } sino si (mn == "pop") {
-        _emu_x86_escribir(e, a, 64, _emu_x86_pop(e), sig)
+        _emu_x86_escribir(&mut e, a, 64, _emu_x86_pop(&mut e), sig)
     } sino si (mn == "call") {
         sea destino = si(a["t"] == "imm", _emu_dir(a["p"]), _emu_dir(_emu_x86_leer(e, a, 64, sig)))
-        _emu_x86_push(e, _emu_de(sig))
+        _emu_x86_push(&mut e, _emu_de(sig))
         nuevo_pc = destino
     } sino si (mn == "ret") {
-        nuevo_pc = _emu_dir(_emu_x86_pop(e))
+        nuevo_pc = _emu_dir(_emu_x86_pop(&mut e))
         si (a != nulo) { e["r"][4] = _emu_suma(e["r"][4], a["p"], 0)[0] }
     } sino si (mn == "jmp") {
         nuevo_pc = si(a["t"] == "imm", _emu_dir(a["p"]), _emu_dir(_emu_x86_leer(e, a, 64, sig)))
     } sino si (texto_empieza_con(mn, "j") y lista_contiene(_EMU_CC, subtexto(mn, 1, longitud(mn)))) {
         si (_emu_x86_cond(e, subtexto(mn, 1, longitud(mn)))) { nuevo_pc = _emu_dir(a["p"]) }
     } sino si (texto_empieza_con(mn, "cmov")) {
-        si (_emu_x86_cond(e, subtexto(mn, 4, longitud(mn)))) { _emu_x86_escribir(e, a, tam, _emu_x86_leer(e, b, tam, sig), sig) } sino si (tam == 32) { _emu_x86_escribir(e, a, 32, _emu_x86_leer(e, a, 32, sig), sig) }
+        si (_emu_x86_cond(e, subtexto(mn, 4, longitud(mn)))) { _emu_x86_escribir(&mut e, a, tam, _emu_x86_leer(e, b, tam, sig), sig) } sino si (tam == 32) { _emu_x86_escribir(&mut e, a, 32, _emu_x86_leer(e, a, 32, sig), sig) }
     } sino si (texto_empieza_con(mn, "set") y lista_contiene(_EMU_CC, subtexto(mn, 3, longitud(mn)))) {
-        _emu_x86_escribir(e, a, 8, [0, si(_emu_x86_cond(e, subtexto(mn, 3, longitud(mn))), 1, 0)], sig)
+        _emu_x86_escribir(&mut e, a, 8, [0, si(_emu_x86_cond(e, subtexto(mn, 3, longitud(mn))), 1, 0)], sig)
     } sino si (mn == "inc" o mn == "dec") {
         sea x = _emu_x86_leer(e, a, tam, sig)
         sea r = nulo
@@ -688,22 +688,22 @@ funcion _emu_x86_paso(e) {
             r = _emu_restar_n(x, [0, 1], 0, tam)[0]
             f["O"] = si(_emu_signo(x, tam) == 1 y _emu_signo(r, tam) == 0, 1, 0)
         }
-        _emu_x86_szp(e, r, tam)
-        _emu_x86_escribir(e, a, tam, r, sig)
+        _emu_x86_szp(&mut e, r, tam)
+        _emu_x86_escribir(&mut e, a, tam, r, sig)
     } sino si (mn == "neg") {
         sea x = _emu_x86_leer(e, a, tam, sig)
         sea r = _emu_restar_n([0, 0], x, 0, tam)[0]
         f["C"] = si(_emu_cero(x), 0, 1)
         f["O"] = si(_emu_signo(x, tam) == 1 y _emu_signo(r, tam) == 1, 1, 0)
-        _emu_x86_szp(e, r, tam)
-        _emu_x86_escribir(e, a, tam, r, sig)
+        _emu_x86_szp(&mut e, r, tam)
+        _emu_x86_escribir(&mut e, a, tam, r, sig)
     } sino si (mn == "not") {
-        _emu_x86_escribir(e, a, tam, _emu_masc(_emu_no(_emu_x86_leer(e, a, tam, sig)), tam), sig)
+        _emu_x86_escribir(&mut e, a, tam, _emu_masc(_emu_no(_emu_x86_leer(e, a, tam, sig)), tam), sig)
     } sino si (mn == "xchg") {
         sea x = _emu_x86_leer(e, a, tam, sig)
         sea w = _emu_x86_leer(e, b, tam, sig)
-        _emu_x86_escribir(e, a, tam, w, sig)
-        _emu_x86_escribir(e, b, tam, x, sig)
+        _emu_x86_escribir(&mut e, a, tam, w, sig)
+        _emu_x86_escribir(&mut e, b, tam, x, sig)
     } sino si (mn == "imul" y longitud(ops) >= 2) {
         sea x = _emu_x86_leer(e, si(longitud(ops) == 3, b, a), tam, sig)
         sea w = si(longitud(ops) == 3, _emu_masc(ops[2]["p"], tam), _emu_x86_leer(e, b, tam, sig))
@@ -715,7 +715,7 @@ funcion _emu_x86_paso(e) {
         sea desborda = _emu_igual(p[1], ext) == falso o _emu_igual(p[0], alto_esperado) == falso
         f["C"] = si(desborda, 1, 0)
         f["O"] = f["C"]
-        _emu_x86_escribir(e, a, tam, r, sig)
+        _emu_x86_escribir(&mut e, a, tam, r, sig)
     } sino si (mn == "mul" o mn == "imul") {
         sea x = _emu_x86_reg(e, {"n": 0, "tam": tam})
         sea w = _emu_x86_leer(e, a, tam, sig)
@@ -735,9 +735,9 @@ funcion _emu_x86_paso(e) {
             f["C"] = si(_emu_igual(alto, ext), 0, 1)
         }
         f["O"] = f["C"]
-        si (tam == 8) { _emu_x86_fijar_reg(e, {"n": 0, "tam": 16}, _emu_ob(bajo, _emu_izq(alto, 8))) } sino {
-            _emu_x86_fijar_reg(e, {"n": 0, "tam": tam}, bajo)
-            _emu_x86_fijar_reg(e, {"n": 2, "tam": tam}, alto)
+        si (tam == 8) { _emu_x86_fijar_reg(&mut e, {"n": 0, "tam": 16}, _emu_ob(bajo, _emu_izq(alto, 8))) } sino {
+            _emu_x86_fijar_reg(&mut e, {"n": 0, "tam": tam}, bajo)
+            _emu_x86_fijar_reg(&mut e, {"n": 2, "tam": tam}, alto)
         }
     } sino si (mn == "div" o mn == "idiv") {
         sea w = _emu_x86_leer(e, a, tam, sig)
@@ -779,9 +779,9 @@ funcion _emu_x86_paso(e) {
             si (neg_a) { resto = _emu_neg(resto) }
             si (_emu_igual(_emu_ext(_emu_masc(q, tam), tam), q) == falso) { lanzar "emulador: desborde en idiv (#DE)" }
         }
-        si (tam == 8) { _emu_x86_fijar_reg(e, {"n": 0, "tam": 16}, _emu_ob(_emu_masc(q, 8), _emu_izq(_emu_masc(resto, 8), 8))) } sino {
-            _emu_x86_fijar_reg(e, {"n": 0, "tam": tam}, _emu_masc(q, tam))
-            _emu_x86_fijar_reg(e, {"n": 2, "tam": tam}, _emu_masc(resto, tam))
+        si (tam == 8) { _emu_x86_fijar_reg(&mut e, {"n": 0, "tam": 16}, _emu_ob(_emu_masc(q, 8), _emu_izq(_emu_masc(resto, 8), 8))) } sino {
+            _emu_x86_fijar_reg(&mut e, {"n": 0, "tam": tam}, _emu_masc(q, tam))
+            _emu_x86_fijar_reg(&mut e, {"n": 2, "tam": tam}, _emu_masc(resto, tam))
         }
     } sino si (lista_contiene(["shl", "sal", "shr", "sar", "rol", "ror"], mn)) {
         sea x = _emu_x86_leer(e, a, tam, sig)
@@ -794,18 +794,18 @@ funcion _emu_x86_paso(e) {
                 r = _emu_masc(_emu_izq(x, k), tam)
                 f["C"] = si(k <= tam, _emu_bit(x, tam - k), 0)
                 f["O"] = bits_xo(_emu_signo(r, tam), f["C"])
-                _emu_x86_szp(e, r, tam)
+                _emu_x86_szp(&mut e, r, tam)
             } sino si (mn == "shr") {
                 r = _emu_der(x, k)
                 f["C"] = _emu_bit(x, k - 1)
                 f["O"] = _emu_signo(x, tam)
-                _emu_x86_szp(e, r, tam)
+                _emu_x86_szp(&mut e, r, tam)
             } sino si (mn == "sar") {
                 sea ex = _emu_ext(x, tam)
                 r = _emu_masc(_emu_ari_der(ex, k), tam)
                 f["C"] = _emu_bit(ex, minimo(k - 1, 63))
                 f["O"] = 0
-                _emu_x86_szp(e, r, tam)
+                _emu_x86_szp(&mut e, r, tam)
             } sino si (mn == "rol") {
                 r = _emu_rotar_der(x, tam - k % tam, tam)
                 f["C"] = _emu_bit(r, 0)
@@ -815,20 +815,20 @@ funcion _emu_x86_paso(e) {
                 f["C"] = _emu_signo(r, tam)
                 f["O"] = bits_xo(_emu_signo(r, tam), _emu_bit(r, tam - 2))
             }
-            _emu_x86_escribir(e, a, tam, r, sig)
+            _emu_x86_escribir(&mut e, a, tam, r, sig)
         }
     } sino si (mn == "cdq" o mn == "cqo" o mn == "cwd") {
         sea t2 = {"cdq": 32, "cqo": 64, "cwd": 16}[mn]
         sea s = _emu_signo(_emu_x86_reg(e, {"n": 0, "tam": t2}), t2)
-        _emu_x86_fijar_reg(e, {"n": 2, "tam": t2}, si(s == 1, _emu_masc([_EMU_M, _EMU_M], t2), [0, 0]))
+        _emu_x86_fijar_reg(&mut e, {"n": 2, "tam": t2}, si(s == 1, _emu_masc([_EMU_M, _EMU_M], t2), [0, 0]))
     } sino si (mn == "cdqe" o mn == "cwde" o mn == "cbw") {
         sea t2 = {"cdqe": 32, "cwde": 16, "cbw": 8}[mn]
-        _emu_x86_fijar_reg(e, {"n": 0, "tam": t2 * 2}, _emu_masc(_emu_ext(_emu_x86_reg(e, {"n": 0, "tam": t2}), t2), t2 * 2))
+        _emu_x86_fijar_reg(&mut e, {"n": 0, "tam": t2 * 2}, _emu_masc(_emu_ext(_emu_x86_reg(e, {"n": 0, "tam": t2}), t2), t2 * 2))
     } sino si (mn == "bswap") {
         sea x = _emu_x86_leer(e, a, tam, sig)
         sea r = [0, 0]
         para i en lista_rango(0, cociente(tam, 8)) { r = _emu_ob(_emu_izq(r, 8), [0, _emu_der(x, i * 8)[1] % 256]) }
-        _emu_x86_escribir(e, a, tam, r, sig)
+        _emu_x86_escribir(&mut e, a, tam, r, sig)
     } sino si (mn == "popcnt" o mn == "tzcnt" o mn == "lzcnt" o mn == "bsf" o mn == "bsr") {
         sea x = _emu_x86_leer(e, b, tam, sig)
         sea r = 0
@@ -841,7 +841,7 @@ funcion _emu_x86_paso(e) {
             si (_emu_cero(x)) {
                 f["Z"] = 1
                 f["C"] = 1
-                si (mn == "tzcnt" o mn == "lzcnt") { _emu_x86_escribir(e, a, tam, [0, tam], sig) }
+                si (mn == "tzcnt" o mn == "lzcnt") { _emu_x86_escribir(&mut e, a, tam, [0, tam], sig) }
                 e["pc"] = sig
                 retornar nulo
             }
@@ -853,10 +853,10 @@ funcion _emu_x86_paso(e) {
             f["Z"] = si(mn == "bsf" o mn == "bsr", 0, si(r == 0, 1, 0))
             f["C"] = 0
         }
-        _emu_x86_escribir(e, a, tam, [0, r], sig)
+        _emu_x86_escribir(&mut e, a, tam, [0, r], sig)
     } sino si (mn == "leave") {
         e["r"][4] = e["r"][5]
-        e["r"][5] = _emu_x86_pop(e)
+        e["r"][5] = _emu_x86_pop(&mut e)
     } sino si (mn == "stc") { f["C"] = 1 }
     sino si (mn == "clc") { f["C"] = 0 }
     sino si (mn == "cmc") { f["C"] = 1 - f["C"] }
@@ -893,7 +893,7 @@ funcion _emu_a64_reg(e, t) {
     retornar v
 }
 
-funcion _emu_a64_fijar(e, t, v) {
+funcion _emu_a64_fijar(&mut e, t, v) {
     sea r = desarma_reg_arm64(t)
     si (r == nulo o r["fp"] != nulo) { lanzar "emulador: registro ARM64 no soportado " + t }
     sea w = si(r["sf"], v, [0, v[1]])
@@ -948,17 +948,17 @@ funcion _emu_a64_op2(e, ops, i, ancho) {
     retornar v
 }
 
-funcion _emu_a64_nz(e, r, ancho) {
+funcion _emu_a64_nz(&mut e, r, ancho) {
     e["f"]["N"] = _emu_signo(r, ancho)
     e["f"]["Z"] = si(_emu_cero(_emu_masc(r, ancho)), 1, 0)
 }
 
 // Suma con banderas al estilo ARM (resta = suma del complemento + 1).
-funcion _emu_a64_sumar(e, x, w, acarreo, ancho, banderas) {
+funcion _emu_a64_sumar(&mut e, x, w, acarreo, ancho, banderas) {
     sea s = _emu_sumar_n(x, w, acarreo, ancho)
     sea r = s[0]
     si (banderas) {
-        _emu_a64_nz(e, r, ancho)
+        _emu_a64_nz(&mut e, r, ancho)
         e["f"]["C"] = s[1]
         e["f"]["V"] = si(_emu_signo(x, ancho) == _emu_signo(w, ancho) y _emu_signo(r, ancho) != _emu_signo(x, ancho), 1, 0)
     }
@@ -983,8 +983,8 @@ funcion _emu_a64_dir_mem(e, t) {
     retornar base + _emu_num(_emu_izq(idx, k))
 }
 
-funcion _emu_a64_paso(e) {
-    sea c = _emu_decodificar(e)
+funcion _emu_a64_paso(&mut e) {
+    sea c = _emu_decodificar(&mut e)
     sea g = e["ganchos"]["instruccion"] ?? nulo
     si (g != nulo) { g(e, e["pc"], c["texto"]) }
     sea mn = c["mn"]
@@ -1017,8 +1017,8 @@ funcion _emu_a64_paso(e) {
         sea w = _emu_a64_op2(e, ops, 2, ancho)
         sea banderas = texto_termina_con(mn, "s")
         sea r = nulo
-        si (texto_empieza_con(mn, "add")) { r = _emu_a64_sumar(e, x, w, 0, ancho, banderas) } sino { r = _emu_a64_sumar(e, x, _emu_masc(_emu_no(w), ancho), 1, ancho, banderas) }
-        _emu_a64_fijar(e, ops[0], r)
+        si (texto_empieza_con(mn, "add")) { r = _emu_a64_sumar(&mut e, x, w, 0, ancho, banderas) } sino { r = _emu_a64_sumar(&mut e, x, _emu_masc(_emu_no(w), ancho), 1, ancho, banderas) }
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (lista_contiene(["and", "orr", "eor", "ands", "bic", "orn", "eon", "bics"], mn)) {
         sea x = _emu_a64_reg(e, ops[1])
         sea w = _emu_a64_op2(e, ops, 2, ancho)
@@ -1026,24 +1026,24 @@ funcion _emu_a64_paso(e) {
         sea r = nulo
         si (mn == "and" o mn == "ands" o mn == "bic" o mn == "bics") { r = _emu_y(x, w) } sino si (mn == "orr" o mn == "orn") { r = _emu_ob(x, w) } sino { r = _emu_xo(x, w) }
         si (mn == "ands" o mn == "bics") {
-            _emu_a64_nz(e, r, ancho)
+            _emu_a64_nz(&mut e, r, ancho)
             f["C"] = 0
             f["V"] = 0
         }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (mn == "mov") {
-        si (_emu_es_reg(ops[1])) { _emu_a64_fijar(e, ops[0], _emu_a64_reg(e, ops[1])) } sino { _emu_a64_fijar(e, ops[0], _emu_masc(_emu_texto(ops[1]), ancho)) }
+        si (_emu_es_reg(ops[1])) { _emu_a64_fijar(&mut e, ops[0], _emu_a64_reg(e, ops[1])) } sino { _emu_a64_fijar(&mut e, ops[0], _emu_masc(_emu_texto(ops[1]), ancho)) }
     } sino si (mn == "movz" o mn == "movk" o mn == "movn") {
         sea v = _emu_texto(ops[1])
         sea k = 0
         si (longitud(ops) > 2) { k = _emu_num(_emu_texto(texto_dividir(texto_recortar(ops[2]), " ")[1])) }
         sea pieza = _emu_izq(v, k)
-        si (mn == "movz") { _emu_a64_fijar(e, ops[0], pieza) }
-        sino si (mn == "movn") { _emu_a64_fijar(e, ops[0], _emu_masc(_emu_no(pieza), ancho)) }
+        si (mn == "movz") { _emu_a64_fijar(&mut e, ops[0], pieza) }
+        sino si (mn == "movn") { _emu_a64_fijar(&mut e, ops[0], _emu_masc(_emu_no(pieza), ancho)) }
         sino {
             sea viejo = _emu_a64_reg(e, ops[0])
             sea mascara = _emu_no(_emu_izq([0, 65535], k))
-            _emu_a64_fijar(e, ops[0], _emu_ob(_emu_y(viejo, mascara), pieza))
+            _emu_a64_fijar(&mut e, ops[0], _emu_ob(_emu_y(viejo, mascara), pieza))
         }
     } sino si (lista_contiene(["mul", "mneg", "madd", "msub"], mn)) {
         sea p = _emu_masc(_emu_mul(_emu_a64_reg(e, ops[1]), _emu_a64_reg(e, ops[2]))[1], ancho)
@@ -1051,11 +1051,11 @@ funcion _emu_a64_paso(e) {
         si (longitud(ops) > 3) { acum = _emu_a64_reg(e, ops[3]) }
         sea r = nulo
         si (mn == "mul" o mn == "madd") { r = _emu_sumar_n(acum, p, 0, ancho)[0] } sino { r = _emu_restar_n(acum, p, 0, ancho)[0] }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (mn == "smulh" o mn == "umulh") {
         sea x = _emu_a64_reg(e, ops[1])
         sea w = _emu_a64_reg(e, ops[2])
-        _emu_a64_fijar(e, ops[0], si(mn == "umulh", _emu_mul(x, w), _emu_mul_s(x, w))[0])
+        _emu_a64_fijar(&mut e, ops[0], si(mn == "umulh", _emu_mul(x, w), _emu_mul_s(x, w))[0])
     } sino si (mn == "udiv" o mn == "sdiv") {
         sea x = _emu_a64_reg(e, ops[1])
         sea w = _emu_a64_reg(e, ops[2])
@@ -1071,7 +1071,7 @@ funcion _emu_a64_paso(e) {
                 r = _emu_masc(r, ancho)
             }
         }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (lista_contiene(["lsl", "lsr", "asr", "ror"], mn)) {
         sea x = _emu_a64_reg(e, ops[1])
         sea k = 0
@@ -1081,7 +1081,7 @@ funcion _emu_a64_paso(e) {
         sino si (mn == "lsr") { r = _emu_der(x, k) }
         sino si (mn == "asr") { r = _emu_masc(_emu_ari_der(_emu_ext(x, ancho), k), ancho) }
         sino { r = _emu_rotar_der(x, k, ancho) }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (lista_contiene(["ubfx", "sbfx", "ubfiz", "sbfiz"], mn)) {
         sea x = _emu_a64_reg(e, ops[1])
         sea lsb = _emu_num(_emu_texto(ops[2]))
@@ -1095,19 +1095,19 @@ funcion _emu_a64_paso(e) {
             si (mn == "sbfiz") { r = _emu_ext(r, w) }
             r = _emu_izq(r, lsb)
         }
-        _emu_a64_fijar(e, ops[0], _emu_masc(r, ancho))
+        _emu_a64_fijar(&mut e, ops[0], _emu_masc(r, ancho))
     } sino si (lista_contiene(["sxtb", "sxth", "sxtw", "uxtb", "uxth"], mn)) {
         sea t2 = {"sxtb": 8, "sxth": 16, "sxtw": 32, "uxtb": 8, "uxth": 16}[mn]
         sea x = _emu_masc(_emu_a64_reg(e, ops[1]), t2)
         si (texto_empieza_con(mn, "s")) { x = _emu_ext(x, t2) }
-        _emu_a64_fijar(e, ops[0], _emu_masc(x, ancho))
+        _emu_a64_fijar(&mut e, ops[0], _emu_masc(x, ancho))
     } sino si (mn == "extr") {
         sea alto = _emu_a64_reg(e, ops[1])
         sea bajo = _emu_a64_reg(e, ops[2])
         sea k = _emu_num(_emu_texto(ops[3]))
         sea r = bajo
         si (k > 0) { r = _emu_masc(_emu_ob(_emu_der(bajo, k), _emu_izq(alto, ancho - k)), ancho) }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (lista_contiene(["csel", "csinc", "csinv", "csneg", "cset", "csetm", "cinc", "cneg"], mn)) {
         sea n = ""
         sea m = ""
@@ -1135,7 +1135,7 @@ funcion _emu_a64_paso(e) {
             si (base == "csinv") { r = _emu_masc(_emu_no(r), ancho) }
             si (base == "csneg") { r = _emu_restar_n([0, 0], r, 0, ancho)[0] }
         }
-        _emu_a64_fijar(e, ops[0], r)
+        _emu_a64_fijar(&mut e, ops[0], r)
     } sino si (mn == "b" o mn == "bl") {
         si (mn == "bl") { e["x"][30] = _emu_de(pc + 4) }
         nuevo_pc = _emu_dir(_emu_texto(ops[0]))
@@ -1153,9 +1153,9 @@ funcion _emu_a64_paso(e) {
         si (mn == "blr") { e["x"][30] = _emu_de(pc + 4) }
         nuevo_pc = _emu_dir(destino)
     } sino si (mn == "adr" o mn == "adrp") {
-        _emu_a64_fijar(e, ops[0], _emu_texto(ops[1]))
+        _emu_a64_fijar(&mut e, ops[0], _emu_texto(ops[1]))
     } sino si (texto_empieza_con(mn, "ld") o texto_empieza_con(mn, "st")) {
-        _emu_a64_memoria(e, mn, ops, pc)
+        _emu_a64_memoria(&mut e, mn, ops, pc)
     } sino si (mn == "svc") {
         e["pc"] = pc + 4
         _emu_llamar_sistema(e)
@@ -1171,7 +1171,7 @@ funcion _emu_cc_inv(cc) {
     retornar pares[texto_recortar(cc)]
 }
 
-funcion _emu_a64_memoria(e, mn, ops, pc) {
+funcion _emu_a64_memoria(&mut e, mn, ops, pc) {
     sea par = mn == "ldp" o mn == "stp" o mn == "ldpsw"
     sea carga = texto_empieza_con(mn, "ld")
     sea m_i = si(par, 2, 1)
@@ -1198,7 +1198,7 @@ funcion _emu_a64_memoria(e, mn, ops, pc) {
     si (texto_empieza_con(memo, "[") == falso) {
         sea v = _emu_leer(e, _emu_dir(_emu_texto(memo)), tam)
         si (con_signo) { v = _emu_masc(_emu_ext(v, tam * 8), ancho_reg) }
-        _emu_a64_fijar(e, ops[0], v)
+        _emu_a64_fijar(&mut e, ops[0], v)
         retornar nulo
     }
     sea dentro = subtexto(memo, 1, texto_indice(memo, "]"))
@@ -1218,11 +1218,11 @@ funcion _emu_a64_memoria(e, mn, ops, pc) {
         si (carga) {
             sea v = _emu_leer(e, d, tam)
             si (con_signo) { v = _emu_masc(_emu_ext(v, tam * 8), ancho_reg) }
-            _emu_a64_fijar(e, r, v)
-        } sino { _emu_escribir(e, d, tam, _emu_masc(_emu_a64_reg(e, r), tam * 8)) }
+            _emu_a64_fijar(&mut e, r, v)
+        } sino { _emu_escribir(&mut e, d, tam, _emu_masc(_emu_a64_reg(e, r), tam * 8)) }
         k = k + 1
     }
-    si (pre) { _emu_a64_fijar(e, base_t, _emu_de(dir)) }
-    si (post != nulo) { _emu_a64_fijar(e, base_t, _emu_de(dir + post)) }
+    si (pre) { _emu_a64_fijar(&mut e, base_t, _emu_de(dir)) }
+    si (post != nulo) { _emu_a64_fijar(&mut e, base_t, _emu_de(dir + post)) }
     retornar nulo
 }

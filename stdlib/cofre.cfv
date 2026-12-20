@@ -236,7 +236,7 @@ funcion cofre_abrir(ruta, opciones = nulo) {
     retornar db
 }
 
-funcion cofre_cerrar(db) {
+funcion cofre_cerrar(&mut db) {
     si (db["abierta"]) {
         close(db["fd"])
         db["abierta"] = falso
@@ -251,7 +251,7 @@ funcion _cf_tx(db, escritura) {
     retornar {"db": db, "escritura": escritura, "raiz": db["meta"]["raiz"], "marca": db["meta"]["marca"], "sucios": {}, "liberadas": [], "libres": libres, "raices": {}, "tablas_cambiadas": {}}
 }
 
-funcion _cf_nodo(tx, pid) {
+funcion _cf_nodo(&mut tx, pid) {
     si (tiene_clave(tx["sucios"], "" + pid)) { retornar tx["sucios"]["" + pid] }
     sea c = tx["db"]["cache"]
     si (tiene_clave(c, "" + pid)) { retornar c["" + pid] }
@@ -261,7 +261,7 @@ funcion _cf_nodo(tx, pid) {
     retornar nd
 }
 
-funcion _cf_asignar(tx) {
+funcion _cf_asignar(&mut tx) {
     si (longitud(tx["libres"]) > 0) {
         sea l = tx["libres"]
         sea id = l[longitud(l) - 1]
@@ -280,21 +280,21 @@ funcion _cf_asignar(tx) {
 }
 
 // Copia en escritura: devuelve un id sucio con una copia del nodo.
-funcion _cf_copiar(tx, pid) {
+funcion _cf_copiar(&mut tx, pid) {
     si (tiene_clave(tx["sucios"], "" + pid)) { retornar pid }
-    sea nd = _cf_nodo(tx, pid)
+    sea nd = _cf_nodo(&mut tx, pid)
     sea nuevo = {"hoja": nd["hoja"], "claves": [], "valores": [], "hijos": []}
     para k en nd["claves"] { nuevo["claves"].agregar(k) }
     si (nd["hoja"]) { para v en nd["valores"] { nuevo["valores"].agregar(v) } } sino { para h en nd["hijos"] { nuevo["hijos"].agregar(h) } }
-    sea id = _cf_asignar(tx)
+    sea id = _cf_asignar(&mut tx)
     tx["sucios"]["" + id] = nuevo
     tx["liberadas"].agregar(pid)
     // Las páginas de desborde se copian al confirmar (las viejas siguen vivas).
     retornar id
 }
 
-funcion _cf_nuevo(tx, nd) {
-    sea id = _cf_asignar(tx)
+funcion _cf_nuevo(&mut tx, nd) {
+    sea id = _cf_asignar(&mut tx)
     tx["sucios"]["" + id] = nd
     retornar id
 }
@@ -328,7 +328,7 @@ funcion _cf_cortar(l, a, b) {
 }
 
 // Divide un nodo demasiado grande: [[separador o nulo, id], ...].
-funcion _cf_dividir(tx, id) {
+funcion _cf_dividir(&mut tx, id) {
     sea nd = tx["sucios"]["" + id]
     si (_cf_tam_nodo(nd) <= _CF_PAG o longitud(nd["claves"]) < 2) { retornar [[nulo, id]] }
     sea n = longitud(nd["claves"])
@@ -337,30 +337,30 @@ funcion _cf_dividir(tx, id) {
         sea a = {"hoja": verdadero, "claves": _cf_cortar(nd["claves"], 0, m), "valores": _cf_cortar(nd["valores"], 0, m), "hijos": []}
         sea b = {"hoja": verdadero, "claves": _cf_cortar(nd["claves"], m, n), "valores": _cf_cortar(nd["valores"], m, n), "hijos": []}
         tx["sucios"]["" + id] = a
-        sea idb = _cf_nuevo(tx, b)
-        sea r = _cf_dividir(tx, id)
-        para x en _cf_dividir_con(tx, idb, b["claves"][0]) { r.agregar(x) }
+        sea idb = _cf_nuevo(&mut tx, b)
+        sea r = _cf_dividir(&mut tx, id)
+        para x en _cf_dividir_con(&mut tx, idb, b["claves"][0]) { r.agregar(x) }
         retornar r
     }
     sea sep = nd["claves"][m]
     sea a = {"hoja": falso, "claves": _cf_cortar(nd["claves"], 0, m), "hijos": _cf_cortar(nd["hijos"], 0, m + 1), "valores": []}
     sea b = {"hoja": falso, "claves": _cf_cortar(nd["claves"], m + 1, n), "hijos": _cf_cortar(nd["hijos"], m + 1, n + 1), "valores": []}
     tx["sucios"]["" + id] = a
-    sea idb = _cf_nuevo(tx, b)
-    sea r = _cf_dividir(tx, id)
-    para x en _cf_dividir_con(tx, idb, sep) { r.agregar(x) }
+    sea idb = _cf_nuevo(&mut tx, b)
+    sea r = _cf_dividir(&mut tx, id)
+    para x en _cf_dividir_con(&mut tx, idb, sep) { r.agregar(x) }
     retornar r
 }
 
-funcion _cf_dividir_con(tx, id, sep) {
-    sea partes = _cf_dividir(tx, id)
+funcion _cf_dividir_con(&mut tx, id, sep) {
+    sea partes = _cf_dividir(&mut tx, id)
     partes[0][0] = sep
     retornar partes
 }
 
 // Inserta en el subárbol pid. Devuelve [[sep, id], ...] que lo reemplazan.
-funcion _cf_insertar(tx, pid, k, v) {
-    sea id = _cf_copiar(tx, pid)
+funcion _cf_insertar(&mut tx, pid, k, v) {
+    sea id = _cf_copiar(&mut tx, pid)
     sea nd = tx["sucios"]["" + id]
     si (nd["hoja"]) {
         sea i = _cf_buscar(nd["claves"], k)
@@ -374,10 +374,10 @@ funcion _cf_insertar(tx, pid, k, v) {
             nd["claves"] = ks
             nd["valores"] = vs
         }
-        retornar _cf_dividir(tx, id)
+        retornar _cf_dividir(&mut tx, id)
     }
     sea i = _cf_hijo(nd, k)
-    sea partes = _cf_insertar(tx, nd["hijos"][i], k, v)
+    sea partes = _cf_insertar(&mut tx, nd["hijos"][i], k, v)
     nd["hijos"][i] = partes[0][1]
     si (longitud(partes) > 1) {
         sea ks = _cf_cortar(nd["claves"], 0, i)
@@ -393,13 +393,13 @@ funcion _cf_insertar(tx, pid, k, v) {
         nd["claves"] = ks
         nd["hijos"] = hs
     }
-    retornar _cf_dividir(tx, id)
+    retornar _cf_dividir(&mut tx, id)
 }
 
 // Inserta en el árbol con raíz `raiz` (0 = vacío). Devuelve la raíz nueva.
-funcion _cf_arbol_poner(tx, raiz, k, v) {
-    si (raiz == 0) { retornar _cf_nuevo(tx, {"hoja": verdadero, "claves": [k], "valores": [v], "hijos": []}) }
-    sea partes = _cf_insertar(tx, raiz, k, v)
+funcion _cf_arbol_poner(&mut tx, raiz, k, v) {
+    si (raiz == 0) { retornar _cf_nuevo(&mut tx, {"hoja": verdadero, "claves": [k], "valores": [v], "hijos": []}) }
+    sea partes = _cf_insertar(&mut tx, raiz, k, v)
     mientras (longitud(partes) > 1) {
         sea ks = []
         sea hs = [partes[0][1]]
@@ -409,22 +409,22 @@ funcion _cf_arbol_poner(tx, raiz, k, v) {
             hs.agregar(partes[j][1])
             j = j + 1
         }
-        sea id = _cf_nuevo(tx, {"hoja": falso, "claves": ks, "hijos": hs, "valores": []})
-        partes = _cf_dividir(tx, id)
+        sea id = _cf_nuevo(&mut tx, {"hoja": falso, "claves": ks, "hijos": hs, "valores": []})
+        partes = _cf_dividir(&mut tx, id)
     }
     retornar partes[0][1]
 }
 
 // Borra; devuelve [id nuevo o 0 si quedó vacío, borró].
-funcion _cf_quitar(tx, pid, k) {
-    sea nd = _cf_nodo(tx, pid)
+funcion _cf_quitar(&mut tx, pid, k) {
+    sea nd = _cf_nodo(&mut tx, pid)
     si (nd["hoja"]) {
         sea i = _cf_buscar(nd["claves"], k)
         si (i >= longitud(nd["claves"]) o nd["claves"][i] != k) { retornar [pid, falso] }
-        sea id = _cf_copiar(tx, pid)
+        sea id = _cf_copiar(&mut tx, pid)
         sea c = tx["sucios"]["" + id]
         sea viejo = c["valores"][i]
-        si (tipo(viejo) == "mapa" y tiene_clave(viejo, "desborde")) { _cf_liberar_desborde(tx, viejo) }
+        si (tipo(viejo) == "mapa" y tiene_clave(viejo, "desborde")) { _cf_liberar_desborde(&mut tx, viejo) }
         c["claves"] = _cf_unir_sin(c["claves"], i)
         c["valores"] = _cf_unir_sin(c["valores"], i)
         si (longitud(c["claves"]) == 0) {
@@ -435,9 +435,9 @@ funcion _cf_quitar(tx, pid, k) {
         retornar [id, verdadero]
     }
     sea i = _cf_hijo(nd, k)
-    sea r = _cf_quitar(tx, nd["hijos"][i], k)
+    sea r = _cf_quitar(&mut tx, nd["hijos"][i], k)
     si (r[1] == falso) { retornar [pid, falso] }
-    sea id = _cf_copiar(tx, pid)
+    sea id = _cf_copiar(&mut tx, pid)
     sea c = tx["sucios"]["" + id]
     si (r[0] == 0) {
         // Quita el hijo vacío y su separador.
@@ -474,7 +474,7 @@ funcion _cf_unir_sin(l, i) {
     retornar r
 }
 
-funcion _cf_liberar_desborde(tx, v) {
+funcion _cf_liberar_desborde(&mut tx, v) {
     sea pid = v["desborde"]
     mientras (pid != 0) {
         tx["liberadas"].agregar(pid)
@@ -482,19 +482,19 @@ funcion _cf_liberar_desborde(tx, v) {
     }
 }
 
-funcion _cf_arbol_obtener(tx, raiz, k) {
+funcion _cf_arbol_obtener(&mut tx, raiz, k) {
     si (raiz == 0) { retornar nulo }
-    sea nd = _cf_nodo(tx, raiz)
-    mientras (nd["hoja"] == falso) { nd = _cf_nodo(tx, nd["hijos"][_cf_hijo(nd, k)]) }
+    sea nd = _cf_nodo(&mut tx, raiz)
+    mientras (nd["hoja"] == falso) { nd = _cf_nodo(&mut tx, nd["hijos"][_cf_hijo(nd, k)]) }
     sea i = _cf_buscar(nd["claves"], k)
     si (i < longitud(nd["claves"]) y nd["claves"][i] == k) { retornar nd["valores"][i] }
     retornar nulo
 }
 
 // Recorre en orden; fn(k, v) devuelve falso para cortar.
-funcion _cf_recorrer(tx, pid, desde, hasta, inverso, fn) {
+funcion _cf_recorrer(&mut tx, pid, desde, hasta, inverso, fn) {
     si (pid == 0) { retornar verdadero }
-    sea nd = _cf_nodo(tx, pid)
+    sea nd = _cf_nodo(&mut tx, pid)
     si (nd["hoja"]) {
         sea n = longitud(nd["claves"])
         sea i = 0
@@ -525,36 +525,36 @@ funcion _cf_recorrer(tx, pid, desde, hasta, inverso, fn) {
         si (i > 0) { min_h = nd["claves"][i - 1] }
         si (i < longitud(nd["claves"])) { max_h = nd["claves"][i] }
         sea fuera = (hasta != nulo y min_h != nulo y min_h >= hasta) o (desde != nulo y max_h != nulo y max_h <= desde)
-        si (fuera == falso) { si (_cf_recorrer(tx, nd["hijos"][i], desde, hasta, inverso, fn) == falso) { retornar falso } }
+        si (fuera == falso) { si (_cf_recorrer(&mut tx, nd["hijos"][i], desde, hasta, inverso, fn) == falso) { retornar falso } }
         i = i + paso
     }
     retornar verdadero
 }
 
 // Raíz de una tabla (en la tabla de tablas).
-funcion _cf_raiz_tabla(tx, nombre) {
+funcion _cf_raiz_tabla(&mut tx, nombre) {
     si (tiene_clave(tx["raices"], nombre)) { retornar tx["raices"][nombre] }
-    sea v = _cf_arbol_obtener(tx, tx["raiz"], nombre)
+    sea v = _cf_arbol_obtener(&mut tx, tx["raiz"], nombre)
     si (v == nulo) { retornar nulo }
     retornar _cf_l32(_cf_valor(tx["db"], v), 0)
 }
 
-funcion _cf_poner_raiz(tx, nombre, raiz) {
+funcion _cf_poner_raiz(&mut tx, nombre, raiz) {
     tx["raices"][nombre] = raiz
     tx["tablas_cambiadas"][nombre] = verdadero
 }
 
 // ---------- confirmar ----------
 
-funcion _cf_confirmar(tx) {
+funcion _cf_confirmar(&mut tx) {
     sea db = tx["db"]
     // Raíces de tablas cambiadas → tabla de tablas.
     para nombre en claves(tx["tablas_cambiadas"]) {
         sea r = tx["raices"][nombre]
         si (r == -1) {
-            sea q = _cf_quitar(tx, tx["raiz"], nombre)
+            sea q = _cf_quitar(&mut tx, tx["raiz"], nombre)
             tx["raiz"] = q[0]
-        } sino { tx["raiz"] = _cf_arbol_poner(tx, tx["raiz"], nombre, _cf_u32(r)) }
+        } sino { tx["raiz"] = _cf_arbol_poner(&mut tx, tx["raiz"], nombre, _cf_u32(r)) }
     }
     // Escribe los nodos sucios (valores grandes a páginas de desborde nuevas).
     para sid en claves(tx["sucios"]) {
@@ -569,7 +569,7 @@ funcion _cf_confirmar(tx) {
                 partes.agregar(_cf_varint(longitud(k)) + k)
                 si (tipo(v) == "texto" y longitud(v) <= _CF_PAG / 4) { partes.agregar(_cf_b(0) + _cf_varint(longitud(v)) + v) } sino {
                     si (tipo(v) == "texto") {
-                        sea primero = _cf_escribir_desborde(tx, v)
+                        sea primero = _cf_escribir_desborde(&mut tx, v)
                         v = {"desborde": primero, "largo": longitud(v)}
                         nd["valores"][i] = v
                     }
@@ -629,13 +629,13 @@ funcion _cf_confirmar(tx) {
     db["cache"] = {}
 }
 
-funcion _cf_escribir_desborde(tx, v) {
+funcion _cf_escribir_desborde(&mut tx, v) {
     sea cap = _CF_PAG - 7
     sea n = piso((longitud(v) + cap - 1) / cap)
     sea ids = []
     sea k = 0
     mientras (k < n) {
-        ids.agregar(_cf_asignar(tx))
+        ids.agregar(_cf_asignar(&mut tx))
         k = k + 1
     }
     k = 0
@@ -653,14 +653,14 @@ funcion _cf_escribir_desborde(tx, v) {
 
 /// Transacción de escritura: fn(tx). Si fn lanza un error, nada se
 /// guarda y el error se relanza. Devuelve lo que devuelva fn.
-funcion cofre_escribir(db, fn) {
+funcion cofre_escribir(&mut db, fn) {
     sea tx = _cf_tx(db, verdadero)
     sea r = nulo
     intentar { r = fn(tx) } capturar (e) {
         db["cache"] = {}
         lanzar e
     }
-    _cf_confirmar(tx)
+    _cf_confirmar(&mut tx)
     retornar r
 }
 
@@ -673,37 +673,37 @@ funcion cofre_leer(db, fn) {
 funcion _cf_exigir_escritura(tx) { si (tx["escritura"] == falso) { lanzar "cofre: transacción de solo lectura" } }
 
 /// Guarda clave = valor en la tabla (la crea si no existe).
-funcion cofre_poner(tx, tabla, clave, valor) {
+funcion cofre_poner(&mut tx, tabla, clave, valor) {
     _cf_exigir_escritura(tx)
-    sea raiz = _cf_raiz_tabla(tx, tabla) ?? 0
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla) ?? 0
     si (raiz == -1) { raiz = 0 }
-    _cf_poner_raiz(tx, tabla, _cf_arbol_poner(tx, raiz, "" + clave, "" + valor))
+    _cf_poner_raiz(&mut tx, tabla, _cf_arbol_poner(&mut tx, raiz, "" + clave, "" + valor))
 }
 
 /// Valor o nulo.
-funcion cofre_obtener(tx, tabla, clave) {
-    sea raiz = _cf_raiz_tabla(tx, tabla)
+funcion cofre_obtener(&mut tx, tabla, clave) {
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar nulo }
-    sea v = _cf_arbol_obtener(tx, raiz, "" + clave)
+    sea v = _cf_arbol_obtener(&mut tx, raiz, "" + clave)
     si (v == nulo) { retornar nulo }
     retornar _cf_valor(tx["db"], v)
 }
 
 /// Borra una clave. Devuelve verdadero si existía.
-funcion cofre_borrar(tx, tabla, clave) {
+funcion cofre_borrar(&mut tx, tabla, clave) {
     _cf_exigir_escritura(tx)
-    sea raiz = _cf_raiz_tabla(tx, tabla)
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1 o raiz == 0) { retornar falso }
-    sea r = _cf_quitar(tx, raiz, "" + clave)
-    si (r[1]) { _cf_poner_raiz(tx, tabla, r[0]) }
+    sea r = _cf_quitar(&mut tx, raiz, "" + clave)
+    si (r[1]) { _cf_poner_raiz(&mut tx, tabla, r[0]) }
     retornar r[1]
 }
 
 /// Pares [clave, valor] en orden. opciones: "desde", "hasta" (excluida),
 /// "prefijo", "inverso", "limite".
-funcion cofre_rango(tx, tabla, opciones = nulo) {
+funcion cofre_rango(&mut tx, tabla, opciones = nulo) {
     sea op = opciones ?? {}
-    sea raiz = _cf_raiz_tabla(tx, tabla)
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar [] }
     sea desde = op["desde"] ?? nulo
     sea hasta = op["hasta"] ?? nulo
@@ -721,7 +721,7 @@ funcion cofre_rango(tx, tabla, opciones = nulo) {
     }
     sea lim = op["limite"] ?? nulo
     sea r = []
-    _cf_recorrer(tx, raiz, desde, hasta, op["inverso"] ?? falso, funcion(k, v) {
+    _cf_recorrer(&mut tx, raiz, desde, hasta, op["inverso"] ?? falso, funcion(k, v) {
         r.agregar([k, _cf_valor(tx["db"], v)])
         retornar lim == nulo o longitud(r) < lim
     })
@@ -729,11 +729,11 @@ funcion cofre_rango(tx, tabla, opciones = nulo) {
 }
 
 /// Cantidad de claves de la tabla.
-funcion cofre_contar(tx, tabla) {
-    sea raiz = _cf_raiz_tabla(tx, tabla)
+funcion cofre_contar(&mut tx, tabla) {
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar 0 }
     sea n = [0]
-    _cf_recorrer(tx, raiz, nulo, nulo, falso, funcion(k, v) {
+    _cf_recorrer(&mut tx, raiz, nulo, nulo, falso, funcion(k, v) {
         n[0] = n[0] + 1
         retornar verdadero
     })
@@ -741,9 +741,9 @@ funcion cofre_contar(tx, tabla) {
 }
 
 /// Nombres de las tablas.
-funcion cofre_tablas(tx) {
+funcion cofre_tablas(&mut tx) {
     sea r = []
-    _cf_recorrer(tx, tx["raiz"], nulo, nulo, falso, funcion(k, v) {
+    _cf_recorrer(&mut tx, tx["raiz"], nulo, nulo, falso, funcion(k, v) {
         si ((tx["raices"][k] ?? 0) != -1) { r.agregar(k) }
         retornar verdadero
     })
@@ -756,9 +756,9 @@ funcion cofre_tablas(tx) {
 }
 
 /// Borra una tabla entera.
-funcion cofre_borrar_tabla(tx, tabla) {
+funcion cofre_borrar_tabla(&mut tx, tabla) {
     _cf_exigir_escritura(tx)
-    sea raiz = _cf_raiz_tabla(tx, tabla)
+    sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar falso }
     // Libera sus páginas.
     sea pendientes = []
@@ -766,16 +766,16 @@ funcion cofre_borrar_tabla(tx, tabla) {
     mientras (longitud(pendientes) > 0) {
         sea p = pendientes[longitud(pendientes) - 1]
         pendientes = _cf_cortar(pendientes, 0, longitud(pendientes) - 1)
-        sea nd = _cf_nodo(tx, p)
+        sea nd = _cf_nodo(&mut tx, p)
         si (nd["hoja"] == falso) { para h en nd["hijos"] { pendientes.agregar(h) } } sino {
-            para v en nd["valores"] { si (tipo(v) == "mapa" y tiene_clave(v, "desborde")) { _cf_liberar_desborde(tx, v) } }
+            para v en nd["valores"] { si (tipo(v) == "mapa" y tiene_clave(v, "desborde")) { _cf_liberar_desborde(&mut tx, v) } }
         }
         si (tiene_clave(tx["sucios"], "" + p)) {
             quitar_clave(tx["sucios"], "" + p)
             tx["libres"].agregar(p)
         } sino { tx["liberadas"].agregar(p) }
     }
-    _cf_poner_raiz(tx, tabla, -1)
+    _cf_poner_raiz(&mut tx, tabla, -1)
     retornar verdadero
 }
 

@@ -180,7 +180,7 @@ funcion solido_mundo(opciones = nulo) {
 /// (cuaternión [w, x, y, z]), "velocidad", "velocidad_angular",
 /// "densidad" (1000) o "masa", "friccion" (0.5), "restitucion" (0),
 /// "amortiguacion" (0.05), "amortiguacion_angular" (0.05), "datos".
-funcion solido_cuerpo(m, opciones = nulo) {
+funcion solido_cuerpo(&mut m, opciones = nulo) {
     sea op = opciones ?? {}
     sea forma = op["forma"] ?? solido_esfera(0.5)
     sea tipo_c = op["tipo"] ?? "dinamico"
@@ -201,12 +201,12 @@ funcion solido_cuerpo(m, opciones = nulo) {
         "v": op["velocidad"] ?? [0, 0, 0], "w": op["velocidad_angular"] ?? [0, 0, 0], "inv_m": inv_m, "inv_i_local": inv_i, "masa": mi[0],
         "friccion": op["friccion"] ?? 0.5, "restitucion": op["restitucion"] ?? 0, "amort": op["amortiguacion"] ?? 0.05, "amort_ang": op["amortiguacion_angular"] ?? 0.05,
         "fuerza": [0, 0, 0], "torque": [0, 0, 0], "dormido": falso, "quieto": 0, "datos": op["datos"] ?? nulo, "isla": -1}
-    _sd_actualizar(b)
+    _sd_actualizar(&mut b)
     m["cuerpos"].agregar(b)
     retornar b["id"]
 }
 
-funcion _sd_actualizar(b) {
+funcion _sd_actualizar(&mut b) {
     b["R"] = _sd_q_mat(b["q"])
     b["inv_i"] = _sd_rdr(b["R"], b["inv_i_local"])
     b["aabb"] = _sd_aabb(b)
@@ -274,7 +274,7 @@ funcion solido_impulso(m, id, j, punto = nulo) {
     _sd_despertar(b)
 }
 
-funcion _sd_despertar(b) {
+funcion _sd_despertar(&mut b) {
     b["dormido"] = falso
     b["quieto"] = 0
 }
@@ -282,7 +282,7 @@ funcion _sd_despertar(b) {
 // ---------- colisiones ----------
 
 funcion _sd_contacto(a, b, n) { retornar {"a": a["id"], "b": b["id"], "n": n, "puntos": []} }
-funcion _sd_pt(c, p, pen) { c["puntos"].agregar({"p": p, "pen": pen}) }
+funcion _sd_pt(&mut c, p, pen) { c["puntos"].agregar({"p": p, "pen": pen}) }
 
 funcion _sd_segmento(b) {
     sea eje = _sd_esc(_sd_col(b["R"], 1), b["forma"]["media"])
@@ -344,7 +344,7 @@ funcion _sd_esferas(a, b, ca, ra, cb, rb) {
     si (dist > 0.000001) { n = _sd_esc(d, 1 / dist) }
     sea c = _sd_contacto(a, b, n)
     sea pen = ra + rb - dist
-    _sd_pt(c, _sd_suma(ca, _sd_esc(n, ra - pen / 2)), pen)
+    _sd_pt(&mut c, _sd_suma(ca, _sd_esc(n, ra - pen / 2)), pen)
     retornar c
 }
 
@@ -354,7 +354,7 @@ funcion _sd_esfera_plano(pl, b, centro, r) {
     si (dist >= r) { retornar nulo }
     sea c = _sd_contacto(pl, b, n)
     sea pen = r - dist
-    _sd_pt(c, _sd_resta(centro, _sd_esc(n, dist + pen / 2)), pen)
+    _sd_pt(&mut c, _sd_resta(centro, _sd_esc(n, dist + pen / 2)), pen)
     retornar c
 }
 
@@ -374,7 +374,7 @@ funcion _sd_caja_plano(pl, b) {
     sea c = _sd_contacto(pl, b, n)
     para v en _sd_vertices(b) {
         sea dist = _sd_punto(n, v) - pl["forma"]["d"]
-        si (dist < 0.002) { _sd_pt(c, _sd_resta(v, _sd_esc(n, dist / 2)), 0 - dist) }
+        si (dist < 0.002) { _sd_pt(&mut c, _sd_resta(v, _sd_esc(n, dist / 2)), 0 - dist) }
     }
     si (longitud(c["puntos"]) == 0) { retornar nulo }
     retornar c
@@ -424,7 +424,7 @@ funcion _sd_caja_esfera(cj, es, centro, r) {
     }
     sea n = _sd_mv(cj["R"], n_local)
     sea c = _sd_contacto(cj, es, n)
-    _sd_pt(c, _sd_suma(cj["x"], _sd_mv(cj["R"], punto_local)), pen)
+    _sd_pt(&mut c, _sd_suma(cj["x"], _sd_mv(cj["R"], punto_local)), pen)
     retornar c
 }
 
@@ -491,7 +491,7 @@ funcion _sd_cajas(A, B) {
         sea eb = _sd_esc(ejesB[idx[1]], hB[idx[1]])
         sea cc = _sd_cercanos_segmentos(_sd_resta(pa, ea), _sd_suma(pa, ea), _sd_resta(pb, eb), _sd_suma(pb, eb))
         sea pen = _sd_punto(_sd_resta(cc[0], cc[1]), n)
-        _sd_pt(c, _sd_esc(_sd_suma(cc[0], cc[1]), 0.5), maximo(pen, 0))
+        _sd_pt(&mut c, _sd_esc(_sd_suma(cc[0], cc[1]), 0.5), maximo(pen, 0))
         retornar c
     }
     // Cara de referencia e incidente.
@@ -547,7 +547,7 @@ funcion _sd_cajas(A, B) {
     }
     // Como mucho 4 puntos: el más profundo y los más separados.
     si (longitud(puntos) > 4) { puntos = _sd_reducir(puntos) }
-    para pp en puntos { _sd_pt(c, pp[0], maximo(pp[1], 0)) }
+    para pp en puntos { _sd_pt(&mut c, pp[0], maximo(pp[1], 0)) }
     si (longitud(c["puntos"]) == 0) { retornar nulo }
     retornar c
 }
@@ -662,7 +662,7 @@ funcion _sd_colision(a, b) {
 // ---------- restricciones ----------
 
 /// Punto (rótula) entre dos cuerpos en un punto del mundo.
-funcion solido_punto(m, a, b, punto) {
+funcion solido_punto(&mut m, a, b, punto) {
     sea A = m["cuerpos"][a]
     sea B = m["cuerpos"][b]
     m["restricciones"].agregar({"tipo": "punto", "a": a, "b": b, "la": _sd_mtv(A["R"], _sd_resta(punto, A["x"])), "lb": _sd_mtv(B["R"], _sd_resta(punto, B["x"])), "acum": [0, 0, 0]})
@@ -671,7 +671,7 @@ funcion solido_punto(m, a, b, punto) {
 
 /// Distancia fija (barra) o máxima (cuerda: opciones "cuerda") entre dos
 /// puntos del mundo, uno en cada cuerpo.
-funcion solido_distancia(m, a, b, punto_a, punto_b, opciones = nulo) {
+funcion solido_distancia(&mut m, a, b, punto_a, punto_b, opciones = nulo) {
     sea op = opciones ?? {}
     sea A = m["cuerpos"][a]
     sea B = m["cuerpos"][b]
@@ -681,7 +681,7 @@ funcion solido_distancia(m, a, b, punto_a, punto_b, opciones = nulo) {
 }
 
 /// Bisagra en un punto y un eje del mundo. opciones: "min" y "max" (radianes).
-funcion solido_bisagra(m, a, b, punto, eje, opciones = nulo) {
+funcion solido_bisagra(&mut m, a, b, punto, eje, opciones = nulo) {
     sea op = opciones ?? {}
     sea A = m["cuerpos"][a]
     sea B = m["cuerpos"][b]
@@ -696,7 +696,7 @@ funcion solido_bisagra(m, a, b, punto, eje, opciones = nulo) {
 }
 
 /// Unión fija (sin movimiento relativo).
-funcion solido_fija(m, a, b) {
+funcion solido_fija(&mut m, a, b) {
     sea A = m["cuerpos"][a]
     sea B = m["cuerpos"][b]
     sea punto = _sd_esc(_sd_suma(A["x"], B["x"]), 0.5)
@@ -729,13 +729,13 @@ funcion _sd_atan2(y_, x) {
 
 funcion _sd_vel_punto(b, r) { retornar _sd_suma(b["v"], _sd_cruz(b["w"], r)) }
 
-funcion _sd_aplicar(b, imp, r) {
+funcion _sd_aplicar(&mut b, imp, r) {
     si (b["inv_m"] == 0) { retornar nulo }
     b["v"] = _sd_suma(b["v"], _sd_esc(imp, b["inv_m"]))
     b["w"] = _sd_suma(b["w"], _sd_mv(b["inv_i"], _sd_cruz(r, imp)))
 }
 
-funcion _sd_aplicar_ang(b, imp) {
+funcion _sd_aplicar_ang(&mut b, imp) {
     si (b["inv_m"] == 0) { retornar nulo }
     b["w"] = _sd_suma(b["w"], _sd_mv(b["inv_i"], imp))
 }
@@ -826,7 +826,7 @@ funcion _sd_resolver_contactos(m) {
 }
 
 // Restricción de punto (3 grados) compartida por punto, bisagra y fija.
-funcion _sd_resolver_punto(A, B, c, dt) {
+funcion _sd_resolver_punto(&mut A, &mut B, c, dt) {
     sea ra = _sd_mv(A["R"], c["la"])
     sea rb = _sd_mv(B["R"], c["lb"])
     sea K = [A["inv_m"] + B["inv_m"], 0, 0, 0, A["inv_m"] + B["inv_m"], 0, 0, 0, A["inv_m"] + B["inv_m"]]
@@ -842,17 +842,17 @@ funcion _sd_resolver_punto(A, B, c, dt) {
     sea error = _sd_resta(_sd_suma(B["x"], rb), _sd_suma(A["x"], ra))
     sea cdot = _sd_resta(_sd_vel_punto(B, rb), _sd_vel_punto(A, ra))
     sea lam = _sd_neg(_sd_mv(_sd_inv3(K), _sd_suma(cdot, _sd_esc(error, 0.2 / dt))))
-    _sd_aplicar(A, _sd_neg(lam), ra)
-    _sd_aplicar(B, lam, rb)
+    _sd_aplicar(&mut A, _sd_neg(lam), ra)
+    _sd_aplicar(&mut B, lam, rb)
 }
 
-funcion _sd_resolver_angular(A, B, j, valor, dt) {
+funcion _sd_resolver_angular(&mut A, &mut B, j, valor, dt) {
     sea k = _sd_punto(j, _sd_mv(A["inv_i"], j)) + _sd_punto(j, _sd_mv(B["inv_i"], j))
     si (k <= 0) { retornar 0 }
     sea cdot = _sd_punto(_sd_resta(B["w"], A["w"]), j)
     sea lam = 0 - (cdot + 0.2 / dt * valor) / k
-    _sd_aplicar_ang(A, _sd_esc(j, 0 - lam))
-    _sd_aplicar_ang(B, _sd_esc(j, lam))
+    _sd_aplicar_ang(&mut A, _sd_esc(j, 0 - lam))
+    _sd_aplicar_ang(&mut B, _sd_esc(j, lam))
     retornar lam
 }
 
@@ -926,7 +926,7 @@ funcion _sd_indice(m, c) {
 
 // ---------- islas ----------
 
-funcion _sd_raiz(p, i) {
+funcion _sd_raiz(&mut p, i) {
     sea x = i
     mientras (p[x] != x) {
         p[x] = p[p[x]]
@@ -935,26 +935,26 @@ funcion _sd_raiz(p, i) {
     retornar x
 }
 
-funcion _sd_unir(m, p, a, b) {
+funcion _sd_unir(m, &mut p, a, b) {
     si (m["cuerpos"][a]["tipo"] != "dinamico" o m["cuerpos"][b]["tipo"] != "dinamico") { retornar nulo }
-    sea ra = _sd_raiz(p, a)
-    sea rb = _sd_raiz(p, b)
+    sea ra = _sd_raiz(&mut p, a)
+    sea rb = _sd_raiz(&mut p, b)
     si (ra != rb) { p[ra] = rb }
 }
 
-funcion _sd_islas(m) {
+funcion _sd_islas(&mut m) {
     sea p = []
     sea i = 0
     mientras (i < longitud(m["cuerpos"])) {
         p.agregar(i)
         i = i + 1
     }
-    para c en m["contactos"] { _sd_unir(m, p, c["a"], c["b"]) }
-    para c en m["restricciones"] { _sd_unir(m, p, c["a"], c["b"]) }
+    para c en m["contactos"] { _sd_unir(m, &mut p, c["a"], c["b"]) }
+    para c en m["restricciones"] { _sd_unir(m, &mut p, c["a"], c["b"]) }
     sea grupos = {}
     para b en m["cuerpos"] {
         si (b["tipo"] == "dinamico") {
-            sea r = "" + _sd_raiz(p, b["id"])
+            sea r = "" + _sd_raiz(&mut p, b["id"])
             si (tiene_clave(grupos, r) == falso) { grupos[r] = [] }
             grupos[r].agregar(b["id"])
         }
@@ -1016,12 +1016,12 @@ funcion _sd_pares(m) {
 }
 
 /// Avanza la simulación dt segundos.
-funcion solido_paso(m, dt) {
+funcion solido_paso(&mut m, dt) {
     sea sub = m["subpasos"]
     sea h = dt / sub
     sea k = 0
     mientras (k < sub) {
-        _sd_subpaso(m, h)
+        _sd_subpaso(&mut m, h)
         k = k + 1
     }
     para b en m["cuerpos"] {
@@ -1031,7 +1031,7 @@ funcion solido_paso(m, dt) {
     m["tiempo"] = m["tiempo"] + dt
 }
 
-funcion _sd_subpaso(m, dt) {
+funcion _sd_subpaso(&mut m, dt) {
     sea g = m["gravedad"]
     // Velocidades.
     para b en m["cuerpos"] {
@@ -1056,7 +1056,7 @@ funcion _sd_subpaso(m, dt) {
         }
     }
     m["contactos"] = contactos
-    _sd_islas(m)
+    _sd_islas(&mut m)
     _sd_preparar_contactos(m, dt)
     sea it = 0
     mientras (it < m["iteraciones"]) {

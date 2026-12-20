@@ -21,7 +21,7 @@ sea _CQ_S1 = caracter(1)
 funcion consulta_nueva() { retornar {"tablas": {}} }
 
 /// Registra filas (lista de mapas) o una tabla de "tabla" con un nombre.
-funcion consulta_registrar(c, nombre, datos) {
+funcion consulta_registrar(&mut c, nombre, datos) {
     sea filas = datos
     sea cols = nulo
     si (tipo(datos) == "mapa" y tiene_clave(datos, "filas")) { filas = datos["filas"]  cols = datos["columnas"] }
@@ -34,16 +34,16 @@ funcion consulta_registrar(c, nombre, datos) {
     retornar c
 }
 
-funcion consulta_registrar_csv(c, nombre, texto, separador = nulo) { retornar consulta_registrar(c, nombre, tabla_desde_csv(texto, separador)) }
+funcion consulta_registrar_csv(&mut c, nombre, texto, separador = nulo) { retornar consulta_registrar(&mut c, nombre, tabla_desde_csv(texto, separador)) }
 
 /// JSON: una lista de objetos, o JSON Lines (un objeto por línea).
-funcion consulta_registrar_json(c, nombre, texto) {
+funcion consulta_registrar_json(&mut c, nombre, texto) {
     sea t = texto_recortar("" + texto)
     sea filas = []
     si (texto_empieza_con(t, "[")) { filas = json_parsear(t) } sino {
         para l en texto_dividir(t, "\n") { si (texto_recortar(l) != "") { filas.agregar(json_parsear(l)) } }
     }
-    retornar consulta_registrar(c, nombre, filas)
+    retornar consulta_registrar(&mut c, nombre, filas)
 }
 
 funcion consulta_tablas(c) { retornar claves(c["tablas"]) }
@@ -125,7 +125,7 @@ funcion _cq_lexico(sql) {
 // ── Sintaxis ──────────────────────────────────────────────────────────────
 
 funcion _cq_ver(p) { retornar p["toks"][p["i"]] }
-funcion _cq_avanzar(p) {
+funcion _cq_avanzar(&mut p) {
     sea t = p["toks"][p["i"]]
     p["i"] = p["i"] + 1
     retornar t
@@ -134,65 +134,65 @@ funcion _cq_es(p, t, v) {
     sea x = _cq_ver(p)
     retornar x["t"] == t y x["v"] == v
 }
-funcion _cq_acepta(p, t, v) {
-    si (_cq_es(p, t, v)) { _cq_avanzar(p)  retornar verdadero }
+funcion _cq_acepta(&mut p, t, v) {
+    si (_cq_es(p, t, v)) { _cq_avanzar(&mut p)  retornar verdadero }
     retornar falso
 }
-funcion _cq_espera(p, t, v) {
-    si (_cq_acepta(p, t, v) == falso) { lanzar "consulta: se esperaba '" + v + "' cerca de '" + _cq_ver(p)["v"] + "'" }
+funcion _cq_espera(&mut p, t, v) {
+    si (_cq_acepta(&mut p, t, v) == falso) { lanzar "consulta: se esperaba '" + v + "' cerca de '" + _cq_ver(p)["v"] + "'" }
 }
 
-funcion _cq_expr(p) { retornar _cq_o(p) }
+funcion _cq_expr(&mut p) { retornar _cq_o(&mut p) }
 
-funcion _cq_o(p) {
-    sea a = _cq_y(p)
-    mientras (_cq_acepta(p, "kw", "or")) { a = {"k": "bin", "op": "or", "a": a, "b": _cq_y(p)} }
+funcion _cq_o(&mut p) {
+    sea a = _cq_y(&mut p)
+    mientras (_cq_acepta(&mut p, "kw", "or")) { a = {"k": "bin", "op": "or", "a": a, "b": _cq_y(&mut p)} }
     retornar a
 }
 
-funcion _cq_y(p) {
-    sea a = _cq_no(p)
-    mientras (_cq_acepta(p, "kw", "and")) { a = {"k": "bin", "op": "and", "a": a, "b": _cq_no(p)} }
+funcion _cq_y(&mut p) {
+    sea a = _cq_no(&mut p)
+    mientras (_cq_acepta(&mut p, "kw", "and")) { a = {"k": "bin", "op": "and", "a": a, "b": _cq_no(&mut p)} }
     retornar a
 }
 
-funcion _cq_no(p) {
-    si (_cq_acepta(p, "kw", "not")) { retornar {"k": "no", "a": _cq_no(p)} }
-    retornar _cq_cmp(p)
+funcion _cq_no(&mut p) {
+    si (_cq_acepta(&mut p, "kw", "not")) { retornar {"k": "no", "a": _cq_no(&mut p)} }
+    retornar _cq_cmp(&mut p)
 }
 
-funcion _cq_cmp(p) {
-    sea a = _cq_suma(p)
+funcion _cq_cmp(&mut p) {
+    sea a = _cq_suma(&mut p)
     sea t = _cq_ver(p)
     si (t["t"] == "op" y (t["v"] == "=" o t["v"] == "!=" o t["v"] == "<>" o t["v"] == "<" o t["v"] == ">" o t["v"] == "<=" o t["v"] == ">=")) {
-        _cq_avanzar(p)
+        _cq_avanzar(&mut p)
         sea op = t["v"]
         si (op == "<>") { op = "!=" }
-        retornar {"k": "bin", "op": op, "a": a, "b": _cq_suma(p)}
+        retornar {"k": "bin", "op": op, "a": a, "b": _cq_suma(&mut p)}
     }
     sea negar = falso
     si (_cq_es(p, "kw", "not")) {
         sea sig = p["toks"][p["i"] + 1]
-        si (sig["t"] == "kw" y (sig["v"] == "like" o sig["v"] == "in" o sig["v"] == "between" o sig["v"] == "ilike")) { _cq_avanzar(p)  negar = verdadero }
+        si (sig["t"] == "kw" y (sig["v"] == "like" o sig["v"] == "in" o sig["v"] == "between" o sig["v"] == "ilike")) { _cq_avanzar(&mut p)  negar = verdadero }
     }
     sea r = nulo
-    si (_cq_acepta(p, "kw", "like")) { r = {"k": "like", "a": a, "b": _cq_suma(p), "ci": falso} }
-    si (r == nulo y _cq_acepta(p, "kw", "ilike")) { r = {"k": "like", "a": a, "b": _cq_suma(p), "ci": verdadero} }
-    si (r == nulo y _cq_acepta(p, "kw", "in")) {
-        _cq_espera(p, "op", "(")
-        sea l = [_cq_expr(p)]
-        mientras (_cq_acepta(p, "op", ",")) { l.agregar(_cq_expr(p)) }
-        _cq_espera(p, "op", ")")
+    si (_cq_acepta(&mut p, "kw", "like")) { r = {"k": "like", "a": a, "b": _cq_suma(&mut p), "ci": falso} }
+    si (r == nulo y _cq_acepta(&mut p, "kw", "ilike")) { r = {"k": "like", "a": a, "b": _cq_suma(&mut p), "ci": verdadero} }
+    si (r == nulo y _cq_acepta(&mut p, "kw", "in")) {
+        _cq_espera(&mut p, "op", "(")
+        sea l = [_cq_expr(&mut p)]
+        mientras (_cq_acepta(&mut p, "op", ",")) { l.agregar(_cq_expr(&mut p)) }
+        _cq_espera(&mut p, "op", ")")
         r = {"k": "in", "a": a, "l": l}
     }
-    si (r == nulo y _cq_acepta(p, "kw", "between")) {
-        sea lo = _cq_suma(p)
-        _cq_espera(p, "kw", "and")
-        r = {"k": "between", "a": a, "lo": lo, "hi": _cq_suma(p)}
+    si (r == nulo y _cq_acepta(&mut p, "kw", "between")) {
+        sea lo = _cq_suma(&mut p)
+        _cq_espera(&mut p, "kw", "and")
+        r = {"k": "between", "a": a, "lo": lo, "hi": _cq_suma(&mut p)}
     }
-    si (r == nulo y _cq_acepta(p, "kw", "is")) {
-        sea neg2 = _cq_acepta(p, "kw", "not")
-        _cq_espera(p, "kw", "null")
+    si (r == nulo y _cq_acepta(&mut p, "kw", "is")) {
+        sea neg2 = _cq_acepta(&mut p, "kw", "not")
+        _cq_espera(&mut p, "kw", "null")
         r = {"k": "esnulo", "a": a}
         si (neg2) { r = {"k": "no", "a": r} }
     }
@@ -201,82 +201,82 @@ funcion _cq_cmp(p) {
     retornar r
 }
 
-funcion _cq_suma(p) {
-    sea a = _cq_mul(p)
+funcion _cq_suma(&mut p) {
+    sea a = _cq_mul(&mut p)
     sea seguir = verdadero
     mientras (seguir) {
         sea t = _cq_ver(p)
         si (t["t"] == "op" y (t["v"] == "+" o t["v"] == "-" o t["v"] == "||")) {
-            _cq_avanzar(p)
-            a = {"k": "bin", "op": t["v"], "a": a, "b": _cq_mul(p)}
+            _cq_avanzar(&mut p)
+            a = {"k": "bin", "op": t["v"], "a": a, "b": _cq_mul(&mut p)}
         } sino { seguir = falso }
     }
     retornar a
 }
 
-funcion _cq_mul(p) {
-    sea a = _cq_unario(p)
+funcion _cq_mul(&mut p) {
+    sea a = _cq_unario(&mut p)
     sea seguir = verdadero
     mientras (seguir) {
         sea t = _cq_ver(p)
         si (t["t"] == "op" y (t["v"] == "*" o t["v"] == "/" o t["v"] == "%")) {
-            _cq_avanzar(p)
-            a = {"k": "bin", "op": t["v"], "a": a, "b": _cq_unario(p)}
+            _cq_avanzar(&mut p)
+            a = {"k": "bin", "op": t["v"], "a": a, "b": _cq_unario(&mut p)}
         } sino { seguir = falso }
     }
     retornar a
 }
 
-funcion _cq_unario(p) {
-    si (_cq_acepta(p, "op", "-")) { retornar {"k": "bin", "op": "-", "a": {"k": "lit", "v": 0}, "b": _cq_unario(p)} }
-    retornar _cq_primario(p)
+funcion _cq_unario(&mut p) {
+    si (_cq_acepta(&mut p, "op", "-")) { retornar {"k": "bin", "op": "-", "a": {"k": "lit", "v": 0}, "b": _cq_unario(&mut p)} }
+    retornar _cq_primario(&mut p)
 }
 
 sea _CQ_AGREGADOS = {"count": 1, "sum": 1, "avg": 1, "min": 1, "max": 1}
 
-funcion _cq_primario(p) {
-    sea t = _cq_avanzar(p)
+funcion _cq_primario(&mut p) {
+    sea t = _cq_avanzar(&mut p)
     si (t["t"] == "num" o t["t"] == "texto") { retornar {"k": "lit", "v": t["v"]} }
     si (t["t"] == "param") { retornar {"k": "param", "i": t["v"]} }
     si (t["t"] == "kw" y t["v"] == "null") { retornar {"k": "lit", "v": nulo} }
     si (t["t"] == "kw" y t["v"] == "true") { retornar {"k": "lit", "v": verdadero} }
     si (t["t"] == "kw" y t["v"] == "false") { retornar {"k": "lit", "v": falso} }
     si (t["t"] == "op" y t["v"] == "(") {
-        sea e = _cq_expr(p)
-        _cq_espera(p, "op", ")")
+        sea e = _cq_expr(&mut p)
+        _cq_espera(&mut p, "op", ")")
         retornar e
     }
     si (t["t"] == "kw" y t["v"] == "case") {
         sea casos = []
         sea otro = {"k": "lit", "v": nulo}
-        mientras (_cq_acepta(p, "kw", "when")) {
-            sea cond = _cq_expr(p)
-            _cq_espera(p, "kw", "then")
-            casos.agregar([cond, _cq_expr(p)])
+        mientras (_cq_acepta(&mut p, "kw", "when")) {
+            sea cond = _cq_expr(&mut p)
+            _cq_espera(&mut p, "kw", "then")
+            casos.agregar([cond, _cq_expr(&mut p)])
         }
-        si (_cq_acepta(p, "kw", "else")) { otro = _cq_expr(p) }
-        _cq_espera(p, "kw", "end")
+        si (_cq_acepta(&mut p, "kw", "else")) { otro = _cq_expr(&mut p) }
+        _cq_espera(&mut p, "kw", "end")
         retornar {"k": "case", "casos": casos, "otro": otro}
     }
     si (t["t"] == "op" y t["v"] == "*") { retornar {"k": "todo"} }
     si (t["t"] == "id") {
-        si (_cq_acepta(p, "op", "(")) {
+        si (_cq_acepta(&mut p, "op", "(")) {
             sea nombre = texto_minusculas(t["v"])
             sea args = []
             sea distinto = falso
-            si (tiene_clave(_CQ_AGREGADOS, nombre)) { distinto = _cq_acepta(p, "kw", "distinct") }
-            si (_cq_acepta(p, "op", ")") == falso) {
-                si (_cq_acepta(p, "op", "*")) { args.agregar({"k": "todo"}) } sino {
-                    args.agregar(_cq_expr(p))
-                    mientras (_cq_acepta(p, "op", ",")) { args.agregar(_cq_expr(p)) }
+            si (tiene_clave(_CQ_AGREGADOS, nombre)) { distinto = _cq_acepta(&mut p, "kw", "distinct") }
+            si (_cq_acepta(&mut p, "op", ")") == falso) {
+                si (_cq_acepta(&mut p, "op", "*")) { args.agregar({"k": "todo"}) } sino {
+                    args.agregar(_cq_expr(&mut p))
+                    mientras (_cq_acepta(&mut p, "op", ",")) { args.agregar(_cq_expr(&mut p)) }
                 }
-                _cq_espera(p, "op", ")")
+                _cq_espera(&mut p, "op", ")")
             }
             si (tiene_clave(_CQ_AGREGADOS, nombre)) { retornar {"k": "agg", "f": nombre, "a": args[0] ?? {"k": "todo"}, "distinto": distinto} }
             retornar {"k": "fn", "f": nombre, "args": args}
         }
-        si (_cq_acepta(p, "op", ".")) {
-            sea c = _cq_avanzar(p)
+        si (_cq_acepta(&mut p, "op", ".")) {
+            sea c = _cq_avanzar(&mut p)
             si (c["t"] == "op" y c["v"] == "*") { retornar {"k": "todo", "tabla": texto_minusculas(t["v"])} }
             retornar {"k": "col", "tabla": texto_minusculas(t["v"]), "c": c["v"]}
         }
@@ -285,40 +285,40 @@ funcion _cq_primario(p) {
     lanzar "consulta: no esperaba '" + t["v"] + "'"
 }
 
-funcion _cq_nombre_tabla(p) {
-    sea t = _cq_avanzar(p)
+funcion _cq_nombre_tabla(&mut p) {
+    sea t = _cq_avanzar(&mut p)
     si (t["t"] != "id" y t["t"] != "texto") { lanzar "consulta: se esperaba el nombre de una tabla" }
     sea alias = texto_minusculas(t["v"])
-    _cq_acepta(p, "kw", "as")
-    si (_cq_ver(p)["t"] == "id") { alias = texto_minusculas(_cq_avanzar(p)["v"]) }
+    _cq_acepta(&mut p, "kw", "as")
+    si (_cq_ver(p)["t"] == "id") { alias = texto_minusculas(_cq_avanzar(&mut p)["v"]) }
     retornar {"tabla": texto_minusculas(t["v"]), "alias": alias}
 }
 
 funcion _cq_parsear(sql) {
     sea p = {"toks": _cq_lexico(sql), "i": 0}
-    _cq_espera(p, "kw", "select")
-    sea q = {"distinto": _cq_acepta(p, "kw", "distinct"), "cols": [], "desde": nulo, "unir": [], "donde": nulo, "grupo": [], "tener": nulo, "orden": [], "limite": nulo, "salto": 0}
+    _cq_espera(&mut p, "kw", "select")
+    sea q = {"distinto": _cq_acepta(&mut p, "kw", "distinct"), "cols": [], "desde": nulo, "unir": [], "donde": nulo, "grupo": [], "tener": nulo, "orden": [], "limite": nulo, "salto": 0}
     sea seguir = verdadero
     mientras (seguir) {
-        sea e = _cq_expr(p)
+        sea e = _cq_expr(&mut p)
         sea alias = nulo
-        si (_cq_acepta(p, "kw", "as")) { alias = _cq_avanzar(p)["v"] } sino {
-            si (_cq_ver(p)["t"] == "id") { alias = _cq_avanzar(p)["v"] }
+        si (_cq_acepta(&mut p, "kw", "as")) { alias = _cq_avanzar(&mut p)["v"] } sino {
+            si (_cq_ver(p)["t"] == "id") { alias = _cq_avanzar(&mut p)["v"] }
         }
         q["cols"].agregar({"e": e, "alias": alias})
-        seguir = _cq_acepta(p, "op", ",")
+        seguir = _cq_acepta(&mut p, "op", ",")
     }
-    si (_cq_acepta(p, "kw", "from")) {
-        q["desde"] = _cq_nombre_tabla(p)
+    si (_cq_acepta(&mut p, "kw", "from")) {
+        q["desde"] = _cq_nombre_tabla(&mut p)
         sea mas = verdadero
         mientras (mas) {
             sea izq = falso
-            si (_cq_acepta(p, "kw", "left")) { izq = verdadero }
-            si (izq == falso) { _cq_acepta(p, "kw", "inner") }
-            si (_cq_acepta(p, "kw", "join")) {
-                sea t = _cq_nombre_tabla(p)
-                _cq_espera(p, "kw", "on")
-                t["on"] = _cq_expr(p)
+            si (_cq_acepta(&mut p, "kw", "left")) { izq = verdadero }
+            si (izq == falso) { _cq_acepta(&mut p, "kw", "inner") }
+            si (_cq_acepta(&mut p, "kw", "join")) {
+                sea t = _cq_nombre_tabla(&mut p)
+                _cq_espera(&mut p, "kw", "on")
+                t["on"] = _cq_expr(&mut p)
                 t["izquierda"] = izq
                 q["unir"].agregar(t)
             } sino {
@@ -327,29 +327,29 @@ funcion _cq_parsear(sql) {
             }
         }
     }
-    si (_cq_acepta(p, "kw", "where")) { q["donde"] = _cq_expr(p) }
-    si (_cq_acepta(p, "kw", "group")) {
-        _cq_espera(p, "kw", "by")
-        q["grupo"].agregar(_cq_expr(p))
-        mientras (_cq_acepta(p, "op", ",")) { q["grupo"].agregar(_cq_expr(p)) }
+    si (_cq_acepta(&mut p, "kw", "where")) { q["donde"] = _cq_expr(&mut p) }
+    si (_cq_acepta(&mut p, "kw", "group")) {
+        _cq_espera(&mut p, "kw", "by")
+        q["grupo"].agregar(_cq_expr(&mut p))
+        mientras (_cq_acepta(&mut p, "op", ",")) { q["grupo"].agregar(_cq_expr(&mut p)) }
     }
-    si (_cq_acepta(p, "kw", "having")) { q["tener"] = _cq_expr(p) }
-    si (_cq_acepta(p, "kw", "order")) {
-        _cq_espera(p, "kw", "by")
+    si (_cq_acepta(&mut p, "kw", "having")) { q["tener"] = _cq_expr(&mut p) }
+    si (_cq_acepta(&mut p, "kw", "order")) {
+        _cq_espera(&mut p, "kw", "by")
         sea mas = verdadero
         mientras (mas) {
-            sea e = _cq_expr(p)
+            sea e = _cq_expr(&mut p)
             sea desc = falso
-            si (_cq_acepta(p, "kw", "desc")) { desc = verdadero } sino { _cq_acepta(p, "kw", "asc") }
+            si (_cq_acepta(&mut p, "kw", "desc")) { desc = verdadero } sino { _cq_acepta(&mut p, "kw", "asc") }
             q["orden"].agregar({"e": e, "desc": desc})
-            mas = _cq_acepta(p, "op", ",")
+            mas = _cq_acepta(&mut p, "op", ",")
         }
     }
-    si (_cq_acepta(p, "kw", "limit")) {
-        sea t = _cq_avanzar(p)
+    si (_cq_acepta(&mut p, "kw", "limit")) {
+        sea t = _cq_avanzar(&mut p)
         si (t["t"] != "num" y t["t"] != "param") { lanzar "consulta: LIMIT espera un número" }
         q["limite"] = t
-        si (_cq_acepta(p, "kw", "offset")) { q["salto"] = _cq_avanzar(p) }
+        si (_cq_acepta(&mut p, "kw", "offset")) { q["salto"] = _cq_avanzar(&mut p) }
     }
     si (_cq_ver(p)["t"] != "fin") { lanzar "consulta: sobra '" + _cq_ver(p)["v"] + "' al final" }
     retornar q
@@ -558,16 +558,16 @@ funcion _cq_funcion(e, fila, ctx) {
 }
 
 // Recorre la expresión buscando agregados.
-funcion _cq_aggs(e, r) {
+funcion _cq_aggs(e, &mut r) {
     si (e == nulo o tipo(e) != "mapa") { retornar r }
     si (e["k"] == "agg") {
         r.agregar(e)
         retornar r
     }
-    para k en ["a", "b", "lo", "hi", "otro"] { si (tiene_clave(e, k)) { _cq_aggs(e[k], r) } }
-    si (tiene_clave(e, "l")) { para x en e["l"] { _cq_aggs(x, r) } }
-    si (tiene_clave(e, "args")) { para x en e["args"] { _cq_aggs(x, r) } }
-    si (tiene_clave(e, "casos")) { para c en e["casos"] { _cq_aggs(c[0], r)  _cq_aggs(c[1], r) } }
+    para k en ["a", "b", "lo", "hi", "otro"] { si (tiene_clave(e, k)) { _cq_aggs(e[k], &mut r) } }
+    si (tiene_clave(e, "l")) { para x en e["l"] { _cq_aggs(x, &mut r) } }
+    si (tiene_clave(e, "args")) { para x en e["args"] { _cq_aggs(x, &mut r) } }
+    si (tiene_clave(e, "casos")) { para c en e["casos"] { _cq_aggs(c[0], &mut r)  _cq_aggs(c[1], &mut r) } }
     retornar r
 }
 
@@ -649,9 +649,9 @@ funcion consulta_sql(c, sql, params = nulo) {
     }
     // Agregados y GROUP BY.
     sea aggs = []
-    para it en items { _cq_aggs(it["e"], aggs) }
-    _cq_aggs(q["tener"], aggs)
-    para ob en q["orden"] { _cq_aggs(ob["e"], aggs) }
+    para it en items { _cq_aggs(it["e"], &mut aggs) }
+    _cq_aggs(q["tener"], &mut aggs)
+    para ob en q["orden"] { _cq_aggs(ob["e"], &mut aggs) }
     si (longitud(aggs) > 0 o longitud(q["grupo"]) > 0) {
         sea grupos = {}
         sea orden = []

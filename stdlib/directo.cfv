@@ -189,7 +189,7 @@ funcion _dr_mensaje_hs(tipo_m, seq, cuerpo) {
     retornar _dr_u8(tipo_m) + _dr_u24(longitud(cuerpo)) + _dr_u16(seq) + _dr_u24(0) + _dr_u24(longitud(cuerpo)) + cuerpo
 }
 
-funcion _dr_registro(d, tipo_r, datos) {
+funcion _dr_registro(&mut d, tipo_r, datos) {
     sea epoca = d["epoca_tx"]
     sea seq = d["seq_tx"]["" + epoca] ?? 0
     d["seq_tx"]["" + epoca] = seq + 1
@@ -239,19 +239,19 @@ funcion directo_huella(der) {
 
 funcion _dr_huella_norm(h) { retornar texto_minusculas(texto_reemplazar(h, ":", "")) }
 
-funcion _dr_enviar_vuelo(d, mensajes) {
+funcion _dr_enviar_vuelo(&mut d, mensajes) {
     // mensajes: lista de [tipo_registro, datos, epoca]
     d["vuelo"] = mensajes
     d["ultimo_envio"] = d["ahora"]
-    _dr_transmitir_vuelo(d)
+    _dr_transmitir_vuelo(&mut d)
 }
 
-funcion _dr_transmitir_vuelo(d) {
+funcion _dr_transmitir_vuelo(&mut d) {
     sea epoca_guardada = d["epoca_tx"]
     sea paquete = ""
     para m en d["vuelo"] {
         d["epoca_tx"] = m[2]
-        sea r = _dr_registro(d, m[0], m[1])
+        sea r = _dr_registro(&mut d, m[0], m[1])
         si (longitud(paquete) + longitud(r) > 1200 y paquete != "") {
             d["salida"].agregar(paquete)
             paquete = ""
@@ -262,7 +262,7 @@ funcion _dr_transmitir_vuelo(d) {
     d["epoca_tx"] = epoca_guardada
 }
 
-funcion _dr_hs(d, tipo_m, cuerpo) {
+funcion _dr_hs(&mut d, tipo_m, cuerpo) {
     sea m = _dr_mensaje_hs(tipo_m, d["seq_hs_tx"], cuerpo)
     d["seq_hs_tx"] = d["seq_hs_tx"] + 1
     d["transcripcion"] = d["transcripcion"] + m
@@ -280,30 +280,30 @@ funcion _dr_extensiones_cliente(d) {
     retornar ext
 }
 
-funcion _dr_client_hello(d) {
+funcion _dr_client_hello(&mut d) {
     si (d["aleatorio_c"] == nulo) { d["aleatorio_c"] = bytes_aleatorios(32) }
     // Suites: ECDHE-ECDSA-AES128-GCM-SHA256.
     retornar _dr_u16(65277) + d["aleatorio_c"] + _dr_v8("") + _dr_v8(d["cookie"]) + _dr_v16(_dr_u16(49195)) + _dr_v8(char_de(0)) + _dr_v16(_dr_extensiones_cliente(d))
 }
 
 /// Empieza el saludo (el cliente manda su ClientHello).
-funcion directo_dtls_iniciar(d, ahora = nulo) {
+funcion directo_dtls_iniciar(&mut d, ahora = nulo) {
     d["ahora"] = ahora ?? 0
     si (d["rol"] != "cliente") { retornar nulo }
     d["estado"] = "esperando_servidor"
     d["transcripcion"] = ""
-    _dr_enviar_vuelo(d, [[22, _dr_hs(d, 1, _dr_client_hello(d)), 0]])
+    _dr_enviar_vuelo(&mut d, [[22, _dr_hs(&mut d, 1, _dr_client_hello(&mut d)), 0]])
 }
 
 /// Datagramas para enviar.
-funcion directo_dtls_salida(d) {
+funcion directo_dtls_salida(&mut d) {
     sea r = d["salida"]
     d["salida"] = []
     retornar r
 }
 
 /// Datos de aplicación recibidos.
-funcion directo_dtls_leer(d) {
+funcion directo_dtls_leer(&mut d) {
     sea r = d["recibido"]
     d["recibido"] = []
     retornar r
@@ -312,18 +312,18 @@ funcion directo_dtls_leer(d) {
 funcion directo_dtls_listo(d) { retornar d["estado"] == "conectado" }
 
 /// Envía datos de aplicación.
-funcion directo_dtls_escribir(d, datos) {
+funcion directo_dtls_escribir(&mut d, datos) {
     si (d["estado"] != "conectado") { lanzar "directo_dtls: todavía no está conectado" }
-    d["salida"].agregar(_dr_registro(d, 23, datos))
+    d["salida"].agregar(_dr_registro(&mut d, 23, datos))
 }
 
 /// Retransmite el último vuelo si no hubo respuesta a tiempo.
-funcion directo_dtls_tic(d, ahora) {
+funcion directo_dtls_tic(&mut d, ahora) {
     d["ahora"] = ahora
     si (longitud(d["vuelo"]) > 0 y d["estado"] != "conectado" y d["estado"] != "inicio" y ahora - d["ultimo_envio"] >= d["espera"]) {
         d["ultimo_envio"] = ahora
         d["espera"] = minimo(d["espera"] * 2, 60000)
-        _dr_transmitir_vuelo(d)
+        _dr_transmitir_vuelo(&mut d)
     }
 }
 
@@ -333,7 +333,7 @@ funcion directo_dtls_exportar(d, etiqueta, largo) {
 }
 
 /// Mete un datagrama recibido.
-funcion directo_dtls_entrada(d, datagrama, ahora = nulo) {
+funcion directo_dtls_entrada(&mut d, datagrama, ahora = nulo) {
     d["ahora"] = ahora ?? d["ahora"]
     si (d["estado"] == "fallido" o d["estado"] == "cerrado") { retornar nulo }
     sea i = 0
@@ -365,12 +365,12 @@ funcion directo_dtls_entrada(d, datagrama, ahora = nulo) {
             sino si (longitud(cuerpo) >= 2) { d["error"] = "alerta " + byte_en(cuerpo, 1) }
         } sino si (tipo_r == 23) {
             si (d["estado"] == "conectado" y epoca == 1) { d["recibido"].agregar(cuerpo) }
-        } sino si (tipo_r == 22) { _dr_fragmentos(d, cuerpo, epoca) }
+        } sino si (tipo_r == 22) { _dr_fragmentos(&mut d, cuerpo, epoca) }
     }
 }
 
 // Junta fragmentos de mensajes de saludo y los procesa en orden.
-funcion _dr_fragmentos(d, cuerpo, epoca) {
+funcion _dr_fragmentos(&mut d, cuerpo, epoca) {
     sea i = 0
     mientras (i + 12 <= longitud(cuerpo) y d["estado"] != "fallido") {
         sea tipo_m = byte_en(cuerpo, i)
@@ -384,7 +384,7 @@ funcion _dr_fragmentos(d, cuerpo, epoca) {
             // Vuelo repetido del otro: retransmitimos el nuestro.
             si (longitud(d["vuelo"]) > 0 y d["ahora"] - d["ultimo_envio"] > 100) {
                 d["ultimo_envio"] = d["ahora"]
-                _dr_transmitir_vuelo(d)
+                _dr_transmitir_vuelo(&mut d)
             }
             continuar
         }
@@ -405,10 +405,10 @@ funcion _dr_fragmentos(d, cuerpo, epoca) {
             sea seq_m = d["seq_hs_rx"]
             d["seq_hs_rx"] = d["seq_hs_rx"] + 1
             sea entero_m = _dr_u8(sig["tipo"]) + _dr_u24(sig["largo"]) + _dr_u16(seq_m) + _dr_u24(0) + _dr_u24(sig["largo"]) + armado
-            intentar { _dr_mensaje(d, sig["tipo"], armado, entero_m, sig["epoca"]) } capturar (e) {
+            intentar { _dr_mensaje(&mut d, sig["tipo"], armado, entero_m, sig["epoca"]) } capturar (e) {
                 d["error"] = "" + e
                 d["estado"] = "fallido"
-                d["salida"].agregar(_dr_registro(d, 21, char_de(2) + char_de(40)))
+                d["salida"].agregar(_dr_registro(&mut d, 21, char_de(2) + char_de(40)))
                 retornar nulo
             }
         }
@@ -454,7 +454,7 @@ funcion _dr_firma_ecdsa(d, msj) {
     retornar _bl_ecdsa_firmar(_bl_curva("P-256"), clave["privada"], sha256_bytes(msj))
 }
 
-funcion _dr_verificar_cert(d, certs) {
+funcion _dr_verificar_cert(&mut d, certs) {
     si (longitud(certs) == 0) { lanzar "el otro no mandó certificado" }
     sea der = certs[0]
     si (d["huella_remota"] != nulo y _dr_huella_norm(d["huella_remota"]) != hex_de_bytes(sha256_bytes(der))) { lanzar "la huella del certificado no coincide" }
@@ -483,7 +483,7 @@ funcion _dr_firma_verificar(d, msj, firma_tls) {
     retornar falso
 }
 
-funcion _dr_claves(d) {
+funcion _dr_claves(&mut d) {
     sea kb = _dr_prf(d["claves"]["maestro"], "key expansion", d["aleatorio_s"] + d["aleatorio_c"], 40)
     sea ck = _dr_sub(kb, 0, 16)
     sea sk = _dr_sub(kb, 16, 16)
@@ -502,11 +502,11 @@ funcion _dr_claves(d) {
     }
 }
 
-funcion _dr_maestro(d, pms) {
+funcion _dr_maestro(&mut d, pms) {
     sea m = ""
     si (d["ems"]) { m = _dr_prf(pms, "extended master secret", sha256_bytes(d["transcripcion"]), 48) } sino { m = _dr_prf(pms, "master secret", d["aleatorio_c"] + d["aleatorio_s"], 48) }
     d["claves"] = {"maestro": m}
-    _dr_claves(d)
+    _dr_claves(&mut d)
 }
 
 funcion _dr_finished(d, etiqueta) { retornar _dr_prf(d["claves"]["maestro"], etiqueta, sha256_bytes(d["transcripcion"]), 12) }
@@ -527,17 +527,17 @@ funcion _dr_ecdhe_secreto(par, publica_remota) {
 
 funcion _dr_cert_msj(d) { retornar _dr_v24(_dr_v24(d["cert"]["der"])) }
 
-funcion _dr_mensaje(d, tipo_m, b, entero_m, epoca) {
-    si (d["rol"] == "cliente") { _dr_mensaje_cliente(d, tipo_m, b, entero_m) } sino { _dr_mensaje_servidor(d, tipo_m, b, entero_m, epoca) }
+funcion _dr_mensaje(&mut d, tipo_m, b, entero_m, epoca) {
+    si (d["rol"] == "cliente") { _dr_mensaje_cliente(&mut d, tipo_m, b, entero_m) } sino { _dr_mensaje_servidor(&mut d, tipo_m, b, entero_m, epoca) }
 }
 
-funcion _dr_mensaje_cliente(d, tipo_m, b, entero_m) {
+funcion _dr_mensaje_cliente(&mut d, tipo_m, b, entero_m) {
     si (tipo_m == 3) {
         // HelloVerifyRequest: repetimos el ClientHello con la cookie.
         sea n = byte_en(b, 2)
         d["cookie"] = _dr_sub(b, 3, n)
         d["transcripcion"] = ""
-        _dr_enviar_vuelo(d, [[22, _dr_hs(d, 1, _dr_client_hello(d)), 0]])
+        _dr_enviar_vuelo(&mut d, [[22, _dr_hs(&mut d, 1, _dr_client_hello(&mut d)), 0]])
         retornar nulo
     }
     si (tipo_m == 2) {
@@ -557,7 +557,7 @@ funcion _dr_mensaje_cliente(d, tipo_m, b, entero_m) {
         retornar nulo
     }
     d["transcripcion"] = d["transcripcion"] + entero_m
-    si (tipo_m == 11) { _dr_verificar_cert(d, _dr_leer_certs(b)) }
+    si (tipo_m == 11) { _dr_verificar_cert(&mut d, _dr_leer_certs(b)) }
     sino si (tipo_m == 12) {
         // ServerKeyExchange: curva, punto y firma.
         sea grupo = _dr_l16(b, 1)
@@ -571,19 +571,19 @@ funcion _dr_mensaje_cliente(d, tipo_m, b, entero_m) {
     sino si (tipo_m == 14) {
         // ServerHelloDone: nuestro vuelo.
         sea vuelo = []
-        si (d["pide_cert"] ?? falso) { vuelo.agregar([22, _dr_hs(d, 11, _dr_cert_msj(d)), 0]) }
-        vuelo.agregar([22, _dr_hs(d, 16, _dr_v8(d["ecdhe"]["publica"])), 0])
-        _dr_maestro(d, _dr_ecdhe_secreto(d["ecdhe"], d["ecdhe_remota"]))
+        si (d["pide_cert"] ?? falso) { vuelo.agregar([22, _dr_hs(&mut d, 11, _dr_cert_msj(d)), 0]) }
+        vuelo.agregar([22, _dr_hs(&mut d, 16, _dr_v8(d["ecdhe"]["publica"])), 0])
+        _dr_maestro(&mut d, _dr_ecdhe_secreto(d["ecdhe"], d["ecdhe_remota"]))
         si (d["pide_cert"] ?? falso) {
             sea firma = _dr_firma_ecdsa(d, d["transcripcion"])
-            vuelo.agregar([22, _dr_hs(d, 15, _dr_u16(1027) + _dr_v16(firma)), 0])
+            vuelo.agregar([22, _dr_hs(&mut d, 15, _dr_u16(1027) + _dr_v16(firma)), 0])
         }
         vuelo.agregar([20, char_de(1), 0])
         sea fin = _dr_finished(d, "client finished")
-        vuelo.agregar([22, _dr_hs(d, 20, fin), 1])
+        vuelo.agregar([22, _dr_hs(&mut d, 20, fin), 1])
         d["epoca_tx"] = 1
         d["estado"] = "esperando_fin"
-        _dr_enviar_vuelo(d, vuelo)
+        _dr_enviar_vuelo(&mut d, vuelo)
     } sino si (tipo_m == 20) {
         // Finished del servidor: se calcula sin el propio Finished.
         sea t = d["transcripcion"]
@@ -598,7 +598,7 @@ funcion _dr_mensaje_cliente(d, tipo_m, b, entero_m) {
 
 funcion _dr_cookie_de(d, b) { retornar subtexto(hmac_sha256_bytes(d["secreto_cookie"], _dr_sub(b, 2, 32)), 0, 16) }
 
-funcion _dr_mensaje_servidor(d, tipo_m, b, entero_m, epoca) {
+funcion _dr_mensaje_servidor(&mut d, tipo_m, b, entero_m, epoca) {
     si (tipo_m == 1) {
         si (d["estado"] != "inicio" y d["estado"] != "cookie") { retornar nulo }
         sea p = 2 + 32
@@ -611,7 +611,7 @@ funcion _dr_mensaje_servidor(d, tipo_m, b, entero_m, epoca) {
             // HelloVerifyRequest (no entra en la transcripción).
             sea hvr = _dr_mensaje_hs(3, d["seq_hs_tx"], _dr_u16(65279) + _dr_v8(_dr_cookie_de(d, b)))
             d["estado"] = "cookie"
-            d["salida"].agregar(_dr_registro(d, 22, hvr))
+            d["salida"].agregar(_dr_registro(&mut d, 22, hvr))
             retornar nulo
         }
         sea suites = _dr_sub(b, p + 2, _dr_l16(b, p))
@@ -663,25 +663,25 @@ funcion _dr_mensaje_servidor(d, tipo_m, b, entero_m, epoca) {
         sea firma = _dr_firma_ecdsa(d, d["aleatorio_c"] + d["aleatorio_s"] + params)
         sea vuelo = []
         d["seq_hs_tx"] = d["seq_hs_rx"] - 1
-        vuelo.agregar([22, _dr_hs(d, 2, sh), 0])
-        vuelo.agregar([22, _dr_hs(d, 11, _dr_cert_msj(d)), 0])
-        vuelo.agregar([22, _dr_hs(d, 12, params + _dr_u16(1027) + _dr_v16(firma)), 0])
+        vuelo.agregar([22, _dr_hs(&mut d, 2, sh), 0])
+        vuelo.agregar([22, _dr_hs(&mut d, 11, _dr_cert_msj(d)), 0])
+        vuelo.agregar([22, _dr_hs(&mut d, 12, params + _dr_u16(1027) + _dr_v16(firma)), 0])
         // CertificateRequest: ecdsa_sign, ecdsa_secp256r1_sha256, sin CA.
-        vuelo.agregar([22, _dr_hs(d, 13, _dr_v8(char_de(64)) + _dr_v16(_dr_u16(1027) + _dr_u16(1025)) + _dr_u16(0)), 0])
-        vuelo.agregar([22, _dr_hs(d, 14, ""), 0])
+        vuelo.agregar([22, _dr_hs(&mut d, 13, _dr_v8(char_de(64)) + _dr_v16(_dr_u16(1027) + _dr_u16(1025)) + _dr_u16(0)), 0])
+        vuelo.agregar([22, _dr_hs(&mut d, 14, ""), 0])
         d["estado"] = "esperando_cliente"
-        _dr_enviar_vuelo(d, vuelo)
+        _dr_enviar_vuelo(&mut d, vuelo)
         retornar nulo
     }
     si (tipo_m == 11) {
         d["transcripcion"] = d["transcripcion"] + entero_m
-        _dr_verificar_cert(d, _dr_leer_certs(b))
+        _dr_verificar_cert(&mut d, _dr_leer_certs(b))
         retornar nulo
     }
     si (tipo_m == 16) {
         d["transcripcion"] = d["transcripcion"] + entero_m
         sea publica = _dr_sub(b, 1, byte_en(b, 0))
-        _dr_maestro(d, _dr_ecdhe_secreto(d["ecdhe"], publica))
+        _dr_maestro(&mut d, _dr_ecdhe_secreto(d["ecdhe"], publica))
         retornar nulo
     }
     si (tipo_m == 15) {
@@ -695,7 +695,7 @@ funcion _dr_mensaje_servidor(d, tipo_m, b, entero_m, epoca) {
         d["transcripcion"] = d["transcripcion"] + entero_m
         sea fin = _dr_finished(d, "server finished")
         d["estado"] = "conectado"
-        _dr_enviar_vuelo(d, [[20, char_de(1), 0], [22, _dr_hs(d, 20, fin), 1]])
+        _dr_enviar_vuelo(&mut d, [[20, char_de(1), 0], [22, _dr_hs(&mut d, 20, fin), 1]])
         d["epoca_tx"] = 1
         retornar nulo
     }
@@ -742,7 +742,7 @@ funcion _dr_sctp_init_valor(s) {
 }
 
 /// Empieza la asociación (manda INIT).
-funcion directo_sctp_iniciar(s, ahora = nulo) {
+funcion directo_sctp_iniciar(&mut s, ahora = nulo) {
     s["ahora"] = ahora ?? s["ahora"]
     s["estado"] = "cookie_espera"
     s["init"] = _dr_chunk(1, 0, _dr_sctp_init_valor(s))
@@ -750,21 +750,21 @@ funcion directo_sctp_iniciar(s, ahora = nulo) {
     s["salida"].agregar(_dr_sctp_paquete(s, [s["init"]], 0))
 }
 
-funcion directo_sctp_salida(s) {
+funcion directo_sctp_salida(&mut s) {
     sea r = s["salida"]
     s["salida"] = []
     retornar r
 }
 
 /// Mensajes recibidos: [{"stream", "ppid", "datos"}].
-funcion directo_sctp_leer(s) {
+funcion directo_sctp_leer(&mut s) {
     sea r = s["entregados"]
     s["entregados"] = []
     retornar r
 }
 
 /// Envía un mensaje por un stream (se fragmenta si hace falta).
-funcion directo_sctp_enviar(s, stream, ppid, datos, desordenado = nulo) {
+funcion directo_sctp_enviar(&mut s, stream, ppid, datos, desordenado = nulo) {
     si (s["estado"] != "establecida") {
         s["cola"].agregar([stream, ppid, datos, desordenado])
         retornar nulo
@@ -789,10 +789,10 @@ funcion directo_sctp_enviar(s, stream, ppid, datos, desordenado = nulo) {
         i = i + maximo_c
         si (n == 0) { romper }
     }
-    _dr_sctp_mandar_chunks(s, chunks)
+    _dr_sctp_mandar_chunks(&mut s, chunks)
 }
 
-funcion _dr_sctp_mandar_chunks(s, chunks) {
+funcion _dr_sctp_mandar_chunks(&mut s, chunks) {
     sea grupo = []
     sea largo = 0
     para c en chunks {
@@ -808,7 +808,7 @@ funcion _dr_sctp_mandar_chunks(s, chunks) {
 }
 
 /// Retransmisiones (INIT, COOKIE ECHO y DATA sin confirmar).
-funcion directo_sctp_tic(s, ahora) {
+funcion directo_sctp_tic(&mut s, ahora) {
     s["ahora"] = ahora
     si ((s["estado"] == "cookie_espera" o s["estado"] == "cookie_eco") y ahora - s["ultimo_init"] >= s["rto"]) {
         s["ultimo_init"] = ahora
@@ -822,11 +822,11 @@ funcion directo_sctp_tic(s, ahora) {
                 repetir.agregar(e["chunk"])
             }
         }
-        si (longitud(repetir) > 0) { _dr_sctp_mandar_chunks(s, repetir) }
+        si (longitud(repetir) > 0) { _dr_sctp_mandar_chunks(&mut s, repetir) }
     }
 }
 
-funcion _dr_sctp_sack(s) {
+funcion _dr_sctp_sack(&mut s) {
     sea gaps = ""
     sea n = 0
     // Bloques de huecos: TSN recibidos más allá del acumulado.
@@ -855,15 +855,15 @@ funcion _dr_sctp_sack(s) {
     retornar _dr_chunk(3, 0, _dr_u32(s["tsn_rx"]) + _dr_u32(131072) + _dr_u16(n) + _dr_u16(nd) + gaps + dups)
 }
 
-funcion _dr_sctp_establecida(s) {
+funcion _dr_sctp_establecida(&mut s) {
     s["estado"] = "establecida"
     sea cola = s["cola"]
     s["cola"] = []
-    para m en cola { directo_sctp_enviar(s, m[0], m[1], m[2], m[3]) }
+    para m en cola { directo_sctp_enviar(&mut s, m[0], m[1], m[2], m[3]) }
 }
 
 /// Mete un paquete SCTP recibido (los datos de aplicación de DTLS).
-funcion directo_sctp_entrada(s, p, ahora = nulo) {
+funcion directo_sctp_entrada(&mut s, p, ahora = nulo) {
     s["ahora"] = ahora ?? s["ahora"]
     si (longitud(p) < 12) { retornar nulo }
     sea crc = bytes_leer_entero(p, 8, 4, 1)
@@ -907,14 +907,14 @@ funcion directo_sctp_entrada(s, p, ahora = nulo) {
             s["salida"].agregar(_dr_sctp_paquete(s, [s["cookie"]], nulo))
         } sino si (tipo_c == 10) {
             respuesta.agregar(_dr_chunk(11, 0, ""))
-            si (s["estado"] != "establecida") { _dr_sctp_establecida(s) }
+            si (s["estado"] != "establecida") { _dr_sctp_establecida(&mut s) }
         } sino si (tipo_c == 11) {
-            si (s["estado"] == "cookie_eco") { _dr_sctp_establecida(s) }
+            si (s["estado"] == "cookie_eco") { _dr_sctp_establecida(&mut s) }
         } sino si (tipo_c == 0) {
             hubo_datos = verdadero
-            _dr_sctp_datos(s, banderas, v)
+            _dr_sctp_datos(&mut s, banderas, v)
         } sino si (tipo_c == 3) {
-            _dr_sctp_recibir_sack(s, v)
+            _dr_sctp_recibir_sack(&mut s, v)
         } sino si (tipo_c == 4) {
             respuesta.agregar(_dr_chunk(5, 0, v))
         } sino si (tipo_c == 6) {
@@ -929,19 +929,19 @@ funcion directo_sctp_entrada(s, p, ahora = nulo) {
             sea nuevo = _dr_l32(v, 0)
             si (s["tsn_rx"] != nulo y _dr_tsn_menor(s["tsn_rx"], nuevo)) {
                 s["tsn_rx"] = nuevo
-                _dr_sctp_avanzar(s)
+                _dr_sctp_avanzar(&mut s)
             }
             hubo_datos = verdadero
         } sino si (tipo_c == 130) {
-            sea r = _dr_sctp_reconf(s, v)
+            sea r = _dr_sctp_reconf(&mut s, v)
             si (r != nulo) { respuesta.agregar(r) }
         }
     }
-    si (hubo_datos y s["tsn_rx"] != nulo) { respuesta.agregar(_dr_sctp_sack(s)) }
+    si (hubo_datos y s["tsn_rx"] != nulo) { respuesta.agregar(_dr_sctp_sack(&mut s)) }
     si (longitud(respuesta) > 0) { s["salida"].agregar(_dr_sctp_paquete(s, respuesta, nulo)) }
 }
 
-funcion _dr_sctp_datos(s, banderas, v) {
+funcion _dr_sctp_datos(&mut s, banderas, v) {
     sea tsn = _dr_l32(v, 0)
     si (s["tsn_rx"] == nulo) { retornar nulo }
     si (tsn == s["tsn_rx"] o _dr_tsn_menor(tsn, s["tsn_rx"]) o tiene_clave(s["fuera"], "" + tsn)) {
@@ -949,11 +949,11 @@ funcion _dr_sctp_datos(s, banderas, v) {
         retornar nulo
     }
     s["fuera"]["" + tsn] = {"tsn": tsn, "banderas": banderas, "stream": _dr_l16(v, 4), "ssn": _dr_l16(v, 6), "ppid": _dr_l32(v, 8), "datos": subtexto(v, 12, longitud(v))}
-    _dr_sctp_avanzar(s)
+    _dr_sctp_avanzar(&mut s)
 }
 
 // Avanza el TSN acumulado y arma los mensajes completos.
-funcion _dr_sctp_avanzar(s) {
+funcion _dr_sctp_avanzar(&mut s) {
     mientras (verdadero) {
         sea sig = _dr_tsn(s["tsn_rx"], 1)
         sea c = s["fuera"]["" + sig] ?? nulo
@@ -973,12 +973,12 @@ funcion _dr_sctp_avanzar(s) {
             sea datos = ""
             para x en partes { datos = datos + x["datos"] }
             sea m = {"stream": c["stream"], "ppid": c["ppid"], "datos": datos, "ssn": c["ssn"]}
-            si (c["banderas"] % 8 >= 4) { s["entregados"].agregar(m) } sino { _dr_sctp_en_orden(s, m) }
+            si (c["banderas"] % 8 >= 4) { s["entregados"].agregar(m) } sino { _dr_sctp_en_orden(&mut s, m) }
         }
     }
 }
 
-funcion _dr_sctp_en_orden(s, m) {
+funcion _dr_sctp_en_orden(&mut s, m) {
     sea clave = "" + m["stream"]
     sea esperado = s["ssn_rx"][clave] ?? 0
     sea espera = s["en_espera"][clave] ?? {}
@@ -992,7 +992,7 @@ funcion _dr_sctp_en_orden(s, m) {
     s["en_espera"][clave] = espera
 }
 
-funcion _dr_sctp_recibir_sack(s, v) {
+funcion _dr_sctp_recibir_sack(&mut s, v) {
     sea cum = _dr_l32(v, 0)
     sea ngaps = _dr_l16(v, 8)
     sea quedan = []
@@ -1012,7 +1012,7 @@ funcion _dr_sctp_recibir_sack(s, v) {
 }
 
 // RE-CONFIG: el otro reinicia streams (cierra canales). Contestamos que sí.
-funcion _dr_sctp_reconf(s, v) {
+funcion _dr_sctp_reconf(&mut s, v) {
     sea j = 0
     sea resp = ""
     mientras (j + 4 <= longitud(v)) {
@@ -1036,7 +1036,7 @@ funcion _dr_sctp_reconf(s, v) {
 }
 
 /// Pide cerrar streams (al cerrar un canal de datos).
-funcion directo_sctp_reiniciar(s, streams) {
+funcion directo_sctp_reiniciar(&mut s, streams) {
     si (s["estado"] != "establecida") { retornar nulo }
     sea lista = ""
     para st en streams { lista = lista + _dr_u16(st) }
@@ -1094,14 +1094,14 @@ funcion directo_par(opciones = nulo) {
 }
 
 /// Oferta SDP (este lado controla ICE y será servidor DTLS).
-funcion directo_oferta(p) {
+funcion directo_oferta(&mut p) {
     p["controlando"] = verdadero
     p["setup"] = "actpass"
     retornar _dr_sdp(p, "actpass")
 }
 
 /// Recibe una oferta y devuelve la respuesta (este lado será cliente DTLS).
-funcion directo_respuesta(p, oferta) {
+funcion directo_respuesta(&mut p, oferta) {
     p["remoto"] = directo_sdp_leer(oferta)
     si (p["remoto"]["pwd"] == nulo) { lanzar "directo: la oferta no tiene ice-pwd" }
     p["mid"] = p["remoto"]["mid"]
@@ -1110,22 +1110,22 @@ funcion directo_respuesta(p, oferta) {
     si (p["remoto"]["setup"] == "active") { p["rol_dtls"] = "servidor" }
     sea setup = "active"
     si (p["rol_dtls"] == "servidor") { setup = "passive" }
-    _dr_preparar(p)
+    _dr_preparar(&mut p)
     retornar _dr_sdp(p, setup)
 }
 
 /// Aplica la respuesta en el lado que ofertó.
-funcion directo_aplicar_respuesta(p, respuesta) {
+funcion directo_aplicar_respuesta(&mut p, respuesta) {
     p["remoto"] = directo_sdp_leer(respuesta)
     p["rol_dtls"] = "servidor"
     si (p["remoto"]["setup"] == "passive") { p["rol_dtls"] = "cliente" }
-    _dr_preparar(p)
+    _dr_preparar(&mut p)
 }
 
 /// Agrega un candidato remoto (ICE incremental): [ip, puerto].
-funcion directo_candidato(p, ip, puerto) { p["remoto"]["candidatos"].agregar([ip, puerto, 1]) }
+funcion directo_candidato(&mut p, ip, puerto) { p["remoto"]["candidatos"].agregar([ip, puerto, 1]) }
 
-funcion _dr_preparar(p) {
+funcion _dr_preparar(&mut p) {
     p["dtls"] = directo_dtls(p["rol_dtls"], {"certificado": p["cert"], "huella_remota": p["remoto"]["huella"]})
     p["sctp"] = directo_sctp({"puerto_remoto": p["remoto"]["sctp_puerto"]})
     // Los ids de canal: pares para el cliente DTLS, impares para el servidor.
@@ -1133,10 +1133,10 @@ funcion _dr_preparar(p) {
     p["estado"] = "conectando"
 }
 
-funcion _dr_evento(p, e) { p["eventos"].agregar(e) }
+funcion _dr_evento(&mut p, e) { p["eventos"].agregar(e) }
 
 /// Eventos: {"tipo": "conectado" | "canal" | "abierto" | "mensaje" | "cerrado", …}.
-funcion directo_eventos(p) {
+funcion directo_eventos(&mut p) {
     sea r = p["eventos"]
     p["eventos"] = []
     retornar r
@@ -1146,7 +1146,7 @@ funcion directo_conectado(p) { retornar p["estado"] == "conectado" }
 
 /// Abre un canal de datos. opciones: "desordenado", "protocolo".
 /// Devuelve el id del canal.
-funcion directo_canal(p, etiqueta, opciones = nulo) {
+funcion directo_canal(&mut p, etiqueta, opciones = nulo) {
     sea op = opciones ?? {}
     si (p["proximo_id"] == nulo) { lanzar "directo_canal: primero hay que negociar (oferta y respuesta)" }
     sea id = p["proximo_id"]
@@ -1156,12 +1156,12 @@ funcion directo_canal(p, etiqueta, opciones = nulo) {
     sea tipo_c = 0
     si (desordenado) { tipo_c = 128 }
     sea abrir = _dr_u8(3) + _dr_u8(tipo_c) + _dr_u16(0) + _dr_u32(0) + _dr_u16(longitud(etiqueta)) + _dr_u16(longitud(op["protocolo"] ?? "")) + etiqueta + (op["protocolo"] ?? "")
-    directo_sctp_enviar(p["sctp"], id, 50, abrir, falso)
+    directo_sctp_enviar(&mut p["sctp"], id, 50, abrir, falso)
     retornar id
 }
 
 /// Envía por un canal: texto o, con binario verdadero, bytes.
-funcion directo_enviar(p, canal, datos, binario = nulo) {
+funcion directo_enviar(&mut p, canal, datos, binario = nulo) {
     sea c = p["canales"]["" + canal] ?? nulo
     si (c == nulo) { lanzar "directo_enviar: canal desconocido " + canal }
     sea ppid = 51
@@ -1169,12 +1169,12 @@ funcion directo_enviar(p, canal, datos, binario = nulo) {
     si (longitud(datos) == 0) { ppid = ppid + 5 }
     sea d = datos
     si (longitud(d) == 0) { d = char_de(0) }
-    directo_sctp_enviar(p["sctp"], canal, ppid, d, c["desordenado"])
+    directo_sctp_enviar(&mut p["sctp"], canal, ppid, d, c["desordenado"])
 }
 
 /// Cierra un canal.
-funcion directo_cerrar_canal(p, canal) {
-    directo_sctp_reiniciar(p["sctp"], [canal])
+funcion directo_cerrar_canal(&mut p, canal) {
+    directo_sctp_reiniciar(&mut p["sctp"], [canal])
     p["canales"]["" + canal] = nulo
 }
 
@@ -1184,7 +1184,7 @@ funcion directo_etiqueta(p, canal) {
     retornar c["etiqueta"]
 }
 
-funcion _dr_dcep(p, m) {
+funcion _dr_dcep(&mut p, m) {
     sea st = m["stream"]
     sea d = m["datos"]
     si (m["ppid"] == 50) {
@@ -1193,27 +1193,27 @@ funcion _dr_dcep(p, m) {
             sea lp = _dr_l16(d, 10)
             sea etiqueta = _dr_sub(d, 12, ll)
             p["canales"]["" + st] = {"id": st, "etiqueta": etiqueta, "protocolo": _dr_sub(d, 12 + ll, lp), "abierto": verdadero, "desordenado": byte_en(d, 1) >= 128}
-            directo_sctp_enviar(p["sctp"], st, 50, char_de(2), falso)
-            _dr_evento(p, {"tipo": "canal", "canal": st, "etiqueta": etiqueta})
+            directo_sctp_enviar(&mut p["sctp"], st, 50, char_de(2), falso)
+            _dr_evento(&mut p, {"tipo": "canal", "canal": st, "etiqueta": etiqueta})
         } sino si (byte_en(d, 0) == 2) {
             sea c = p["canales"]["" + st] ?? nulo
             si (c != nulo) {
                 c["abierto"] = verdadero
-                _dr_evento(p, {"tipo": "abierto", "canal": st, "etiqueta": c["etiqueta"]})
+                _dr_evento(&mut p, {"tipo": "abierto", "canal": st, "etiqueta": c["etiqueta"]})
             }
         }
         retornar nulo
     }
     sea datos = d
     si (m["ppid"] == 56 o m["ppid"] == 57) { datos = "" }
-    _dr_evento(p, {"tipo": "mensaje", "canal": st, "datos": datos, "binario": m["ppid"] == 53 o m["ppid"] == 57})
+    _dr_evento(&mut p, {"tipo": "mensaje", "canal": st, "datos": datos, "binario": m["ppid"] == 53 o m["ppid"] == 57})
 }
 
 // ---------- ICE ----------
 
 funcion _dr_prioridad(p) { retornar 2130706431 }
 
-funcion _dr_chequeos(p) {
+funcion _dr_chequeos(&mut p) {
     si (p["remoto"] == nulo o p["estado"] == "nuevo") { retornar nulo }
     sea intervalo = 50
     si (p["elegido"] != nulo) { intervalo = 2500 }
@@ -1233,13 +1233,13 @@ funcion _dr_chequeos(p) {
     }
 }
 
-funcion _dr_elegir(p, ip, puerto) {
+funcion _dr_elegir(&mut p, ip, puerto) {
     si (p["elegido"] != nulo) { retornar nulo }
     p["elegido"] = [ip, puerto]
-    si (p["rol_dtls"] == "cliente") { directo_dtls_iniciar(p["dtls"], p["ahora"]) }
+    si (p["rol_dtls"] == "cliente") { directo_dtls_iniciar(&mut p["dtls"], p["ahora"]) }
 }
 
-funcion _dr_stun(p, datos, ip, puerto) {
+funcion _dr_stun(&mut p, datos, ip, puerto) {
     sea tipo_m = _dr_l16(datos, 0)
     si (tipo_m == 1) {
         sea m = directo_stun_leer(datos, p["pwd"])
@@ -1251,7 +1251,7 @@ funcion _dr_stun(p, datos, ip, puerto) {
         sea conocido = falso
         para c en p["remoto"]["candidatos"] { si (c[0] == ip y c[1] == puerto) { conocido = verdadero } }
         si (conocido == falso) { p["remoto"]["candidatos"].agregar([ip, puerto, 1]) }
-        si (p["controlando"] == falso y tiene_clave(m["atributos"], "37")) { _dr_elegir(p, ip, puerto) }
+        si (p["controlando"] == falso y tiene_clave(m["atributos"], "37")) { _dr_elegir(&mut p, ip, puerto) }
         retornar nulo
     }
     si (tipo_m == 257) {
@@ -1260,95 +1260,95 @@ funcion _dr_stun(p, datos, ip, puerto) {
         sea clave = hex_de_bytes(m["txid"])
         si (tiene_clave(p["pedidos"], clave) == falso o p["pedidos"][clave] == nulo) { retornar nulo }
         p["pedidos"][clave] = nulo
-        si (p["controlando"]) { _dr_elegir(p, ip, puerto) }
+        si (p["controlando"]) { _dr_elegir(&mut p, ip, puerto) }
     }
 }
 
 // ---------- entrada, salida y tiempo ----------
 
 /// Mete un datagrama recibido desde (ip, puerto).
-funcion directo_entrada(p, datos, ip, puerto, ahora = nulo) {
+funcion directo_entrada(&mut p, datos, ip, puerto, ahora = nulo) {
     p["ahora"] = ahora ?? p["ahora"]
     si (longitud(datos) == 0) { retornar nulo }
     sea b = byte_en(datos, 0)
     si (b < 4) {
-        _dr_stun(p, datos, ip, puerto)
+        _dr_stun(&mut p, datos, ip, puerto)
     } sino si (b >= 20 y b <= 63) {
         si (p["dtls"] == nulo) { retornar nulo }
         si (p["elegido"] == nulo) { p["elegido"] = [ip, puerto] }
-        directo_dtls_entrada(p["dtls"], datos, p["ahora"])
-        _dr_despues_dtls(p)
+        directo_dtls_entrada(&mut p["dtls"], datos, p["ahora"])
+        _dr_despues_dtls(&mut p)
     } sino si (b >= 128 y b <= 191) {
         si (p["srtp"] != nulo) {
             intentar {
-                p["rtp_recibidos"].agregar(directo_srtp_desproteger(p["srtp"]["rx"], datos))
+                p["rtp_recibidos"].agregar(directo_srtp_desproteger(&mut p["srtp"]["rx"], datos))
             } capturar (e) { }
         }
     }
-    _dr_mover(p)
+    _dr_mover(&mut p)
 }
 
-funcion _dr_despues_dtls(p) {
+funcion _dr_despues_dtls(&mut p) {
     sea d = p["dtls"]
     si (directo_dtls_listo(d) y p["estado"] == "conectando") {
         p["estado"] = "conectado"
         si (d["perfil_srtp"] == 1) { p["srtp"] = directo_srtp_contextos(d) }
-        _dr_evento(p, {"tipo": "conectado"})
-        si (p["rol_dtls"] == "cliente") { directo_sctp_iniciar(p["sctp"], p["ahora"]) }
+        _dr_evento(&mut p, {"tipo": "conectado"})
+        si (p["rol_dtls"] == "cliente") { directo_sctp_iniciar(&mut p["sctp"], p["ahora"]) }
     }
     si (d["estado"] == "fallido" y p["estado"] != "fallido") {
         p["estado"] = "fallido"
-        _dr_evento(p, {"tipo": "error", "mensaje": d["error"]})
+        _dr_evento(&mut p, {"tipo": "error", "mensaje": d["error"]})
     }
-    para x en directo_dtls_leer(d) { directo_sctp_entrada(p["sctp"], x, p["ahora"]) }
+    para x en directo_dtls_leer(d) { directo_sctp_entrada(&mut p["sctp"], x, p["ahora"]) }
 }
 
 // Mueve datos entre capas (SCTP → DTLS → red; SCTP → canales).
-funcion _dr_mover(p) {
+funcion _dr_mover(&mut p) {
     si (p["sctp"] != nulo) {
-        para m en directo_sctp_leer(p["sctp"]) { _dr_dcep(p, m) }
+        para m en directo_sctp_leer(&mut p["sctp"]) { _dr_dcep(&mut p, m) }
         si (longitud(p["sctp"]["reinicios"]) > 0) {
             para st en p["sctp"]["reinicios"] {
                 si ((p["canales"]["" + st] ?? nulo) != nulo) {
                     p["canales"]["" + st] = nulo
-                    _dr_evento(p, {"tipo": "cerrado", "canal": st})
+                    _dr_evento(&mut p, {"tipo": "cerrado", "canal": st})
                 }
             }
             p["sctp"]["reinicios"] = []
         }
         si (directo_dtls_listo(p["dtls"])) {
-            para x en directo_sctp_salida(p["sctp"]) { directo_dtls_escribir(p["dtls"], x) }
+            para x en directo_sctp_salida(&mut p["sctp"]) { directo_dtls_escribir(&mut p["dtls"], x) }
         }
     }
     si (p["dtls"] != nulo y p["elegido"] != nulo) {
-        para x en directo_dtls_salida(p["dtls"]) { p["salida"].agregar([x, p["elegido"][0], p["elegido"][1]]) }
+        para x en directo_dtls_salida(&mut p["dtls"]) { p["salida"].agregar([x, p["elegido"][0], p["elegido"][1]]) }
     }
 }
 
 /// Avanza el reloj: chequeos ICE y retransmisiones.
-funcion directo_tic(p, ahora) {
+funcion directo_tic(&mut p, ahora) {
     p["ahora"] = ahora
-    _dr_chequeos(p)
-    si (p["dtls"] != nulo) { directo_dtls_tic(p["dtls"], ahora) }
-    si (p["sctp"] != nulo) { directo_sctp_tic(p["sctp"], ahora) }
-    _dr_mover(p)
+    _dr_chequeos(&mut p)
+    si (p["dtls"] != nulo) { directo_dtls_tic(&mut p["dtls"], ahora) }
+    si (p["sctp"] != nulo) { directo_sctp_tic(&mut p["sctp"], ahora) }
+    _dr_mover(&mut p)
 }
 
 /// Datagramas para enviar: [[datos, ip, puerto]].
-funcion directo_salida(p) {
-    _dr_mover(p)
+funcion directo_salida(&mut p) {
+    _dr_mover(&mut p)
     sea r = p["salida"]
     p["salida"] = []
     retornar r
 }
 
 /// Agrega un candidato local (sin socket: para usar la API sin E/S).
-funcion directo_candidato_local(p, ip, puerto) { p["candidatos"].agregar([ip, puerto, 2130706431]) }
+funcion directo_candidato_local(&mut p, ip, puerto) { p["candidatos"].agregar([ip, puerto, 2130706431]) }
 
 // ---------- UDP ----------
 
 /// Abre un socket UDP (puerto 0: uno libre al azar) y agrega el candidato.
-funcion directo_vincular(p, puerto) {
+funcion directo_vincular(&mut p, puerto) {
     sea s = nulo
     sea pt = puerto
     si (pt == 0) {
@@ -1365,15 +1365,15 @@ funcion directo_vincular(p, puerto) {
 }
 
 /// Lee lo que haya llegado, avanza el reloj y manda lo pendiente.
-funcion directo_procesar(p) {
+funcion directo_procesar(&mut p) {
     sea ahora = tiempo_ms()
     mientras (verdadero) {
         sea r = udp_recibir(p["sock"])
         si (r == nulo) { romper }
-        directo_entrada(p, r["datos"], r["origen"], r["puerto"], ahora)
+        directo_entrada(&mut p, r["datos"], r["origen"], r["puerto"], ahora)
     }
-    directo_tic(p, ahora)
-    para x en directo_salida(p) { udp_enviar(p["sock"], x[1], x[2], x[0]) }
+    directo_tic(&mut p, ahora)
+    para x en directo_salida(&mut p) { udp_enviar(p["sock"], x[1], x[2], x[0]) }
 }
 
 /// Atiende varias conexiones hasta que pasen ms milisegundos o hasta que
@@ -1388,11 +1388,11 @@ funcion directo_atender(pares, ms, condicion = nulo) {
     retornar falso
 }
 
-funcion directo_cerrar(p) {
+funcion directo_cerrar(&mut p) {
     si (p["dtls"] != nulo y directo_dtls_listo(p["dtls"])) {
-        p["dtls"]["salida"].agregar(_dr_registro(p["dtls"], 21, char_de(1) + char_de(0)))
-        _dr_mover(p)
-        para x en directo_salida(p) { si (p["sock"] != nulo) { udp_enviar(p["sock"], x[1], x[2], x[0]) } }
+        p["dtls"]["salida"].agregar(_dr_registro(&mut p["dtls"], 21, char_de(1) + char_de(0)))
+        _dr_mover(&mut p)
+        para x en directo_salida(&mut p) { si (p["sock"] != nulo) { udp_enviar(p["sock"], x[1], x[2], x[0]) } }
     }
     si (p["sock"] != nulo) { udp_cerrar(p["sock"]) }
     p["estado"] = "cerrado"
@@ -1464,7 +1464,7 @@ funcion _dr_srtp_iv(ctx, ssrc, indice) {
 }
 
 /// Cifra y autentica un paquete RTP.
-funcion directo_srtp_proteger(ctx, rtp) {
+funcion directo_srtp_proteger(&mut ctx, rtp) {
     sea n = _dr_rtp_cabecera(rtp)
     sea ssrc = _dr_l32(rtp, 8)
     sea seq = _dr_l16(rtp, 2)
@@ -1482,7 +1482,7 @@ funcion directo_srtp_proteger(ctx, rtp) {
 }
 
 /// Verifica y descifra un paquete SRTP (lanza un error si la etiqueta falla).
-funcion directo_srtp_desproteger(ctx, srtp) {
+funcion directo_srtp_desproteger(&mut ctx, srtp) {
     si (longitud(srtp) < 22) { lanzar "srtp: paquete corto" }
     sea paquete = subtexto(srtp, 0, longitud(srtp) - 10)
     sea etiqueta = subtexto(srtp, longitud(srtp) - 10, longitud(srtp))
@@ -1513,13 +1513,13 @@ funcion directo_srtp_desproteger(ctx, srtp) {
 }
 
 /// Envía un paquete RTP (se protege con SRTP) por la conexión.
-funcion directo_enviar_rtp(p, rtp) {
+funcion directo_enviar_rtp(&mut p, rtp) {
     si (p["srtp"] == nulo o p["elegido"] == nulo) { lanzar "directo_enviar_rtp: no hay SRTP negociado todavía" }
-    p["salida"].agregar([directo_srtp_proteger(p["srtp"]["tx"], rtp), p["elegido"][0], p["elegido"][1]])
+    p["salida"].agregar([directo_srtp_proteger(&mut p["srtp"]["tx"], rtp), p["elegido"][0], p["elegido"][1]])
 }
 
 /// Paquetes RTP recibidos (ya descifrados).
-funcion directo_rtp_recibidos(p) {
+funcion directo_rtp_recibidos(&mut p) {
     sea r = p["rtp_recibidos"]
     p["rtp_recibidos"] = []
     retornar r

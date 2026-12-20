@@ -322,12 +322,12 @@ funcion _sn_ahora(c) {
     retornar tiempo_ms()
 }
 
-funcion _sn_mandar(c, b) {
+funcion _sn_mandar(&mut c, b) {
     c["ultimo_envio"] = _sn_ahora(c)
     c["enviar"](b)
 }
 
-funcion _sn_nuevo_id(c) {
+funcion _sn_nuevo_id(&mut c) {
     sea i = 0
     mientras (i < 65535) {
         sea id = c["sig_id"]
@@ -338,40 +338,40 @@ funcion _sn_nuevo_id(c) {
     lanzar "sensor: no quedan identificadores libres"
 }
 
-funcion sensor_conectar(c) { _sn_mandar(c, sensor_paquete_conectar(c["o"])) }
+funcion sensor_conectar(&mut c) { _sn_mandar(&mut c, sensor_paquete_conectar(c["o"])) }
 
 /// Publica; con qos 1 o 2 queda pendiente hasta el acuse. Devuelve el id.
-funcion sensor_publicar(c, topico, mensaje, opciones = nulo) {
+funcion sensor_publicar(&mut c, topico, mensaje, opciones = nulo) {
     sea o = opciones ?? {}
     sea qos = o["qos"] ?? 0
     si (qos == 0) {
-        _sn_mandar(c, sensor_paquete_publicar(topico, "" + mensaje, o, c["version"]))
+        _sn_mandar(&mut c, sensor_paquete_publicar(topico, "" + mensaje, o, c["version"]))
         retornar nulo
     }
-    sea id = _sn_nuevo_id(c)
+    sea id = _sn_nuevo_id(&mut c)
     sea op = {"qos": qos, "retener": o["retener"] ?? falso, "id": id}
     c["pendientes"]["" + id] = {"tipo": "publicar", "topico": topico, "mensaje": "" + mensaje, "op": op, "fase": "enviado", "t": _sn_ahora(c)}
-    _sn_mandar(c, sensor_paquete_publicar(topico, "" + mensaje, op, c["version"]))
+    _sn_mandar(&mut c, sensor_paquete_publicar(topico, "" + mensaje, op, c["version"]))
     retornar id
 }
 
-funcion sensor_suscribir(c, filtro, qos = nulo) {
-    sea id = _sn_nuevo_id(c)
+funcion sensor_suscribir(&mut c, filtro, qos = nulo) {
+    sea id = _sn_nuevo_id(&mut c)
     c["pendientes"]["" + id] = {"tipo": "suscribir", "filtro": filtro, "qos": qos ?? 0, "t": _sn_ahora(c)}
-    _sn_mandar(c, sensor_paquete_suscribir(id, [[filtro, qos ?? 0]], c["version"]))
+    _sn_mandar(&mut c, sensor_paquete_suscribir(id, [[filtro, qos ?? 0]], c["version"]))
     retornar id
 }
 
-funcion sensor_desuscribir(c, filtro) {
-    sea id = _sn_nuevo_id(c)
+funcion sensor_desuscribir(&mut c, filtro) {
+    sea id = _sn_nuevo_id(&mut c)
     c["pendientes"]["" + id] = {"tipo": "desuscribir", "filtro": filtro, "t": _sn_ahora(c)}
-    _sn_mandar(c, sensor_paquete_desuscribir(id, [filtro]))
+    _sn_mandar(&mut c, sensor_paquete_desuscribir(id, [filtro]))
     retornar id
 }
 
 /// Procesa bytes recibidos; responde acuses y devuelve los eventos:
 /// [{"tipo": "mensaje", "topico", "mensaje", "qos", "retener"}, {"tipo": "conectado"}, …].
-funcion sensor_recibir(c, bytes_) {
+funcion sensor_recibir(&mut c, bytes_) {
     sea sep = sensor_separar(c["bufer"] + bytes_)
     c["bufer"] = sep["resto"]
     sea eventos = []
@@ -385,7 +385,7 @@ funcion sensor_recibir(c, bytes_) {
         si (t == "PUBLISH") {
             si (x["qos"] == 0) { eventos.agregar({"tipo": "mensaje", "topico": x["topico"], "mensaje": x["mensaje"], "qos": 0, "retener": x["retener"]}) }
             si (x["qos"] == 1) {
-                _sn_mandar(c, sensor_paquete_puback(x["id"]))
+                _sn_mandar(&mut c, sensor_paquete_puback(x["id"]))
                 eventos.agregar({"tipo": "mensaje", "topico": x["topico"], "mensaje": x["mensaje"], "qos": 1, "retener": x["retener"]})
             }
             si (x["qos"] == 2) {
@@ -394,12 +394,12 @@ funcion sensor_recibir(c, bytes_) {
                     c["qos2_entrantes"]["" + x["id"]] = verdadero
                     eventos.agregar({"tipo": "mensaje", "topico": x["topico"], "mensaje": x["mensaje"], "qos": 2, "retener": x["retener"]})
                 }
-                _sn_mandar(c, sensor_paquete_pubrec(x["id"]))
+                _sn_mandar(&mut c, sensor_paquete_pubrec(x["id"]))
             }
         }
         si (t == "PUBREL") {
             quitar_clave(c["qos2_entrantes"], "" + x["id"])
-            _sn_mandar(c, sensor_paquete_pubcomp(x["id"]))
+            _sn_mandar(&mut c, sensor_paquete_pubcomp(x["id"]))
         }
         si (t == "PUBACK" o t == "PUBCOMP" o t == "UNSUBACK") {
             si (tiene_clave(c["pendientes"], "" + x["id"])) {
@@ -410,7 +410,7 @@ funcion sensor_recibir(c, bytes_) {
         si (t == "PUBREC") {
             sea pd = c["pendientes"]["" + x["id"]] ?? nulo
             si (pd != nulo) { pd["fase"] = "liberado"  pd["t"] = _sn_ahora(c) }
-            _sn_mandar(c, sensor_paquete_pubrel(x["id"]))
+            _sn_mandar(&mut c, sensor_paquete_pubrel(x["id"]))
         }
         si (t == "SUBACK") {
             sea pd = c["pendientes"]["" + x["id"]] ?? nulo
@@ -426,7 +426,7 @@ funcion sensor_recibir(c, bytes_) {
 }
 
 /// Llamar seguido: manda PING si toca y reenvía lo que no tuvo acuse.
-funcion sensor_tic(c) {
+funcion sensor_tic(&mut c) {
     sea ahora = _sn_ahora(c)
     sea espera = c["o"]["reintento_ms"] ?? 5000
     para k en claves(c["pendientes"]) {
@@ -434,19 +434,19 @@ funcion sensor_tic(c) {
         si (ahora - pd["t"] >= espera) {
             pd["t"] = ahora
             si (pd["tipo"] == "publicar") {
-                si (pd["fase"] == "liberado") { _sn_mandar(c, sensor_paquete_pubrel(a_numero(k))) } sino {
+                si (pd["fase"] == "liberado") { _sn_mandar(&mut c, sensor_paquete_pubrel(a_numero(k))) } sino {
                     sea op = {"qos": pd["op"]["qos"], "retener": pd["op"]["retener"], "id": pd["op"]["id"], "dup": verdadero}
-                    _sn_mandar(c, sensor_paquete_publicar(pd["topico"], pd["mensaje"], op, c["version"]))
+                    _sn_mandar(&mut c, sensor_paquete_publicar(pd["topico"], pd["mensaje"], op, c["version"]))
                 }
             }
         }
     }
     sea ka = (c["o"]["mantener"] ?? 60) * 1000
-    si (ka > 0 y ahora - c["ultimo_envio"] >= ka * 0.75) { _sn_mandar(c, sensor_paquete_ping()) }
+    si (ka > 0 y ahora - c["ultimo_envio"] >= ka * 0.75) { _sn_mandar(&mut c, sensor_paquete_ping()) }
 }
 
-funcion sensor_desconectar(c) {
-    _sn_mandar(c, sensor_paquete_desconectar())
+funcion sensor_desconectar(&mut c) {
+    _sn_mandar(&mut c, sensor_paquete_desconectar())
     c["conectado"] = falso
 }
 
@@ -458,7 +458,7 @@ funcion sensor_broker() { retornar {"clientes": {}, "retenidos": {}} }
 
 /// Registra una conexión: enviar(bytes) le manda datos a ese cliente.
 /// Devuelve una función que se llama con los bytes que el cliente mandó.
-funcion sensor_broker_conexion(br, enviar) {
+funcion sensor_broker_conexion(&mut br, enviar) {
     sea est = {"id": nulo, "subs": {}, "enviar": enviar, "bufer": "", "voluntad": nulo, "sig": 1}
     retornar funcion(bytes_) {
         sea sep = sensor_separar(est["bufer"] + bytes_)
@@ -475,7 +475,7 @@ funcion sensor_broker_conexion(br, enviar) {
             si (t == "PUBLISH") {
                 si (x["qos"] == 1) { enviar(sensor_paquete_puback(x["id"])) }
                 si (x["qos"] == 2) { enviar(sensor_paquete_pubrec(x["id"])) }
-                _sn_broker_publicar(br, x["topico"], x["mensaje"], x["qos"], x["retener"])
+                _sn_broker_publicar(&mut br, x["topico"], x["mensaje"], x["qos"], x["retener"])
             }
             si (t == "PUBREL") { enviar(sensor_paquete_pubcomp(x["id"])) }
             si (t == "SUBSCRIBE") {
@@ -503,7 +503,7 @@ funcion sensor_broker_conexion(br, enviar) {
     }
 }
 
-funcion _sn_broker_publicar(br, topico, mensaje, qos, retener) {
+funcion _sn_broker_publicar(&mut br, topico, mensaje, qos, retener) {
     si (retener) {
         si (mensaje == "") { quitar_clave(br["retenidos"], topico) } sino { br["retenidos"][topico] = mensaje }
     }
@@ -525,10 +525,10 @@ funcion _sn_broker_publicar(br, topico, mensaje, qos, retener) {
 }
 
 /// Simula que una conexión se cayó sin DISCONNECT (publica su voluntad).
-funcion sensor_broker_caida(br, id) {
+funcion sensor_broker_caida(&mut br, id) {
     sea cl = br["clientes"][id] ?? nulo
     si (cl == nulo) { retornar nulo }
     quitar_clave(br["clientes"], id)
     sea v = cl["voluntad"]
-    si (v != nulo) { _sn_broker_publicar(br, v["topico"], v["mensaje"], v["qos"], v["retener"]) }
+    si (v != nulo) { _sn_broker_publicar(&mut br, v["topico"], v["mensaje"], v["qos"], v["retener"]) }
 }

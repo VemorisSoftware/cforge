@@ -29,10 +29,10 @@ funcion __piloto_declaraciones() {
 
 funcion _pi_ws(url) {
     sea conn = ws_conectar_url(url)
-    ws_limites(conn, 268435456, 268435456)
+    ws_limites(&mut conn, 268435456, 268435456)
     // Una carga lenta puede tardar más que la espera por defecto (15 s).
     net_espera(conn["sock"], 3600000)
-    retornar {"enviar": funcion(t) { ws_enviar(conn, t) }, "recibir": funcion() { retornar ws_recibir(conn) }, "cerrar": funcion() { intentar { ws_cerrar(conn) } capturar (e) { nulo } }}
+    retornar {"enviar": funcion(t) { ws_enviar(conn, t) }, "recibir": funcion() { retornar ws_recibir(&mut conn) }, "cerrar": funcion() { intentar { ws_cerrar(&mut conn) } capturar (e) { nulo } }}
 }
 
 /// Conecta a un navegador por su URL de depuración ("ws://…/devtools/browser/…").
@@ -44,7 +44,7 @@ funcion piloto_conectar(ws_url, opciones = nulo) {
     retornar {"t": t, "sig": 0, "respuestas": {}, "eventos": [], "paginas": {}, "proceso": nulo, "abierto": verdadero}
 }
 
-funcion _pi_recibir(nav) {
+funcion _pi_recibir(&mut nav) {
     sea m = nav["t"]["recibir"]()
     si (m == nulo) { lanzar "piloto: el navegador cerró la conexión" }
     sea j = json_parsear(m)
@@ -59,14 +59,14 @@ funcion _pi_recibir(nav) {
 
 /// Envía un comando CDP y espera su resultado. sesion: id de sesión de una
 /// página (o nulo para el navegador). Lanza el error del protocolo.
-funcion piloto_cdp(nav, metodo, params = nulo, sesion = nulo) {
+funcion piloto_cdp(&mut nav, metodo, params = nulo, sesion = nulo) {
     nav["sig"] = nav["sig"] + 1
     sea id = nav["sig"]
     sea m = {"id": id, "method": metodo, "params": params ?? {}}
     si (sesion != nulo) { m["sessionId"] = sesion }
     nav["t"]["enviar"](json_texto(m))
     mientras (tiene_clave(nav["respuestas"], "" + id) == falso) {
-        _pi_recibir(nav)
+        _pi_recibir(&mut nav)
         // Peticiones interceptadas: se atienden ya (una navegación espera por ellas).
         para sid en claves(nav["paginas"]) {
             sea pg = nav["paginas"][sid]
@@ -122,13 +122,13 @@ funcion piloto_lanzar(opciones = nulo) {
 }
 
 /// Versión del navegador: {"product", "protocolVersion", "userAgent"…}.
-funcion piloto_version(nav) { retornar piloto_cdp(nav, "Browser.getVersion", nulo, nulo) }
+funcion piloto_version(&mut nav) { retornar piloto_cdp(&mut nav, "Browser.getVersion", nulo, nulo) }
 
 /// Cierra el navegador (y borra su perfil temporal si lo lanzó piloto).
-funcion piloto_cerrar_navegador(nav) {
+funcion piloto_cerrar_navegador(&mut nav) {
     si (nav["abierto"] == falso) { retornar nulo }
     nav["abierto"] = falso
-    intentar { piloto_cdp(nav, "Browser.close", nulo, nulo) } capturar (e) { nulo }
+    intentar { piloto_cdp(&mut nav, "Browser.close", nulo, nulo) } capturar (e) { nulo }
     nav["t"]["cerrar"]()
     si ((nav["dir"] ?? nulo) != nulo) {
         __piloto_declaraciones()
@@ -139,7 +139,7 @@ funcion piloto_cerrar_navegador(nav) {
 
 // ---------- páginas ----------
 
-funcion _pi_evento_pagina(p, j) {
+funcion _pi_evento_pagina(&mut p, j) {
     sea m = j["method"]
     sea pr = j["params"] ?? {}
     si (m == "Runtime.consoleAPICalled") {
@@ -157,21 +157,21 @@ funcion _pi_evento_pagina(p, j) {
 }
 
 /// Nueva página (pestaña) con sus dominios activados.
-funcion piloto_pagina(nav) {
-    sea t = piloto_cdp(nav, "Target.createTarget", {"url": "about:blank"}, nulo)
-    sea s = piloto_cdp(nav, "Target.attachToTarget", {"targetId": t["targetId"], "flatten": verdadero}, nulo)
+funcion piloto_pagina(&mut nav) {
+    sea t = piloto_cdp(&mut nav, "Target.createTarget", {"url": "about:blank"}, nulo)
+    sea s = piloto_cdp(&mut nav, "Target.attachToTarget", {"targetId": t["targetId"], "flatten": verdadero}, nulo)
     sea p = {"nav": nav, "target": t["targetId"], "sesion": s["sessionId"], "eventos": [], "consola": [], "errores": [], "pausadas": [], "rutas": []}
     nav["paginas"][s["sessionId"]] = p
-    piloto_cdp(nav, "Page.enable", nulo, p["sesion"])
-    piloto_cdp(nav, "Runtime.enable", nulo, p["sesion"])
-    piloto_cdp(nav, "Page.setLifecycleEventsEnabled", {"enabled": verdadero}, p["sesion"])
+    piloto_cdp(&mut nav, "Page.enable", nulo, p["sesion"])
+    piloto_cdp(&mut nav, "Runtime.enable", nulo, p["sesion"])
+    piloto_cdp(&mut nav, "Page.setLifecycleEventsEnabled", {"enabled": verdadero}, p["sesion"])
     retornar p
 }
 
-funcion _pi(p, metodo, params) { retornar piloto_cdp(p["nav"], metodo, params, p["sesion"]) }
+funcion _pi(&mut p, metodo, params) { retornar piloto_cdp(&mut p["nav"], metodo, params, p["sesion"]) }
 
 /// Espera un evento de la página (nombre CDP) que cumpla filtro(params).
-funcion piloto_esperar_evento(p, metodo, filtro = nulo) {
+funcion piloto_esperar_evento(&mut p, metodo, filtro = nulo) {
     mientras (verdadero) {
         sea i = 0
         mientras (i < longitud(p["eventos"])) {
@@ -188,30 +188,30 @@ funcion piloto_esperar_evento(p, metodo, filtro = nulo) {
             }
             i = i + 1
         }
-        _pi_atender_rutas(p)
-        _pi_recibir(p["nav"])
+        _pi_atender_rutas(&mut p)
+        _pi_recibir(&mut p["nav"])
     }
 }
 
 /// Va a una URL y espera el evento load. Devuelve {"frameId", "loaderId"}.
-funcion piloto_ir(p, url) {
+funcion piloto_ir(&mut p, url) {
     p["eventos"] = []
-    sea r = _pi(p, "Page.navigate", {"url": url})
+    sea r = _pi(&mut p, "Page.navigate", {"url": url})
     si ((r["errorText"] ?? "") != "") { lanzar "piloto: no se pudo abrir " + url + " (" + r["errorText"] + ")" }
-    piloto_esperar_evento(p, "Page.loadEventFired", nulo)
+    piloto_esperar_evento(&mut p, "Page.loadEventFired", nulo)
     retornar r
 }
 
 /// Carga HTML directamente en la página.
-funcion piloto_html(p, html) {
-    sea arbol = _pi(p, "Page.getFrameTree", nulo)
+funcion piloto_html(&mut p, html) {
+    sea arbol = _pi(&mut p, "Page.getFrameTree", nulo)
     p["eventos"] = []
-    _pi(p, "Page.setDocumentContent", {"frameId": arbol["frameTree"]["frame"]["id"], "html": html})
+    _pi(&mut p, "Page.setDocumentContent", {"frameId": arbol["frameTree"]["frame"]["id"], "html": html})
 }
 
 /// Evalúa JavaScript y devuelve su valor (espera promesas).
-funcion piloto_evaluar(p, expresion) {
-    sea r = _pi(p, "Runtime.evaluate", {"expression": expresion, "returnByValue": verdadero, "awaitPromise": verdadero, "userGesture": verdadero})
+funcion piloto_evaluar(&mut p, expresion) {
+    sea r = _pi(&mut p, "Runtime.evaluate", {"expression": expresion, "returnByValue": verdadero, "awaitPromise": verdadero, "userGesture": verdadero})
     si (tiene_clave(r, "exceptionDetails")) {
         sea d = r["exceptionDetails"]
         lanzar "piloto: error de JavaScript: " + ((d["exception"] ?? {})["description"] ?? (d["text"] ?? ""))
@@ -221,67 +221,67 @@ funcion piloto_evaluar(p, expresion) {
 
 funcion _pi_js(t) { retornar json_texto(t) }
 
-funcion piloto_titulo(p) { retornar piloto_evaluar(p, "document.title") }
-funcion piloto_url(p) { retornar piloto_evaluar(p, "location.href") }
-funcion piloto_contenido(p) { retornar piloto_evaluar(p, "document.documentElement.outerHTML") }
+funcion piloto_titulo(&mut p) { retornar piloto_evaluar(&mut p, "document.title") }
+funcion piloto_url(&mut p) { retornar piloto_evaluar(&mut p, "location.href") }
+funcion piloto_contenido(&mut p) { retornar piloto_evaluar(&mut p, "document.documentElement.outerHTML") }
 
 /// Texto visible del primer elemento que cumple el selector (o nulo).
-funcion piloto_texto(p, selector) { retornar piloto_evaluar(p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); return e ? e.innerText : null })()") }
+funcion piloto_texto(&mut p, selector) { retornar piloto_evaluar(&mut p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); return e ? e.innerText : null })()") }
 
 /// Atributo de un elemento.
-funcion piloto_atributo(p, selector, nombre) { retornar piloto_evaluar(p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); return e ? e.getAttribute(" + _pi_js(nombre) + ") : null })()") }
+funcion piloto_atributo(&mut p, selector, nombre) { retornar piloto_evaluar(&mut p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); return e ? e.getAttribute(" + _pi_js(nombre) + ") : null })()") }
 
 /// Cuántos elementos cumplen el selector.
-funcion piloto_contar(p, selector) { retornar piloto_evaluar(p, "document.querySelectorAll(" + _pi_js(selector) + ").length") }
+funcion piloto_contar(&mut p, selector) { retornar piloto_evaluar(&mut p, "document.querySelectorAll(" + _pi_js(selector) + ").length") }
 
 /// Textos de todos los elementos que cumplen el selector.
-funcion piloto_textos(p, selector) { retornar piloto_evaluar(p, "Array.from(document.querySelectorAll(" + _pi_js(selector) + ")).map(e => e.innerText)") }
+funcion piloto_textos(&mut p, selector) { retornar piloto_evaluar(&mut p, "Array.from(document.querySelectorAll(" + _pi_js(selector) + ")).map(e => e.innerText)") }
 
 /// Espera hasta que la expresión JS sea verdadera (espera_ms, 10 s por defecto).
-funcion piloto_esperar_funcion(p, expresion, espera_ms = nulo) {
+funcion piloto_esperar_funcion(&mut p, expresion, espera_ms = nulo) {
     sea limite = tiempo_ms() + (espera_ms ?? 10000)
     mientras (verdadero) {
-        si (piloto_evaluar(p, "!!(" + expresion + ")") == verdadero) { retornar verdadero }
+        si (piloto_evaluar(&mut p, "!!(" + expresion + ")") == verdadero) { retornar verdadero }
         si (tiempo_ms() > limite) { lanzar "piloto: se acabó el tiempo esperando " + expresion }
         dormir(50)
     }
 }
 
 /// Espera a que exista (y sea visible) un elemento.
-funcion piloto_esperar_selector(p, selector, espera_ms = nulo) {
-    piloto_esperar_funcion(p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 })()", espera_ms)
+funcion piloto_esperar_selector(&mut p, selector, espera_ms = nulo) {
+    piloto_esperar_funcion(&mut p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 })()", espera_ms)
 }
 
-funcion _pi_centro(p, selector) {
-    sea c = piloto_evaluar(p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); if (!e) return null; e.scrollIntoView({block: 'center', inline: 'center'}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()")
+funcion _pi_centro(&mut p, selector) {
+    sea c = piloto_evaluar(&mut p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); if (!e) return null; e.scrollIntoView({block: 'center', inline: 'center'}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()")
     si (c == nulo) { lanzar "piloto: no hay elemento para " + selector }
     retornar c
 }
 
 /// Clic de ratón real en el centro del elemento.
-funcion piloto_clic(p, selector) {
-    sea c = _pi_centro(p, selector)
-    _pi(p, "Input.dispatchMouseEvent", {"type": "mouseMoved", "x": c[0], "y": c[1]})
-    _pi(p, "Input.dispatchMouseEvent", {"type": "mousePressed", "x": c[0], "y": c[1], "button": "left", "clickCount": 1})
-    _pi(p, "Input.dispatchMouseEvent", {"type": "mouseReleased", "x": c[0], "y": c[1], "button": "left", "clickCount": 1})
+funcion piloto_clic(&mut p, selector) {
+    sea c = _pi_centro(&mut p, selector)
+    _pi(&mut p, "Input.dispatchMouseEvent", {"type": "mouseMoved", "x": c[0], "y": c[1]})
+    _pi(&mut p, "Input.dispatchMouseEvent", {"type": "mousePressed", "x": c[0], "y": c[1], "button": "left", "clickCount": 1})
+    _pi(&mut p, "Input.dispatchMouseEvent", {"type": "mouseReleased", "x": c[0], "y": c[1], "button": "left", "clickCount": 1})
 }
 
 /// Enfoca un campo y escribe texto (como si se tecleara).
-funcion piloto_escribir(p, selector, texto) {
-    piloto_clic(p, selector)
-    _pi(p, "Input.insertText", {"text": texto})
+funcion piloto_escribir(&mut p, selector, texto) {
+    piloto_clic(&mut p, selector)
+    _pi(&mut p, "Input.insertText", {"text": texto})
 }
 
 /// Vacía un campo y escribe el texto nuevo.
-funcion piloto_llenar(p, selector, texto) {
-    piloto_evaluar(p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); e.focus(); e.value = ''; e.dispatchEvent(new Event('input', {bubbles: true})) })()")
-    _pi(p, "Input.insertText", {"text": texto})
+funcion piloto_llenar(&mut p, selector, texto) {
+    piloto_evaluar(&mut p, "(() => { const e = document.querySelector(" + _pi_js(selector) + "); e.focus(); e.value = ''; e.dispatchEvent(new Event('input', {bubbles: true})) })()")
+    _pi(&mut p, "Input.insertText", {"text": texto})
 }
 
 sea _PI_TECLAS = {"Enter": [13, "\r"], "Tab": [9, "\t"], "Escape": [27, ""], "Backspace": [8, ""], "ArrowLeft": [37, ""], "ArrowUp": [38, ""], "ArrowRight": [39, ""], "ArrowDown": [40, ""], "Delete": [46, ""], "Home": [36, ""], "End": [35, ""]}
 
 /// Pulsa una tecla ("Enter", "Tab", "Escape", "ArrowDown", "a"…).
-funcion piloto_tecla(p, tecla) {
+funcion piloto_tecla(&mut p, tecla) {
     sea info = _PI_TECLAS[tecla] ?? nulo
     sea codigo = 0
     sea txt = tecla
@@ -294,41 +294,41 @@ funcion piloto_tecla(p, tecla) {
         abajo["text"] = txt
         abajo["unmodifiedText"] = txt
     }
-    _pi(p, "Input.dispatchKeyEvent", abajo)
-    _pi(p, "Input.dispatchKeyEvent", {"type": "keyUp", "key": tecla, "windowsVirtualKeyCode": codigo, "nativeVirtualKeyCode": codigo})
+    _pi(&mut p, "Input.dispatchKeyEvent", abajo)
+    _pi(&mut p, "Input.dispatchKeyEvent", {"type": "keyUp", "key": tecla, "windowsVirtualKeyCode": codigo, "nativeVirtualKeyCode": codigo})
 }
 
 /// Captura PNG de la página. opciones: "completa" (toda la página),
 /// "selector" (solo ese elemento).
-funcion piloto_captura(p, opciones = nulo) {
+funcion piloto_captura(&mut p, opciones = nulo) {
     sea op = opciones ?? {}
     sea par = {"format": "png"}
     si ((op["selector"] ?? nulo) != nulo) {
-        sea r = piloto_evaluar(p, "(() => { const e = document.querySelector(" + _pi_js(op["selector"]) + "); const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height] })()")
+        sea r = piloto_evaluar(&mut p, "(() => { const e = document.querySelector(" + _pi_js(op["selector"]) + "); const r = e.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height] })()")
         par["clip"] = {"x": r[0], "y": r[1], "width": r[2], "height": r[3], "scale": 1}
     }
     si (op["completa"] ?? falso) { par["captureBeyondViewport"] = verdadero }
-    retornar base64_decodificar(_pi(p, "Page.captureScreenshot", par)["data"])
+    retornar base64_decodificar(_pi(&mut p, "Page.captureScreenshot", par)["data"])
 }
 
 /// PDF de la página (bytes). opciones: "horizontal", "fondo", "escala".
-funcion piloto_pdf(p, opciones = nulo) {
+funcion piloto_pdf(&mut p, opciones = nulo) {
     sea op = opciones ?? {}
-    retornar base64_decodificar(_pi(p, "Page.printToPDF", {"landscape": op["horizontal"] ?? falso, "printBackground": op["fondo"] ?? verdadero, "scale": op["escala"] ?? 1})["data"])
+    retornar base64_decodificar(_pi(&mut p, "Page.printToPDF", {"landscape": op["horizontal"] ?? falso, "printBackground": op["fondo"] ?? verdadero, "scale": op["escala"] ?? 1})["data"])
 }
 
 /// Tamaño de la ventana de la página.
-funcion piloto_tamano(p, ancho, alto) { _pi(p, "Emulation.setDeviceMetricsOverride", {"width": ancho, "height": alto, "deviceScaleFactor": 1, "mobile": falso}) }
+funcion piloto_tamano(&mut p, ancho, alto) { _pi(&mut p, "Emulation.setDeviceMetricsOverride", {"width": ancho, "height": alto, "deviceScaleFactor": 1, "mobile": falso}) }
 
 /// Cookies de la página: [{"name", "value", "domain", "path"…}].
-funcion piloto_cookies(p) {
-    _pi(p, "Network.enable", nulo)
-    retornar _pi(p, "Network.getCookies", nulo)["cookies"] ?? []
+funcion piloto_cookies(&mut p) {
+    _pi(&mut p, "Network.enable", nulo)
+    retornar _pi(&mut p, "Network.getCookies", nulo)["cookies"] ?? []
 }
 
-funcion piloto_fijar_cookie(p, nombre, valor, url) {
-    _pi(p, "Network.enable", nulo)
-    retornar _pi(p, "Network.setCookie", {"name": nombre, "value": valor, "url": url})["success"] ?? falso
+funcion piloto_fijar_cookie(&mut p, nombre, valor, url) {
+    _pi(&mut p, "Network.enable", nulo)
+    retornar _pi(&mut p, "Network.setCookie", {"name": nombre, "value": valor, "url": url})["success"] ?? falso
 }
 
 /// Mensajes de la consola recibidos: [{"tipo", "texto"}].
@@ -343,12 +343,12 @@ funcion piloto_errores(p) { retornar p["errores"] }
 /// manejador(peticion) devuelve nulo (seguir), "bloquear" o una respuesta
 /// {"estado", "cabeceras", "cuerpo"}. peticion: {"url", "metodo",
 /// "cabeceras", "tipo"}.
-funcion piloto_ruta(p, patron, manejador) {
+funcion piloto_ruta(&mut p, patron, manejador) {
     p["rutas"].agregar([patron, manejador])
-    _pi(p, "Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+    _pi(&mut p, "Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
 }
 
-funcion _pi_atender_rutas(p) {
+funcion _pi_atender_rutas(&mut p) {
     mientras (longitud(p["pausadas"]) > 0) {
         sea pr = p["pausadas"][0]
         sea r = []
@@ -367,26 +367,26 @@ funcion _pi_atender_rutas(p) {
                 si (res != nulo) { hubo = verdadero }
             }
         }
-        si (res == nulo) { _pi(p, "Fetch.continueRequest", {"requestId": pr["requestId"]}) }
-        sino si (res == "bloquear") { _pi(p, "Fetch.failRequest", {"requestId": pr["requestId"], "errorReason": "BlockedByClient"}) }
+        si (res == nulo) { _pi(&mut p, "Fetch.continueRequest", {"requestId": pr["requestId"]}) }
+        sino si (res == "bloquear") { _pi(&mut p, "Fetch.failRequest", {"requestId": pr["requestId"], "errorReason": "BlockedByClient"}) }
         sino {
             sea cab = []
             sea hs = res["cabeceras"] ?? {"Content-Type": "text/html; charset=utf-8"}
             para k en claves(hs) { cab.agregar({"name": k, "value": "" + hs[k]}) }
-            _pi(p, "Fetch.fulfillRequest", {"requestId": pr["requestId"], "responseCode": res["estado"] ?? 200, "responseHeaders": cab, "body": base64_codificar(res["cuerpo"] ?? "")})
+            _pi(&mut p, "Fetch.fulfillRequest", {"requestId": pr["requestId"], "responseCode": res["estado"] ?? 200, "responseHeaders": cab, "body": base64_codificar(res["cuerpo"] ?? "")})
         }
     }
 }
 
 /// Procesa peticiones interceptadas pendientes (útil al esperar a mano).
-funcion piloto_atender(p) {
-    _pi_recibir(p["nav"])
-    _pi_atender_rutas(p)
+funcion piloto_atender(&mut p) {
+    _pi_recibir(&mut p["nav"])
+    _pi_atender_rutas(&mut p)
 }
 
 /// Cierra la página.
-funcion piloto_cerrar(p) {
-    intentar { piloto_cdp(p["nav"], "Target.closeTarget", {"targetId": p["target"]}, nulo) } capturar (e) { nulo }
+funcion piloto_cerrar(&mut p) {
+    intentar { piloto_cdp(&mut p["nav"], "Target.closeTarget", {"targetId": p["target"]}, nulo) } capturar (e) { nulo }
     quitar_clave(p["nav"]["paginas"], p["sesion"])
 }
 

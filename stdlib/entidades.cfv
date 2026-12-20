@@ -35,12 +35,12 @@ funcion entidades_viva(m, e) {
 
 funcion _en_exigir(m, e) { si (entidades_viva(m, e) == falso) { lanzar "entidades: la entidad " + e + " no existe (¿ya se destruyó?)" } }
 
-funcion _en_pool(m, nombre) {
+funcion _en_pool(&mut m, nombre) {
     si (tiene_clave(m["pools"], nombre) == falso) { m["pools"][nombre] = {"denso": [], "datos": [], "disperso": []} }
     retornar m["pools"][nombre]
 }
 
-funcion _en_reservar(m) {
+funcion _en_reservar(&mut m) {
     si (longitud(m["libres"]) > 0) {
         sea i = m["libres"][longitud(m["libres"]) - 1]
         quitar_ultimo(m["libres"])
@@ -60,7 +60,7 @@ funcion _en_pos(p, i) {
     retornar -1
 }
 
-funcion _en_fijar(p, i, pos) {
+funcion _en_fijar(&mut p, i, pos) {
     mientras (longitud(p["disperso"]) <= i) { p["disperso"].agregar(-1) }
     p["disperso"][i] = pos
 }
@@ -70,15 +70,15 @@ funcion _en_senal(m, tipo_, nombre, e, datos) {
     si (tiene_clave(m["senales"], k)) { para f en m["senales"][k] { f(m, e, datos) } }
 }
 
-funcion _en_poner_ya(m, e, nombre, datos) {
-    sea p = _en_pool(m, nombre)
+funcion _en_poner_ya(&mut m, e, nombre, datos) {
+    sea p = _en_pool(&mut m, nombre)
     sea k = _en_indice(e)
     sea d = datos ?? {}
     si (_en_pos(p, k) >= 0) {
         p["datos"][_en_pos(p, k)] = d
         _en_senal(m, "cambio", nombre, e, d)
     } sino {
-        _en_fijar(p, k, longitud(p["denso"]))
+        _en_fijar(&mut p, k, longitud(p["denso"]))
         p["denso"].agregar(e)
         p["datos"].agregar(d)
         _en_senal(m, "poner", nombre, e, d)
@@ -107,7 +107,7 @@ funcion _en_quitar_ya(m, e, nombre) {
     retornar verdadero
 }
 
-funcion _en_destruir_ya(m, e) {
+funcion _en_destruir_ya(&mut m, e) {
     si (entidades_viva(m, e) == falso) { retornar falso }
     para n en claves(m["pools"]) { _en_quitar_ya(m, e, n) }
     sea i = _en_indice(e)
@@ -119,31 +119,31 @@ funcion _en_destruir_ya(m, e) {
 
 /// Crea una entidad. Dentro de un sistema los componentes llegan al terminar
 /// el sistema, pero el id ya es válido.
-funcion entidades_crear(m, componentes = nulo) {
-    sea e = _en_reservar(m)
+funcion entidades_crear(&mut m, componentes = nulo) {
+    sea e = _en_reservar(&mut m)
     si (componentes != nulo) {
         para k en claves(componentes) {
-            si (m["en_paso"] > 0) { m["pendientes"].agregar({"op": "poner", "e": e, "n": k, "d": componentes[k]}) } sino { _en_poner_ya(m, e, k, componentes[k]) }
+            si (m["en_paso"] > 0) { m["pendientes"].agregar({"op": "poner", "e": e, "n": k, "d": componentes[k]}) } sino { _en_poner_ya(&mut m, e, k, componentes[k]) }
         }
     }
     retornar e
 }
 
-funcion entidades_destruir(m, e) {
+funcion entidades_destruir(&mut m, e) {
     si (m["en_paso"] > 0) {
         m["pendientes"].agregar({"op": "destruir", "e": e})
         retornar entidades_viva(m, e)
     }
-    retornar _en_destruir_ya(m, e)
+    retornar _en_destruir_ya(&mut m, e)
 }
 
-funcion entidades_poner(m, e, nombre, datos = nulo) {
+funcion entidades_poner(&mut m, e, nombre, datos = nulo) {
     _en_exigir(m, e)
-    si (m["en_paso"] > 0) { m["pendientes"].agregar({"op": "poner", "e": e, "n": nombre, "d": datos}) } sino { _en_poner_ya(m, e, nombre, datos) }
+    si (m["en_paso"] > 0) { m["pendientes"].agregar({"op": "poner", "e": e, "n": nombre, "d": datos}) } sino { _en_poner_ya(&mut m, e, nombre, datos) }
     retornar datos
 }
 
-funcion entidades_quitar(m, e, nombre) {
+funcion entidades_quitar(&mut m, e, nombre) {
     si (m["en_paso"] > 0) {
         m["pendientes"].agregar({"op": "quitar", "e": e, "n": nombre})
         retornar entidades_tiene(m, e, nombre)
@@ -247,7 +247,7 @@ funcion entidades_ordenar(m, nombre, comparador) {
 
 /// Señales: f(m, e, datos) al poner, cambiar o quitar un componente.
 /// tipo: "poner" | "cambio" | "quitar".
-funcion entidades_al(m, tipo_, nombre, f) {
+funcion entidades_al(&mut m, tipo_, nombre, f) {
     sea t = tipo_
     si (t == "add" o t == "construct") { t = "poner" }
     si (t == "update") { t = "cambio" }
@@ -259,7 +259,7 @@ funcion entidades_al(m, tipo_, nombre, f) {
 
 /// Sistema: f(m, e, {"comp": datos}, dt) por entidad (o una vez con e = nulo
 /// si con = []). opciones: sin, fase (menor antes), cada (cada N cuadros).
-funcion entidades_sistema(m, nombre, con, f, opciones = nulo) {
+funcion entidades_sistema(&mut m, nombre, con, f, opciones = nulo) {
     sea fase = 0
     sea sin = []
     sea cada = 1
@@ -278,13 +278,13 @@ funcion entidades_sistema(m, nombre, con, f, opciones = nulo) {
 funcion entidades_activar(m, nombre, activo) { para s en m["sistemas"] { si (s["nombre"] == nombre) { s["activo"] = activo } } }
 
 /// Aplica las órdenes diferidas (entidades_paso lo hace solo).
-funcion entidades_aplicar(m) {
+funcion entidades_aplicar(&mut m) {
     mientras (longitud(m["pendientes"]) > 0) {
         sea l = m["pendientes"]
         m["pendientes"] = []
         para x en l {
-            si (x["op"] == "destruir") { _en_destruir_ya(m, x["e"]) }
-            si (x["op"] == "poner" y entidades_viva(m, x["e"])) { _en_poner_ya(m, x["e"], x["n"], x["d"]) }
+            si (x["op"] == "destruir") { _en_destruir_ya(&mut m, x["e"]) }
+            si (x["op"] == "poner" y entidades_viva(m, x["e"])) { _en_poner_ya(&mut m, x["e"], x["n"], x["d"]) }
             si (x["op"] == "quitar") { _en_quitar_ya(m, x["e"], x["n"]) }
         }
     }
@@ -292,7 +292,7 @@ funcion entidades_aplicar(m) {
 
 /// Un cuadro: corre los sistemas en orden; los eventos emitidos en este
 /// cuadro se leen en el siguiente.
-funcion entidades_paso(m, dt) {
+funcion entidades_paso(&mut m, dt) {
     m["eventos"] = m["eventos_nuevos"]
     m["eventos_nuevos"] = {}
     para s en m["sistemas"] {
@@ -311,21 +311,21 @@ funcion entidades_paso(m, dt) {
                 }
             } capturar (e) { error = e }
             m["en_paso"] = m["en_paso"] - 1
-            entidades_aplicar(m)
+            entidades_aplicar(&mut m)
             si (error != nulo) { lanzar "entidades: el sistema " + s["nombre"] + " falló: " + error }
         }
     }
     m["cuadro"] = m["cuadro"] + 1
 }
 
-funcion entidades_emitir(m, tipo_, datos) {
+funcion entidades_emitir(&mut m, tipo_, datos) {
     si (tiene_clave(m["eventos_nuevos"], tipo_) == falso) { m["eventos_nuevos"][tipo_] = [] }
     m["eventos_nuevos"][tipo_].agregar(datos)
 }
 
 funcion entidades_eventos(m, tipo_) { retornar m["eventos"][tipo_] ?? [] }
 
-funcion entidades_recurso(m, nombre, valor = nulo) {
+funcion entidades_recurso(&mut m, nombre, valor = nulo) {
     si (valor != nulo) { m["recursos"][nombre] = valor }
     retornar m["recursos"][nombre] ?? nulo
 }
@@ -340,7 +340,7 @@ funcion entidades_guardar(m) {
     retornar json_texto({"gen": m["gen"], "libres": m["libres"], "vivas": m["vivas"], "comps": comps, "recursos": m["recursos"], "cuadro": m["cuadro"]})
 }
 
-funcion entidades_cargar(m, texto) {
+funcion entidades_cargar(&mut m, texto) {
     sea d = json_parsear(texto)
     m["gen"] = d["gen"]
     m["libres"] = d["libres"]
@@ -350,11 +350,11 @@ funcion entidades_cargar(m, texto) {
     m["pendientes"] = []
     m["pools"] = {}
     para n en claves(d["comps"]) {
-        sea p = _en_pool(m, n)
+        sea p = _en_pool(&mut m, n)
         sea i = 0
         mientras (i < longitud(d["comps"][n]["e"])) {
             sea e = d["comps"][n]["e"][i]
-            _en_fijar(p, _en_indice(e), longitud(p["denso"]))
+            _en_fijar(&mut p, _en_indice(e), longitud(p["denso"]))
             p["denso"].agregar(e)
             p["datos"].agregar(d["comps"][n]["d"][i])
             i = i + 1

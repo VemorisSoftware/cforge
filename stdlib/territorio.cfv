@@ -171,7 +171,7 @@ funcion territorio_contiene(g, p) {
     retornar verdadero
 }
 
-funcion _tr_puntos(g, salida) {
+funcion _tr_puntos(g, &mut salida) {
     si (g == nulo) { retornar nulo }
     sea t = g["tipo"]
     sea c = g["coordenadas"]
@@ -179,13 +179,13 @@ funcion _tr_puntos(g, salida) {
     sino si (t == "LineString" o t == "MultiPoint") { para p en c { salida.agregar(p) } }
     sino si (t == "Polygon" o t == "MultiLineString") { para a en c { para p en a { salida.agregar(p) } } }
     sino si (t == "MultiPolygon") { para pol en c { para a en pol { para p en a { salida.agregar(p) } } } }
-    sino si (t == "GeometryCollection") { para h en c { _tr_puntos(h, salida) } }
+    sino si (t == "GeometryCollection") { para h en c { _tr_puntos(h, &mut salida) } }
 }
 
 /// Límites [xmin, ymin, xmax, ymax] de una geometría o de una capa.
 funcion territorio_limites(g) {
     sea pts = []
-    si (tiene_clave(g, "entidades")) { para e en g["entidades"] { _tr_puntos(e["geometria"], pts) } } sino { _tr_puntos(g, pts) }
+    si (tiene_clave(g, "entidades")) { para e en g["entidades"] { _tr_puntos(e["geometria"], &mut pts) } } sino { _tr_puntos(g, &mut pts) }
     si (longitud(pts) == 0) { retornar nulo }
     sea r = [pts[0][0], pts[0][1], pts[0][0], pts[0][1]]
     para p en pts {
@@ -203,7 +203,7 @@ funcion territorio_limites(g) {
 funcion territorio_capa(campos, prj) { retornar {"campos": campos ?? [], "entidades": [], "prj": prj} }
 
 /// Agrega una entidad (geometría + atributos).
-funcion territorio_agregar(capa, geometria, atributos = nulo) { capa["entidades"].agregar({"geometria": geometria, "atributos": atributos ?? {}}) }
+funcion territorio_agregar(&mut capa, geometria, atributos = nulo) { capa["entidades"].agregar({"geometria": geometria, "atributos": atributos ?? {}}) }
 
 /// Entidades que cumplen la condición fn(entidad).
 funcion territorio_filtrar(capa, fn) {
@@ -268,7 +268,7 @@ funcion _tr_num_texto(v) {
 
 funcion _tr_dim_z(g) {
     sea pts = []
-    _tr_puntos(g, pts)
+    _tr_puntos(g, &mut pts)
     retornar longitud(pts) > 0 y longitud(pts[0]) > 2
 }
 
@@ -293,20 +293,20 @@ funcion territorio_a_wkt(g) {
     retornar n + " (" + _tr_wkt_coords(c, _tr_prof(g["tipo"])) + ")"
 }
 
-funcion _tr_wkt_lista(t, st) {
+funcion _tr_wkt_lista(t, &mut st) {
     // Lee "( … )" con anidamiento: devuelve listas de números o de listas.
-    _tr_ws(t, st)
+    _tr_ws(t, &mut st)
     si (subtexto(t, st[0], st[0] + 1) != "(") { lanzar "territorio: WKT inválido en la posición " + st[0] }
     st[0] = st[0] + 1
     sea r = []
     mientras (verdadero) {
-        _tr_ws(t, st)
+        _tr_ws(t, &mut st)
         sea c = subtexto(t, st[0], st[0] + 1)
-        si (c == "(") { r.agregar(_tr_wkt_lista(t, st)) } sino {
+        si (c == "(") { r.agregar(_tr_wkt_lista(t, &mut st)) } sino {
             // Una coordenada: números separados por espacios.
             sea nums = []
             mientras (verdadero) {
-                _tr_ws(t, st)
+                _tr_ws(t, &mut st)
                 sea k = st[0]
                 mientras (k < longitud(t) y texto_indice("0123456789.-+eE", subtexto(t, k, k + 1)) >= 0) { k = k + 1 }
                 si (k == st[0]) { romper }
@@ -315,7 +315,7 @@ funcion _tr_wkt_lista(t, st) {
             }
             r.agregar(nums)
         }
-        _tr_ws(t, st)
+        _tr_ws(t, &mut st)
         sea d = subtexto(t, st[0], st[0] + 1)
         st[0] = st[0] + 1
         si (d == ")") { retornar r }
@@ -323,20 +323,20 @@ funcion _tr_wkt_lista(t, st) {
     }
 }
 
-funcion _tr_ws(t, st) { mientras (st[0] < longitud(t) y (subtexto(t, st[0], st[0] + 1) == " " o subtexto(t, st[0], st[0] + 1) == "\n" o subtexto(t, st[0], st[0] + 1) == "\t")) { st[0] = st[0] + 1 } }
+funcion _tr_ws(t, &mut st) { mientras (st[0] < longitud(t) y (subtexto(t, st[0], st[0] + 1) == " " o subtexto(t, st[0], st[0] + 1) == "\n" o subtexto(t, st[0], st[0] + 1) == "\t")) { st[0] = st[0] + 1 } }
 
-funcion _tr_wkt_geom(t, st) {
-    _tr_ws(t, st)
+funcion _tr_wkt_geom(t, &mut st) {
+    _tr_ws(t, &mut st)
     sea k = st[0]
     mientras (k < longitud(t) y texto_indice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", texto_mayusculas(subtexto(t, k, k + 1))) >= 0) { k = k + 1 }
     sea nombre = texto_mayusculas(subtexto(t, st[0], k))
     st[0] = k
-    _tr_ws(t, st)
+    _tr_ws(t, &mut st)
     // Sufijos Z, M o ZM.
     sea k2 = st[0]
     mientras (k2 < longitud(t) y texto_indice("ZM", texto_mayusculas(subtexto(t, k2, k2 + 1))) >= 0) { k2 = k2 + 1 }
     st[0] = k2
-    _tr_ws(t, st)
+    _tr_ws(t, &mut st)
     sea tipos = {"POINT": "Point", "LINESTRING": "LineString", "POLYGON": "Polygon", "MULTIPOINT": "MultiPoint", "MULTILINESTRING": "MultiLineString",
         "MULTIPOLYGON": "MultiPolygon", "GEOMETRYCOLLECTION": "GeometryCollection"}
     sea tg = tipos[nombre] ?? nulo
@@ -349,15 +349,15 @@ funcion _tr_wkt_geom(t, st) {
         st[0] = st[0] + 1
         sea hs = []
         mientras (verdadero) {
-            hs.agregar(_tr_wkt_geom(t, st))
-            _tr_ws(t, st)
+            hs.agregar(_tr_wkt_geom(t, &mut st))
+            _tr_ws(t, &mut st)
             sea d = subtexto(t, st[0], st[0] + 1)
             st[0] = st[0] + 1
             si (d == ")") { romper }
         }
         retornar {"tipo": tg, "coordenadas": hs}
     }
-    sea l = _tr_wkt_lista(t, st)
+    sea l = _tr_wkt_lista(t, &mut st)
     si (tg == "Point") { retornar {"tipo": tg, "coordenadas": l[0]} }
     si (tg == "MultiPoint") {
         // Acepta "MULTIPOINT ((1 2), (3 4))" y "MULTIPOINT (1 2, 3 4)".
@@ -429,10 +429,10 @@ funcion _tr_wkb(g, le, z) {
 /// WKB (ISO o EWKB con bandera Z) a geometría.
 funcion territorio_de_wkb(b) {
     sea st = [0]
-    retornar _tr_de_wkb(b, st)
+    retornar _tr_de_wkb(b, &mut st)
 }
 
-funcion _tr_de_wkb(b, st) {
+funcion _tr_de_wkb(b, &mut st) {
     sea le = byte_en(b, st[0]) == 1
     sea t = 0
     si (le) { t = _tr_le32(b, st[0] + 1) } sino { t = _tr_be32(b, st[0] + 1) }
@@ -513,7 +513,7 @@ funcion _tr_de_wkb(b, st) {
     sea hs = []
     sea i = 0
     mientras (i < n) {
-        sea h = _tr_de_wkb(b, st)
+        sea h = _tr_de_wkb(b, &mut st)
         si (tg == "GeometryCollection") { hs.agregar(h) } sino { hs.agregar(h["coordenadas"]) }
         i = i + 1
     }
@@ -560,7 +560,7 @@ funcion territorio_de_geojson(texto) {
         sea props = f["properties"] ?? {}
         si (props == nulo) { props = {} }
         para k en claves(props) { si (tiene_clave(campos, k) == falso) { campos[k] = props[k] } }
-        territorio_agregar(capa, _tr_de_gj_geom(f["geometry"] ?? nulo), props)
+        territorio_agregar(&mut capa, _tr_de_gj_geom(f["geometry"] ?? nulo), props)
     }
     para k en claves(campos) {
         sea v = campos[k]

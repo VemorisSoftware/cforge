@@ -42,12 +42,12 @@ funcion jit_funcion(n, tipos, retorno) {
     retornar f
 }
 
-funcion _jt_emitir(f, ins) {
+funcion _jt_emitir(&mut f, ins) {
     si (f["cerrados"][f["actual"]]) { lanzar "jit: el bloque " + f["actual"] + " ya terminó (salto o retorno)" }
     f["bloques"][f["actual"]].agregar(ins)
 }
 
-funcion _jt_nuevo(f, tipo_v) {
+funcion _jt_nuevo(&mut f, tipo_v) {
     f["valores"].agregar(tipo_v)
     retornar longitud(f["valores"]) - 1
 }
@@ -64,16 +64,16 @@ funcion jit_param(f, i) {
 }
 
 /// Constante entera.
-funcion jit_constante(f, n) {
-    sea r = _jt_nuevo(f, "entero")
-    _jt_emitir(f, {"op": "const", "r": r, "bytes": _jt_u(piso(n), 8)})
+funcion jit_constante(&mut f, n) {
+    sea r = _jt_nuevo(&mut f, "entero")
+    _jt_emitir(&mut f, {"op": "const", "r": r, "bytes": _jt_u(piso(n), 8)})
     retornar r
 }
 
 /// Constante real.
-funcion jit_real(f, x) {
-    sea r = _jt_nuevo(f, "real")
-    _jt_emitir(f, {"op": "const", "r": r, "bytes": _jt_real_bytes(x)})
+funcion jit_real(&mut f, x) {
+    sea r = _jt_nuevo(&mut f, "real")
+    _jt_emitir(&mut f, {"op": "const", "r": r, "bytes": _jt_real_bytes(x)})
     retornar r
 }
 
@@ -82,94 +82,94 @@ sea _JT_OPS_R = ["suma", "resta", "mul", "div"]
 
 /// Operación binaria: suma, resta, mul, div, resto, y, o, xo, izq (<<),
 /// der (>> sin signo), der_s (>> con signo). Con reales: suma, resta, mul, div.
-funcion jit_op(f, op, a, b) {
+funcion jit_op(&mut f, op, a, b) {
     sea ta = _jt_tipo(f, a)
     si (ta != _jt_tipo(f, b)) { lanzar "jit: " + op + " con tipos distintos" }
     si (ta == "entero" y contiene(_JT_OPS_E, op) == falso) { lanzar "jit: operación entera desconocida " + op }
     si (ta == "real" y contiene(_JT_OPS_R, op) == falso) { lanzar "jit: operación real desconocida " + op }
-    sea r = _jt_nuevo(f, ta)
-    _jt_emitir(f, {"op": op, "r": r, "a": a, "b": b, "t": ta})
+    sea r = _jt_nuevo(&mut f, ta)
+    _jt_emitir(&mut f, {"op": op, "r": r, "a": a, "b": b, "t": ta})
     retornar r
 }
 
 /// Unarias: "neg", "no" (bits), "raiz" (real), "abs".
-funcion jit_unaria(f, op, a) {
+funcion jit_unaria(&mut f, op, a) {
     sea ta = _jt_tipo(f, a)
-    sea r = _jt_nuevo(f, ta)
-    _jt_emitir(f, {"op": "u_" + op, "r": r, "a": a, "t": ta})
+    sea r = _jt_nuevo(&mut f, ta)
+    _jt_emitir(&mut f, {"op": "u_" + op, "r": r, "a": a, "t": ta})
     retornar r
 }
 
 /// Comparación (da entero 0 o 1): igual, distinto, menor, menor_igual,
 /// mayor, mayor_igual; con enteros también menor_u y mayor_u (sin signo).
-funcion jit_comparar(f, cond, a, b) {
+funcion jit_comparar(&mut f, cond, a, b) {
     sea ta = _jt_tipo(f, a)
     si (ta != _jt_tipo(f, b)) { lanzar "jit: comparación con tipos distintos" }
-    sea r = _jt_nuevo(f, "entero")
-    _jt_emitir(f, {"op": "cmp", "c": cond, "r": r, "a": a, "b": b, "t": ta})
+    sea r = _jt_nuevo(&mut f, "entero")
+    _jt_emitir(&mut f, {"op": "cmp", "c": cond, "r": r, "a": a, "b": b, "t": ta})
     retornar r
 }
 
 /// c != 0 ? a : b
-funcion jit_seleccionar(f, c, a, b) {
-    sea r = _jt_nuevo(f, _jt_tipo(f, a))
-    _jt_emitir(f, {"op": "sel", "r": r, "c": c, "a": a, "b": b, "t": _jt_tipo(f, a)})
+funcion jit_seleccionar(&mut f, c, a, b) {
+    sea r = _jt_nuevo(&mut f, _jt_tipo(f, a))
+    _jt_emitir(&mut f, {"op": "sel", "r": r, "c": c, "a": a, "b": b, "t": _jt_tipo(f, a)})
     retornar r
 }
 
-funcion jit_a_real(f, a) {
-    sea r = _jt_nuevo(f, "real")
-    _jt_emitir(f, {"op": "a_real", "r": r, "a": a})
+funcion jit_a_real(&mut f, a) {
+    sea r = _jt_nuevo(&mut f, "real")
+    _jt_emitir(&mut f, {"op": "a_real", "r": r, "a": a})
     retornar r
 }
 
-funcion jit_a_entero(f, a) {
-    sea r = _jt_nuevo(f, "entero")
-    _jt_emitir(f, {"op": "a_entero", "r": r, "a": a})
+funcion jit_a_entero(&mut f, a) {
+    sea r = _jt_nuevo(&mut f, "entero")
+    _jt_emitir(&mut f, {"op": "a_entero", "r": r, "a": a})
     retornar r
 }
 
 /// Variable mutable (para bucles). Devuelve su número.
-funcion jit_variable(f, tipo_v = nulo) {
+funcion jit_variable(&mut f, tipo_v = nulo) {
     f["variables"].agregar(tipo_v ?? "entero")
     retornar longitud(f["variables"]) - 1
 }
 
-funcion jit_poner(f, var, v) { _jt_emitir(f, {"op": "poner", "var": var, "a": v}) }
+funcion jit_poner(&mut f, var, v) { _jt_emitir(&mut f, {"op": "poner", "var": var, "a": v}) }
 
-funcion jit_leer(f, var) {
-    sea r = _jt_nuevo(f, f["variables"][var])
-    _jt_emitir(f, {"op": "leer", "r": r, "var": var})
+funcion jit_leer(&mut f, var) {
+    sea r = _jt_nuevo(&mut f, f["variables"][var])
+    _jt_emitir(&mut f, {"op": "leer", "r": r, "var": var})
     retornar r
 }
 
 /// Bloque nuevo (vacío). Devuelve su número.
-funcion jit_bloque(f) {
+funcion jit_bloque(&mut f) {
     f["bloques"].agregar([])
     f["cerrados"].agregar(falso)
     retornar longitud(f["bloques"]) - 1
 }
 
 /// Sigue emitiendo en el bloque b.
-funcion jit_ir(f, b) { f["actual"] = b }
+funcion jit_ir(&mut f, b) { f["actual"] = b }
 
-funcion _jt_cerrar(f) { f["cerrados"][f["actual"]] = verdadero }
+funcion _jt_cerrar(&mut f) { f["cerrados"][f["actual"]] = verdadero }
 
-funcion jit_saltar(f, b) {
-    _jt_emitir(f, {"op": "salto", "b": b})
-    _jt_cerrar(f)
+funcion jit_saltar(&mut f, b) {
+    _jt_emitir(&mut f, {"op": "salto", "b": b})
+    _jt_cerrar(&mut f)
 }
 
 /// Si c != 0 va a b_si, si no a b_no.
-funcion jit_saltar_si(f, c, b_si, b_no) {
-    _jt_emitir(f, {"op": "salto_si", "c": c, "si": b_si, "no": b_no})
-    _jt_cerrar(f)
+funcion jit_saltar_si(&mut f, c, b_si, b_no) {
+    _jt_emitir(&mut f, {"op": "salto_si", "c": c, "si": b_si, "no": b_no})
+    _jt_cerrar(&mut f)
 }
 
-funcion jit_retornar(f, v) {
+funcion jit_retornar(&mut f, v) {
     si (_jt_tipo(f, v) != f["ret"]) { lanzar "jit: se retorna " + _jt_tipo(f, v) + " y la función da " + f["ret"] }
-    _jt_emitir(f, {"op": "ret", "a": v})
-    _jt_cerrar(f)
+    _jt_emitir(&mut f, {"op": "ret", "a": v})
+    _jt_cerrar(&mut f)
 }
 
 // Real de 64 bits (IEEE 754) como 8 bytes little-endian, y al revés. Los
@@ -621,7 +621,7 @@ funcion jit_llamar(h, args) {
 }
 
 /// Libera la memoria del código.
-funcion jit_liberar(h) {
+funcion jit_liberar(&mut h) {
     si (h["mem"] != nulo) {
         __jit_declaraciones()
         munmap(h["mem"], h["tam_mem"])
@@ -670,25 +670,25 @@ funcion _jt_tokens(t) {
 sea _JT_BIN = {"+": "suma", "-": "resta", "*": "mul", "/": "div", "%": "resto", "&": "y", "|": "o", "^": "xo", "<<": "izq", ">>": "der_s"}
 sea _JT_CMP = {"==": "igual", "!=": "distinto", "<": "menor", ">": "mayor", "<=": "menor_igual", ">=": "mayor_igual"}
 
-funcion _jt_e(p, nivel) {
+funcion _jt_e(&mut p, nivel) {
     si (nivel == 0) {
-        sea c = _jt_e(p, 1)
+        sea c = _jt_e(&mut p, 1)
         si (p["t"][p["i"]][1] == "?") {
             p["i"] = p["i"] + 1
-            sea a = _jt_e(p, 0)
+            sea a = _jt_e(&mut p, 0)
             si (p["t"][p["i"]][1] != ":") { lanzar "jit: falta ':' en la expresión" }
             p["i"] = p["i"] + 1
-            sea b = _jt_e(p, 0)
-            retornar jit_seleccionar(p["f"], _jt_bool(p, c), a, b)
+            sea b = _jt_e(&mut p, 0)
+            retornar jit_seleccionar(&mut p["f"], _jt_bool(p, c), a, b)
         }
         retornar c
     }
-    si (nivel >= longitud(_JT_PREC)) { retornar _jt_unario(p) }
-    sea a = _jt_e(p, nivel + 1)
+    si (nivel >= longitud(_JT_PREC)) { retornar _jt_unario(&mut p) }
+    sea a = _jt_e(&mut p, nivel + 1)
     mientras (contiene(_JT_PREC[nivel], p["t"][p["i"]][1]) y p["t"][p["i"]][0] == "sim") {
         sea op = p["t"][p["i"]][1]
         p["i"] = p["i"] + 1
-        sea b = _jt_e(p, nivel + 1)
+        sea b = _jt_e(&mut p, nivel + 1)
         a = _jt_binaria(p, op, a, b)
     }
     retornar a
@@ -720,19 +720,19 @@ funcion _jt_binaria(p, op, a, b) {
     retornar jit_op(f, _JT_BIN[op], ab[0], ab[1])
 }
 
-funcion _jt_unario(p) {
+funcion _jt_unario(&mut p) {
     sea t = p["t"][p["i"]]
     sea f = p["f"]
     si (t[0] == "sim" y (t[1] == "-" o t[1] == "~" o t[1] == "!")) {
         p["i"] = p["i"] + 1
-        sea a = _jt_unario(p)
+        sea a = _jt_unario(&mut p)
         si (t[1] == "-") { retornar jit_unaria(f, "neg", a) }
         si (t[1] == "~") { retornar jit_unaria(f, "no", a) }
         retornar jit_comparar(f, "igual", _jt_bool(p, a), jit_constante(f, 0))
     }
     si (t[1] == "(") {
         p["i"] = p["i"] + 1
-        sea v = _jt_e(p, 0)
+        sea v = _jt_e(&mut p, 0)
         si (p["t"][p["i"]][1] != ")") { lanzar "jit: falta ')' en la expresión" }
         p["i"] = p["i"] + 1
         retornar v
@@ -748,7 +748,7 @@ funcion _jt_unario(p) {
             p["i"] = p["i"] + 1
             sea args = []
             mientras (p["t"][p["i"]][1] != ")") {
-                args.agregar(_jt_e(p, 0))
+                args.agregar(_jt_e(&mut p, 0))
                 si (p["t"][p["i"]][1] == ",") { p["i"] = p["i"] + 1 }
             }
             p["i"] = p["i"] + 1
@@ -790,9 +790,9 @@ funcion jit_expresion(texto, nombres, tipos = nulo) {
         p["nombres"][n] = i
         i = i + 1
     }
-    sea v = _jt_e(p, 0)
+    sea v = _jt_e(&mut p, 0)
     si (p["t"][p["i"]][0] != "fin") { lanzar "jit: sobra '" + p["t"][p["i"]][1] + "' en la expresión" }
     f["ret"] = _jt_tipo(f, v)
-    jit_retornar(f, v)
+    jit_retornar(&mut f, v)
     retornar jit_compilar(f, nulo)
 }

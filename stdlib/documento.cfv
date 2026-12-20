@@ -148,7 +148,7 @@ funcion documento_nuevo(opciones = nulo) {
 }
 
 /// Agrega una página (tamaño opcional distinto) y la deja como actual.
-funcion documento_pagina(d, tamano = nulo) {
+funcion documento_pagina(&mut d, tamano = nulo) {
     sea dim = d["tamano"]
     si (tamano != nulo) {
         si (tipo(tamano) == "texto") { dim = _DC_TAMANOS[texto_minusculas(tamano)] } sino { dim = tamano }
@@ -163,12 +163,12 @@ funcion documento_paginas(d) { retornar longitud(d["paginas"]) }
 funcion documento_alto(d) { retornar d["actual"]["tamano"][1] }
 funcion documento_ancho_pagina(d) { retornar d["actual"]["tamano"][0] }
 
-funcion _dc_pag(d) {
-    si (d["actual"] == nulo) { documento_pagina(d) }
+funcion _dc_pag(&mut d) {
+    si (d["actual"] == nulo) { documento_pagina(&mut d) }
     retornar d["actual"]
 }
 
-funcion _dc_fuente_id(d, p, f) {
+funcion _dc_fuente_id(&mut d, &mut p, f) {
     si (tiene_clave(d["fuentes"], f) == falso) { d["fuentes"][f] = "F" + (longitud(claves(d["fuentes"])) + 1) }
     sea id = d["fuentes"][f]
     p["fuentes"][id] = f
@@ -178,12 +178,12 @@ funcion _dc_fuente_id(d, p, f) {
 /// Texto en (x, y) = esquina superior izquierda de la línea. opciones:
 /// fuente, tamano (12), color, negrita, cursiva, alinear ("izq" | "centro"
 /// | "der"; x es el punto de anclaje), subrayado.
-funcion documento_texto(d, x, y, texto, opciones = nulo) {
+funcion documento_texto(&mut d, x, y, texto, opciones = nulo) {
     sea o = opciones ?? {}
-    sea p = _dc_pag(d)
+    sea p = _dc_pag(&mut d)
     sea f = documento_fuente(o["fuente"] ?? "Helvetica", o["negrita"] ?? falso, o["cursiva"] ?? falso)
     sea tam = o["tamano"] ?? 12
-    sea id = _dc_fuente_id(d, p, f)
+    sea id = _dc_fuente_id(&mut d, &mut p, f)
     sea ancho = documento_ancho(texto, f, tam)
     sea x0 = x
     sea al = o["alinear"] ?? "izq"
@@ -208,17 +208,17 @@ funcion _dc_trazo(o) {
     retornar s
 }
 
-funcion documento_linea(d, x1, y1, x2, y2, opciones = nulo) {
+funcion documento_linea(&mut d, x1, y1, x2, y2, opciones = nulo) {
     sea o = opciones ?? {}
-    sea p = _dc_pag(d)
+    sea p = _dc_pag(&mut d)
     sea h = p["tamano"][1]
     p["ops"].agregar("q " + _dc_trazo(o) + _dc_color(o["color"] ?? "#000000") + " RG " + _dc_num(x1) + " " + _dc_num(h - y1) + " m " + _dc_num(x2) + " " + _dc_num(h - y2) + " l S Q")
 }
 
 /// Rectángulo. opciones: relleno (color), borde (color), grosor, radio (esquinas redondeadas).
-funcion documento_rect(d, x, y, w, h_, opciones = nulo) {
+funcion documento_rect(&mut d, x, y, w, h_, opciones = nulo) {
     sea o = opciones ?? {}
-    sea p = _dc_pag(d)
+    sea p = _dc_pag(&mut d)
     sea H = p["tamano"][1]
     sea s = "q " + _dc_trazo(o)
     si ((o["relleno"] ?? nulo) != nulo) { s = s + _dc_color(o["relleno"]) + " rg " }
@@ -239,9 +239,9 @@ funcion documento_rect(d, x, y, w, h_, opciones = nulo) {
     p["ops"].agregar(s)
 }
 
-funcion documento_circulo(d, cx, cy, r, opciones = nulo) {
+funcion documento_circulo(&mut d, cx, cy, r, opciones = nulo) {
     sea o = opciones ?? {}
-    sea p = _dc_pag(d)
+    sea p = _dc_pag(&mut d)
     sea H = p["tamano"][1]
     sea y = H - cy
     sea k = 0.5523 * r
@@ -271,8 +271,8 @@ funcion _dc_jpeg_info(b) {
 }
 
 /// Imagen JPEG o PNG en (x, y) con ancho w (alto proporcional si h es nulo).
-funcion documento_imagen(d, datos, x, y, w = nulo, h_ = nulo) {
-    sea p = _dc_pag(d)
+funcion documento_imagen(&mut d, datos, x, y, w = nulo, h_ = nulo) {
+    sea p = _dc_pag(&mut d)
     sea img = nulo
     sea info = _dc_jpeg_info(datos)
     si (info != nulo) {
@@ -311,14 +311,14 @@ funcion documento_imagen(d, datos, x, y, w = nulo, h_ = nulo) {
 }
 
 /// Zona que abre una URL al hacer clic.
-funcion documento_enlace(d, x, y, w, h_, url) {
-    sea p = _dc_pag(d)
+funcion documento_enlace(&mut d, x, y, w, h_, url) {
+    sea p = _dc_pag(&mut d)
     sea H = p["tamano"][1]
     p["enlaces"].agregar({"r": [x, H - y - h_, x + w, H - y], "url": url})
 }
 
 /// Operadores PDF crudos en la página actual (para lo que falte).
-funcion documento_crudo(d, ops) { _dc_pag(d)["ops"].agregar(ops) }
+funcion documento_crudo(&mut d, ops) { _dc_pag(&mut d)["ops"].agregar(ops) }
 
 funcion _dc_texto_pdf(t) {
     // Textos de metadatos: ASCII escapado o UTF-16BE con BOM.
@@ -353,8 +353,8 @@ funcion _dc_hex4(v) {
 }
 
 /// Bytes del PDF terminado.
-funcion documento_bytes(d) {
-    si (longitud(d["paginas"]) == 0) { documento_pagina(d) }
+funcion documento_bytes(&mut d) {
+    si (longitud(d["paginas"]) == 0) { documento_pagina(&mut d) }
     sea objs = []
     // 1 catálogo, 2 páginas, 3 info; luego fuentes, imágenes y páginas.
     objs.agregar("")

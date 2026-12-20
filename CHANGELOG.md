@@ -2,6 +2,103 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.28.0 — 2026-12-20
+
+<!-- web
+change | cforge migrar --revisar | Dice qué cambiar en tu programa para la 7.0 (propiedad y préstamos): qué se arregla solo y qué hay que ver a mano. No toca archivos. | cforge migrate --check | Tells what to change in your program for 7.0 (ownership and borrowing): what is fixed automatically and what needs a look. It touches no file.
+change | La stdlib entra al modelo de propiedad | 398 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 88. | The stdlib joins the ownership model | 398 of 486 modules pass the borrow checker, including the whole core. 88 to go.
+change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios el 16 de junio de 2027. | 7.0 warnings | cforge build and cforge check warn if your program will need changes on June 16, 2027.
+-->
+
+**Bloque 2 del plan: el núcleo de la biblioteca estándar pasa al modelo de
+propiedad, `cforge migrar --revisar`, tipos deducidos, avisos de la 7.0 y
+guía de migración. Sigue siendo una vista previa opcional: sin
+`--propiedad`, el lenguaje no cambia.**
+
+*Block 2 of the plan: the standard library core moves to the ownership
+model, `cforge migrate --check`, inferred types, 7.0 warnings and a
+migration guide. Still an opt-in preview: without `--propiedad` the
+language is unchanged.*
+
+**Lo que cambia en la 7.0 (16 de junio de 2027):** la propiedad será
+obligatoria y ya no habrá recolector. Desde esta versión el compilador lo
+avisa, y la guía [`docs/guias/migrar-a-7.md`](docs/guias/migrar-a-7.md)
+dice qué hacer. / *What changes in 7.0 (June 16, 2027): ownership becomes
+mandatory and the garbage collector goes away. From this release the
+compiler warns about it, and
+[`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md) says what to
+do.*
+
+**Números medidos** (se repiten con
+`python3 herramientas/propiedad/portar_stdlib.py` y `make propiedad-check`):
+
+| | 6.27.0 | 6.28.0 |
+|---|---:|---:|
+| Módulos de la stdlib que pasan el revisor | no se revisaba | **398 de 486** (el núcleo, 44, completo) |
+| Errores que quedan en la stdlib | — | 421 en 88 módulos |
+| Marcas `&mut` en la stdlib (definiciones y llamadas) | 0 | 10.004 |
+| Valores de tipo desconocido en la stdlib (no se siguen) | 9.301 | 2.486 (−73 %) |
+| Valores de tipo desconocido en `ejemplos/` | 66 | 25 |
+| Compilar, contra la 6.24.2 (peor caso, instrucciones) | 70 % | 73 % (70 % con `CFORGE_AVISOS_7=0`) |
+
+**Lo que todavía no hace** (lista completa en `docs/PROPIEDAD.md` §15):
+
+- **Sigue usando el recolector:** las pausas se van con la 7.0. El
+  recolector sale del runtime cuando toda la stdlib pase el revisor.
+- **Faltan 88 módulos de la stdlib** (421 errores, casi todos de usar una
+  variable después de moverla) y el rediseño de `nodos`, `ensayo`,
+  `analitica` y `cosecha`. Van en la 6.29.
+- **Los tipos desconocidos quedan resueltos en parte:** se deduce el 73 %.
+  El resto no se sigue por defecto; con `--estricto` se trata como un
+  dueño (la regla de la 7.0). `--estricto` todavía da 124 errores más en
+  la stdlib, así que no es el modo por defecto.
+- **`cforge migrar` todavía no escribe los cambios** (6.29): `--revisar`
+  los lista con archivo, línea y columna.
+
+*What it doesn't do yet (full list in `docs/PROPIEDAD.en.md` §15): it still
+uses the garbage collector (pauses go away with 7.0); 88 stdlib modules
+remain (421 errors, nearly all use-after-move) plus the redesign of
+`nodos`, `ensayo`, `analitica` and `cosecha` (6.29); unknown types are
+partly solved (73 % inferred; the rest is untracked by default and treated
+as an owner with `--estricto`, the 7.0 rule, which still reports 124 more
+errors in the stdlib); and `cforge migrate` does not write the changes yet
+(6.29).*
+
+- **`cforge migrar --revisar [archivo|carpeta]`** (`migrate --check`), con
+  `--detalle` y `--json`. Corre el revisor juntando todos los errores,
+  prueba los arreglos por vueltas en una copia temporal y separa lo
+  automático (`&mut`, `mover`, `copiar`) de lo que hay que ver a mano. No
+  toca archivos. Sale con 0, 1 o 2.
+- **`cforge check --propiedad --todos`:** todos los errores de propiedad,
+  uno por línea, cada uno con su arreglo (archivo, línea, columna y texto
+  a insertar). Con `--informe ruta` van a un archivo.
+- **La stdlib con `&mut`:** las funciones que modifican lo que reciben lo
+  dicen en su firma, y con `--propiedad` la llamada también:
+  `cola_encolar(&mut c, 7)`. Sin `--propiedad` las llamadas siguen igual.
+  **Cambio para quien ya usaba la vista previa de la 6.27:** esas
+  llamadas ahora piden la marca (E0037); `cforge migrar --revisar` las
+  lista.
+- **Tipos deducidos:** el revisor mira los `retornar` de cada función
+  (también en la stdlib), conoce lo que devuelven 372 funciones del
+  runtime, y usa los tipos declarados, los valores por defecto
+  (`x ?? 0`) y `si(c, a, b)`. Una función que devuelve una lista nueva ya
+  cuenta como dueña de ella: `sea b = a` la mueve (E0026).
+- **`--estricto`** (`--strict`): lo que no se sabe qué es se trata como un
+  dueño.
+- **Claves distintas no chocan:** recorrer `g["orden"]` y modificar
+  `g["ady"]` en el mismo bucle ya no da E0036.
+- **Modificar por dentro** (`p["lista"].agregar(x)`) cuenta como modificar
+  `p`: antes no se veía.
+- **Aviso de la 7.0** en `cforge build` y `cforge check`: una línea por
+  stderr con cuántos cambios necesita el programa. No sale si ya pasa el
+  revisor ni con `CFORGE_AVISOS_7=0`.
+- **Corrección:** el mensaje de E0036 en inglés perdía una comilla
+  («usevista»).
+- **Dentro de la stdlib,** `&mut` se acepta sin `--propiedad` (no genera
+  código). En un programa sigue siendo un error sin la bandera.
+- Guía nueva: `docs/guias/migrar-a-7.md` (y `.en.md`). Estado real de la
+  stdlib: `docs/PROPIEDAD-STDLIB.md`.
+
 ## 6.27.0 — 2026-12-18
 
 <!-- web

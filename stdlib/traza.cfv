@@ -22,7 +22,7 @@ funcion traza_nuevo(servicio, muestreo = nulo) {
     retornar {"servicio": servicio, "terminados": [], "pila": [], "muestreo": muestreo ?? 1, "reloj": nulo, "padre_remoto": nulo}
 }
 
-funcion traza_con_reloj(t, reloj) { t["reloj"] = reloj  retornar t }
+funcion traza_con_reloj(&mut t, reloj) { t["reloj"] = reloj  retornar t }
 
 funcion _tz_ahora(t) {
     si (t["reloj"] != nulo) { retornar t["reloj"]() }
@@ -30,7 +30,7 @@ funcion _tz_ahora(t) {
 }
 
 /// Continúa una traza recibida (cabecera traceparent de W3C).
-funcion traza_continuar(t, cabeceras) {
+funcion traza_continuar(&mut t, cabeceras) {
     sea v = nulo
     para k en claves(cabeceras) { si (texto_minusculas(k) == "traceparent") { v = cabeceras[k] } }
     si (v == nulo) { retornar falso }
@@ -43,7 +43,7 @@ funcion traza_continuar(t, cabeceras) {
 }
 
 /// Abre un span; ciérralo con traza_terminar (o usa traza_span con una función).
-funcion traza_iniciar(t, nombre, atributos = nulo) {
+funcion traza_iniciar(&mut t, nombre, atributos = nulo) {
     sea traza_id = nulo
     sea padre = nulo
     sea muestreado = verdadero
@@ -68,9 +68,9 @@ funcion traza_iniciar(t, nombre, atributos = nulo) {
     retornar s
 }
 
-funcion traza_atributo(s, clave, valor) { s["atributos"][clave] = valor  retornar s }
+funcion traza_atributo(&mut s, clave, valor) { s["atributos"][clave] = valor  retornar s }
 
-funcion traza_evento(s, nombre, atributos = nulo, t = nulo) {
+funcion traza_evento(&mut s, nombre, atributos = nulo, t = nulo) {
     sea ms = cfv_fecha_ahora_ms()
     si (t != nulo) { ms = _tz_ahora(t) }
     s["eventos"].agregar({"nombre": nombre, "ms": ms, "atributos": atributos ?? {}})
@@ -78,13 +78,13 @@ funcion traza_evento(s, nombre, atributos = nulo, t = nulo) {
 }
 
 /// estado: "ok" o "error" (con mensaje).
-funcion traza_estado(s, estado, mensaje) {
+funcion traza_estado(&mut s, estado, mensaje) {
     s["estado"] = estado
     s["mensaje"] = mensaje
     retornar s
 }
 
-funcion traza_terminar(t, s) {
+funcion traza_terminar(&mut t, &mut s) {
     s["fin"] = _tz_ahora(t)
     sea nueva = []
     para x en t["pila"] { si (x["id"] != s["id"]) { nueva.agregar(x) } }
@@ -94,17 +94,17 @@ funcion traza_terminar(t, s) {
 }
 
 /// Ejecuta f(span) dentro de un span; un error lo marca y se relanza.
-funcion traza_span(t, nombre, f, atributos = nulo) {
-    sea s = traza_iniciar(t, nombre, atributos)
+funcion traza_span(&mut t, nombre, f, atributos = nulo) {
+    sea s = traza_iniciar(&mut t, nombre, atributos)
     sea r = nulo
     intentar { r = f(s) } capturar (e) {
-        traza_estado(s, "error", "" + e)
-        traza_evento(s, "exception", {"exception.message": "" + e}, t)
-        traza_terminar(t, s)
+        traza_estado(&mut s, "error", "" + e)
+        traza_evento(&mut s, "exception", {"exception.message": "" + e}, t)
+        traza_terminar(&mut t, &mut s)
         lanzar e
     }
     si (s["estado"] == "sin_definir") { s["estado"] = "ok" }
-    traza_terminar(t, s)
+    traza_terminar(&mut t, &mut s)
     retornar r
 }
 

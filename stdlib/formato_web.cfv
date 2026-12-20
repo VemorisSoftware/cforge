@@ -20,7 +20,7 @@ importar "imagen"
 
 funcion _wp_lector(datos, desde) { retornar {"d": datos, "p": desde, "acum": 0, "n": 0} }
 
-funcion _wp_bits(l, n) {
+funcion _wp_bits(&mut l, n) {
     mientras (l["n"] < n) {
         sea b = 0
         si (l["p"] < longitud(l["d"])) { b = byte_en(l["d"], l["p"]) }
@@ -57,13 +57,13 @@ funcion _wp_construir(largos) {
     retornar {"cuenta": cuenta, "simbolos": simbolos}
 }
 
-funcion _wp_leer_simbolo(l, t) {
+funcion _wp_leer_simbolo(&mut l, t) {
     si (tiene_clave(t, "unico")) { retornar t["unico"] }
     sea codigo = 0
     sea primero = 0
     sea indice = 0
     para lg en lista_rango(1, 16) {
-        codigo = codigo + _wp_bits(l, 1)
+        codigo = codigo + _wp_bits(&mut l, 1)
         sea c = t["cuenta"][lg]
         si (codigo - c < primero) { retornar t["simbolos"][indice + codigo - primero] }
         indice = indice + c
@@ -75,34 +75,34 @@ funcion _wp_leer_simbolo(l, t) {
 
 sea _WP_ORDEN = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
 
-funcion _wp_leer_codigo(l, tam) {
+funcion _wp_leer_codigo(&mut l, tam) {
     sea largos = []
     para i en lista_rango(0, tam) { largos.agregar(0) }
-    si (_wp_bits(l, 1) == 1) {
-        sea n = _wp_bits(l, 1) + 1
-        sea s0 = _wp_bits(l, si(_wp_bits(l, 1) == 1, 8, 1))
+    si (_wp_bits(&mut l, 1) == 1) {
+        sea n = _wp_bits(&mut l, 1) + 1
+        sea s0 = _wp_bits(&mut l, si(_wp_bits(&mut l, 1) == 1, 8, 1))
         si (n == 1) { retornar {"unico": s0} }
-        sea s1 = _wp_bits(l, 8)
+        sea s1 = _wp_bits(&mut l, 8)
         largos[s0] = 1
         largos[s1] = 1
         retornar _wp_construir(largos)
     }
     sea cl = []
     para i en lista_rango(0, 19) { cl.agregar(0) }
-    sea num = _wp_bits(l, 4) + 4
-    para i en lista_rango(0, num) { cl[_WP_ORDEN[i]] = _wp_bits(l, 3) }
+    sea num = _wp_bits(&mut l, 4) + 4
+    para i en lista_rango(0, num) { cl[_WP_ORDEN[i]] = _wp_bits(&mut l, 3) }
     sea tcl = _wp_construir(cl)
     sea max_s = tam
-    si (_wp_bits(l, 1) == 1) {
-        sea nb = 2 + 2 * _wp_bits(l, 3)
-        max_s = 2 + _wp_bits(l, nb)
+    si (_wp_bits(&mut l, 1) == 1) {
+        sea nb = 2 + 2 * _wp_bits(&mut l, 3)
+        max_s = 2 + _wp_bits(&mut l, nb)
     }
     sea previo = 8
     sea s = 0
     mientras (s < tam) {
         si (max_s == 0) { romper }
         max_s = max_s - 1
-        sea c = _wp_leer_simbolo(l, tcl)
+        sea c = _wp_leer_simbolo(&mut l, tcl)
         si (c < 16) {
             largos[s] = c
             s = s + 1
@@ -111,9 +111,9 @@ funcion _wp_leer_codigo(l, tam) {
             sea rep = 0
             sea val = 0
             si (c == 16) {
-                rep = 3 + _wp_bits(l, 2)
+                rep = 3 + _wp_bits(&mut l, 2)
                 val = previo
-            } sino si (c == 17) { rep = 3 + _wp_bits(l, 3) } sino { rep = 11 + _wp_bits(l, 7) }
+            } sino si (c == 17) { rep = 3 + _wp_bits(&mut l, 3) } sino { rep = 11 + _wp_bits(&mut l, 7) }
             si (s + rep > tam) { lanzar "formato_web: longitudes de código desbordadas" }
             para k en lista_rango(0, rep) {
                 largos[s] = val
@@ -133,11 +133,11 @@ sea _WP_DISTANCIAS = [[0, 1], [1, 0], [1, 1], [-1, 1], [0, 2], [2, 0], [1, 2], [
     [8, 0], [4, 7], [-4, 7], [7, 4], [-7, 4], [8, 1], [8, 2], [6, 6], [-6, 6], [8, 3], [5, 7], [-5, 7], [7, 5], [-7, 5], [8, 4], [6, 7],
     [-6, 7], [7, 6], [-7, 6], [8, 5], [7, 7], [-7, 7], [8, 6], [8, 7]]
 
-funcion _wp_valor_prefijo(l, prefijo) {
+funcion _wp_valor_prefijo(&mut l, prefijo) {
     si (prefijo < 4) { retornar prefijo + 1 }
     sea extra = cociente(prefijo - 2, 2)
     sea base = (2 + prefijo % 2) * potencia(2, extra)
-    retornar base + _wp_bits(l, extra) + 1
+    retornar base + _wp_bits(&mut l, extra) + 1
 }
 
 // Píxeles como [a, r, g, b] para no pelear con enteros de 32 bits.
@@ -156,20 +156,20 @@ funcion _wp_hash(px, bits) {
 funcion _wp_div(a, b) { retornar cociente(a + b - 1, b) }
 
 // Decodifica un flujo de imagen de ancho × alto. Devuelve la lista de píxeles [a, r, g, b].
-funcion _wp_flujo(l, ancho, alto, nivel0) {
+funcion _wp_flujo(&mut l, ancho, alto, nivel0) {
     sea transformaciones = []
     sea w = ancho
     si (nivel0) {
-        mientras (_wp_bits(l, 1) == 1) {
-            sea tipo_t = _wp_bits(l, 2)
+        mientras (_wp_bits(&mut l, 1) == 1) {
+            sea tipo_t = _wp_bits(&mut l, 2)
             si (tipo_t == 0 o tipo_t == 1) {
-                sea bits = _wp_bits(l, 3) + 2
-                sea sub = _wp_flujo(l, _wp_div(w, potencia(2, bits)), _wp_div(alto, potencia(2, bits)), falso)
+                sea bits = _wp_bits(&mut l, 3) + 2
+                sea sub = _wp_flujo(&mut l, _wp_div(w, potencia(2, bits)), _wp_div(alto, potencia(2, bits)), falso)
                 transformaciones.agregar({"t": tipo_t, "bits": bits, "datos": sub, "ancho": w})
             } sino si (tipo_t == 2) { transformaciones.agregar({"t": 2, "ancho": w}) }
             sino {
-                sea tam = _wp_bits(l, 8) + 1
-                sea tabla = _wp_flujo(l, tam, 1, falso)
+                sea tam = _wp_bits(&mut l, 8) + 1
+                sea tabla = _wp_flujo(&mut l, tam, 1, falso)
                 para i en lista_rango(1, tam) {
                     para k en lista_rango(0, 4) { tabla[i][k] = (tabla[i][k] + tabla[i - 1][k]) % 256 }
                 }
@@ -180,8 +180,8 @@ funcion _wp_flujo(l, ancho, alto, nivel0) {
         }
     }
     sea cache_bits = 0
-    si (_wp_bits(l, 1) == 1) {
-        cache_bits = _wp_bits(l, 4)
+    si (_wp_bits(&mut l, 1) == 1) {
+        cache_bits = _wp_bits(&mut l, 4)
         si (cache_bits < 1 o cache_bits > 11) { lanzar "formato_web: caché de colores inválida" }
     }
     sea cache_tam = si(cache_bits > 0, potencia(2, cache_bits), 0)
@@ -189,15 +189,15 @@ funcion _wp_flujo(l, ancho, alto, nivel0) {
     sea meta = nulo
     sea meta_ancho = 0
     sea grupos_n = 1
-    si (nivel0 y _wp_bits(l, 1) == 1) {
-        meta_bits = _wp_bits(l, 3) + 2
+    si (nivel0 y _wp_bits(&mut l, 1) == 1) {
+        meta_bits = _wp_bits(&mut l, 3) + 2
         meta_ancho = _wp_div(w, potencia(2, meta_bits))
-        meta = _wp_flujo(l, meta_ancho, _wp_div(alto, potencia(2, meta_bits)), falso)
+        meta = _wp_flujo(&mut l, meta_ancho, _wp_div(alto, potencia(2, meta_bits)), falso)
         para px en meta { grupos_n = maximo(grupos_n, px[1] * 256 + px[2] + 1) }
     }
     sea grupos = []
     para g en lista_rango(0, grupos_n) {
-        grupos.agregar([_wp_leer_codigo(l, 256 + 24 + cache_tam), _wp_leer_codigo(l, 256), _wp_leer_codigo(l, 256), _wp_leer_codigo(l, 256), _wp_leer_codigo(l, 40)])
+        grupos.agregar([_wp_leer_codigo(&mut l, 256 + 24 + cache_tam), _wp_leer_codigo(&mut l, 256), _wp_leer_codigo(&mut l, 256), _wp_leer_codigo(&mut l, 256), _wp_leer_codigo(&mut l, 40)])
     }
     sea cache = []
     para i en lista_rango(0, cache_tam) { cache.agregar([0, 0, 0, 0]) }
@@ -212,17 +212,17 @@ funcion _wp_flujo(l, ancho, alto, nivel0) {
             sea m = meta[cociente(yy, potencia(2, meta_bits)) * meta_ancho + cociente(x, potencia(2, meta_bits))]
             g = grupos[m[1] * 256 + m[2]]
         }
-        sea s = _wp_leer_simbolo(l, g[0])
+        sea s = _wp_leer_simbolo(&mut l, g[0])
         si (s < 256) {
-            sea r = _wp_leer_simbolo(l, g[1])
-            sea b = _wp_leer_simbolo(l, g[2])
-            sea a = _wp_leer_simbolo(l, g[3])
+            sea r = _wp_leer_simbolo(&mut l, g[1])
+            sea b = _wp_leer_simbolo(&mut l, g[2])
+            sea a = _wp_leer_simbolo(&mut l, g[3])
             sea c = [a, r, s, b]
             px.agregar(c)
             si (cache_tam > 0) { cache[_wp_hash(c, cache_bits)] = c }
         } sino si (s < 280) {
-            sea largo = _wp_valor_prefijo(l, s - 256)
-            sea codigo = _wp_valor_prefijo(l, _wp_leer_simbolo(l, g[4]))
+            sea largo = _wp_valor_prefijo(&mut l, s - 256)
+            sea codigo = _wp_valor_prefijo(&mut l, _wp_leer_simbolo(&mut l, g[4]))
             sea dist = 0
             si (codigo > 120) { dist = codigo - 120 } sino {
                 sea par = _WP_DISTANCIAS[codigo - 1]
@@ -246,7 +246,7 @@ funcion _wp_flujo(l, ancho, alto, nivel0) {
     // Transformaciones inversas, de la última a la primera.
     sea i = longitud(transformaciones) - 1
     mientras (i >= 0) {
-        px = _wp_inversa(transformaciones[i], px, alto)
+        px = _wp_inversa(transformaciones[i], &mut px, alto)
         i = i - 1
     }
     retornar px
@@ -302,7 +302,7 @@ funcion _wp_delta(t, c) {
     retornar si(p < 0, 0 - cociente(0 - p + 31, 32), cociente(p, 32))
 }
 
-funcion _wp_inversa(t, px, alto) {
+funcion _wp_inversa(t, &mut px, alto) {
     sea w = t["ancho"]
     si (t["t"] == 2) {
         sea r = []
@@ -377,11 +377,11 @@ funcion webp_decodificar(datos) {
 funcion _wp_vp8l(d) {
     si (byte_en(d, 0) != 47) { lanzar "formato_web: firma VP8L inválida" }
     sea l = _wp_lector(d, 1)
-    sea ancho = _wp_bits(l, 14) + 1
-    sea alto = _wp_bits(l, 14) + 1
-    _wp_bits(l, 1)
-    si (_wp_bits(l, 3) != 0) { lanzar "formato_web: versión VP8L desconocida" }
-    sea px = _wp_flujo(l, ancho, alto, verdadero)
+    sea ancho = _wp_bits(&mut l, 14) + 1
+    sea alto = _wp_bits(&mut l, 14) + 1
+    _wp_bits(&mut l, 1)
+    si (_wp_bits(&mut l, 3) != 0) { lanzar "formato_web: versión VP8L desconocida" }
+    sea px = _wp_flujo(&mut l, ancho, alto, verdadero)
     sea partes = []
     para c en px { partes.agregar(char_de(c[1]) + char_de(c[2]) + char_de(c[3]) + char_de(c[0])) }
     retornar {"ancho": ancho, "alto": alto, "pixeles": unir(partes, "")}
@@ -393,8 +393,8 @@ funcion webp_info(datos) {
     sea id = subtexto(datos, 12, 16)
     si (id == "VP8L") {
         sea l = _wp_lector(datos, 21)
-        sea w = _wp_bits(l, 14) + 1
-        retornar {"ancho": w, "alto": _wp_bits(l, 14) + 1, "sin_perdida": verdadero}
+        sea w = _wp_bits(&mut l, 14) + 1
+        retornar {"ancho": w, "alto": _wp_bits(&mut l, 14) + 1, "sin_perdida": verdadero}
     }
     si (id == "VP8X") { retornar {"ancho": bytes_leer_entero(datos, 24, 3, 1) + 1, "alto": bytes_leer_entero(datos, 27, 3, 1) + 1, "sin_perdida": nulo} }
     si (id == "VP8 ") { retornar {"ancho": bytes_leer_entero(datos, 26, 2, 1) % 16384, "alto": bytes_leer_entero(datos, 28, 2, 1) % 16384, "sin_perdida": falso} }
@@ -405,7 +405,7 @@ funcion webp_info(datos) {
 
 funcion _wp_escritor() { retornar {"bytes": [], "acum": 0, "n": 0} }
 
-funcion _wp_poner(e, v, n) {
+funcion _wp_poner(&mut e, v, n) {
     sea x = v
     para i en lista_rango(0, n) {
         e["acum"] = e["acum"] + (x % 2) * potencia(2, e["n"])
@@ -419,7 +419,7 @@ funcion _wp_poner(e, v, n) {
     }
 }
 
-funcion _wp_terminar(e) {
+funcion _wp_terminar(&mut e) {
     si (e["n"] > 0) { e["bytes"].agregar(e["acum"]) }
     sea partes = []
     para b en e["bytes"] { partes.agregar(char_de(b)) }
@@ -499,21 +499,21 @@ funcion _wp_codigos(largos) {
 }
 
 // Escribe un código y devuelve la tabla [código, largo] por símbolo.
-funcion _wp_escribir_codigo(e, frec) {
+funcion _wp_escribir_codigo(&mut e, frec) {
     sea usados = []
     para s en lista_rango(0, longitud(frec)) {
         si (frec[s] > 0) { usados.agregar(s) }
     }
     si (longitud(usados) <= 1 y (longitud(usados) == 0 o usados[0] < 256)) {
         sea s0 = si(longitud(usados) == 0, 0, usados[0])
-        _wp_poner(e, 1, 1)
-        _wp_poner(e, 0, 1)
+        _wp_poner(&mut e, 1, 1)
+        _wp_poner(&mut e, 0, 1)
         si (s0 < 2) {
-            _wp_poner(e, 0, 1)
-            _wp_poner(e, s0, 1)
+            _wp_poner(&mut e, 0, 1)
+            _wp_poner(&mut e, s0, 1)
         } sino {
-            _wp_poner(e, 1, 1)
-            _wp_poner(e, s0, 8)
+            _wp_poner(&mut e, 1, 1)
+            _wp_poner(&mut e, s0, 8)
         }
         sea r = []
         para s en lista_rango(0, longitud(frec)) { r.agregar([0, 0]) }
@@ -577,14 +577,14 @@ funcion _wp_escribir_codigo(e, frec) {
     sea ccl = _wp_codigos(lcl)
     sea num = 19
     mientras (num > 4 y lcl[_WP_ORDEN[num - 1]] == 0) { num = num - 1 }
-    _wp_poner(e, 0, 1)
-    _wp_poner(e, num - 4, 4)
-    para k en lista_rango(0, num) { _wp_poner(e, lcl[_WP_ORDEN[k]], 3) }
-    _wp_poner(e, 0, 1)
+    _wp_poner(&mut e, 0, 1)
+    _wp_poner(&mut e, num - 4, 4)
+    para k en lista_rango(0, num) { _wp_poner(&mut e, lcl[_WP_ORDEN[k]], 3) }
+    _wp_poner(&mut e, 0, 1)
     para t en tokens {
         sea c = ccl[t[0]]
-        _wp_poner(e, c[0], c[1])
-        si (t[2] > 0) { _wp_poner(e, t[1], t[2]) }
+        _wp_poner(&mut e, c[0], c[1])
+        si (t[2] > 0) { _wp_poner(&mut e, t[1], t[2]) }
     }
     retornar _wp_codigos(largos)
 }
@@ -670,39 +670,39 @@ funcion webp_codificar(img) {
         }
     }
     sea e = _wp_escritor()
-    _wp_poner(e, w - 1, 14)
-    _wp_poner(e, h - 1, 14)
-    _wp_poner(e, 1, 1)
-    _wp_poner(e, 0, 3)
+    _wp_poner(&mut e, w - 1, 14)
+    _wp_poner(&mut e, h - 1, 14)
+    _wp_poner(&mut e, 1, 1)
+    _wp_poner(&mut e, 0, 3)
     // Transformación: resta de verde.
-    _wp_poner(e, 1, 1)
-    _wp_poner(e, 2, 2)
-    _wp_poner(e, 0, 1)
+    _wp_poner(&mut e, 1, 1)
+    _wp_poner(&mut e, 2, 2)
+    _wp_poner(&mut e, 0, 1)
     // Sin caché ni metacódigos.
-    _wp_poner(e, 0, 1)
-    _wp_poner(e, 0, 1)
-    sea cg = _wp_escribir_codigo(e, fg)
-    sea cr = _wp_escribir_codigo(e, fr)
-    sea cb = _wp_escribir_codigo(e, fb)
-    sea ca = _wp_escribir_codigo(e, fa)
-    sea cd = _wp_escribir_codigo(e, fd)
+    _wp_poner(&mut e, 0, 1)
+    _wp_poner(&mut e, 0, 1)
+    sea cg = _wp_escribir_codigo(&mut e, fg)
+    sea cr = _wp_escribir_codigo(&mut e, fr)
+    sea cb = _wp_escribir_codigo(&mut e, fb)
+    sea ca = _wp_escribir_codigo(&mut e, fa)
+    sea cd = _wp_escribir_codigo(&mut e, fd)
     para s en simbolos {
         si (s["t"] == "lit") {
             sea c = s["c"]
-            _wp_poner(e, cg[c[2]][0], cg[c[2]][1])
-            _wp_poner(e, cr[c[1]][0], cr[c[1]][1])
-            _wp_poner(e, cb[c[3]][0], cb[c[3]][1])
-            _wp_poner(e, ca[c[0]][0], ca[c[0]][1])
+            _wp_poner(&mut e, cg[c[2]][0], cg[c[2]][1])
+            _wp_poner(&mut e, cr[c[1]][0], cr[c[1]][1])
+            _wp_poner(&mut e, cb[c[3]][0], cb[c[3]][1])
+            _wp_poner(&mut e, ca[c[0]][0], ca[c[0]][1])
         } sino {
             sea pl = _wp_prefijo(s["largo"])
-            _wp_poner(e, cg[256 + pl[0]][0], cg[256 + pl[0]][1])
-            _wp_poner(e, pl[2], pl[1])
+            _wp_poner(&mut e, cg[256 + pl[0]][0], cg[256 + pl[0]][1])
+            _wp_poner(&mut e, pl[2], pl[1])
             sea pd = _wp_prefijo(s["codigo"])
-            _wp_poner(e, cd[pd[0]][0], cd[pd[0]][1])
-            _wp_poner(e, pd[2], pd[1])
+            _wp_poner(&mut e, cd[pd[0]][0], cd[pd[0]][1])
+            _wp_poner(&mut e, pd[2], pd[1])
         }
     }
-    sea vp8l = char_de(47) + _wp_terminar(e)
+    sea vp8l = char_de(47) + _wp_terminar(&mut e)
     sea trozo = "VP8L" + bytes_entero(longitud(vp8l), 4, 1) + vp8l + si(longitud(vp8l) % 2 == 1, char_de(0), "")
     retornar "RIFF" + bytes_entero(4 + longitud(trozo), 4, 1) + "WEBP" + trozo
 }

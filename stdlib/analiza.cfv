@@ -162,7 +162,7 @@ funcion _an_p(fuente) {
 
 funcion _an_ver(p) { retornar p["t"][p["i"]] }
 funcion _an_ver2(p) { retornar p["t"][minimo(p["i"] + 1, longitud(p["t"]) - 1)] }
-funcion _an_avanzar(p) {
+funcion _an_avanzar(&mut p) {
     sea t = p["t"][p["i"]]
     si (p["i"] < longitud(p["t"]) - 1) { p["i"] = p["i"] + 1 }
     retornar t
@@ -175,27 +175,27 @@ funcion _an_es(p, texto) {
     retornar falso
 }
 
-funcion _an_error(p, t, msj) {
+funcion _an_error(&mut p, t, msj) {
     // Un error por posición.
     para e en p["errores"] { si (e["linea"] == t["linea"] y e["col"] == t["col"]) { retornar nulo } }
     p["errores"].agregar({"linea": t["linea"], "col": t["col"], "severidad": "error", "codigo": "CF001", "mensaje": msj})
 }
 
-funcion _an_esperar(p, texto) {
-    si (_an_es(p, texto)) { retornar _an_avanzar(p) }
+funcion _an_esperar(&mut p, texto) {
+    si (_an_es(p, texto)) { retornar _an_avanzar(&mut p) }
     sea t = _an_ver(p)
     sea visto = t["texto"]
     si (t["tipo"] == "fin") { visto = "el final del archivo" }
-    _an_error(p, t, "se esperaba '" + texto + "' y llegó '" + visto + "'")
+    _an_error(&mut p, t, "se esperaba '" + texto + "' y llegó '" + visto + "'")
     retornar nulo
 }
 
-funcion _an_ident(p) {
+funcion _an_ident(&mut p) {
     sea t = _an_ver(p)
-    si (t["tipo"] == "ident") { retornar _an_avanzar(p) }
-    si (t["tipo"] == "clave" y t["valor"] != "verdadero" y t["valor"] != "falso" y t["valor"] != "nulo") { retornar _an_avanzar(p) }
-    si (t["tipo"] == "clave" y (t["valor"] == "y" o t["valor"] == "o")) { _an_error(p, t, "'" + t["texto"] + "' es una palabra clave (y/o): no se puede usar como nombre") }
-    sino { _an_error(p, t, "se esperaba un nombre y llegó '" + t["texto"] + "'") }
+    si (t["tipo"] == "ident") { retornar _an_avanzar(&mut p) }
+    si (t["tipo"] == "clave" y t["valor"] != "verdadero" y t["valor"] != "falso" y t["valor"] != "nulo") { retornar _an_avanzar(&mut p) }
+    si (t["tipo"] == "clave" y (t["valor"] == "y" o t["valor"] == "o")) { _an_error(&mut p, t, "'" + t["texto"] + "' es una palabra clave (y/o): no se puede usar como nombre") }
+    sino { _an_error(&mut p, t, "se esperaba un nombre y llegó '" + t["texto"] + "'") }
     retornar nulo
 }
 
@@ -207,101 +207,101 @@ funcion analiza_arbol(fuente) {
     sea cuerpo = []
     mientras (_an_ver(p)["tipo"] != "fin") {
         sea antes = p["i"]
-        sea s = _an_sentencia(p)
+        sea s = _an_sentencia(&mut p)
         si (s != nulo) { cuerpo.agregar(s) }
-        si (p["i"] == antes) { _an_avanzar(p) }
+        si (p["i"] == antes) { _an_avanzar(&mut p) }
     }
     retornar {"raiz": {"t": "programa", "cuerpo": cuerpo, "linea": 1, "col": 1}, "errores": p["errores"]}
 }
 
-funcion _an_bloque(p) {
+funcion _an_bloque(&mut p) {
     sea r = []
-    si (_an_esperar(p, "{") == nulo) { retornar r }
+    si (_an_esperar(&mut p, "{") == nulo) { retornar r }
     mientras (_an_es(p, "}") == falso y _an_ver(p)["tipo"] != "fin") {
         sea antes = p["i"]
-        sea s = _an_sentencia(p)
+        sea s = _an_sentencia(&mut p)
         si (s != nulo) { r.agregar(s) }
-        si (p["i"] == antes) { _an_avanzar(p) }
+        si (p["i"] == antes) { _an_avanzar(&mut p) }
     }
-    _an_esperar(p, "}")
+    _an_esperar(&mut p, "}")
     retornar r
 }
 
-funcion _an_tipo_anotado(p) {
+funcion _an_tipo_anotado(&mut p) {
     si (_an_es(p, ":")) {
-        _an_avanzar(p)
-        sea t = _an_avanzar(p)
+        _an_avanzar(&mut p)
+        sea t = _an_avanzar(&mut p)
         retornar t["texto"]
     }
     retornar nulo
 }
 
-funcion _an_parametros(p) {
+funcion _an_parametros(&mut p) {
     sea r = []
-    _an_esperar(p, "(")
+    _an_esperar(&mut p, "(")
     mientras (_an_es(p, ")") == falso y _an_ver(p)["tipo"] != "fin") {
         sea variadico = falso
         mientras (_an_es(p, ".")) {
-            _an_avanzar(p)
+            _an_avanzar(&mut p)
             variadico = verdadero
         }
-        sea t = _an_ident(p)
+        sea t = _an_ident(&mut p)
         si (t == nulo) {
-            _an_avanzar(p)
+            _an_avanzar(&mut p)
         } sino {
-            sea prm = {"nombre": t["texto"], "linea": t["linea"], "col": t["col"], "tipo_dato": _an_tipo_anotado(p), "defecto": nulo, "variadico": variadico}
+            sea prm = {"nombre": t["texto"], "linea": t["linea"], "col": t["col"], "tipo_dato": _an_tipo_anotado(&mut p), "defecto": nulo, "variadico": variadico}
             si (_an_es(p, "=")) {
-                _an_avanzar(p)
-                prm["defecto"] = _an_expresion(p)
+                _an_avanzar(&mut p)
+                prm["defecto"] = _an_expresion(&mut p)
             }
             r.agregar(prm)
         }
-        si (_an_es(p, ",")) { _an_avanzar(p) } sino si (_an_es(p, ")") == falso) {
-            _an_error(p, _an_ver(p), "se esperaba ',' o ')' en los parámetros")
+        si (_an_es(p, ",")) { _an_avanzar(&mut p) } sino si (_an_es(p, ")") == falso) {
+            _an_error(&mut p, _an_ver(p), "se esperaba ',' o ')' en los parámetros")
             romper
         }
     }
-    _an_esperar(p, ")")
+    _an_esperar(&mut p, ")")
     retornar r
 }
 
-funcion _an_sentencia(p) {
+funcion _an_sentencia(&mut p) {
     sea t = _an_ver(p)
     si (_an_es(p, ";")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         retornar nulo
     }
     si (_an_es(p, "sea")) {
-        _an_avanzar(p)
-        sea nombre = _an_ident(p)
+        _an_avanzar(&mut p)
+        sea nombre = _an_ident(&mut p)
         sea n = _an_nodo("sea", t)
         si (nombre == nulo) { retornar nulo }
         n["nombre"] = nombre["texto"]
         n["nlinea"] = nombre["linea"]
         n["ncol"] = nombre["col"]
-        n["tipo_dato"] = _an_tipo_anotado(p)
-        si (_an_esperar(p, "=") != nulo) { n["valor"] = _an_expresion(p) }
+        n["tipo_dato"] = _an_tipo_anotado(&mut p)
+        si (_an_esperar(&mut p, "=") != nulo) { n["valor"] = _an_expresion(&mut p) }
         retornar n
     }
     si (_an_es(p, "funcion") y _an_ver2(p)["tipo"] == "ident") {
         sea doc = p["docs"]["" + p["i"]] ?? nulo
-        _an_avanzar(p)
-        sea nombre = _an_avanzar(p)
+        _an_avanzar(&mut p)
+        sea nombre = _an_avanzar(&mut p)
         sea n = _an_nodo("funcion", t)
         n["nombre"] = nombre["texto"]
         n["nlinea"] = nombre["linea"]
         n["ncol"] = nombre["col"]
         n["doc"] = doc
-        n["params"] = _an_parametros(p)
-        n["retorno"] = _an_tipo_anotado(p)
-        n["cuerpo"] = _an_bloque(p)
+        n["params"] = _an_parametros(&mut p)
+        n["retorno"] = _an_tipo_anotado(&mut p)
+        n["cuerpo"] = _an_bloque(&mut p)
         n["fin_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
         retornar n
     }
     si (_an_es(p, "clase") y _an_ver2(p)["tipo"] == "ident") {
         sea doc = p["docs"]["" + p["i"]] ?? nulo
-        _an_avanzar(p)
-        sea nombre = _an_ident(p)
+        _an_avanzar(&mut p)
+        sea nombre = _an_ident(&mut p)
         sea n = _an_nodo("clase", t)
         si (nombre == nulo) { retornar nulo }
         n["nombre"] = nombre["texto"]
@@ -310,137 +310,137 @@ funcion _an_sentencia(p) {
         n["doc"] = doc
         n["padre"] = nulo
         si (_an_es(p, "extiende")) {
-            _an_avanzar(p)
-            n["padre"] = _an_avanzar(p)["texto"]
+            _an_avanzar(&mut p)
+            n["padre"] = _an_avanzar(&mut p)["texto"]
         }
         n["metodos"] = []
-        _an_esperar(p, "{")
+        _an_esperar(&mut p, "{")
         mientras (_an_es(p, "}") == falso y _an_ver(p)["tipo"] != "fin") {
-            si (_an_es(p, "funcion")) { _an_avanzar(p) }
-            sea mt = _an_avanzar(p)
+            si (_an_es(p, "funcion")) { _an_avanzar(&mut p) }
+            sea mt = _an_avanzar(&mut p)
             si (mt["tipo"] != "ident") {
-                _an_error(p, mt, "se esperaba un método en la clase")
+                _an_error(&mut p, mt, "se esperaba un método en la clase")
             } sino {
                 sea m = {"t": "metodo", "nombre": mt["texto"], "linea": mt["linea"], "col": mt["col"], "nlinea": mt["linea"], "ncol": mt["col"]}
-                m["params"] = _an_parametros(p)
-                m["retorno"] = _an_tipo_anotado(p)
-                m["cuerpo"] = _an_bloque(p)
+                m["params"] = _an_parametros(&mut p)
+                m["retorno"] = _an_tipo_anotado(&mut p)
+                m["cuerpo"] = _an_bloque(&mut p)
                 n["metodos"].agregar(m)
             }
         }
-        _an_esperar(p, "}")
+        _an_esperar(&mut p, "}")
         n["fin_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
         retornar n
     }
-    si (_an_es(p, "si")) { retornar _an_si(p) }
+    si (_an_es(p, "si")) { retornar _an_si(&mut p) }
     si (_an_es(p, "mientras")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("mientras", t)
-        _an_esperar(p, "(")
-        n["cond"] = _an_expresion(p)
-        _an_esperar(p, ")")
-        n["cuerpo"] = _an_bloque(p)
+        _an_esperar(&mut p, "(")
+        n["cond"] = _an_expresion(&mut p)
+        _an_esperar(&mut p, ")")
+        n["cuerpo"] = _an_bloque(&mut p)
         retornar n
     }
     si (_an_es(p, "para")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("para", t)
         sea par = _an_es(p, "(")
-        si (par) { _an_avanzar(p) }
+        si (par) { _an_avanzar(&mut p) }
         sea v = nulo
-        si (_an_es(p, "en") y _an_ver2(p)["tipo"] == "clave" y _an_ver2(p)["valor"] == "en") { v = _an_avanzar(p) } sino { v = _an_ident(p) }
+        si (_an_es(p, "en") y _an_ver2(p)["tipo"] == "clave" y _an_ver2(p)["valor"] == "en") { v = _an_avanzar(&mut p) } sino { v = _an_ident(&mut p) }
         n["vars"] = []
         si (v != nulo) { n["vars"].agregar({"nombre": v["texto"], "linea": v["linea"], "col": v["col"]}) }
         si (_an_es(p, ",")) {
-            _an_avanzar(p)
-            sea v2 = _an_ident(p)
+            _an_avanzar(&mut p)
+            sea v2 = _an_ident(&mut p)
             si (v2 != nulo) { n["vars"].agregar({"nombre": v2["texto"], "linea": v2["linea"], "col": v2["col"]}) }
         }
-        _an_esperar(p, "en")
-        n["coleccion"] = _an_expresion(p)
-        si (par) { _an_esperar(p, ")") }
-        n["cuerpo"] = _an_bloque(p)
+        _an_esperar(&mut p, "en")
+        n["coleccion"] = _an_expresion(&mut p)
+        si (par) { _an_esperar(&mut p, ")") }
+        n["cuerpo"] = _an_bloque(&mut p)
         retornar n
     }
     si (_an_es(p, "retornar")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("retornar", t)
         sea sig = _an_ver(p)
-        si (sig["linea"] == t["linea"] y _an_es(p, "}") == falso y sig["tipo"] != "fin" y _an_es(p, ";") == falso) { n["valor"] = _an_expresion(p) }
+        si (sig["linea"] == t["linea"] y _an_es(p, "}") == falso y sig["tipo"] != "fin" y _an_es(p, ";") == falso) { n["valor"] = _an_expresion(&mut p) }
         retornar n
     }
     si (_an_es(p, "romper") o _an_es(p, "continuar")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         retornar _an_nodo(t["valor"], t)
     }
     si (_an_es(p, "lanzar")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("lanzar", t)
-        n["valor"] = _an_expresion(p)
+        n["valor"] = _an_expresion(&mut p)
         retornar n
     }
     si (_an_es(p, "intentar")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("intentar", t)
-        n["cuerpo"] = _an_bloque(p)
+        n["cuerpo"] = _an_bloque(&mut p)
         n["var"] = nulo
         n["captura"] = []
         si (_an_es(p, "capturar")) {
-            _an_avanzar(p)
+            _an_avanzar(&mut p)
             si (_an_es(p, "(")) {
-                _an_avanzar(p)
-                sea v = _an_ident(p)
+                _an_avanzar(&mut p)
+                sea v = _an_ident(&mut p)
                 si (v != nulo) { n["var"] = {"nombre": v["texto"], "linea": v["linea"], "col": v["col"]} }
-                _an_esperar(p, ")")
+                _an_esperar(&mut p, ")")
             }
-            n["captura"] = _an_bloque(p)
-        } sino { _an_error(p, _an_ver(p), "falta 'capturar' después de 'intentar'") }
+            n["captura"] = _an_bloque(&mut p)
+        } sino { _an_error(&mut p, _an_ver(p), "falta 'capturar' después de 'intentar'") }
         retornar n
     }
     si (_an_es(p, "importar")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("importar", t)
-        sea m = _an_avanzar(p)
-        si (m["tipo"] != "texto") { _an_error(p, m, "importar necesita el nombre del módulo entre comillas") }
+        sea m = _an_avanzar(&mut p)
+        si (m["tipo"] != "texto") { _an_error(&mut p, m, "importar necesita el nombre del módulo entre comillas") }
         n["modulo"] = m["valor"] ?? m["texto"]
         retornar n
     }
     si (_an_es(p, "extern")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("extern", t)
-        n["biblioteca"] = _an_avanzar(p)["valor"] ?? ""
-        _an_esperar(p, "funcion")
-        sea nombre = _an_ident(p)
+        n["biblioteca"] = _an_avanzar(&mut p)["valor"] ?? ""
+        _an_esperar(&mut p, "funcion")
+        sea nombre = _an_ident(&mut p)
         si (nombre == nulo) { retornar nulo }
         n["nombre"] = nombre["texto"]
         n["nlinea"] = nombre["linea"]
         n["ncol"] = nombre["col"]
-        n["params"] = _an_parametros(p)
-        n["retorno"] = _an_tipo_anotado(p)
+        n["params"] = _an_parametros(&mut p)
+        n["retorno"] = _an_tipo_anotado(&mut p)
         si (_an_es(p, "como")) {
-            _an_avanzar(p)
-            _an_avanzar(p)
+            _an_avanzar(&mut p)
+            _an_avanzar(&mut p)
         }
         retornar n
     }
     // Expresión o asignación.
-    sea e = _an_expresion(p)
+    sea e = _an_expresion(&mut p)
     si (e == nulo) { retornar nulo }
     sea tc = _an_ver(p)
     si (tc["tipo"] == "simbolo" y (tc["texto"] == "+=" o tc["texto"] == "-=" o tc["texto"] == "*=" o tc["texto"] == "/=" o tc["texto"] == "%=")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("asignar", t)
         n["destino"] = e
         n["compuesta"] = subtexto(tc["texto"], 0, 1)
-        n["valor"] = _an_expresion(p)
+        n["valor"] = _an_expresion(&mut p)
         retornar n
     }
     si (_an_es(p, "=")) {
-        sea igual = _an_avanzar(p)
+        sea igual = _an_avanzar(&mut p)
         sea n = _an_nodo("asignar", t)
         n["destino"] = e
-        n["valor"] = _an_expresion(p)
-        si (e["t"] != "nombre" y e["t"] != "indice" y e["t"] != "miembro") { _an_error(p, igual, "no se puede asignar a esta expresión") }
+        n["valor"] = _an_expresion(&mut p)
+        si (e["t"] != "nombre" y e["t"] != "indice" y e["t"] != "miembro") { _an_error(&mut p, igual, "no se puede asignar a esta expresión") }
         retornar n
     }
     sea n = _an_nodo("expresion", t)
@@ -448,34 +448,34 @@ funcion _an_sentencia(p) {
     retornar n
 }
 
-funcion _an_si(p) {
-    sea t = _an_avanzar(p)
+funcion _an_si(&mut p) {
+    sea t = _an_avanzar(&mut p)
     sea n = _an_nodo("si", t)
-    _an_esperar(p, "(")
-    n["cond"] = _an_expresion(p)
-    _an_esperar(p, ")")
-    n["cuerpo"] = _an_bloque(p)
+    _an_esperar(&mut p, "(")
+    n["cond"] = _an_expresion(&mut p)
+    _an_esperar(&mut p, ")")
+    n["cuerpo"] = _an_bloque(&mut p)
     n["sino"] = nulo
     si (_an_es(p, "sino")) {
-        _an_avanzar(p)
-        si (_an_es(p, "si")) { n["sino"] = [_an_si(p)] } sino { n["sino"] = _an_bloque(p) }
+        _an_avanzar(&mut p)
+        si (_an_es(p, "si")) { n["sino"] = [_an_si(&mut p)] } sino { n["sino"] = _an_bloque(&mut p) }
     }
     retornar n
 }
 
 // ---------- expresiones ----------
 
-funcion _an_expresion(p) {
-    sea c = _an_binaria(p, 0)
+funcion _an_expresion(&mut p) {
+    sea c = _an_binaria(&mut p, 0)
     si (c != nulo y _an_es(p, "?")) {
-        sea t = _an_avanzar(p)
+        sea t = _an_avanzar(&mut p)
         sea n = _an_nodo("ternaria", t)
         n["linea"] = c["linea"]
         n["col"] = c["col"]
         n["cond"] = c
-        n["si"] = _an_expresion(p)
-        _an_esperar(p, ":")
-        n["no"] = _an_expresion(p)
+        n["si"] = _an_expresion(&mut p)
+        _an_esperar(&mut p, ":")
+        n["no"] = _an_expresion(&mut p)
         retornar n
     }
     retornar c
@@ -496,13 +496,13 @@ funcion _an_op_actual(p, nivel) {
     retornar nulo
 }
 
-funcion _an_binaria(p, nivel) {
-    si (nivel >= longitud(_AN_NIVELES)) { retornar _an_unaria(p) }
-    sea izq = _an_binaria(p, nivel + 1)
+funcion _an_binaria(&mut p, nivel) {
+    si (nivel >= longitud(_AN_NIVELES)) { retornar _an_unaria(&mut p) }
+    sea izq = _an_binaria(&mut p, nivel + 1)
     mientras (izq != nulo y _an_op_actual(p, nivel) != nulo) {
-        sea t = _an_avanzar(p)
+        sea t = _an_avanzar(&mut p)
         sea op = _an_op_actual_de(t)
-        sea der = _an_binaria(p, nivel + 1)
+        sea der = _an_binaria(&mut p, nivel + 1)
         sea n = _an_nodo("binaria", t)
         n["op"] = op
         n["izq"] = izq
@@ -517,33 +517,33 @@ funcion _an_op_actual_de(t) {
     retornar t["texto"]
 }
 
-funcion _an_unaria(p) {
+funcion _an_unaria(&mut p) {
     sea t = _an_ver(p)
     si (_an_es(p, "-") o _an_es(p, "no")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("unaria", t)
         n["op"] = _an_op_actual_de(t)
-        n["valor"] = _an_unaria(p)
+        n["valor"] = _an_unaria(&mut p)
         retornar n
     }
-    retornar _an_postfija(p)
+    retornar _an_postfija(&mut p)
 }
 
-funcion _an_argumentos(p) {
+funcion _an_argumentos(&mut p) {
     sea r = []
-    _an_esperar(p, "(")
+    _an_esperar(&mut p, "(")
     mientras (_an_es(p, ")") == falso y _an_ver(p)["tipo"] != "fin") {
-        sea e = _an_expresion(p)
+        sea e = _an_expresion(&mut p)
         si (e == nulo) { romper }
         r.agregar(e)
-        si (_an_es(p, ",")) { _an_avanzar(p) } sino { romper }
+        si (_an_es(p, ",")) { _an_avanzar(&mut p) } sino { romper }
     }
-    _an_esperar(p, ")")
+    _an_esperar(&mut p, ")")
     retornar r
 }
 
-funcion _an_postfija(p) {
-    sea e = _an_primaria(p)
+funcion _an_postfija(&mut p) {
+    sea e = _an_primaria(&mut p)
     mientras (e != nulo) {
         sea t = _an_ver(p)
         // Una llamada o índice en la línea siguiente no continúa la expresión.
@@ -552,22 +552,22 @@ funcion _an_postfija(p) {
             n["linea"] = e["linea"]
             n["col"] = e["col"]
             n["funcion"] = e
-            n["args"] = _an_argumentos(p)
+            n["args"] = _an_argumentos(&mut p)
             n["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
             e = n
         } sino si (_an_es(p, "[") y t["linea"] == (e["ultima_linea"] ?? e["linea"])) {
-            _an_avanzar(p)
+            _an_avanzar(&mut p)
             sea n = _an_nodo("indice", t)
             n["linea"] = e["linea"]
             n["col"] = e["col"]
             n["objeto"] = e
-            n["indice"] = _an_expresion(p)
-            _an_esperar(p, "]")
+            n["indice"] = _an_expresion(&mut p)
+            _an_esperar(&mut p, "]")
             n["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
             e = n
         } sino si (_an_es(p, ".")) {
-            _an_avanzar(p)
-            sea m = _an_avanzar(p)
+            _an_avanzar(&mut p)
+            sea m = _an_avanzar(&mut p)
             sea n = _an_nodo("miembro", m)
             n["objeto"] = e
             n["nombre"] = m["texto"]
@@ -578,46 +578,46 @@ funcion _an_postfija(p) {
     retornar e
 }
 
-funcion _an_primaria(p) {
+funcion _an_primaria(&mut p) {
     sea t = _an_ver(p)
     si (t["tipo"] == "numero") {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("numero", t)
         n["valor"] = t["texto"]
         retornar n
     }
     si (t["tipo"] == "texto") {
-        _an_avanzar(p)
-        si (t["sin_cerrar"] ?? falso) { _an_error(p, t, "texto sin cerrar (falta la comilla)") }
+        _an_avanzar(&mut p)
+        si (t["sin_cerrar"] ?? falso) { _an_error(&mut p, t, "texto sin cerrar (falta la comilla)") }
         sea n = _an_nodo("texto", t)
         n["valor"] = t["valor"]
         retornar n
     }
     si (t["tipo"] == "clave" y (t["valor"] == "verdadero" o t["valor"] == "falso" o t["valor"] == "nulo")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("literal", t)
         n["valor"] = t["valor"]
         retornar n
     }
     si (t["tipo"] == "clave" y t["valor"] != "no" y t["valor"] != "funcion" y t["valor"] != "esto" y t["valor"] != "verdadero" y t["valor"] != "falso" y t["valor"] != "nulo") {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("nombre", t)
         n["nombre"] = t["texto"]
         retornar n
     }
     si (t["tipo"] == "clave" y t["valor"] == "esto") {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         retornar _an_nodo("esto", t)
     }
     si (t["tipo"] == "ident") {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         si (t["texto"] == "nuevo" y _an_ver(p)["tipo"] == "ident" y _an_ver2(p)["texto"] == "(") {
-            sea clase_t = _an_avanzar(p)
+            sea clase_t = _an_avanzar(&mut p)
             sea n = _an_nodo("nuevo", t)
             n["clase"] = clase_t["texto"]
             n["clinea"] = clase_t["linea"]
             n["ccol"] = clase_t["col"]
-            n["args"] = _an_argumentos(p)
+            n["args"] = _an_argumentos(&mut p)
             retornar n
         }
         sea n = _an_nodo("nombre", t)
@@ -625,54 +625,54 @@ funcion _an_primaria(p) {
         retornar n
     }
     si (_an_es(p, "(")) {
-        _an_avanzar(p)
-        sea e = _an_expresion(p)
-        _an_esperar(p, ")")
+        _an_avanzar(&mut p)
+        sea e = _an_expresion(&mut p)
+        _an_esperar(&mut p, ")")
         si (e != nulo) { e["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"] }
         retornar e
     }
     si (_an_es(p, "[")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("lista", t)
         n["elementos"] = []
         mientras (_an_es(p, "]") == falso y _an_ver(p)["tipo"] != "fin") {
-            sea e = _an_expresion(p)
+            sea e = _an_expresion(&mut p)
             si (e == nulo) { romper }
             n["elementos"].agregar(e)
-            si (_an_es(p, ",")) { _an_avanzar(p) } sino { romper }
+            si (_an_es(p, ",")) { _an_avanzar(&mut p) } sino { romper }
         }
-        _an_esperar(p, "]")
+        _an_esperar(&mut p, "]")
         n["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
         retornar n
     }
     si (_an_es(p, "{")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("mapa", t)
         n["pares"] = []
         mientras (_an_es(p, "}") == falso y _an_ver(p)["tipo"] != "fin") {
-            sea k = _an_expresion(p)
-            _an_esperar(p, ":")
-            sea v = _an_expresion(p)
+            sea k = _an_expresion(&mut p)
+            _an_esperar(&mut p, ":")
+            sea v = _an_expresion(&mut p)
             si (k == nulo o v == nulo) { romper }
             n["pares"].agregar([k, v])
-            si (_an_es(p, ",")) { _an_avanzar(p) } sino { romper }
+            si (_an_es(p, ",")) { _an_avanzar(&mut p) } sino { romper }
         }
-        _an_esperar(p, "}")
+        _an_esperar(&mut p, "}")
         n["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
         retornar n
     }
     si (_an_es(p, "funcion")) {
-        _an_avanzar(p)
+        _an_avanzar(&mut p)
         sea n = _an_nodo("lambda", t)
-        n["params"] = _an_parametros(p)
-        n["retorno"] = _an_tipo_anotado(p)
-        n["cuerpo"] = _an_bloque(p)
+        n["params"] = _an_parametros(&mut p)
+        n["retorno"] = _an_tipo_anotado(&mut p)
+        n["cuerpo"] = _an_bloque(&mut p)
         n["ultima_linea"] = p["t"][maximo(0, p["i"] - 1)]["linea"]
         retornar n
     }
     sea visto = t["texto"]
     si (t["tipo"] == "fin") { visto = "el final del archivo" }
-    _an_error(p, t, "se esperaba una expresión y llegó '" + visto + "'")
+    _an_error(&mut p, t, "se esperaba una expresión y llegó '" + visto + "'")
     retornar nulo
 }
 
@@ -753,7 +753,7 @@ funcion analiza_documento(fuente, opciones = nulo) {
             si (ruta != nulo) { m = _an_modulo(ruta, s["modulo"], 0) }
             si (m == nulo) {
                 a["modulos_sin_ver"] = verdadero
-                si (ruta != nulo) { _an_diag(a, s, "aviso", "CF013", "no se encontró el módulo '" + s["modulo"] + "'") }
+                si (ruta != nulo) { _an_diag(&mut a, s, "aviso", "CF013", "no se encontró el módulo '" + s["modulo"] + "'") }
             } sino {
                 para k en claves(m["nombres"]) { a["importados"][k] = m["nombres"][k] }
                 para k en claves(m["firmas"]) { a["importados_firmas"][k] = m["firmas"][k] }
@@ -763,18 +763,18 @@ funcion analiza_documento(fuente, opciones = nulo) {
         si (s["t"] == "funcion" o s["t"] == "extern" o s["t"] == "clase") {
             si (tiene_clave(a["ambitos"][0], s["nombre"])) {
                 sea previa = a["defs"][a["ambitos"][0][s["nombre"]]]
-                si (previa["tipo"] == "funcion" o previa["tipo"] == "clase") { _an_diag_en(a, s["nlinea"], s["ncol"], "error", "CF006", "'" + s["nombre"] + "' ya está definida en la línea " + previa["linea"]) }
+                si (previa["tipo"] == "funcion" o previa["tipo"] == "clase") { _an_diag_en(&mut a, s["nlinea"], s["ncol"], "error", "CF006", "'" + s["nombre"] + "' ya está definida en la línea " + previa["linea"]) }
             }
             sea tipo_d = s["t"]
             si (tipo_d == "extern") { tipo_d = "funcion" }
-            si (tiene_clave(a["ambitos"][0], s["nombre"]) == falso) { _an_definir(a, s["nombre"], tipo_d, s["nlinea"], s["ncol"], s) }
+            si (tiene_clave(a["ambitos"][0], s["nombre"]) == falso) { _an_definir(&mut a, s["nombre"], tipo_d, s["nlinea"], s["ncol"], s) }
         }
     }
-    para s en raiz["cuerpo"] { si (s["t"] == "sea") { _an_definir(a, s["nombre"], "variable", s["nlinea"], s["ncol"], s) } }
-    _an_bloque_sem(a, raiz["cuerpo"], verdadero)
+    para s en raiz["cuerpo"] { si (s["t"] == "sea") { _an_definir(&mut a, s["nombre"], "variable", s["nlinea"], s["ncol"], s) } }
+    _an_bloque_sem(&mut a, raiz["cuerpo"], verdadero)
     // Variables sin usar (en funciones; las del módulo pueden usarse desde afuera).
     para d en a["defs"] {
-        si (d["tipo"] == "variable" y d["local"] y d["usos"] == 0 y texto_empieza_con(d["nombre"], "_") == falso) { _an_diag_en(a, d["linea"], d["col"], "aviso", "CF004", "la variable '" + d["nombre"] + "' no se usa") }
+        si (d["tipo"] == "variable" y d["local"] y d["usos"] == 0 y texto_empieza_con(d["nombre"], "_") == falso) { _an_diag_en(&mut a, d["linea"], d["col"], "aviso", "CF004", "la variable '" + d["nombre"] + "' no se usa") }
     }
     a["diag"] = _an_ordenar_diag(a["diag"])
     retornar {"arbol": arbol, "defs": a["defs"], "refs": a["refs"], "diagnosticos": a["diag"], "importados": a["importados"], "importados_firmas": a["importados_firmas"],
@@ -798,13 +798,13 @@ funcion _an_ordenar_diag(l) {
     retornar r
 }
 
-funcion _an_diag(a, nodo, sev, codigo, msj) { _an_diag_en(a, nodo["linea"], nodo["col"], sev, codigo, msj) }
-funcion _an_diag_en(a, linea, col, sev, codigo, msj) {
+funcion _an_diag(&mut a, nodo, sev, codigo, msj) { _an_diag_en(&mut a, nodo["linea"], nodo["col"], sev, codigo, msj) }
+funcion _an_diag_en(&mut a, linea, col, sev, codigo, msj) {
     para d en a["diag"] { si (d["linea"] == linea y d["col"] == col y d["codigo"] == codigo) { retornar nulo } }
     a["diag"].agregar({"linea": linea, "col": col, "severidad": sev, "codigo": codigo, "mensaje": msj})
 }
 
-funcion _an_definir(a, nombre, tipo_d, linea, col, nodo) {
+funcion _an_definir(&mut a, nombre, tipo_d, linea, col, nodo) {
     sea amb = a["ambitos"][longitud(a["ambitos"]) - 1]
     sea d = {"nombre": nombre, "tipo": tipo_d, "linea": linea, "col": col, "usos": 0, "local": longitud(a["ambitos"]) > 1, "nodo": nodo, "id": longitud(a["defs"])}
     a["defs"].agregar(d)
@@ -821,8 +821,8 @@ funcion _an_buscar(a, nombre) {
     retornar nulo
 }
 
-funcion _an_entrar(a) { a["ambitos"].agregar({}) }
-funcion _an_salir(a) {
+funcion _an_entrar(&mut a) { a["ambitos"].agregar({}) }
+funcion _an_salir(&mut a) {
     sea n = []
     sea i = 0
     mientras (i < longitud(a["ambitos"]) - 1) {
@@ -832,7 +832,7 @@ funcion _an_salir(a) {
     a["ambitos"] = n
 }
 
-funcion _an_referir(a, nombre, linea, col, es_llamada) {
+funcion _an_referir(&mut a, nombre, linea, col, es_llamada) {
     sea d = _an_buscar(a, nombre)
     sea id = nulo
     si (d != nulo) {
@@ -841,132 +841,132 @@ funcion _an_referir(a, nombre, linea, col, es_llamada) {
     }
     a["refs"].agregar({"nombre": nombre, "linea": linea, "col": col, "def": id, "llamada": es_llamada})
     si (d == nulo y tiene_clave(a["globales"], nombre) == falso y tiene_clave(a["importados"], nombre) == falso) {
-        si (es_llamada) { _an_diag_en(a, linea, col, "aviso", "CF003", "función desconocida '" + nombre + "'") }
-        sino si (a["modulos_sin_ver"]) { _an_diag_en(a, linea, col, "aviso", "CF002", "'" + nombre + "' no está declarada aquí (¿viene de un módulo importado?)") }
-        sino { _an_diag_en(a, linea, col, "error", "CF002", "'" + nombre + "' no está declarada") }
+        si (es_llamada) { _an_diag_en(&mut a, linea, col, "aviso", "CF003", "función desconocida '" + nombre + "'") }
+        sino si (a["modulos_sin_ver"]) { _an_diag_en(&mut a, linea, col, "aviso", "CF002", "'" + nombre + "' no está declarada aquí (¿viene de un módulo importado?)") }
+        sino { _an_diag_en(&mut a, linea, col, "error", "CF002", "'" + nombre + "' no está declarada") }
     }
     retornar d
 }
 
-funcion _an_bloque_sem(a, sentencias, nivel_modulo) {
+funcion _an_bloque_sem(&mut a, sentencias, nivel_modulo) {
     sea terminado = falso
     sea avisado = falso
     para s en sentencias {
         si (terminado y avisado == falso) {
-            _an_diag(a, s, "aviso", "CF005", "código inalcanzable")
+            _an_diag(&mut a, s, "aviso", "CF005", "código inalcanzable")
             avisado = verdadero
         }
-        _an_sentencia_sem(a, s, nivel_modulo)
+        _an_sentencia_sem(&mut a, s, nivel_modulo)
         si (s["t"] == "retornar" o s["t"] == "lanzar" o s["t"] == "romper" o s["t"] == "continuar") { terminado = verdadero }
     }
 }
 
-funcion _an_funcion_sem(a, nodo, nombre_metodo_clase) {
+funcion _an_funcion_sem(&mut a, nodo, nombre_metodo_clase) {
     a["rangos"].agregar({"desde": nodo["linea"], "hasta": nodo["fin_linea"] ?? (nodo["ultima_linea"] ?? nodo["linea"]), "tipo": "funcion"})
-    _an_entrar(a)
+    _an_entrar(&mut a)
     sea fun_previa = a["funcion"]
     sea bucle_previo = a["bucle"]
     a["funcion"] = 1
     a["bucle"] = 0
     para prm en nodo["params"] {
-        si (prm["defecto"] != nulo) { _an_expr(a, prm["defecto"]) }
-        sea d = _an_definir(a, prm["nombre"], "parametro", prm["linea"], prm["col"], prm)
+        si (prm["defecto"] != nulo) { _an_expr(&mut a, prm["defecto"]) }
+        sea d = _an_definir(&mut a, prm["nombre"], "parametro", prm["linea"], prm["col"], prm)
     }
-    _an_bloque_sem(a, nodo["cuerpo"], falso)
+    _an_bloque_sem(&mut a, nodo["cuerpo"], falso)
     a["funcion"] = fun_previa
     a["bucle"] = bucle_previo
-    _an_salir(a)
+    _an_salir(&mut a)
 }
 
-funcion _an_sentencia_sem(a, s, nivel_modulo) {
+funcion _an_sentencia_sem(&mut a, s, nivel_modulo) {
     sea t = s["t"]
     si (t == "sea") {
-        si ((s["valor"] ?? nulo) != nulo) { _an_expr(a, s["valor"]) }
+        si ((s["valor"] ?? nulo) != nulo) { _an_expr(&mut a, s["valor"]) }
         si (nivel_modulo == falso) {
             sea previa = nulo
             sea amb = a["ambitos"][longitud(a["ambitos"]) - 1]
-            _an_definir(a, s["nombre"], "variable", s["nlinea"], s["ncol"], s)
+            _an_definir(&mut a, s["nombre"], "variable", s["nlinea"], s["ncol"], s)
         }
     } sino si (t == "funcion") {
-        si (nivel_modulo == falso) { _an_definir(a, s["nombre"], "funcion", s["nlinea"], s["ncol"], s) }
-        _an_funcion_sem(a, s, nulo)
+        si (nivel_modulo == falso) { _an_definir(&mut a, s["nombre"], "funcion", s["nlinea"], s["ncol"], s) }
+        _an_funcion_sem(&mut a, s, nulo)
     } sino si (t == "clase") {
         a["rangos"].agregar({"desde": s["linea"], "hasta": s["fin_linea"], "tipo": "clase"})
         para m en s["metodos"] {
-            _an_entrar(a)
-            _an_definir(a, "esto", "esto", m["linea"], m["col"], s)
-            _an_funcion_sem(a, m, s["nombre"])
-            _an_salir(a)
+            _an_entrar(&mut a)
+            _an_definir(&mut a, "esto", "esto", m["linea"], m["col"], s)
+            _an_funcion_sem(&mut a, m, s["nombre"])
+            _an_salir(&mut a)
         }
     } sino si (t == "si") {
-        _an_expr(a, s["cond"])
-        _an_entrar(a)
-        _an_bloque_sem(a, s["cuerpo"], falso)
-        _an_salir(a)
+        _an_expr(&mut a, s["cond"])
+        _an_entrar(&mut a)
+        _an_bloque_sem(&mut a, s["cuerpo"], falso)
+        _an_salir(&mut a)
         si (s["sino"] != nulo) {
-            _an_entrar(a)
-            _an_bloque_sem(a, s["sino"], falso)
-            _an_salir(a)
+            _an_entrar(&mut a)
+            _an_bloque_sem(&mut a, s["sino"], falso)
+            _an_salir(&mut a)
         }
     } sino si (t == "mientras") {
-        _an_expr(a, s["cond"])
+        _an_expr(&mut a, s["cond"])
         a["bucle"] = a["bucle"] + 1
-        _an_entrar(a)
-        _an_bloque_sem(a, s["cuerpo"], falso)
-        _an_salir(a)
+        _an_entrar(&mut a)
+        _an_bloque_sem(&mut a, s["cuerpo"], falso)
+        _an_salir(&mut a)
         a["bucle"] = a["bucle"] - 1
     } sino si (t == "para") {
-        _an_expr(a, s["coleccion"])
+        _an_expr(&mut a, s["coleccion"])
         a["bucle"] = a["bucle"] + 1
-        _an_entrar(a)
+        _an_entrar(&mut a)
         para v en s["vars"] {
-            sea d = _an_definir(a, v["nombre"], "variable", v["linea"], v["col"], s)
+            sea d = _an_definir(&mut a, v["nombre"], "variable", v["linea"], v["col"], s)
             d["usos"] = 1
         }
-        _an_bloque_sem(a, s["cuerpo"], falso)
-        _an_salir(a)
+        _an_bloque_sem(&mut a, s["cuerpo"], falso)
+        _an_salir(&mut a)
         a["bucle"] = a["bucle"] - 1
     } sino si (t == "retornar") {
-        si (a["funcion"] == 0) { _an_diag(a, s, "error", "CF011", "retornar fuera de una función") }
-        si ((s["valor"] ?? nulo) != nulo) { _an_expr(a, s["valor"]) }
+        si (a["funcion"] == 0) { _an_diag(&mut a, s, "error", "CF011", "retornar fuera de una función") }
+        si ((s["valor"] ?? nulo) != nulo) { _an_expr(&mut a, s["valor"]) }
     } sino si (t == "romper" o t == "continuar") {
-        si (a["bucle"] == 0) { _an_diag(a, s, "error", "CF010", "'" + t + "' fuera de un bucle") }
+        si (a["bucle"] == 0) { _an_diag(&mut a, s, "error", "CF010", "'" + t + "' fuera de un bucle") }
     } sino si (t == "lanzar" o t == "expresion") {
-        si ((s["valor"] ?? nulo) != nulo) { _an_expr(a, s["valor"]) }
+        si ((s["valor"] ?? nulo) != nulo) { _an_expr(&mut a, s["valor"]) }
     } sino si (t == "intentar") {
-        _an_entrar(a)
-        _an_bloque_sem(a, s["cuerpo"], falso)
-        _an_salir(a)
-        _an_entrar(a)
+        _an_entrar(&mut a)
+        _an_bloque_sem(&mut a, s["cuerpo"], falso)
+        _an_salir(&mut a)
+        _an_entrar(&mut a)
         si (s["var"] != nulo) {
-            sea d = _an_definir(a, s["var"]["nombre"], "variable", s["var"]["linea"], s["var"]["col"], s)
+            sea d = _an_definir(&mut a, s["var"]["nombre"], "variable", s["var"]["linea"], s["var"]["col"], s)
             d["usos"] = 1
         }
-        _an_bloque_sem(a, s["captura"], falso)
-        _an_salir(a)
+        _an_bloque_sem(&mut a, s["captura"], falso)
+        _an_salir(&mut a)
     } sino si (t == "asignar") {
-        _an_expr(a, s["valor"])
+        _an_expr(&mut a, s["valor"])
         sea dest = s["destino"]
         si (dest["t"] == "nombre") {
             sea d = _an_buscar(a, dest["nombre"])
-            si (d == nulo y tiene_clave(a["importados"], dest["nombre"]) == falso) { _an_diag(a, dest, "error", "CF012", "asignación a '" + dest["nombre"] + "', que no está declarada (falta 'sea')") }
+            si (d == nulo y tiene_clave(a["importados"], dest["nombre"]) == falso) { _an_diag(&mut a, dest, "error", "CF012", "asignación a '" + dest["nombre"] + "', que no está declarada (falta 'sea')") }
             sino si (d != nulo) { a["refs"].agregar({"nombre": dest["nombre"], "linea": dest["linea"], "col": dest["col"], "def": d["id"], "llamada": falso, "escritura": verdadero}) }
-        } sino { _an_expr(a, dest) }
+        } sino { _an_expr(&mut a, dest) }
     }
 }
 
-funcion _an_expr(a, e) {
+funcion _an_expr(&mut a, e) {
     si (e == nulo) { retornar nulo }
     sea t = e["t"]
-    si (t == "nombre") { _an_referir(a, e["nombre"], e["linea"], e["col"], falso) }
+    si (t == "nombre") { _an_referir(&mut a, e["nombre"], e["linea"], e["col"], falso) }
     sino si (t == "binaria") {
-        _an_expr(a, e["izq"])
-        _an_expr(a, e["der"])
-    } sino si (t == "unaria") { _an_expr(a, e["valor"]) }
+        _an_expr(&mut a, e["izq"])
+        _an_expr(&mut a, e["der"])
+    } sino si (t == "unaria") { _an_expr(&mut a, e["valor"]) }
     sino si (t == "llamada") {
         sea f = e["funcion"]
         si (f["t"] == "nombre") {
-            sea d = _an_referir(a, f["nombre"], f["linea"], f["col"], verdadero)
+            sea d = _an_referir(&mut a, f["nombre"], f["linea"], f["col"], verdadero)
             si (d != nulo y d["tipo"] == "funcion" y tiene_clave(d["nodo"], "params")) {
                 sea total = longitud(d["nodo"]["params"])
                 sea requeridos = 0
@@ -979,27 +979,27 @@ funcion _an_expr(a, e) {
                 si (n > total) {
                     sea esperado = "" + total
                     si (requeridos != total) { esperado = "" + requeridos + " a " + total }
-                    _an_diag(a, f, "error", "CF007", "'" + f["nombre"] + "' recibe " + esperado + " argumentos y se le pasan " + n)
-                } sino si (n < requeridos) { _an_diag(a, f, "aviso", "CF015", "a '" + f["nombre"] + "' le faltan argumentos (" + n + " de " + requeridos + "): los que faltan valen nulo") }
+                    _an_diag(&mut a, f, "error", "CF007", "'" + f["nombre"] + "' recibe " + esperado + " argumentos y se le pasan " + n)
+                } sino si (n < requeridos) { _an_diag(&mut a, f, "aviso", "CF015", "a '" + f["nombre"] + "' le faltan argumentos (" + n + " de " + requeridos + "): los que faltan valen nulo") }
             }
-        } sino { _an_expr(a, f) }
-        para x en e["args"] { _an_expr(a, x) }
+        } sino { _an_expr(&mut a, f) }
+        para x en e["args"] { _an_expr(&mut a, x) }
     } sino si (t == "indice") {
-        _an_expr(a, e["objeto"])
-        _an_expr(a, e["indice"])
-    } sino si (t == "miembro") { _an_expr(a, e["objeto"]) }
-    sino si (t == "lista") { para x en e["elementos"] { _an_expr(a, x) } }
+        _an_expr(&mut a, e["objeto"])
+        _an_expr(&mut a, e["indice"])
+    } sino si (t == "miembro") { _an_expr(&mut a, e["objeto"]) }
+    sino si (t == "lista") { para x en e["elementos"] { _an_expr(&mut a, x) } }
     sino si (t == "mapa") {
         para par en e["pares"] {
-            _an_expr(a, par[0])
-            _an_expr(a, par[1])
+            _an_expr(&mut a, par[0])
+            _an_expr(&mut a, par[1])
         }
-    } sino si (t == "lambda") { _an_funcion_sem(a, e, nulo) }
+    } sino si (t == "lambda") { _an_funcion_sem(&mut a, e, nulo) }
     sino si (t == "nuevo") {
-        _an_referir(a, e["clase"], e["clinea"], e["ccol"], verdadero)
-        para x en e["args"] { _an_expr(a, x) }
+        _an_referir(&mut a, e["clase"], e["clinea"], e["ccol"], verdadero)
+        para x en e["args"] { _an_expr(&mut a, x) }
     } sino si (t == "esto") {
-        si (_an_buscar(a, "esto") == nulo) { _an_diag(a, e, "error", "CF014", "'esto' fuera de un método") }
+        si (_an_buscar(a, "esto") == nulo) { _an_diag(&mut a, e, "error", "CF014", "'esto' fuera de un método") }
     }
 }
 

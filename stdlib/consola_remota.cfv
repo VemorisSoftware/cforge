@@ -38,34 +38,34 @@ funcion _ssh_mpint(b) {
 
 funcion _ssh_lector(d) { retornar {"d": d, "p": 0} }
 
-funcion _ssh_byte(l) {
+funcion _ssh_byte(&mut l) {
     si (l["p"] >= longitud(l["d"])) { lanzar "consola_remota: mensaje truncado" }
     sea v = byte_en(l["d"], l["p"])
     l["p"] = l["p"] + 1
     retornar v
 }
 
-funcion _ssh_leer_u32(l) {
+funcion _ssh_leer_u32(&mut l) {
     si (l["p"] + 4 > longitud(l["d"])) { lanzar "consola_remota: mensaje truncado" }
     sea v = bytes_leer_entero(l["d"], l["p"], 4, 0)
     l["p"] = l["p"] + 4
     retornar v
 }
 
-funcion _ssh_leer_u64(l) {
-    sea alto = _ssh_leer_u32(l)
-    retornar alto * 4294967296 + _ssh_leer_u32(l)
+funcion _ssh_leer_u64(&mut l) {
+    sea alto = _ssh_leer_u32(&mut l)
+    retornar alto * 4294967296 + _ssh_leer_u32(&mut l)
 }
 
-funcion _ssh_leer_cad(l) {
-    sea n = _ssh_leer_u32(l)
+funcion _ssh_leer_cad(&mut l) {
+    sea n = _ssh_leer_u32(&mut l)
     si (l["p"] + n > longitud(l["d"])) { lanzar "consola_remota: cadena truncada" }
     sea v = subtexto(l["d"], l["p"], l["p"] + n)
     l["p"] = l["p"] + n
     retornar v
 }
 
-funcion _ssh_leer_bool(l) { retornar _ssh_byte(l) != 0 }
+funcion _ssh_leer_bool(&mut l) { retornar _ssh_byte(&mut l) != 0 }
 
 // ---------- claves ed25519 (formato OpenSSH) ----------
 
@@ -85,19 +85,19 @@ funcion consola_leer_clave(texto) {
     si (subtexto(d, 0, longitud(magia)) != magia) { lanzar "consola_remota: no es una clave privada OpenSSH" }
     sea l = _ssh_lector(d)
     l["p"] = longitud(magia)
-    sea cifrado = _ssh_leer_cad(l)
-    sea kdf = _ssh_leer_cad(l)
-    _ssh_leer_cad(l)
+    sea cifrado = _ssh_leer_cad(&mut l)
+    sea kdf = _ssh_leer_cad(&mut l)
+    _ssh_leer_cad(&mut l)
     si (cifrado != "none" o kdf != "none") { lanzar "consola_remota: la clave está protegida con contraseña (no soportado)" }
-    si (_ssh_leer_u32(l) != 1) { lanzar "consola_remota: se esperaba una sola clave" }
-    _ssh_leer_cad(l)
-    sea priv = _ssh_lector(_ssh_leer_cad(l))
-    si (_ssh_leer_u32(priv) != _ssh_leer_u32(priv)) { lanzar "consola_remota: clave privada dañada" }
-    sea tipo_clave = _ssh_leer_cad(priv)
+    si (_ssh_leer_u32(&mut l) != 1) { lanzar "consola_remota: se esperaba una sola clave" }
+    _ssh_leer_cad(&mut l)
+    sea priv = _ssh_lector(_ssh_leer_cad(&mut l))
+    si (_ssh_leer_u32(&mut priv) != _ssh_leer_u32(&mut priv)) { lanzar "consola_remota: clave privada dañada" }
+    sea tipo_clave = _ssh_leer_cad(&mut priv)
     si (tipo_clave != "ssh-ed25519") { lanzar "consola_remota: solo se soportan claves ssh-ed25519 (es " + tipo_clave + ")" }
-    sea publica = _ssh_leer_cad(priv)
-    sea privada = _ssh_leer_cad(priv)
-    sea comentario = _ssh_leer_cad(priv)
+    sea publica = _ssh_leer_cad(&mut priv)
+    sea privada = _ssh_leer_cad(&mut priv)
+    sea comentario = _ssh_leer_cad(&mut priv)
     sea semilla = subtexto(privada, 0, 32)
     si (ed25519_publica(semilla) != publica) { lanzar "consola_remota: la clave pública no corresponde a la privada" }
     retornar {"semilla": semilla, "publica": publica, "comentario": comentario}
@@ -137,7 +137,7 @@ funcion consola_huella_de(blob) {
 
 // ---------- transporte ----------
 
-funcion _ssh_leer_exacto(s, n) {
+funcion _ssh_leer_exacto(&mut s, n) {
     mientras (longitud(s["buf"]) < n) {
         sea x = net_recibir(s["sock"], 65536)
         si (x == "") { lanzar "consola_remota: la conexión se cerró o no respondió" }
@@ -148,7 +148,7 @@ funcion _ssh_leer_exacto(s, n) {
     retornar r
 }
 
-funcion _ssh_leer_linea(s) {
+funcion _ssh_leer_linea(&mut s) {
     mientras (texto_contiene(s["buf"], "\n") == falso) {
         si (longitud(s["buf"]) > 8192) { lanzar "consola_remota: el servidor no envió una versión SSH" }
         sea x = net_recibir(s["sock"], 65536)
@@ -162,7 +162,7 @@ funcion _ssh_leer_linea(s) {
 }
 
 // Flujo AES-CTR: n bytes (múltiplo de 16) de clave de flujo.
-funcion _ssh_ctr(c, n) {
+funcion _ssh_ctr(&mut c, n) {
     sea partes = []
     sea k = 0
     mientras (k < n) {
@@ -184,7 +184,7 @@ funcion _ssh_ctr(c, n) {
     retornar unir(partes, "")
 }
 
-funcion _ssh_enviar(s, payload) {
+funcion _ssh_enviar(&mut s, payload) {
     sea c = s["tx"]
     sea bloque = si(c == nulo, 8, 16)
     sea etm = c != nulo y c["etm"]
@@ -211,55 +211,55 @@ funcion _ssh_enviar(s, payload) {
 }
 
 // Siguiente paquete (payload), saltando ignore/debug/unimplemented.
-funcion _ssh_recibir(s) {
+funcion _ssh_recibir(&mut s) {
     mientras (verdadero) {
-        sea p = _ssh_recibir_crudo(s)
+        sea p = _ssh_recibir_crudo(&mut s)
         sea t = byte_en(p, 0)
         si (t == 1) {
             sea l = _ssh_lector(p)
             l["p"] = 1
-            sea codigo = _ssh_leer_u32(l)
-            lanzar "consola_remota: el servidor cerró la conexión (" + codigo + "): " + _ssh_leer_cad(l)
+            sea codigo = _ssh_leer_u32(&mut l)
+            lanzar "consola_remota: el servidor cerró la conexión (" + codigo + "): " + _ssh_leer_cad(&mut l)
         }
         si (t != 2 y t != 3 y t != 4) { retornar p }
     }
     retornar nulo
 }
 
-funcion _ssh_recibir_crudo(s) {
+funcion _ssh_recibir_crudo(&mut s) {
     sea c = s["rx"]
     sea seq = _ssh_u32(s["seq_rx"])
     s["seq_rx"] = (s["seq_rx"] + 1) % 4294967296
     sea plano = ""
     si (c == nulo) {
-        sea cab = _ssh_leer_exacto(s, 4)
+        sea cab = _ssh_leer_exacto(&mut s, 4)
         sea n = bytes_leer_entero(cab, 0, 4, 0)
         si (n > 262144) { lanzar "consola_remota: paquete demasiado grande" }
-        plano = cab + _ssh_leer_exacto(s, n)
+        plano = cab + _ssh_leer_exacto(&mut s, n)
     } sino si (c["etm"]) {
-        sea cab = _ssh_leer_exacto(s, 4)
+        sea cab = _ssh_leer_exacto(&mut s, 4)
         sea n = bytes_leer_entero(cab, 0, 4, 0)
         si (n > 262144 o n % 16 != 0) { lanzar "consola_remota: paquete inválido" }
-        sea cif = _ssh_leer_exacto(s, n)
-        sea mac = _ssh_leer_exacto(s, 32)
+        sea cif = _ssh_leer_exacto(&mut s, n)
+        sea mac = _ssh_leer_exacto(&mut s, 32)
         si (hmac_sha256_bytes(c["mac"], seq + cab + cif) != mac) { lanzar "consola_remota: MAC incorrecta (datos alterados)" }
         plano = cab + bytes_xor(cif, _ssh_ctr(c, n))
     } sino {
-        sea primero = bytes_xor(_ssh_leer_exacto(s, 16), _ssh_ctr(c, 16))
+        sea primero = bytes_xor(_ssh_leer_exacto(&mut s, 16), _ssh_ctr(c, 16))
         sea n = bytes_leer_entero(primero, 0, 4, 0)
         si (n > 262144 o (n + 4) % 16 != 0) { lanzar "consola_remota: paquete inválido" }
         sea resto = n + 4 - 16
         plano = primero
-        si (resto > 0) { plano = plano + bytes_xor(_ssh_leer_exacto(s, resto), _ssh_ctr(c, resto)) }
-        sea mac = _ssh_leer_exacto(s, 32)
+        si (resto > 0) { plano = plano + bytes_xor(_ssh_leer_exacto(&mut s, resto), _ssh_ctr(c, resto)) }
+        sea mac = _ssh_leer_exacto(&mut s, 32)
         si (hmac_sha256_bytes(c["mac"], seq + plano) != mac) { lanzar "consola_remota: MAC incorrecta (datos alterados)" }
     }
     sea relleno = byte_en(plano, 4)
     retornar subtexto(plano, 5, longitud(plano) - relleno)
 }
 
-funcion _ssh_esperar_tipo(s, t, que) {
-    sea p = _ssh_recibir(s)
+funcion _ssh_esperar_tipo(&mut s, t, que) {
+    sea p = _ssh_recibir(&mut s)
     si (byte_en(p, 0) != t) { lanzar "consola_remota: se esperaba " + que + " y llegó el mensaje " + byte_en(p, 0) }
     retornar p
 }
@@ -285,15 +285,15 @@ funcion consola_derivar(k, h, letra, sid, n) {
     retornar subtexto(r, 0, n)
 }
 
-funcion _ssh_kex(s) {
+funcion _ssh_kex(&mut s) {
     sea kexinit = char_de(20) + bytes_aleatorios(16) + _ssh_cad(unir(_SSH_KEX, ",")) + _ssh_cad("ssh-ed25519") + _ssh_cad(unir(_SSH_CIFRADOS, ",")) + _ssh_cad(unir(_SSH_CIFRADOS, ",")) +
         _ssh_cad(unir(_SSH_MACS, ",")) + _ssh_cad(unir(_SSH_MACS, ",")) + _ssh_cad("none") + _ssh_cad("none") + _ssh_cad("") + _ssh_cad("") + _ssh_bool(falso) + _ssh_u32(0)
-    _ssh_enviar(s, kexinit)
-    sea suyo = _ssh_esperar_tipo(s, 20, "KEXINIT")
+    _ssh_enviar(&mut s, kexinit)
+    sea suyo = _ssh_esperar_tipo(&mut s, 20, "KEXINIT")
     sea l = _ssh_lector(suyo)
     l["p"] = 17
     sea listas = []
-    para i en lista_rango(0, 10) { listas.agregar(_ssh_leer_cad(l)) }
+    para i en lista_rango(0, 10) { listas.agregar(_ssh_leer_cad(&mut l)) }
     _ssh_elegir(_SSH_KEX, listas[0], "intercambio de claves")
     _ssh_elegir(["ssh-ed25519"], listas[1], "tipo de clave de host")
     sea cif_tx = _ssh_elegir(_SSH_CIFRADOS, listas[2], "cifrado")
@@ -305,28 +305,28 @@ funcion _ssh_kex(s) {
     // ECDH con X25519.
     sea priv = bytes_aleatorios(32)
     sea q_c = x25519_base(priv)
-    _ssh_enviar(s, char_de(30) + _ssh_cad(q_c))
-    sea r = _ssh_lector(_ssh_esperar_tipo(s, 31, "KEX_ECDH_REPLY"))
+    _ssh_enviar(&mut s, char_de(30) + _ssh_cad(q_c))
+    sea r = _ssh_lector(_ssh_esperar_tipo(&mut s, 31, "KEX_ECDH_REPLY"))
     r["p"] = 1
-    sea k_s = _ssh_leer_cad(r)
-    sea q_s = _ssh_leer_cad(r)
-    sea firma = _ssh_leer_cad(r)
+    sea k_s = _ssh_leer_cad(&mut r)
+    sea q_s = _ssh_leer_cad(&mut r)
+    sea firma = _ssh_leer_cad(&mut r)
     sea kl = _ssh_lector(k_s)
-    si (_ssh_leer_cad(kl) != "ssh-ed25519") { lanzar "consola_remota: clave de host inesperada" }
-    sea pub_host = _ssh_leer_cad(kl)
+    si (_ssh_leer_cad(&mut kl) != "ssh-ed25519") { lanzar "consola_remota: clave de host inesperada" }
+    sea pub_host = _ssh_leer_cad(&mut kl)
     sea compartido = x25519(priv, q_s)
     si (compartido == bytes_de_hex("0000000000000000000000000000000000000000000000000000000000000000")) { lanzar "consola_remota: clave efímera inválida" }
     sea k = _ssh_mpint(compartido)
     sea h = sha256_bytes(_ssh_cad(_SSH_VERSION) + _ssh_cad(s["version_servidor"]) + _ssh_cad(kexinit) + _ssh_cad(suyo) + _ssh_cad(k_s) + _ssh_cad(q_c) + _ssh_cad(q_s) + k)
     sea fl = _ssh_lector(firma)
-    si (_ssh_leer_cad(fl) != "ssh-ed25519") { lanzar "consola_remota: firma de host inesperada" }
-    si (ed25519_verificar(pub_host, h, _ssh_leer_cad(fl)) == falso) { lanzar "consola_remota: la firma del servidor no es válida" }
+    si (_ssh_leer_cad(&mut fl) != "ssh-ed25519") { lanzar "consola_remota: firma de host inesperada" }
+    si (ed25519_verificar(pub_host, h, _ssh_leer_cad(&mut fl)) == falso) { lanzar "consola_remota: la firma del servidor no es válida" }
     s["huella"] = consola_huella_de(k_s)
     s["clave_host"] = k_s
     si (s["huella_esperada"] != nulo y s["huella_esperada"] != s["huella"]) { lanzar "consola_remota: la huella del servidor (" + s["huella"] + ") no es la esperada" }
     si (s["sid"] == nulo) { s["sid"] = h }
-    _ssh_enviar(s, char_de(21))
-    _ssh_esperar_tipo(s, 21, "NEWKEYS")
+    _ssh_enviar(&mut s, char_de(21))
+    _ssh_esperar_tipo(&mut s, 21, "NEWKEYS")
     sea sid = s["sid"]
     sea largo_tx = si(cif_tx == "aes256-ctr", 32, 16)
     sea largo_rx = si(cif_rx == "aes256-ctr", 32, 16)
@@ -346,13 +346,13 @@ funcion consola_conectar(host, puerto = nulo, opciones = nulo) {
     sea s = {"sock": sock, "buf": "", "seq_tx": 0, "seq_rx": 0, "tx": nulo, "rx": nulo, "sid": nulo, "huella_esperada": op["huella"] ?? nulo,
         "canales": {}, "siguiente": 0, "sftp": nulo, "sftp_id": 0}
     net_enviar(sock, _SSH_VERSION + "\r\n")
-    sea v = _ssh_leer_linea(s)
-    mientras (texto_empieza_con(v, "SSH-") == falso) { v = _ssh_leer_linea(s) }
+    sea v = _ssh_leer_linea(&mut s)
+    mientras (texto_empieza_con(v, "SSH-") == falso) { v = _ssh_leer_linea(&mut s) }
     si (texto_empieza_con(v, "SSH-2.0-") == falso y texto_empieza_con(v, "SSH-1.99-") == falso) { lanzar "consola_remota: versión de protocolo no soportada: " + v }
     s["version_servidor"] = v
-    _ssh_kex(s)
-    _ssh_enviar(s, char_de(5) + _ssh_cad("ssh-userauth"))
-    _ssh_esperar_tipo(s, 6, "SERVICE_ACCEPT")
+    _ssh_kex(&mut s)
+    _ssh_enviar(&mut s, char_de(5) + _ssh_cad("ssh-userauth"))
+    _ssh_esperar_tipo(&mut s, 6, "SERVICE_ACCEPT")
     sea usuario = op["usuario"] ?? "root"
     sea ok = falso
     sea metodos = ""
@@ -361,14 +361,14 @@ funcion consola_conectar(host, puerto = nulo, opciones = nulo) {
         sea blob = _ssh_blob_ed25519(k["publica"])
         sea datos = _ssh_cad(s["sid"]) + char_de(50) + _ssh_cad(usuario) + _ssh_cad("ssh-connection") + _ssh_cad("publickey") + _ssh_bool(verdadero) + _ssh_cad("ssh-ed25519") + _ssh_cad(blob)
         sea firma = _ssh_cad("ssh-ed25519") + _ssh_cad(ed25519_firmar(k["semilla"], datos))
-        _ssh_enviar(s, subtexto(datos, 4 + longitud(s["sid"]), longitud(datos)) + _ssh_cad(firma))
-        sea r = _ssh_respuesta_auth(s)
+        _ssh_enviar(&mut s, subtexto(datos, 4 + longitud(s["sid"]), longitud(datos)) + _ssh_cad(firma))
+        sea r = _ssh_respuesta_auth(&mut s)
         ok = r[0]
         metodos = r[1]
     }
     si (ok == falso y (op["clave"] ?? nulo) != nulo) {
-        _ssh_enviar(s, char_de(50) + _ssh_cad(usuario) + _ssh_cad("ssh-connection") + _ssh_cad("password") + _ssh_bool(falso) + _ssh_cad(op["clave"]))
-        sea r = _ssh_respuesta_auth(s)
+        _ssh_enviar(&mut s, char_de(50) + _ssh_cad(usuario) + _ssh_cad("ssh-connection") + _ssh_cad("password") + _ssh_bool(falso) + _ssh_cad(op["clave"]))
+        sea r = _ssh_respuesta_auth(&mut s)
         ok = r[0]
         metodos = r[1]
     }
@@ -380,15 +380,15 @@ funcion consola_conectar(host, puerto = nulo, opciones = nulo) {
     retornar s
 }
 
-funcion _ssh_respuesta_auth(s) {
+funcion _ssh_respuesta_auth(&mut s) {
     mientras (verdadero) {
-        sea p = _ssh_recibir(s)
+        sea p = _ssh_recibir(&mut s)
         sea t = byte_en(p, 0)
         si (t == 52) { retornar [verdadero, ""] }
         si (t == 51) {
             sea l = _ssh_lector(p)
             l["p"] = 1
-            retornar [falso, _ssh_leer_cad(l)]
+            retornar [falso, _ssh_leer_cad(&mut l)]
         }
         si (t != 53) { lanzar "consola_remota: respuesta de autenticación inesperada " + t }
     }
@@ -402,8 +402,8 @@ funcion consola_huella(s) { retornar s["huella"] }
 funcion consola_algoritmos(s) { retornar s["algoritmos"] }
 
 /// Cierra la sesión.
-funcion consola_cerrar(s) {
-    intentar { _ssh_enviar(s, char_de(1) + _ssh_u32(11) + _ssh_cad("adiós") + _ssh_cad("")) } capturar (e) { }
+funcion consola_cerrar(&mut s) {
+    intentar { _ssh_enviar(&mut s, char_de(1) + _ssh_u32(11) + _ssh_cad("adiós") + _ssh_cad("")) } capturar (e) { }
     net_cerrar(s["sock"])
 }
 
@@ -411,49 +411,49 @@ funcion consola_cerrar(s) {
 
 sea _SSH_VENTANA = 2097152
 
-funcion _ssh_abrir_canal(s, tipo_canal, extra) {
+funcion _ssh_abrir_canal(&mut s, tipo_canal, extra) {
     sea id = s["siguiente"]
     s["siguiente"] = id + 1
     sea c = {"id": id, "remoto": -1, "ventana": 0, "max": 32768, "datos": "", "error": "", "eof": falso, "cerrado": falso, "cerre": falso, "estado": nulo,
         "respuesta": nulo, "consumido": 0, "abierto": nulo}
     s["canales"]["" + id] = c
-    _ssh_enviar(s, char_de(90) + _ssh_cad(tipo_canal) + _ssh_u32(id) + _ssh_u32(_SSH_VENTANA) + _ssh_u32(32768) + extra)
-    mientras (c["abierto"] == nulo) { _ssh_procesar(s) }
+    _ssh_enviar(&mut s, char_de(90) + _ssh_cad(tipo_canal) + _ssh_u32(id) + _ssh_u32(_SSH_VENTANA) + _ssh_u32(32768) + extra)
+    mientras (c["abierto"] == nulo) { _ssh_procesar(&mut s) }
     si (c["abierto"] != verdadero) { lanzar "consola_remota: el servidor rechazó el canal " + tipo_canal + ": " + c["abierto"] }
     retornar c
 }
 
 // Procesa un mensaje del servidor y actualiza el canal que corresponda.
-funcion _ssh_procesar(s) {
-    sea p = _ssh_recibir(s)
+funcion _ssh_procesar(&mut s) {
+    sea p = _ssh_recibir(&mut s)
     sea t = byte_en(p, 0)
     sea l = _ssh_lector(p)
     l["p"] = 1
     si (t == 80) {
-        _ssh_leer_cad(l)
-        si (_ssh_leer_bool(l)) { _ssh_enviar(s, char_de(82)) }
+        _ssh_leer_cad(&mut l)
+        si (_ssh_leer_bool(&mut l)) { _ssh_enviar(&mut s, char_de(82)) }
         retornar nulo
     }
     si (t < 91 o t > 100) { retornar nulo }
-    sea c = s["canales"]["" + _ssh_leer_u32(l)] ?? nulo
+    sea c = s["canales"]["" + _ssh_leer_u32(&mut l)] ?? nulo
     si (c == nulo) { retornar nulo }
     si (t == 91) {
-        c["remoto"] = _ssh_leer_u32(l)
-        c["ventana"] = _ssh_leer_u32(l)
-        c["max"] = minimo(_ssh_leer_u32(l), 32768)
+        c["remoto"] = _ssh_leer_u32(&mut l)
+        c["ventana"] = _ssh_leer_u32(&mut l)
+        c["max"] = minimo(_ssh_leer_u32(&mut l), 32768)
         c["abierto"] = verdadero
     } sino si (t == 92) {
-        _ssh_leer_u32(l)
-        c["abierto"] = _ssh_leer_cad(l)
-    } sino si (t == 93) { c["ventana"] = c["ventana"] + _ssh_leer_u32(l) }
+        _ssh_leer_u32(&mut l)
+        c["abierto"] = _ssh_leer_cad(&mut l)
+    } sino si (t == 93) { c["ventana"] = c["ventana"] + _ssh_leer_u32(&mut l) }
     sino si (t == 94 o t == 95) {
         sea flujo = 0
-        si (t == 95) { flujo = _ssh_leer_u32(l) }
-        sea d = _ssh_leer_cad(l)
+        si (t == 95) { flujo = _ssh_leer_u32(&mut l) }
+        sea d = _ssh_leer_cad(&mut l)
         si (flujo == 0) { c["datos"] = c["datos"] + d } sino { c["error"] = c["error"] + d }
         c["consumido"] = c["consumido"] + longitud(d)
         si (c["consumido"] > _SSH_VENTANA / 2 y c["cerrado"] == falso) {
-            _ssh_enviar(s, char_de(93) + _ssh_u32(c["remoto"]) + _ssh_u32(c["consumido"]))
+            _ssh_enviar(&mut s, char_de(93) + _ssh_u32(c["remoto"]) + _ssh_u32(c["consumido"]))
             c["consumido"] = 0
         }
     } sino si (t == 96) { c["eof"] = verdadero }
@@ -461,99 +461,99 @@ funcion _ssh_procesar(s) {
         c["cerrado"] = verdadero
         c["eof"] = verdadero
         si (c["cerre"] == falso) {
-            _ssh_enviar(s, char_de(97) + _ssh_u32(c["remoto"]))
+            _ssh_enviar(&mut s, char_de(97) + _ssh_u32(c["remoto"]))
             c["cerre"] = verdadero
         }
     } sino si (t == 98) {
-        sea pedido = _ssh_leer_cad(l)
-        sea quiere = _ssh_leer_bool(l)
-        si (pedido == "exit-status") { c["estado"] = _ssh_leer_u32(l) }
-        si (pedido == "exit-signal") { c["estado"] = "señal " + _ssh_leer_cad(l) }
-        si (quiere) { _ssh_enviar(s, char_de(100) + _ssh_u32(c["remoto"])) }
+        sea pedido = _ssh_leer_cad(&mut l)
+        sea quiere = _ssh_leer_bool(&mut l)
+        si (pedido == "exit-status") { c["estado"] = _ssh_leer_u32(&mut l) }
+        si (pedido == "exit-signal") { c["estado"] = "señal " + _ssh_leer_cad(&mut l) }
+        si (quiere) { _ssh_enviar(&mut s, char_de(100) + _ssh_u32(c["remoto"])) }
     } sino si (t == 99) { c["respuesta"] = verdadero }
     sino si (t == 100) { c["respuesta"] = falso }
     retornar nulo
 }
 
-funcion _ssh_pedido(s, c, pedido, extra) {
+funcion _ssh_pedido(&mut s, &mut c, pedido, extra) {
     c["respuesta"] = nulo
-    _ssh_enviar(s, char_de(98) + _ssh_u32(c["remoto"]) + _ssh_cad(pedido) + _ssh_bool(verdadero) + extra)
-    mientras (c["respuesta"] == nulo) { _ssh_procesar(s) }
+    _ssh_enviar(&mut s, char_de(98) + _ssh_u32(c["remoto"]) + _ssh_cad(pedido) + _ssh_bool(verdadero) + extra)
+    mientras (c["respuesta"] == nulo) { _ssh_procesar(&mut s) }
     si (c["respuesta"] == falso) { lanzar "consola_remota: el servidor rechazó el pedido " + pedido }
 }
 
-funcion _ssh_canal_enviar(s, c, datos) {
+funcion _ssh_canal_enviar(&mut s, &mut c, datos) {
     sea i = 0
     mientras (i < longitud(datos)) {
         mientras (c["ventana"] <= 0) {
             si (c["cerrado"]) { lanzar "consola_remota: el canal se cerró" }
-            _ssh_procesar(s)
+            _ssh_procesar(&mut s)
         }
         sea n = minimo(minimo(c["ventana"], c["max"]), longitud(datos) - i)
-        _ssh_enviar(s, char_de(94) + _ssh_u32(c["remoto"]) + _ssh_cad(subtexto(datos, i, i + n)))
+        _ssh_enviar(&mut s, char_de(94) + _ssh_u32(c["remoto"]) + _ssh_cad(subtexto(datos, i, i + n)))
         c["ventana"] = c["ventana"] - n
         i = i + n
     }
 }
 
-funcion _ssh_canal_cerrar(s, c) {
+funcion _ssh_canal_cerrar(&mut s, &mut c) {
     si (c["cerre"] == falso) {
-        _ssh_enviar(s, char_de(97) + _ssh_u32(c["remoto"]))
+        _ssh_enviar(&mut s, char_de(97) + _ssh_u32(c["remoto"]))
         c["cerre"] = verdadero
     }
-    mientras (c["cerrado"] == falso) { _ssh_procesar(s) }
+    mientras (c["cerrado"] == falso) { _ssh_procesar(&mut s) }
     quitar_clave(s["canales"], "" + c["id"])
 }
 
 /// Ejecuta un comando. entrada (o nulo) se envía como stdin. Devuelve
 /// {"salida", "error", "codigo"}.
-funcion consola_ejecutar(s, comando, entrada = nulo) {
-    sea c = _ssh_abrir_canal(s, "session", "")
-    _ssh_pedido(s, c, "exec", _ssh_cad(comando))
-    si (entrada != nulo) { _ssh_canal_enviar(s, c, entrada) }
-    _ssh_enviar(s, char_de(96) + _ssh_u32(c["remoto"]))
-    mientras (c["cerrado"] == falso) { _ssh_procesar(s) }
-    _ssh_canal_cerrar(s, c)
+funcion consola_ejecutar(&mut s, comando, entrada = nulo) {
+    sea c = _ssh_abrir_canal(&mut s, "session", "")
+    _ssh_pedido(&mut s, &mut c, "exec", _ssh_cad(comando))
+    si (entrada != nulo) { _ssh_canal_enviar(&mut s, &mut c, entrada) }
+    _ssh_enviar(&mut s, char_de(96) + _ssh_u32(c["remoto"]))
+    mientras (c["cerrado"] == falso) { _ssh_procesar(&mut s) }
+    _ssh_canal_cerrar(&mut s, &mut c)
     retornar {"salida": c["datos"], "error": c["error"], "codigo": c["estado"]}
 }
 
 /// Abre un túnel TCP hacia host:puerto visto desde el servidor.
-funcion consola_tunel_abrir(s, host, puerto) {
-    retornar _ssh_abrir_canal(s, "direct-tcpip", _ssh_cad(host) + _ssh_u32(puerto) + _ssh_cad("127.0.0.1") + _ssh_u32(0))
+funcion consola_tunel_abrir(&mut s, host, puerto) {
+    retornar _ssh_abrir_canal(&mut s, "direct-tcpip", _ssh_cad(host) + _ssh_u32(puerto) + _ssh_cad("127.0.0.1") + _ssh_u32(0))
 }
 
-funcion consola_tunel_enviar(s, tunel, datos) { _ssh_canal_enviar(s, tunel, datos) }
+funcion consola_tunel_enviar(&mut s, &mut tunel, datos) { _ssh_canal_enviar(&mut s, &mut tunel, datos) }
 
 /// Lo que haya llegado por el túnel (espera si aún no hay nada); "" al terminar.
-funcion consola_tunel_recibir(s, tunel) {
-    mientras (tunel["datos"] == "" y tunel["eof"] == falso) { _ssh_procesar(s) }
+funcion consola_tunel_recibir(&mut s, &mut tunel) {
+    mientras (tunel["datos"] == "" y tunel["eof"] == falso) { _ssh_procesar(&mut s) }
     sea d = tunel["datos"]
     tunel["datos"] = ""
     retornar d
 }
 
-funcion consola_tunel_cerrar(s, tunel) {
-    _ssh_enviar(s, char_de(96) + _ssh_u32(tunel["remoto"]))
-    _ssh_canal_cerrar(s, tunel)
+funcion consola_tunel_cerrar(&mut s, &mut tunel) {
+    _ssh_enviar(&mut s, char_de(96) + _ssh_u32(tunel["remoto"]))
+    _ssh_canal_cerrar(&mut s, &mut tunel)
 }
 
 // ---------- SFTP (versión 3) ----------
 
-funcion _ssh_sftp(s) {
+funcion _ssh_sftp(&mut s) {
     si (s["sftp"] != nulo) { retornar s["sftp"] }
-    sea c = _ssh_abrir_canal(s, "session", "")
-    _ssh_pedido(s, c, "subsystem", _ssh_cad("sftp"))
-    _ssh_canal_enviar(s, c, _ssh_cad(char_de(1) + _ssh_u32(3)))
-    sea r = _ssh_sftp_paquete(s, c)
+    sea c = _ssh_abrir_canal(&mut s, "session", "")
+    _ssh_pedido(&mut s, &mut c, "subsystem", _ssh_cad("sftp"))
+    _ssh_canal_enviar(&mut s, &mut c, _ssh_cad(char_de(1) + _ssh_u32(3)))
+    sea r = _ssh_sftp_paquete(&mut s, &mut c)
     si (byte_en(r, 0) != 2) { lanzar "consola_remota: el servidor no habla SFTP" }
     s["sftp"] = c
     retornar c
 }
 
-funcion _ssh_sftp_paquete(s, c) {
+funcion _ssh_sftp_paquete(&mut s, &mut c) {
     mientras (longitud(c["datos"]) < 4 o longitud(c["datos"]) < 4 + bytes_leer_entero(c["datos"], 0, 4, 0)) {
         si (c["eof"]) { lanzar "consola_remota: el canal SFTP se cerró" }
-        _ssh_procesar(s)
+        _ssh_procesar(&mut s)
     }
     sea n = bytes_leer_entero(c["datos"], 0, 4, 0)
     sea p = subtexto(c["datos"], 4, 4 + n)
@@ -565,17 +565,17 @@ sea _SSH_SFTP_ERRORES = ["bien", "fin de archivo", "no existe", "permiso denegad
 
 // Envía un pedido y devuelve [tipo, lector] de la respuesta; STATUS con
 // error lanza (salvo EOF si se acepta).
-funcion _ssh_sftp_pedir(s, tipo_p, cuerpo, ruta, eof_ok) {
-    sea c = _ssh_sftp(s)
+funcion _ssh_sftp_pedir(&mut s, tipo_p, cuerpo, ruta, eof_ok) {
+    sea c = _ssh_sftp(&mut s)
     sea id = s["sftp_id"]
     s["sftp_id"] = id + 1
-    _ssh_canal_enviar(s, c, _ssh_cad(char_de(tipo_p) + _ssh_u32(id) + cuerpo))
-    sea p = _ssh_sftp_paquete(s, c)
+    _ssh_canal_enviar(&mut s, &mut c, _ssh_cad(char_de(tipo_p) + _ssh_u32(id) + cuerpo))
+    sea p = _ssh_sftp_paquete(&mut s, &mut c)
     sea l = _ssh_lector(p)
-    sea t = _ssh_byte(l)
-    si (_ssh_leer_u32(l) != id) { lanzar "consola_remota: respuesta SFTP fuera de orden" }
+    sea t = _ssh_byte(&mut l)
+    si (_ssh_leer_u32(&mut l) != id) { lanzar "consola_remota: respuesta SFTP fuera de orden" }
     si (t == 101) {
-        sea codigo = _ssh_leer_u32(l)
+        sea codigo = _ssh_leer_u32(&mut l)
         si (codigo == 0 o (codigo == 1 y eof_ok)) { retornar [101, codigo] }
         sea msj = "error " + codigo
         si (codigo < longitud(_SSH_SFTP_ERRORES)) { msj = _SSH_SFTP_ERRORES[codigo] }
@@ -584,113 +584,113 @@ funcion _ssh_sftp_pedir(s, tipo_p, cuerpo, ruta, eof_ok) {
     retornar [t, l]
 }
 
-funcion _ssh_attrs(l) {
-    sea f = _ssh_leer_u32(l)
+funcion _ssh_attrs(&mut l) {
+    sea f = _ssh_leer_u32(&mut l)
     sea r = {}
-    si (bits_y(f, 1) != 0) { r["tamano"] = _ssh_leer_u64(l) }
+    si (bits_y(f, 1) != 0) { r["tamano"] = _ssh_leer_u64(&mut l) }
     si (bits_y(f, 2) != 0) {
-        r["uid"] = _ssh_leer_u32(l)
-        r["gid"] = _ssh_leer_u32(l)
+        r["uid"] = _ssh_leer_u32(&mut l)
+        r["gid"] = _ssh_leer_u32(&mut l)
     }
     si (bits_y(f, 4) != 0) {
-        sea p = _ssh_leer_u32(l)
+        sea p = _ssh_leer_u32(&mut l)
         r["permisos"] = p % 4096
         r["es_carpeta"] = cociente(p, 4096) % 16 == 4
     }
     si (bits_y(f, 8) != 0) {
-        r["acceso"] = _ssh_leer_u32(l)
-        r["modificado"] = _ssh_leer_u32(l)
+        r["acceso"] = _ssh_leer_u32(&mut l)
+        r["modificado"] = _ssh_leer_u32(&mut l)
     }
     si (bits_y(f, 2147483648) != 0) {
-        sea n = _ssh_leer_u32(l)
+        sea n = _ssh_leer_u32(&mut l)
         para i en lista_rango(0, n) {
-            _ssh_leer_cad(l)
-            _ssh_leer_cad(l)
+            _ssh_leer_cad(&mut l)
+            _ssh_leer_cad(&mut l)
         }
     }
     retornar r
 }
 
-funcion _ssh_abrir_archivo(s, ruta, banderas) {
-    sea r = _ssh_sftp_pedir(s, 3, _ssh_cad(ruta) + _ssh_u32(banderas) + _ssh_u32(0), ruta, falso)
+funcion _ssh_abrir_archivo(&mut s, ruta, banderas) {
+    sea r = _ssh_sftp_pedir(&mut s, 3, _ssh_cad(ruta) + _ssh_u32(banderas) + _ssh_u32(0), ruta, falso)
     si (r[0] != 102) { lanzar "consola_remota: SFTP " + ruta + ": respuesta inesperada" }
-    retornar _ssh_leer_cad(r[1])
+    retornar _ssh_leer_cad(&mut r[1])
 }
 
-funcion _ssh_cerrar_handle(s, h, ruta) { _ssh_sftp_pedir(s, 4, _ssh_cad(h), ruta, falso) }
+funcion _ssh_cerrar_handle(&mut s, h, ruta) { _ssh_sftp_pedir(&mut s, 4, _ssh_cad(h), ruta, falso) }
 
 /// Lee un archivo remoto completo.
-funcion consola_sftp_leer(s, ruta) {
-    sea h = _ssh_abrir_archivo(s, ruta, 1)
+funcion consola_sftp_leer(&mut s, ruta) {
+    sea h = _ssh_abrir_archivo(&mut s, ruta, 1)
     sea partes = []
     sea pos = 0
     mientras (verdadero) {
-        sea r = _ssh_sftp_pedir(s, 5, _ssh_cad(h) + _ssh_u64(pos) + _ssh_u32(32768), ruta, verdadero)
+        sea r = _ssh_sftp_pedir(&mut s, 5, _ssh_cad(h) + _ssh_u64(pos) + _ssh_u32(32768), ruta, verdadero)
         si (r[0] == 101) { romper }
-        sea d = _ssh_leer_cad(r[1])
+        sea d = _ssh_leer_cad(&mut r[1])
         si (d == "") { romper }
         partes.agregar(d)
         pos = pos + longitud(d)
     }
-    _ssh_cerrar_handle(s, h, ruta)
+    _ssh_cerrar_handle(&mut s, h, ruta)
     retornar unir(partes, "")
 }
 
 /// Escribe (crea o reemplaza) un archivo remoto.
-funcion consola_sftp_escribir(s, ruta, datos) {
-    sea h = _ssh_abrir_archivo(s, ruta, 2 + 8 + 16)
+funcion consola_sftp_escribir(&mut s, ruta, datos) {
+    sea h = _ssh_abrir_archivo(&mut s, ruta, 2 + 8 + 16)
     sea pos = 0
     mientras (pos < longitud(datos)) {
         sea n = minimo(30000, longitud(datos) - pos)
-        _ssh_sftp_pedir(s, 6, _ssh_cad(h) + _ssh_u64(pos) + _ssh_cad(subtexto(datos, pos, pos + n)), ruta, falso)
+        _ssh_sftp_pedir(&mut s, 6, _ssh_cad(h) + _ssh_u64(pos) + _ssh_cad(subtexto(datos, pos, pos + n)), ruta, falso)
         pos = pos + n
     }
-    _ssh_cerrar_handle(s, h, ruta)
+    _ssh_cerrar_handle(&mut s, h, ruta)
     retornar longitud(datos)
 }
 
 /// Lista una carpeta: [{"nombre", "tamano", "permisos", "es_carpeta", "modificado", …}]
 /// ordenada por nombre, sin "." ni "..".
-funcion consola_sftp_listar(s, ruta) {
-    sea r = _ssh_sftp_pedir(s, 11, _ssh_cad(ruta), ruta, falso)
-    sea h = _ssh_leer_cad(r[1])
+funcion consola_sftp_listar(&mut s, ruta) {
+    sea r = _ssh_sftp_pedir(&mut s, 11, _ssh_cad(ruta), ruta, falso)
+    sea h = _ssh_leer_cad(&mut r[1])
     sea lista = []
     mientras (verdadero) {
-        sea x = _ssh_sftp_pedir(s, 12, _ssh_cad(h), ruta, verdadero)
+        sea x = _ssh_sftp_pedir(&mut s, 12, _ssh_cad(h), ruta, verdadero)
         si (x[0] == 101) { romper }
-        sea n = _ssh_leer_u32(x[1])
+        sea n = _ssh_leer_u32(&mut x[1])
         para i en lista_rango(0, n) {
-            sea nombre = _ssh_leer_cad(x[1])
-            _ssh_leer_cad(x[1])
-            sea a = _ssh_attrs(x[1])
+            sea nombre = _ssh_leer_cad(&mut x[1])
+            _ssh_leer_cad(&mut x[1])
+            sea a = _ssh_attrs(&mut x[1])
             si (nombre != "." y nombre != "..") {
                 a["nombre"] = nombre
                 lista.agregar(a)
             }
         }
     }
-    _ssh_cerrar_handle(s, h, ruta)
+    _ssh_cerrar_handle(&mut s, h, ruta)
     retornar ordenar(lista, funcion(p, q) { retornar si(p["nombre"] < q["nombre"], -1, si(p["nombre"] > q["nombre"], 1, 0)) })
 }
 
 /// Atributos de un archivo o carpeta remotos (o nulo si no existe).
-funcion consola_sftp_info(s, ruta) {
+funcion consola_sftp_info(&mut s, ruta) {
     sea r = nulo
-    intentar { r = _ssh_sftp_pedir(s, 17, _ssh_cad(ruta), ruta, falso) } capturar (e) {
+    intentar { r = _ssh_sftp_pedir(&mut s, 17, _ssh_cad(ruta), ruta, falso) } capturar (e) {
         si (texto_contiene(e, "no existe")) { retornar nulo }
         lanzar e
     }
-    retornar _ssh_attrs(r[1])
+    retornar _ssh_attrs(&mut r[1])
 }
 
-funcion consola_sftp_borrar(s, ruta) { _ssh_sftp_pedir(s, 13, _ssh_cad(ruta), ruta, falso) }
-funcion consola_sftp_crear_carpeta(s, ruta) { _ssh_sftp_pedir(s, 14, _ssh_cad(ruta) + _ssh_u32(0), ruta, falso) }
-funcion consola_sftp_borrar_carpeta(s, ruta) { _ssh_sftp_pedir(s, 15, _ssh_cad(ruta), ruta, falso) }
-funcion consola_sftp_renombrar(s, de, a) { _ssh_sftp_pedir(s, 18, _ssh_cad(de) + _ssh_cad(a), de, falso) }
+funcion consola_sftp_borrar(&mut s, ruta) { _ssh_sftp_pedir(&mut s, 13, _ssh_cad(ruta), ruta, falso) }
+funcion consola_sftp_crear_carpeta(&mut s, ruta) { _ssh_sftp_pedir(&mut s, 14, _ssh_cad(ruta) + _ssh_u32(0), ruta, falso) }
+funcion consola_sftp_borrar_carpeta(&mut s, ruta) { _ssh_sftp_pedir(&mut s, 15, _ssh_cad(ruta), ruta, falso) }
+funcion consola_sftp_renombrar(&mut s, de, a) { _ssh_sftp_pedir(&mut s, 18, _ssh_cad(de) + _ssh_cad(a), de, falso) }
 
 /// Ruta absoluta según el servidor ("." da la carpeta inicial).
-funcion consola_sftp_ruta_real(s, ruta) {
-    sea r = _ssh_sftp_pedir(s, 16, _ssh_cad(ruta), ruta, falso)
-    _ssh_leer_u32(r[1])
-    retornar _ssh_leer_cad(r[1])
+funcion consola_sftp_ruta_real(&mut s, ruta) {
+    sea r = _ssh_sftp_pedir(&mut s, 16, _ssh_cad(ruta), ruta, falso)
+    _ssh_leer_u32(&mut r[1])
+    retornar _ssh_leer_cad(&mut r[1])
 }

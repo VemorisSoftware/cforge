@@ -86,7 +86,7 @@ funcion _cv_texto_plano(inl) {
 
 // ---------- lector markdown: inlines ----------
 
-funcion _cv_inl_texto(r, t) {
+funcion _cv_inl_texto(&mut r, t) {
     si (t == "") { retornar nulo }
     si (longitud(r) > 0 y r[longitud(r) - 1]["t"] == "texto") { r[longitud(r) - 1]["v"] = r[longitud(r) - 1]["v"] + t } sino { r.agregar({"t": "texto", "v": t}) }
 }
@@ -130,7 +130,7 @@ funcion _cv_inlines(s, refs) {
         si (c == "\\" y i + 1 < longitud(s)) {
             sea sig = subcadena(s, i + 1, i + 2)
             si (sig == "\n") {
-                _cv_inl_texto(r, buf)
+                _cv_inl_texto(&mut r, buf)
                 buf = ""
                 r.agregar({"t": "salto"})
             } sino { buf = buf + sig }
@@ -144,7 +144,7 @@ funcion _cv_inlines(s, refs) {
                 buf = buf + marca
                 i = i + n
             } sino {
-                _cv_inl_texto(r, buf)
+                _cv_inl_texto(&mut r, buf)
                 buf = ""
                 sea cod = texto_reemplazar(subcadena(s, i + n, i + n + j), "\n", " ")
                 si (longitud(cod) > 1 y texto_empieza_con(cod, " ") y texto_termina_con(cod, " ")) { cod = subcadena(cod, 1, longitud(cod) - 1) }
@@ -154,7 +154,7 @@ funcion _cv_inlines(s, refs) {
         } sino si ((subcadena(s, i, minimo(i + 3, longitud(s))) == "***" o subcadena(s, i, minimo(i + 3, longitud(s))) == "___") y _cv_cierre(s, i + 3, subcadena(s, i, i + 3)) > 0) {
             sea d3 = subcadena(s, i, i + 3)
             sea j = _cv_cierre(s, i + 3, d3)
-            _cv_inl_texto(r, buf)
+            _cv_inl_texto(&mut r, buf)
             buf = ""
             r.agregar({"t": "enfasis", "hijos": [{"t": "fuerte", "hijos": _cv_inlines(subcadena(s, i + 3, j), refs)}]})
             i = j + 3
@@ -164,7 +164,7 @@ funcion _cv_inlines(s, refs) {
                 buf = buf + c2
                 i = i + 2
             } sino {
-                _cv_inl_texto(r, buf)
+                _cv_inl_texto(&mut r, buf)
                 buf = ""
                 sea tipo_n = "fuerte"
                 si (c2 == "~~") { tipo_n = "tachado" }
@@ -180,7 +180,7 @@ funcion _cv_inlines(s, refs) {
                 buf = buf + c
                 i = i + 1
             } sino {
-                _cv_inl_texto(r, buf)
+                _cv_inl_texto(&mut r, buf)
                 buf = ""
                 r.agregar({"t": "enfasis", "hijos": _cv_inlines(subcadena(s, i + 1, j), refs)})
                 i = j + 1
@@ -188,7 +188,7 @@ funcion _cv_inlines(s, refs) {
         } sino si (c == "<" y texto_indice(subcadena(s, i, minimo(i + 300, longitud(s))), ">") > 0 y (texto_empieza_con(subcadena(s, i + 1, longitud(s)), "http") o texto_empieza_con(subcadena(s, i + 1, longitud(s)), "mailto:"))) {
             sea j = i + texto_indice(subcadena(s, i, longitud(s)), ">")
             sea url = subcadena(s, i + 1, j)
-            _cv_inl_texto(r, buf)
+            _cv_inl_texto(&mut r, buf)
             buf = ""
             r.agregar({"t": "enlace", "url": url, "titulo": "", "hijos": [{"t": "texto", "v": url}]})
             i = j + 1
@@ -232,7 +232,7 @@ funcion _cv_inlines(s, refs) {
                     } sino { fin = b + 1 }
                 }
                 si (url != nulo) {
-                    _cv_inl_texto(r, buf)
+                    _cv_inl_texto(&mut r, buf)
                     buf = ""
                     si (imagen) { r.agregar({"t": "imagen", "url": url, "titulo": titulo, "alt": _cv_texto_plano(_cv_inlines(etiqueta, refs))}) }
                     sino { r.agregar({"t": "enlace", "url": url, "titulo": titulo, "hijos": _cv_inlines(etiqueta, refs)}) }
@@ -246,11 +246,11 @@ funcion _cv_inlines(s, refs) {
             }
         } sino si (c == "\n") {
             si (texto_termina_con(buf, "  ")) {
-                _cv_inl_texto(r, _cv_rder(buf))
+                _cv_inl_texto(&mut r, _cv_rder(buf))
                 buf = ""
                 r.agregar({"t": "salto"})
             } sino {
-                _cv_inl_texto(r, _cv_rder(buf))
+                _cv_inl_texto(&mut r, _cv_rder(buf))
                 buf = ""
                 r.agregar({"t": "salto_suave"})
             }
@@ -260,7 +260,7 @@ funcion _cv_inlines(s, refs) {
             i = i + 1
         }
     }
-    _cv_inl_texto(r, buf)
+    _cv_inl_texto(&mut r, buf)
     retornar r
 }
 
@@ -700,7 +700,7 @@ funcion _cv_espacios(t) {
 funcion _cv_html_inl(nodos) {
     sea r = []
     para n en nodos {
-        si (tiene_clave(n, "texto")) { _cv_inl_texto(r, _cv_espacios(n["texto"])) }
+        si (tiene_clave(n, "texto")) { _cv_inl_texto(&mut r, _cv_espacios(n["texto"])) }
         sino {
             sea nm = n["nombre"]
             si (nm == "strong" o nm == "b") { r.agregar({"t": "fuerte", "hijos": _cv_html_inl(n["hijos"])}) }
@@ -711,7 +711,7 @@ funcion _cv_html_inl(nodos) {
             sino si (nm == "img") { r.agregar({"t": "imagen", "url": n["attrs"]["src"] ?? "", "titulo": n["attrs"]["title"] ?? "", "alt": n["attrs"]["alt"] ?? ""}) }
             sino si (nm == "br") { r.agregar({"t": "salto"}) }
             sino si (nm == "script" o nm == "style" o nm == "head") { }
-            sino { para x en _cv_html_inl(n["hijos"]) { si (x["t"] == "texto") { _cv_inl_texto(r, x["v"]) } sino { r.agregar(x) } } }
+            sino { para x en _cv_html_inl(n["hijos"]) { si (x["t"] == "texto") { _cv_inl_texto(&mut r, x["v"]) } sino { r.agregar(x) } } }
         }
     }
     retornar r
@@ -1482,7 +1482,7 @@ funcion conversor_convertir(texto, desde = nulo, hacia = nulo, opciones = nulo) 
 /// Filtro estilo Pandoc: aplica fn a cada bloque e inline (recorrido en
 /// profundidad). fn(nodo) devuelve nulo (sin cambio), un nodo o una lista
 /// de nodos que lo reemplazan ([] lo borra).
-funcion conversor_filtrar(doc, fn) {
+funcion conversor_filtrar(&mut doc, fn) {
     doc["bloques"] = _cv_filtrar_lista(doc["bloques"], fn)
     retornar doc
 }

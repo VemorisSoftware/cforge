@@ -74,7 +74,7 @@ funcion _xml_dec(st, h) {
 
 funcion _xml_ve(st, s) { retornar subcadena(st["t"], st["i"], st["i"] + longitud(s)) == s }
 
-funcion _xml_hasta(st, s, que) {
+funcion _xml_hasta(&mut st, s, que) {
     sea p = texto_indice(subcadena(st["t"], st["i"], longitud(st["t"])), s)
     si (p < 0) { _xml_fallo(st, "falta " + s + " de " + que) }
     sea r = subcadena(st["t"], st["i"], st["i"] + p)
@@ -84,7 +84,7 @@ funcion _xml_hasta(st, s, que) {
 
 funcion _xml_blanco(b) { retornar b == 32 o b == 9 o b == 10 o b == 13 }
 
-funcion _xml_espacios(st) {
+funcion _xml_espacios(&mut st) {
     mientras (st["i"] < longitud(st["t"]) y _xml_blanco(byte_en(st["t"], st["i"]))) { st["i"] = st["i"] + 1 }
 }
 
@@ -92,7 +92,7 @@ funcion _xml_es_nombre(b) {
     retornar (b >= 97 y b <= 122) o (b >= 65 y b <= 90) o (b >= 48 y b <= 57) o b == 95 o b == 45 o b == 46 o b == 58 o b >= 128
 }
 
-funcion _xml_nombre(st) {
+funcion _xml_nombre(&mut st) {
     sea ini = st["i"]
     mientras (st["i"] < longitud(st["t"]) y _xml_es_nombre(byte_en(st["t"], st["i"]))) { st["i"] = st["i"] + 1 }
     si (st["i"] == ini) { _xml_fallo(st, "se esperaba un nombre") }
@@ -100,38 +100,38 @@ funcion _xml_nombre(st) {
 }
 
 // Salta comentarios, instrucciones <?…?> y rechaza DOCTYPE.
-funcion _xml_saltar(st) {
+funcion _xml_saltar(&mut st) {
     sea seguir = verdadero
     mientras (seguir) {
-        _xml_espacios(st)
+        _xml_espacios(&mut st)
         seguir = falso
-        si (_xml_ve(st, "<!--")) { st["i"] = st["i"] + 4  _xml_hasta(st, "-->", "comentario")  seguir = verdadero }
-        si (_xml_ve(st, "<?")) { st["i"] = st["i"] + 2  _xml_hasta(st, "?>", "instrucción")  seguir = verdadero }
+        si (_xml_ve(st, "<!--")) { st["i"] = st["i"] + 4  _xml_hasta(&mut st, "-->", "comentario")  seguir = verdadero }
+        si (_xml_ve(st, "<?")) { st["i"] = st["i"] + 2  _xml_hasta(&mut st, "?>", "instrucción")  seguir = verdadero }
         si (_xml_ve(st, "<!DOCTYPE") o _xml_ve(st, "<!ENTITY")) { _xml_fallo(st, "DOCTYPE/ENTITY no permitidos") }
     }
 }
 
-funcion _xml_elemento(st, prof) {
+funcion _xml_elemento(&mut st, prof) {
     si (prof > 256) { _xml_fallo(st, "anidamiento excesivo") }
     si (_xml_ve(st, "<") == falso) { _xml_fallo(st, "se esperaba <") }
     st["i"] = st["i"] + 1
-    sea nodo = {"nombre": _xml_nombre(st), "atributos": {}, "hijos": []}
+    sea nodo = {"nombre": _xml_nombre(&mut st), "atributos": {}, "hijos": []}
     sea abierto = verdadero
     sea en_etiqueta = verdadero
     mientras (en_etiqueta) {
-        _xml_espacios(st)
+        _xml_espacios(&mut st)
         si (st["i"] >= longitud(st["t"])) { _xml_fallo(st, "etiqueta sin cerrar") }
         si (_xml_ve(st, "/>")) { st["i"] = st["i"] + 2  abierto = falso  en_etiqueta = falso } sino {
             si (_xml_ve(st, ">")) { st["i"] = st["i"] + 1  en_etiqueta = falso } sino {
-                sea k = _xml_nombre(st)
-                _xml_espacios(st)
+                sea k = _xml_nombre(&mut st)
+                _xml_espacios(&mut st)
                 si (_xml_ve(st, "=") == falso) { _xml_fallo(st, "falta = en el atributo " + k) }
                 st["i"] = st["i"] + 1
-                _xml_espacios(st)
+                _xml_espacios(&mut st)
                 sea q = subcadena(st["t"], st["i"], st["i"] + 1)
                 si (q != "\"" y q != "'") { _xml_fallo(st, "el atributo " + k + " va entre comillas") }
                 st["i"] = st["i"] + 1
-                sea v = _xml_hasta(st, q, "atributo")
+                sea v = _xml_hasta(&mut st, q, "atributo")
                 si (texto_indice(v, "<") >= 0) { _xml_fallo(st, "< dentro de un atributo") }
                 si (tiene_clave(nodo["atributos"], k)) { _xml_fallo(st, "atributo repetido " + k) }
                 nodo["atributos"][k] = _xml_entidades(st, v)
@@ -143,25 +143,25 @@ funcion _xml_elemento(st, prof) {
         si (st["i"] >= longitud(st["t"])) { _xml_fallo(st, "falta </" + nodo["nombre"] + ">") }
         si (_xml_ve(st, "</")) {
             st["i"] = st["i"] + 2
-            sea n = _xml_nombre(st)
+            sea n = _xml_nombre(&mut st)
             si (n != nodo["nombre"]) { _xml_fallo(st, "se cerró " + n + " pero estaba abierto " + nodo["nombre"]) }
-            _xml_espacios(st)
+            _xml_espacios(&mut st)
             si (_xml_ve(st, ">") == falso) { _xml_fallo(st, "se esperaba >") }
             st["i"] = st["i"] + 1
             abierto = falso
         } sino {
             si (_xml_ve(st, "<![CDATA[")) {
                 st["i"] = st["i"] + 9
-                nodo["hijos"].agregar(_xml_hasta(st, "]]>", "CDATA"))
+                nodo["hijos"].agregar(_xml_hasta(&mut st, "]]>", "CDATA"))
             } sino {
                 si (_xml_ve(st, "<!--") o _xml_ve(st, "<?") o _xml_ve(st, "<!")) {
                     // Un <! que no es comentario ni CDATA (p. ej. "<![#CDATA[")
                     // no avanzaba y el análisis no terminaba nunca.
                     sea antes = st["i"]
-                    _xml_saltar(st)
+                    _xml_saltar(&mut st)
                     si (st["i"] == antes) { _xml_fallo(st, "marca <! no reconocida (se esperaba <!-- o <![CDATA[)") }
                 } sino {
-                    si (_xml_ve(st, "<")) { nodo["hijos"].agregar(_xml_elemento(st, prof + 1)) } sino {
+                    si (_xml_ve(st, "<")) { nodo["hijos"].agregar(_xml_elemento(&mut st, prof + 1)) } sino {
                         sea p = texto_indice(subcadena(st["t"], st["i"], longitud(st["t"])), "<")
                         si (p < 0) { p = longitud(st["t"]) - st["i"] }
                         sea txt = subcadena(st["t"], st["i"], st["i"] + p)
@@ -179,9 +179,9 @@ funcion _xml_elemento(st, prof) {
 funcion xml_analizar(texto) {
     sea st = {"t": "" + texto, "i": 0}
     si (texto_empieza_con(st["t"], caracter(65279))) { st["i"] = 3 }
-    _xml_saltar(st)
-    sea raiz = _xml_elemento(st, 0)
-    _xml_saltar(st)
+    _xml_saltar(&mut st)
+    sea raiz = _xml_elemento(&mut st, 0)
+    _xml_saltar(&mut st)
     si (st["i"] < longitud(st["t"])) { _xml_fallo(st, "contenido después de la raíz") }
     retornar raiz
 }
@@ -214,14 +214,14 @@ funcion xml_hijo(nodo, nombre) {
 /// Todos los descendientes con ese nombre, en orden del documento.
 funcion xml_buscar(nodo, nombre) {
     sea r = []
-    _xml_buscar_en(nodo, nombre, r)
+    _xml_buscar_en(nodo, nombre, &mut r)
     retornar r
 }
-funcion _xml_buscar_en(n, nombre, r) {
+funcion _xml_buscar_en(n, nombre, &mut r) {
     para h en n["hijos"] {
         si (tipo(h) == "mapa") {
             si (h["nombre"] == nombre) { r.agregar(h) }
-            _xml_buscar_en(h, nombre, r)
+            _xml_buscar_en(h, nombre, &mut r)
         }
     }
 }

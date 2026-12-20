@@ -147,80 +147,80 @@ funcion _bu_de_ieee(lo, hi) {
 
 funcion _bu_escritor() { retornar {"p": [], "n": 0} }
 
-funcion _bu_poner(st, t) {
+funcion _bu_poner(&mut st, t) {
     st["p"].agregar(t)
     st["n"] = st["n"] + longitud(t)
 }
 
-funcion _bu_alinear(st, a) {
-    mientras (st["n"] % a != 0) { _bu_poner(st, caracter(0)) }
+funcion _bu_alinear(&mut st, a) {
+    mientras (st["n"] % a != 0) { _bu_poner(&mut st, caracter(0)) }
 }
 
 funcion _bu_u32(v) { retornar bytes_entero(v, 4, 1) }
 
-funcion _bu_esc(st, f, v) {
+funcion _bu_esc(&mut st, f, v) {
     sea c = subcadena(f, 0, 1)
-    _bu_alinear(st, _BU_ALIN[c])
-    si (c == "y") { _bu_poner(st, bytes_entero(v % 256, 1, 1)) }
+    _bu_alinear(&mut st, _BU_ALIN[c])
+    si (c == "y") { _bu_poner(&mut st, bytes_entero(v % 256, 1, 1)) }
     sino si (c == "b") {
         sea x = 0
         si (v == verdadero o v == 1) { x = 1 }
-        _bu_poner(st, _bu_u32(x))
+        _bu_poner(&mut st, _bu_u32(x))
     }
     sino si (c == "n" o c == "q") {
         sea x = v
         si (x < 0) { x = x + 65536 }
-        _bu_poner(st, bytes_entero(x, 2, 1))
+        _bu_poner(&mut st, bytes_entero(x, 2, 1))
     }
     sino si (c == "i" o c == "u" o c == "h") {
         sea x = v
         si (x < 0) { x = x + 4294967296 }
-        _bu_poner(st, _bu_u32(x))
+        _bu_poner(&mut st, _bu_u32(x))
     }
     sino si (c == "x" o c == "t") {
         sea lo = v % 4294967296
         si (lo < 0) { lo = lo + 4294967296 }
         sea hi = piso(v / 4294967296) % 4294967296
         si (hi < 0) { hi = hi + 4294967296 }
-        _bu_poner(st, _bu_u32(lo) + _bu_u32(hi))
+        _bu_poner(&mut st, _bu_u32(lo) + _bu_u32(hi))
     }
     sino si (c == "d") {
         sea w = _bu_ieee(v)
-        _bu_poner(st, _bu_u32(w[0]) + _bu_u32(w[1]))
+        _bu_poner(&mut st, _bu_u32(w[0]) + _bu_u32(w[1]))
     }
     sino si (c == "s" o c == "o") {
         sea t = "" + v
-        _bu_poner(st, _bu_u32(longitud(t)) + t + caracter(0))
+        _bu_poner(&mut st, _bu_u32(longitud(t)) + t + caracter(0))
     }
-    sino si (c == "g") { _bu_poner(st, bytes_entero(longitud(v), 1, 1) + v + caracter(0)) }
+    sino si (c == "g") { _bu_poner(&mut st, bytes_entero(longitud(v), 1, 1) + v + caracter(0)) }
     sino si (c == "v") {
         sea fv = bus_inferir(v)
         sea x = v
         si (tipo(v) == "mapa" y tiene_clave(v, "__firma__")) { x = v["valor"] }
-        _bu_poner(st, bytes_entero(longitud(fv), 1, 1) + fv + caracter(0))
-        _bu_esc(st, fv, x)
+        _bu_poner(&mut st, bytes_entero(longitud(fv), 1, 1) + fv + caracter(0))
+        _bu_esc(&mut st, fv, x)
     }
     sino si (c == "a") {
         sea idx = longitud(st["p"])
-        _bu_poner(st, _bu_u32(0))
+        _bu_poner(&mut st, _bu_u32(0))
         sea elem = subcadena(f, 1, longitud(f))
-        _bu_alinear(st, _BU_ALIN[subcadena(elem, 0, 1)])
+        _bu_alinear(&mut st, _BU_ALIN[subcadena(elem, 0, 1)])
         sea inicio = st["n"]
         si (subcadena(elem, 0, 1) == _BU_LL) {
             sea tk = bus_tipos(subcadena(elem, 1, longitud(elem) - 1))
             para k en claves(v ?? {}) {
-                _bu_alinear(st, 8)
+                _bu_alinear(&mut st, 8)
                 sea kk = k
                 si (contiene("ynqiuxth", tk[0])) { kk = a_numero(k) }
                 si (tk[0] == "d") { kk = a_numero(k) }
                 si (tk[0] == "b") { kk = (k == "verdadero") }
-                _bu_esc(st, tk[0], kk)
-                _bu_esc(st, tk[1], v[k])
+                _bu_esc(&mut st, tk[0], kk)
+                _bu_esc(&mut st, tk[1], v[k])
             }
         } sino si (elem == "y" y tipo(v) == "texto") {
-            _bu_poner(st, v)
+            _bu_poner(&mut st, v)
         } sino {
-            para x en v ?? [] { _bu_esc(st, elem, x) }
+            para x en v ?? [] { _bu_esc(&mut st, elem, x) }
         }
         st["p"][idx] = _bu_u32(st["n"] - inicio)
     }
@@ -228,7 +228,7 @@ funcion _bu_esc(st, f, v) {
         sea tk = bus_tipos(subcadena(f, 1, longitud(f) - 1))
         sea i = 0
         mientras (i < longitud(tk)) {
-            _bu_esc(st, tk[i], v[i])
+            _bu_esc(&mut st, tk[i], v[i])
             i = i + 1
         }
     }
@@ -244,7 +244,7 @@ funcion bus_codificar(firma, valores = nulo) {
     si (longitud(tk) != longitud(valores ?? [])) { lanzar "bus: la firma '" + firma + "' pide " + longitud(tk) + " valores y llegaron " + longitud(valores ?? []) }
     sea i = 0
     mientras (i < longitud(tk)) {
-        _bu_esc(st, tk[i], valores[i])
+        _bu_esc(&mut st, tk[i], valores[i])
         i = i + 1
     }
     retornar unir(st["p"], "")
@@ -254,11 +254,11 @@ funcion bus_codificar(firma, valores = nulo) {
 
 funcion _bu_lector(datos, pos, le) { retornar {"b": datos, "p": pos, "le": le, "base": 0} }
 
-funcion _bu_lalinear(st, a) {
+funcion _bu_lalinear(&mut st, a) {
     mientras ((st["p"] - st["base"]) % a != 0) { st["p"] = st["p"] + 1 }
 }
 
-funcion _bu_lnum(st, n) {
+funcion _bu_lnum(&mut st, n) {
     si (st["p"] + n > longitud(st["b"])) { lanzar "bus: mensaje truncado" }
     sea orden = 0
     si (st["le"]) { orden = 1 }
@@ -267,26 +267,26 @@ funcion _bu_lnum(st, n) {
     retornar v
 }
 
-funcion _bu_lee(st, f) {
+funcion _bu_lee(&mut st, f) {
     sea c = subcadena(f, 0, 1)
-    _bu_lalinear(st, _BU_ALIN[c])
-    si (c == "y") { retornar _bu_lnum(st, 1) }
-    si (c == "b") { retornar _bu_lnum(st, 4) != 0 }
-    si (c == "q") { retornar _bu_lnum(st, 2) }
+    _bu_lalinear(&mut st, _BU_ALIN[c])
+    si (c == "y") { retornar _bu_lnum(&mut st, 1) }
+    si (c == "b") { retornar _bu_lnum(&mut st, 4) != 0 }
+    si (c == "q") { retornar _bu_lnum(&mut st, 2) }
     si (c == "n") {
-        sea v = _bu_lnum(st, 2)
+        sea v = _bu_lnum(&mut st, 2)
         si (v >= 32768) { v = v - 65536 }
         retornar v
     }
-    si (c == "u" o c == "h") { retornar _bu_lnum(st, 4) }
+    si (c == "u" o c == "h") { retornar _bu_lnum(&mut st, 4) }
     si (c == "i") {
-        sea v = _bu_lnum(st, 4)
+        sea v = _bu_lnum(&mut st, 4)
         si (v >= 2147483648) { v = v - 4294967296 }
         retornar v
     }
     si (c == "x" o c == "t" o c == "d") {
-        sea a = _bu_lnum(st, 4)
-        sea b = _bu_lnum(st, 4)
+        sea a = _bu_lnum(&mut st, 4)
+        sea b = _bu_lnum(&mut st, 4)
         sea lo = a
         sea hi = b
         si (st["le"] == falso) {
@@ -298,44 +298,44 @@ funcion _bu_lee(st, f) {
         retornar hi * 4294967296 + lo
     }
     si (c == "s" o c == "o") {
-        sea n = _bu_lnum(st, 4)
+        sea n = _bu_lnum(&mut st, 4)
         sea t = subcadena(st["b"], st["p"], st["p"] + n)
         st["p"] = st["p"] + n + 1
         retornar t
     }
     si (c == "g") {
-        sea n = _bu_lnum(st, 1)
+        sea n = _bu_lnum(&mut st, 1)
         sea t = subcadena(st["b"], st["p"], st["p"] + n)
         st["p"] = st["p"] + n + 1
         retornar t
     }
     si (c == "v") {
-        sea fv = _bu_lee(st, "g")
-        retornar bus_variante(fv, _bu_lee(st, fv))
+        sea fv = _bu_lee(&mut st, "g")
+        retornar bus_variante(fv, _bu_lee(&mut st, fv))
     }
     si (c == "a") {
-        sea n = _bu_lnum(st, 4)
+        sea n = _bu_lnum(&mut st, 4)
         sea elem = subcadena(f, 1, longitud(f))
-        _bu_lalinear(st, _BU_ALIN[subcadena(elem, 0, 1)])
+        _bu_lalinear(&mut st, _BU_ALIN[subcadena(elem, 0, 1)])
         sea fin = st["p"] + n
         si (subcadena(elem, 0, 1) == _BU_LL) {
             sea tk = bus_tipos(subcadena(elem, 1, longitud(elem) - 1))
             sea m = {}
             mientras (st["p"] < fin) {
-                _bu_lalinear(st, 8)
-                sea k = _bu_lee(st, tk[0])
-                m["" + k] = _bu_lee(st, tk[1])
+                _bu_lalinear(&mut st, 8)
+                sea k = _bu_lee(&mut st, tk[0])
+                m["" + k] = _bu_lee(&mut st, tk[1])
             }
             retornar m
         }
         sea l = []
-        mientras (st["p"] < fin) { l.agregar(_bu_lee(st, elem)) }
+        mientras (st["p"] < fin) { l.agregar(_bu_lee(&mut st, elem)) }
         retornar l
     }
     si (c == "(") {
         sea tk = bus_tipos(subcadena(f, 1, longitud(f) - 1))
         sea l = []
-        para t en tk { l.agregar(_bu_lee(st, t)) }
+        para t en tk { l.agregar(_bu_lee(&mut st, t)) }
         retornar l
     }
     lanzar "bus: no se puede leer el tipo '" + f + "'"
@@ -346,7 +346,7 @@ funcion bus_decodificar(firma, datos, le = nulo) {
     firma = bus_firma(firma)
     sea st = _bu_lector(datos, 0, le ?? verdadero)
     sea r = []
-    para t en bus_tipos(firma) { r.agregar(_bu_lee(st, t)) }
+    para t en bus_tipos(firma) { r.agregar(_bu_lee(&mut st, t)) }
     retornar r
 }
 
@@ -374,7 +374,7 @@ sea _BU_CAMPOS = [["ruta", 1, "o"], ["interfaz", 2, "s"], ["miembro", 3, "s"], [
 /// Arma un mensaje. m: {"tipo": "llamada"|"retorno"|"error"|"senal",
 /// "serial", "ruta", "interfaz", "miembro", "error", "responde_a",
 /// "destino", "firma", "cuerpo": [valores], "sin_respuesta"}.
-funcion bus_mensaje(m) {
+funcion bus_mensaje(&mut m) {
     sea firma = bus_firma(m["firma"] ?? "")
     m["firma"] = firma
     sea cuerpo = bus_codificar(firma, m["cuerpo"] ?? [])
@@ -388,14 +388,14 @@ funcion bus_mensaje(m) {
     si ((m["sin_respuesta"] ?? falso) == verdadero) { banderas = banderas + 1 }
     si ((m["sin_autoarranque"] ?? falso) == verdadero) { banderas = banderas + 2 }
     sea st = _bu_escritor()
-    _bu_poner(st, "l")
-    _bu_esc(st, "y", _BU_TIPOS_MSG[m["tipo"]])
-    _bu_esc(st, "y", banderas)
-    _bu_esc(st, "y", 1)
-    _bu_esc(st, "u", longitud(cuerpo))
-    _bu_esc(st, "u", m["serial"])
-    _bu_esc(st, "a(yv)", campos)
-    _bu_alinear(st, 8)
+    _bu_poner(&mut st, "l")
+    _bu_esc(&mut st, "y", _BU_TIPOS_MSG[m["tipo"]])
+    _bu_esc(&mut st, "y", banderas)
+    _bu_esc(&mut st, "y", 1)
+    _bu_esc(&mut st, "u", longitud(cuerpo))
+    _bu_esc(&mut st, "u", m["serial"])
+    _bu_esc(&mut st, "a(yv)", campos)
+    _bu_alinear(&mut st, 8)
     retornar unir(st["p"], "") + cuerpo
 }
 
@@ -403,9 +403,9 @@ funcion bus_mensaje(m) {
 funcion bus_largo_mensaje(cabeza) {
     sea le = subcadena(cabeza, 0, 1) == "l"
     sea st = _bu_lector(cabeza, 4, le)
-    sea cuerpo = _bu_lnum(st, 4)
+    sea cuerpo = _bu_lnum(&mut st, 4)
     st["p"] = 12
-    sea campos = _bu_lnum(st, 4)
+    sea campos = _bu_lnum(&mut st, 4)
     sea h = 16 + campos
     mientras (h % 8 != 0) { h = h + 1 }
     retornar h + cuerpo
@@ -417,19 +417,19 @@ funcion bus_leer_mensaje(datos) {
     si (e != "l" y e != "B") { lanzar "bus: orden de bytes desconocido" }
     sea le = e == "l"
     sea st = _bu_lector(datos, 1, le)
-    sea t = _bu_lnum(st, 1)
-    sea banderas = _bu_lnum(st, 1)
-    sea version = _bu_lnum(st, 1)
+    sea t = _bu_lnum(&mut st, 1)
+    sea banderas = _bu_lnum(&mut st, 1)
+    sea version = _bu_lnum(&mut st, 1)
     si (version != 1) { lanzar "bus: versión de protocolo " + version }
-    sea largo = _bu_lnum(st, 4)
-    sea serial = _bu_lnum(st, 4)
-    sea campos = _bu_lee(st, "a(yv)")
+    sea largo = _bu_lnum(&mut st, 4)
+    sea serial = _bu_lnum(&mut st, 4)
+    sea campos = _bu_lee(&mut st, "a(yv)")
     sea nombres = ["", "llamada", "retorno", "error", "senal"]
     sea m = {"tipo": nombres[t] ?? "otro", "serial": serial, "sin_respuesta": (banderas % 2) == 1, "ruta": nulo, "interfaz": nulo, "miembro": nulo, "error": nulo, "responde_a": nulo, "destino": nulo, "remitente": nulo, "firma": "", "fds": nulo}
     para c en campos {
         para d en _BU_CAMPOS { si (d[1] == c[0]) { m[d[0]] = c[1]["valor"] } }
     }
-    _bu_lalinear(st, 8)
+    _bu_lalinear(&mut st, 8)
     sea cuerpo = subcadena(datos, st["p"], st["p"] + largo)
     m["cuerpo"] = bus_decodificar(m["firma"], cuerpo, le)
     retornar m
@@ -581,7 +581,7 @@ funcion bus_conectar(direccion, opciones = nulo) {
     si (texto_empieza_con(l, "OK ") == falso) { lanzar "bus: autenticación rechazada (" + l + ")" }
     c["guid"] = subcadena(l, 3, longitud(l))
     t["enviar"]("BEGIN\r\n")
-    c["nombre"] = bus_llamar(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", [])[0]
+    c["nombre"] = bus_llamar(&mut c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", [])[0]
     retornar c
 }
 
@@ -598,10 +598,10 @@ funcion _bu_linea(t) {
     }
 }
 
-funcion _bu_enviar(c, m) {
+funcion _bu_enviar(&mut c, &mut m) {
     c["serial"] = c["serial"] + 1
     m["serial"] = c["serial"]
-    c["t"]["enviar"](bus_mensaje(m))
+    c["t"]["enviar"](bus_mensaje(&mut m))
     retornar c["serial"]
 }
 
@@ -613,8 +613,8 @@ funcion _bu_recibir(c) {
 
 // Procesa un mensaje entrante: responde llamadas, guarda señales y
 // respuestas. Devuelve el mensaje.
-funcion _bu_despachar(c, m) {
-    si (m["tipo"] == "llamada") { _bu_atender_llamada(c, m) }
+funcion _bu_despachar(&mut c, m) {
+    si (m["tipo"] == "llamada") { _bu_atender_llamada(&mut c, m) }
     sino si (m["tipo"] == "senal") { c["senales"].agregar(m) }
     sino si (m["responde_a"] != nulo) { c["esperando"]["" + m["responde_a"]] = m }
     retornar m
@@ -622,9 +622,9 @@ funcion _bu_despachar(c, m) {
 
 /// Llama a un método y devuelve la lista de valores de respuesta. Lanza
 /// {"nombre", "mensaje"} si el otro lado responde con error.
-funcion bus_llamar(c, destino, ruta, interfaz, metodo, firma = nulo, args = nulo) {
-    sea s = _bu_enviar(c, {"tipo": "llamada", "destino": destino, "ruta": ruta, "interfaz": interfaz, "miembro": metodo, "firma": firma ?? "", "cuerpo": args ?? []})
-    mientras (tiene_clave(c["esperando"], "" + s) == falso) { _bu_despachar(c, _bu_recibir(c)) }
+funcion bus_llamar(&mut c, destino, ruta, interfaz, metodo, firma = nulo, args = nulo) {
+    sea s = _bu_enviar(&mut c, {"tipo": "llamada", "destino": destino, "ruta": ruta, "interfaz": interfaz, "miembro": metodo, "firma": firma ?? "", "cuerpo": args ?? []})
+    mientras (tiene_clave(c["esperando"], "" + s) == falso) { _bu_despachar(&mut c, _bu_recibir(c)) }
     sea r = c["esperando"]["" + s]
     quitar_clave(c["esperando"], "" + s)
     si (r["tipo"] == "error") {
@@ -636,8 +636,8 @@ funcion bus_llamar(c, destino, ruta, interfaz, metodo, firma = nulo, args = nulo
 }
 
 /// Llama sin esperar respuesta.
-funcion bus_llamar_sin_respuesta(c, destino, ruta, interfaz, metodo, firma = nulo, args = nulo) {
-    _bu_enviar(c, {"tipo": "llamada", "destino": destino, "ruta": ruta, "interfaz": interfaz, "miembro": metodo, "firma": firma ?? "", "cuerpo": args ?? [], "sin_respuesta": verdadero})
+funcion bus_llamar_sin_respuesta(&mut c, destino, ruta, interfaz, metodo, firma = nulo, args = nulo) {
+    _bu_enviar(&mut c, {"tipo": "llamada", "destino": destino, "ruta": ruta, "interfaz": interfaz, "miembro": metodo, "firma": firma ?? "", "cuerpo": args ?? [], "sin_respuesta": verdadero})
 }
 
 /// Texto de un error de bus_llamar.
@@ -647,23 +647,23 @@ funcion bus_error_texto(e) {
 }
 
 /// Lee una propiedad de otro objeto.
-funcion bus_propiedad(c, destino, ruta, interfaz, nombre) {
-    retornar bus_simple(bus_llamar(c, destino, ruta, "org.freedesktop.DBus.Properties", "Get", "ss", [interfaz, nombre])[0])
+funcion bus_propiedad(&mut c, destino, ruta, interfaz, nombre) {
+    retornar bus_simple(bus_llamar(&mut c, destino, ruta, "org.freedesktop.DBus.Properties", "Get", "ss", [interfaz, nombre])[0])
 }
 
 /// Todas las propiedades de una interfaz de otro objeto.
-funcion bus_propiedades(c, destino, ruta, interfaz) {
-    retornar bus_simple(bus_llamar(c, destino, ruta, "org.freedesktop.DBus.Properties", "GetAll", "s", [interfaz])[0])
+funcion bus_propiedades(&mut c, destino, ruta, interfaz) {
+    retornar bus_simple(bus_llamar(&mut c, destino, ruta, "org.freedesktop.DBus.Properties", "GetAll", "s", [interfaz])[0])
 }
 
 /// Pide un nombre en el bus. banderas: 1 permitir reemplazo, 2 reemplazar,
 /// 4 no encolar. Devuelve 1 (dueño), 2 (en cola), 3 (existe) o 4 (ya era dueño).
-funcion bus_pedir_nombre(c, nombre, banderas = nulo) {
-    retornar bus_llamar(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", [nombre, banderas ?? 4])[0]
+funcion bus_pedir_nombre(&mut c, nombre, banderas = nulo) {
+    retornar bus_llamar(&mut c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", [nombre, banderas ?? 4])[0]
 }
 
-funcion bus_soltar_nombre(c, nombre) {
-    retornar bus_llamar(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName", "s", [nombre])[0]
+funcion bus_soltar_nombre(&mut c, nombre) {
+    retornar bus_llamar(&mut c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName", "s", [nombre])[0]
 }
 
 /// Regla de coincidencia a partir de un mapa: {"tipo", "remitente",
@@ -682,21 +682,21 @@ funcion bus_regla(m) {
 }
 
 /// Suscribe a señales (AddMatch). regla: texto o mapa para bus_regla.
-funcion bus_escuchar(c, regla) {
+funcion bus_escuchar(&mut c, regla) {
     sea r = regla
     si (tipo(regla) == "mapa") { r = bus_regla(regla) }
-    bus_llamar(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [r])
+    bus_llamar(&mut c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [r])
     retornar r
 }
 
 /// Emite una señal.
-funcion bus_emitir(c, ruta, interfaz, nombre, firma = nulo, args = nulo) {
-    _bu_enviar(c, {"tipo": "senal", "ruta": ruta, "interfaz": interfaz, "miembro": nombre, "firma": firma ?? "", "cuerpo": args ?? []})
+funcion bus_emitir(&mut c, ruta, interfaz, nombre, firma = nulo, args = nulo) {
+    _bu_enviar(&mut c, {"tipo": "senal", "ruta": ruta, "interfaz": interfaz, "miembro": nombre, "firma": firma ?? "", "cuerpo": args ?? []})
 }
 
 /// Siguiente señal recibida (bloquea; atiende llamadas entrantes mientras).
-funcion bus_siguiente(c) {
-    mientras (longitud(c["senales"]) == 0) { _bu_despachar(c, _bu_recibir(c)) }
+funcion bus_siguiente(&mut c) {
+    mientras (longitud(c["senales"]) == 0) { _bu_despachar(&mut c, _bu_recibir(c)) }
     sea s = c["senales"][0]
     sea r = []
     sea i = 1
@@ -710,30 +710,30 @@ funcion bus_siguiente(c) {
 
 /// Espera una señal concreta (descarta las demás). interfaz o miembro
 /// pueden ser nulo.
-funcion bus_esperar_senal(c, interfaz = nulo, miembro = nulo) {
+funcion bus_esperar_senal(&mut c, interfaz = nulo, miembro = nulo) {
     mientras (verdadero) {
-        sea s = bus_siguiente(c)
+        sea s = bus_siguiente(&mut c)
         si ((interfaz == nulo o s["interfaz"] == interfaz) y (miembro == nulo o s["miembro"] == miembro)) { retornar s }
     }
 }
 
 /// Lee y procesa un mensaje entrante (para servidores); lo devuelve.
-funcion bus_atender(c) { retornar _bu_despachar(c, _bu_recibir(c)) }
+funcion bus_atender(&mut c) { retornar _bu_despachar(&mut c, _bu_recibir(c)) }
 
 /// Procesa mensajes hasta que no quede nada en el transporte (si el
 /// transporte sabe decirlo con "hay").
-funcion bus_atender_pendientes(c) {
+funcion bus_atender_pendientes(&mut c) {
     sea hay = c["t"]["hay"] ?? nulo
     si (hay == nulo) { retornar 0 }
     sea n = 0
     mientras (hay()) {
-        bus_atender(c)
+        bus_atender(&mut c)
         n = n + 1
     }
     retornar n
 }
 
-funcion bus_cerrar(c) {
+funcion bus_cerrar(&mut c) {
     si (c["abierta"]) {
         c["abierta"] = falso
         sea f = c["t"]["cerrar"] ?? nulo
@@ -748,7 +748,7 @@ funcion bus_cerrar(c) {
 /// propiedades: {nombre: {"firma", "valor", "escribible", "al_cambiar"}}.
 /// senales: {nombre: firma} (solo para la introspección).
 /// Una función puede lanzar {"nombre": "x.y.Error", "mensaje": "…"}.
-funcion bus_exportar(c, ruta, interfaz, metodos = nulo, propiedades = nulo, senales = nulo) {
+funcion bus_exportar(&mut c, ruta, interfaz, &mut metodos = nulo, &mut propiedades = nulo, senales = nulo) {
     si (tiene_clave(c["objetos"], ruta) == falso) { c["objetos"][ruta] = {} }
     para k en claves(metodos ?? {}) {
         metodos[k]["entrada"] = bus_firma(metodos[k]["entrada"] ?? "")
@@ -763,22 +763,22 @@ funcion bus_exportar(c, ruta, interfaz, metodos = nulo, propiedades = nulo, sena
 funcion bus_retirar(c, ruta) { quitar_clave(c["objetos"], ruta) }
 
 /// Cambia una propiedad propia y emite PropertiesChanged.
-funcion bus_cambiar_propiedad(c, ruta, interfaz, nombre, valor) {
+funcion bus_cambiar_propiedad(&mut c, ruta, interfaz, nombre, valor) {
     sea p = c["objetos"][ruta][interfaz]["propiedades"][nombre]
     p["valor"] = valor
     sea cambios = {}
     cambios[nombre] = bus_variante(p["firma"], valor)
-    bus_emitir(c, ruta, "org.freedesktop.DBus.Properties", "PropertiesChanged", "s" + _BU_ASV + "as", [interfaz, cambios, []])
+    bus_emitir(&mut c, ruta, "org.freedesktop.DBus.Properties", "PropertiesChanged", "s" + _BU_ASV + "as", [interfaz, cambios, []])
 }
 
-funcion _bu_responder(c, m, firma, valores) {
+funcion _bu_responder(&mut c, m, firma, valores) {
     si (m["sin_respuesta"]) { retornar nulo }
-    _bu_enviar(c, {"tipo": "retorno", "responde_a": m["serial"], "destino": m["remitente"], "firma": firma ?? "", "cuerpo": valores ?? []})
+    _bu_enviar(&mut c, {"tipo": "retorno", "responde_a": m["serial"], "destino": m["remitente"], "firma": firma ?? "", "cuerpo": valores ?? []})
 }
 
-funcion _bu_responder_error(c, m, nombre, texto) {
+funcion _bu_responder_error(&mut c, m, nombre, texto) {
     si (m["sin_respuesta"]) { retornar nulo }
-    _bu_enviar(c, {"tipo": "error", "responde_a": m["serial"], "destino": m["remitente"], "error": nombre, "firma": "s", "cuerpo": [texto]})
+    _bu_enviar(&mut c, {"tipo": "error", "responde_a": m["serial"], "destino": m["remitente"], "error": nombre, "firma": "s", "cuerpo": [texto]})
 }
 
 funcion _bu_xml(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), caracter(34), "&quot;") }
@@ -830,38 +830,38 @@ funcion bus_introspeccion(c, ruta) {
     retornar unir(l, "\n")
 }
 
-funcion _bu_atender_llamada(c, m) {
+funcion _bu_atender_llamada(&mut c, m) {
     sea i = m["interfaz"]
     sea mb = m["miembro"]
     si (i == "org.freedesktop.DBus.Peer") {
-        si (mb == "Ping") { retornar _bu_responder(c, m, "", []) }
+        si (mb == "Ping") { retornar _bu_responder(&mut c, m, "", []) }
         si (mb == "GetMachineId") {
             sea id = "00000000000000000000000000000000"
             intentar { id = texto_recortar(leer_archivo("/etc/machine-id")) } capturar (e) { nulo }
-            retornar _bu_responder(c, m, "s", [id])
+            retornar _bu_responder(&mut c, m, "s", [id])
         }
     }
-    si (i == "org.freedesktop.DBus.Introspectable" y mb == "Introspect") { retornar _bu_responder(c, m, "s", [bus_introspeccion(c, m["ruta"])]) }
+    si (i == "org.freedesktop.DBus.Introspectable" y mb == "Introspect") { retornar _bu_responder(&mut c, m, "s", [bus_introspeccion(c, m["ruta"])]) }
     sea obj = c["objetos"][m["ruta"]] ?? nulo
-    si (obj == nulo) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.UnknownObject", "No existe el objeto " + m["ruta"]) }
+    si (obj == nulo) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.UnknownObject", "No existe el objeto " + m["ruta"]) }
     si (i == "org.freedesktop.DBus.Properties") {
         sea it = obj[m["cuerpo"][0]] ?? nulo
-        si (it == nulo) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.UnknownInterface", "No existe la interfaz " + m["cuerpo"][0]) }
+        si (it == nulo) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.UnknownInterface", "No existe la interfaz " + m["cuerpo"][0]) }
         si (mb == "GetAll") {
             sea r = {}
             para k en claves(it["propiedades"]) { r[k] = bus_variante(it["propiedades"][k]["firma"], it["propiedades"][k]["valor"]) }
-            retornar _bu_responder(c, m, _BU_ASV, [r])
+            retornar _bu_responder(&mut c, m, _BU_ASV, [r])
         }
         sea pd = it["propiedades"][m["cuerpo"][1]] ?? nulo
-        si (pd == nulo) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.UnknownProperty", "No existe la propiedad " + m["cuerpo"][1]) }
-        si (mb == "Get") { retornar _bu_responder(c, m, "v", [bus_variante(pd["firma"], pd["valor"])]) }
+        si (pd == nulo) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.UnknownProperty", "No existe la propiedad " + m["cuerpo"][1]) }
+        si (mb == "Get") { retornar _bu_responder(&mut c, m, "v", [bus_variante(pd["firma"], pd["valor"])]) }
         si (mb == "Set") {
-            si ((pd["escribible"] ?? falso) == falso) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.PropertyReadOnly", "La propiedad " + m["cuerpo"][1] + " es de solo lectura") }
+            si ((pd["escribible"] ?? falso) == falso) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.PropertyReadOnly", "La propiedad " + m["cuerpo"][1] + " es de solo lectura") }
             sea v = bus_simple(m["cuerpo"][2])
             sea cb = pd["al_cambiar"] ?? nulo
             si (cb != nulo) { cb(v) }
-            _bu_responder(c, m, "", [])
-            retornar bus_cambiar_propiedad(c, m["ruta"], m["cuerpo"][0], m["cuerpo"][1], v)
+            _bu_responder(&mut c, m, "", [])
+            retornar bus_cambiar_propiedad(&mut c, m["ruta"], m["cuerpo"][0], m["cuerpo"][1], v)
         }
     }
     // Sin interfaz: se busca el método en todas.
@@ -869,16 +869,16 @@ funcion _bu_atender_llamada(c, m) {
     si (i != nulo) { it = obj[i] ?? nulo } sino {
         para k en claves(obj) { si (tiene_clave(obj[k]["metodos"], mb)) { it = obj[k] } }
     }
-    si (it == nulo) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.UnknownInterface", "No existe la interfaz " + i) }
+    si (it == nulo) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.UnknownInterface", "No existe la interfaz " + i) }
     sea md = it["metodos"][mb] ?? nulo
-    si (md == nulo) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.UnknownMethod", "No existe el método " + mb) }
-    si ((md["entrada"] ?? "") != m["firma"]) { retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "Se esperaba la firma '" + (md["entrada"] ?? "") + "' y llegó '" + m["firma"] + "'") }
+    si (md == nulo) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.UnknownMethod", "No existe el método " + mb) }
+    si ((md["entrada"] ?? "") != m["firma"]) { retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.InvalidArgs", "Se esperaba la firma '" + (md["entrada"] ?? "") + "' y llegó '" + m["firma"] + "'") }
     sea r = nulo
     sea err = nulo
     intentar { r = md["fn"](m["cuerpo"], m) } capturar (e) { err = e }
     si (err != nulo) {
-        si (tipo(err) == "mapa" y tiene_clave(err, "nombre")) { retornar _bu_responder_error(c, m, err["nombre"], err["mensaje"] ?? "") }
-        retornar _bu_responder_error(c, m, "org.freedesktop.DBus.Error.Failed", "" + err)
+        si (tipo(err) == "mapa" y tiene_clave(err, "nombre")) { retornar _bu_responder_error(&mut c, m, err["nombre"], err["mensaje"] ?? "") }
+        retornar _bu_responder_error(&mut c, m, "org.freedesktop.DBus.Error.Failed", "" + err)
     }
     sea salida = md["salida"] ?? ""
     si (salida == "") { r = [] } sino si (longitud(bus_tipos(salida)) == 1 y (tipo(r) != "lista" o subcadena(salida, 0, 1) == "a" o subcadena(salida, 0, 1) == "(")) {
@@ -887,5 +887,5 @@ funcion _bu_atender_llamada(c, m) {
         // envueltas (una lista con un único elemento-lista).
         si (tipo(r) != "lista" o longitud(r) != 1 o tipo(r[0]) != "lista") { r = [r] }
     }
-    _bu_responder(c, m, salida, r)
+    _bu_responder(&mut c, m, salida, r)
 }

@@ -20,7 +20,7 @@
 
 funcion _sx_nodo(tipo_n, ini, fin, hijos) { retornar {"tipo": tipo_n, "campo": nulo, "inicio": ini, "fin": fin, "hijos": hijos} }
 
-funcion _sx_con(n, campo) {
+funcion _sx_con(&mut n, campo) {
     n["campo"] = campo
     retornar n
 }
@@ -186,7 +186,7 @@ funcion _sx_fin_cadena(src, i) {
 
 funcion _sx_ver(p) { retornar p["toks"][p["i"]] }
 funcion _sx_ver_en(p, k) { retornar p["toks"][minimo(p["i"] + k, longitud(p["toks"]) - 1)] }
-funcion _sx_tomar(p) {
+funcion _sx_tomar(&mut p) {
     sea t = p["toks"][p["i"]]
     si (t["t"] != "END") { p["i"] = p["i"] + 1 }
     p["ultimo"] = t
@@ -200,15 +200,15 @@ funcion _sx_kw(p, v) {
     sea t = _sx_ver(p)
     retornar t["t"] == "NAME" y t["v"] == v
 }
-funcion _sx_acepta(p, v) {
+funcion _sx_acepta(&mut p, v) {
     si (_sx_op(p, v) o _sx_kw(p, v)) {
-        _sx_tomar(p)
+        _sx_tomar(&mut p)
         retornar verdadero
     }
     retornar falso
 }
-funcion _sx_espera(p, v) {
-    si (_sx_acepta(p, v) == falso) { _sx_error(p, "se esperaba '" + v + "'") }
+funcion _sx_espera(&mut p, v) {
+    si (_sx_acepta(&mut p, v) == falso) { _sx_error(p, "se esperaba '" + v + "'") }
     retornar p["ultimo"]
 }
 funcion _sx_tipo(p, t) { retornar _sx_ver(p)["t"] == t }
@@ -216,74 +216,74 @@ funcion _sx_tipo(p, t) { retornar _sx_ver(p)["t"] == t }
 sea _SX_RESERVADAS = ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
     "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield"]
 
-funcion _sx_identificador(p) {
+funcion _sx_identificador(&mut p) {
     sea t = _sx_ver(p)
     si (t["t"] != "NAME" o (lista_contiene(_SX_RESERVADAS, t["v"]) y t["v"] != "async" y t["v"] != "await")) { _sx_error(p, "se esperaba un nombre") }
-    _sx_tomar(p)
+    _sx_tomar(&mut p)
     retornar _sx_nodo("identifier", t["ini"], t["fin"], [])
 }
 
-funcion _sx_modulo(p, n) {
+funcion _sx_modulo(&mut p, n) {
     sea hijos = []
     mientras (_sx_tipo(p, "END") == falso) {
-        si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(p) } sino {
-            para s en _sx_sentencia(p) { hijos.agregar(s) }
+        si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(&mut p) } sino {
+            para s en _sx_sentencia(&mut p) { hijos.agregar(s) }
         }
     }
     retornar _sx_nodo("module", 0, n, hijos)
 }
 
 // Devuelve una lista (una línea puede tener varias sentencias simples).
-funcion _sx_sentencia(p) {
+funcion _sx_sentencia(&mut p) {
     sea t = _sx_ver(p)
     si (t["t"] == "NAME") {
         sea w = t["v"]
-        si (w == "def" o w == "class" o w == "if" o w == "while" o w == "for" o w == "try" o w == "with" o (w == "async" y lista_contiene(["def", "for", "with"], _sx_ver_en(p, 1)["v"]))) { retornar [_sx_compuesta(p)] }
+        si (w == "def" o w == "class" o w == "if" o w == "while" o w == "for" o w == "try" o w == "with" o (w == "async" y lista_contiene(["def", "for", "with"], _sx_ver_en(p, 1)["v"]))) { retornar [_sx_compuesta(&mut p)] }
     }
-    si (t["t"] == "OP" y t["v"] == "@") { retornar [_sx_decorada(p)] }
+    si (t["t"] == "OP" y t["v"] == "@") { retornar [_sx_decorada(&mut p)] }
     sea r = []
     mientras (verdadero) {
-        r.agregar(_sx_simple(p))
-        si (_sx_acepta(p, ";") == falso) { romper }
+        r.agregar(_sx_simple(&mut p))
+        si (_sx_acepta(&mut p, ";") == falso) { romper }
         si (_sx_tipo(p, "NEWLINE")) { romper }
     }
-    si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(p) } sino si (_sx_tipo(p, "END") == falso y _sx_tipo(p, "DEDENT") == falso) { _sx_error(p, "se esperaba fin de línea") }
+    si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(&mut p) } sino si (_sx_tipo(p, "END") == falso y _sx_tipo(p, "DEDENT") == falso) { _sx_error(p, "se esperaba fin de línea") }
     retornar r
 }
 
-funcion _sx_decorada(p) {
+funcion _sx_decorada(&mut p) {
     sea ini = _sx_ver(p)["ini"]
     sea hijos = []
     mientras (_sx_op(p, "@")) {
-        sea a = _sx_tomar(p)["ini"]
-        sea e = _sx_expresion(p)
+        sea a = _sx_tomar(&mut p)["ini"]
+        sea e = _sx_expresion(&mut p)
         hijos.agregar(_sx_nodo("decorator", a, e["fin"], [e]))
-        _sx_espera_newline(p)
+        _sx_espera_newline(&mut p)
     }
-    sea d = _sx_compuesta(p)
-    hijos.agregar(_sx_con(d, "definition"))
+    sea d = _sx_compuesta(&mut p)
+    hijos.agregar(_sx_con(&mut d, "definition"))
     retornar _sx_nodo("decorated_definition", ini, d["fin"], hijos)
 }
 
-funcion _sx_espera_newline(p) {
+funcion _sx_espera_newline(&mut p) {
     si (_sx_tipo(p, "NEWLINE") == falso) { _sx_error(p, "se esperaba fin de línea") }
-    _sx_tomar(p)
+    _sx_tomar(&mut p)
 }
 
 // Bloque tras ':' (con sangría o en la misma línea).
-funcion _sx_bloque(p) {
+funcion _sx_bloque(&mut p) {
     si (_sx_tipo(p, "NEWLINE")) {
-        _sx_tomar(p)
+        _sx_tomar(&mut p)
         si (_sx_tipo(p, "INDENT") == falso) { _sx_error(p, "se esperaba un bloque con sangría") }
-        sea col = _sx_tomar(p)["col"]
+        sea col = _sx_tomar(&mut p)["col"]
         sea hijos = []
         mientras (_sx_tipo(p, "DEDENT") == falso y _sx_tipo(p, "END") == falso) {
-            si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(p) } sino {
-                para s en _sx_sentencia(p) { hijos.agregar(s) }
+            si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(&mut p) } sino {
+                para s en _sx_sentencia(&mut p) { hijos.agregar(s) }
             }
         }
         sea fin_tok = _sx_ver(p)["ini"]
-        si (_sx_tipo(p, "DEDENT")) { _sx_tomar(p) }
+        si (_sx_tipo(p, "DEDENT")) { _sx_tomar(&mut p) }
         sea b = _sx_nodo("block", hijos[0]["inicio"], hijos[longitud(hijos) - 1]["fin"], hijos)
         b["_col"] = col
         b["_limite"] = fin_tok
@@ -292,126 +292,126 @@ funcion _sx_bloque(p) {
     }
     sea hijos = []
     mientras (verdadero) {
-        hijos.agregar(_sx_simple(p))
-        si (_sx_acepta(p, ";") == falso o _sx_tipo(p, "NEWLINE")) { romper }
+        hijos.agregar(_sx_simple(&mut p))
+        si (_sx_acepta(&mut p, ";") == falso o _sx_tipo(p, "NEWLINE")) { romper }
     }
-    si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(p) }
+    si (_sx_tipo(p, "NEWLINE")) { _sx_tomar(&mut p) }
     retornar _sx_nodo("block", hijos[0]["inicio"], hijos[longitud(hijos) - 1]["fin"], hijos)
 }
 
-funcion _sx_compuesta(p) {
+funcion _sx_compuesta(&mut p) {
     sea t = _sx_ver(p)
     sea ini = t["ini"]
     si (t["v"] == "async") {
-        _sx_tomar(p)
-        sea c = _sx_compuesta(p)
+        _sx_tomar(&mut p)
+        sea c = _sx_compuesta(&mut p)
         c["inicio"] = ini
         retornar c
     }
-    _sx_tomar(p)
+    _sx_tomar(&mut p)
     sea w = t["v"]
     si (w == "def") {
-        sea nombre = _sx_con(_sx_identificador(p), "name")
-        sea params = _sx_con(_sx_parametros(p, ")", "parameters"), "parameters")
+        sea nombre = _sx_con(_sx_identificador(&mut p), "name")
+        sea params = _sx_con(_sx_parametros(&mut p, ")", "parameters"), "parameters")
         sea hijos = [nombre, params]
-        si (_sx_acepta(p, "->")) {
-            sea e = _sx_expresion(p)
+        si (_sx_acepta(&mut p, "->")) {
+            sea e = _sx_expresion(&mut p)
             hijos.agregar(_sx_con(_sx_nodo("type", e["inicio"], e["fin"], [e]), "return_type"))
         }
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         hijos.agregar(b)
         retornar _sx_nodo("function_definition", ini, b["fin"], hijos)
     }
     si (w == "class") {
-        sea hijos = [_sx_con(_sx_identificador(p), "name")]
-        si (_sx_op(p, "(")) { hijos.agregar(_sx_con(_sx_argumentos(p), "superclasses")) }
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        sea hijos = [_sx_con(_sx_identificador(&mut p), "name")]
+        si (_sx_op(p, "(")) { hijos.agregar(_sx_con(_sx_argumentos(&mut p), "superclasses")) }
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         hijos.agregar(b)
         retornar _sx_nodo("class_definition", ini, b["fin"], hijos)
     }
     si (w == "if") {
-        sea hijos = [_sx_con(_sx_named(p), "condition")]
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "consequence")
+        sea hijos = [_sx_con(_sx_named(&mut p), "condition")]
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "consequence")
         hijos.agregar(b)
         sea fin = b["fin"]
         mientras (_sx_kw(p, "elif")) {
-            sea a = _sx_tomar(p)["ini"]
-            sea c = _sx_con(_sx_named(p), "condition")
-            _sx_espera(p, ":")
-            sea b2 = _sx_con(_sx_bloque(p), "consequence")
+            sea a = _sx_tomar(&mut p)["ini"]
+            sea c = _sx_con(_sx_named(&mut p), "condition")
+            _sx_espera(&mut p, ":")
+            sea b2 = _sx_con(_sx_bloque(&mut p), "consequence")
             hijos.agregar(_sx_con(_sx_nodo("elif_clause", a, b2["fin"], [c, b2]), "alternative"))
             fin = b2["fin"]
         }
         si (_sx_kw(p, "else")) {
-            sea e = _sx_else(p)
-            hijos.agregar(_sx_con(e, "alternative"))
+            sea e = _sx_else(&mut p)
+            hijos.agregar(_sx_con(&mut e, "alternative"))
             fin = e["fin"]
         }
         retornar _sx_nodo("if_statement", ini, fin, hijos)
     }
     si (w == "while") {
-        sea hijos = [_sx_con(_sx_named(p), "condition")]
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        sea hijos = [_sx_con(_sx_named(&mut p), "condition")]
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         hijos.agregar(b)
         sea fin = b["fin"]
         si (_sx_kw(p, "else")) {
-            sea e = _sx_else(p)
-            hijos.agregar(_sx_con(e, "alternative"))
+            sea e = _sx_else(&mut p)
+            hijos.agregar(_sx_con(&mut e, "alternative"))
             fin = e["fin"]
         }
         retornar _sx_nodo("while_statement", ini, fin, hijos)
     }
     si (w == "for") {
-        sea izq = _sx_con(_sx_objetivos(p), "left")
-        _sx_espera(p, "in")
-        sea der = _sx_con(_sx_lista_expr(p, "expression_list"), "right")
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        sea izq = _sx_con(_sx_objetivos(&mut p), "left")
+        _sx_espera(&mut p, "in")
+        sea der = _sx_con(_sx_lista_expr(&mut p, "expression_list"), "right")
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         sea hijos = [izq, der, b]
         sea fin = b["fin"]
         si (_sx_kw(p, "else")) {
-            sea e = _sx_else(p)
-            hijos.agregar(_sx_con(e, "alternative"))
+            sea e = _sx_else(&mut p)
+            hijos.agregar(_sx_con(&mut e, "alternative"))
             fin = e["fin"]
         }
         retornar _sx_nodo("for_statement", ini, fin, hijos)
     }
     si (w == "try") {
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         sea hijos = [b]
         sea fin = b["fin"]
         mientras (_sx_kw(p, "except")) {
-            sea a = _sx_tomar(p)["ini"]
+            sea a = _sx_tomar(&mut p)["ini"]
             sea hs = []
             si (_sx_op(p, ":") == falso) {
-                sea e = _sx_expresion(p)
+                sea e = _sx_expresion(&mut p)
                 si (_sx_kw(p, "as")) {
-                    _sx_tomar(p)
-                    sea al = _sx_identificador(p)
+                    _sx_tomar(&mut p)
+                    sea al = _sx_identificador(&mut p)
                     e = _sx_nodo("as_pattern", e["inicio"], al["fin"], [e, _sx_con(_sx_nodo("as_pattern_target", al["inicio"], al["fin"], [al]), "alias")])
                 }
-                hs.agregar(_sx_con(e, "value"))
+                hs.agregar(_sx_con(&mut e, "value"))
             }
-            _sx_espera(p, ":")
-            sea bl = _sx_bloque(p)
+            _sx_espera(&mut p, ":")
+            sea bl = _sx_bloque(&mut p)
             hs.agregar(bl)
             hijos.agregar(_sx_nodo("except_clause", a, bl["fin"], hs))
             fin = bl["fin"]
         }
         si (_sx_kw(p, "else")) {
-            sea e = _sx_else(p)
+            sea e = _sx_else(&mut p)
             hijos.agregar(e)
             fin = e["fin"]
         }
         si (_sx_kw(p, "finally")) {
-            sea a = _sx_tomar(p)["ini"]
-            _sx_espera(p, ":")
-            sea bl = _sx_bloque(p)
+            sea a = _sx_tomar(&mut p)["ini"]
+            _sx_espera(&mut p, ":")
+            sea bl = _sx_bloque(&mut p)
             hijos.agregar(_sx_nodo("finally_clause", a, bl["fin"], [bl]))
             fin = bl["fin"]
         }
@@ -421,181 +421,181 @@ funcion _sx_compuesta(p) {
         sea items = []
         sea a = _sx_ver(p)["ini"]
         mientras (verdadero) {
-            sea e = _sx_expresion(p)
+            sea e = _sx_expresion(&mut p)
             si (_sx_kw(p, "as")) {
-                _sx_tomar(p)
-                sea al = _sx_or(p)
+                _sx_tomar(&mut p)
+                sea al = _sx_or(&mut p)
                 e = _sx_nodo("as_pattern", e["inicio"], al["fin"], [e, _sx_con(_sx_nodo("as_pattern_target", al["inicio"], al["fin"], [al]), "alias")])
             }
-            items.agregar(_sx_nodo("with_item", e["inicio"], e["fin"], [_sx_con(e, "value")]))
-            si (_sx_acepta(p, ",") == falso) { romper }
+            items.agregar(_sx_nodo("with_item", e["inicio"], e["fin"], [_sx_con(&mut e, "value")]))
+            si (_sx_acepta(&mut p, ",") == falso) { romper }
         }
         sea clausula = _sx_nodo("with_clause", a, items[longitud(items) - 1]["fin"], items)
-        _sx_espera(p, ":")
-        sea b = _sx_con(_sx_bloque(p), "body")
+        _sx_espera(&mut p, ":")
+        sea b = _sx_con(_sx_bloque(&mut p), "body")
         retornar _sx_nodo("with_statement", ini, b["fin"], [clausula, b])
     }
     _sx_error(p, "sentencia inesperada")
     retornar nulo
 }
 
-funcion _sx_else(p) {
-    sea a = _sx_tomar(p)["ini"]
-    _sx_espera(p, ":")
-    sea b = _sx_con(_sx_bloque(p), "body")
+funcion _sx_else(&mut p) {
+    sea a = _sx_tomar(&mut p)["ini"]
+    _sx_espera(&mut p, ":")
+    sea b = _sx_con(_sx_bloque(&mut p), "body")
     retornar _sx_nodo("else_clause", a, b["fin"], [b])
 }
 
-funcion _sx_parametros(p, cierre, tipo_n) {
+funcion _sx_parametros(&mut p, cierre, tipo_n) {
     sea ini = _sx_ver(p)["ini"]
-    si (cierre == ")") { _sx_espera(p, "(") }
+    si (cierre == ")") { _sx_espera(&mut p, "(") }
     sea hijos = []
     mientras (_sx_op(p, cierre) == falso) {
         sea t = _sx_ver(p)
         si (_sx_op(p, "*") y (_sx_ver_en(p, 1)["v"] == "," o _sx_ver_en(p, 1)["v"] == cierre)) {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             hijos.agregar(_sx_nodo("keyword_separator", t["ini"], t["fin"], []))
         } sino si (_sx_op(p, "/")) {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             hijos.agregar(_sx_nodo("positional_separator", t["ini"], t["fin"], []))
         } sino si (_sx_op(p, "*") o _sx_op(p, "**")) {
-            _sx_tomar(p)
-            sea id = _sx_identificador(p)
+            _sx_tomar(&mut p)
+            sea id = _sx_identificador(&mut p)
             sea nodo = _sx_nodo(si(t["v"] == "*", "list_splat_pattern", "dictionary_splat_pattern"), t["ini"], id["fin"], [id])
             si (cierre == ")" y _sx_op(p, ":")) {
-                _sx_tomar(p)
-                sea e = _sx_expresion(p)
+                _sx_tomar(&mut p)
+                sea e = _sx_expresion(&mut p)
                 nodo = _sx_nodo("typed_parameter", t["ini"], e["fin"], [nodo, _sx_con(_sx_nodo("type", e["inicio"], e["fin"], [e]), "type")])
             }
             hijos.agregar(nodo)
         } sino {
-            sea id = _sx_identificador(p)
+            sea id = _sx_identificador(&mut p)
             sea tipo_p = nulo
-            si (cierre == ")" y _sx_acepta(p, ":")) {
-                sea e = _sx_expresion(p)
+            si (cierre == ")" y _sx_acepta(&mut p, ":")) {
+                sea e = _sx_expresion(&mut p)
                 tipo_p = _sx_con(_sx_nodo("type", e["inicio"], e["fin"], [e]), "type")
             }
-            si (_sx_acepta(p, "=")) {
-                sea v = _sx_con(_sx_expresion(p), "value")
-                si (tipo_p != nulo) { hijos.agregar(_sx_nodo("typed_default_parameter", id["inicio"], v["fin"], [_sx_con(id, "name"), tipo_p, v])) }
-                sino { hijos.agregar(_sx_nodo("default_parameter", id["inicio"], v["fin"], [_sx_con(id, "name"), v])) }
+            si (_sx_acepta(&mut p, "=")) {
+                sea v = _sx_con(_sx_expresion(&mut p), "value")
+                si (tipo_p != nulo) { hijos.agregar(_sx_nodo("typed_default_parameter", id["inicio"], v["fin"], [_sx_con(&mut id, "name"), tipo_p, v])) }
+                sino { hijos.agregar(_sx_nodo("default_parameter", id["inicio"], v["fin"], [_sx_con(&mut id, "name"), v])) }
             } sino si (tipo_p != nulo) { hijos.agregar(_sx_nodo("typed_parameter", id["inicio"], tipo_p["fin"], [id, tipo_p])) }
             sino { hijos.agregar(id) }
         }
-        si (_sx_acepta(p, ",") == falso) { romper }
+        si (_sx_acepta(&mut p, ",") == falso) { romper }
     }
     sea fin = _sx_ver(p)["fin"]
-    si (cierre == ")") { _sx_espera(p, ")") } sino { fin = si(longitud(hijos) > 0, hijos[longitud(hijos) - 1]["fin"], ini) }
+    si (cierre == ")") { _sx_espera(&mut p, ")") } sino { fin = si(longitud(hijos) > 0, hijos[longitud(hijos) - 1]["fin"], ini) }
     retornar _sx_nodo(tipo_n, ini, fin, hijos)
 }
 
 sea _SX_AUMENTADAS = ["+=", "-=", "*=", "/=", "//=", "%=", "**=", ">>=", "<<=", "&=", "^=", "|=", "@="]
 
-funcion _sx_simple(p) {
+funcion _sx_simple(&mut p) {
     sea t = _sx_ver(p)
     sea ini = t["ini"]
     si (t["t"] == "NAME") {
         sea w = t["v"]
         si (w == "pass" o w == "break" o w == "continue") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             retornar _sx_nodo(w + "_statement", ini, t["fin"], [])
         }
         si (w == "return") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             si (_sx_fin_simple(p)) { retornar _sx_nodo("return_statement", ini, t["fin"], []) }
-            sea e = _sx_lista_expr(p, "expression_list")
+            sea e = _sx_lista_expr(&mut p, "expression_list")
             retornar _sx_nodo("return_statement", ini, e["fin"], [e])
         }
         si (w == "del") {
-            _sx_tomar(p)
-            sea e = _sx_lista_expr(p, "expression_list")
+            _sx_tomar(&mut p)
+            sea e = _sx_lista_expr(&mut p, "expression_list")
             retornar _sx_nodo("delete_statement", ini, e["fin"], [e])
         }
         si (w == "raise") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             si (_sx_fin_simple(p)) { retornar _sx_nodo("raise_statement", ini, t["fin"], []) }
-            sea e = _sx_expresion(p)
+            sea e = _sx_expresion(&mut p)
             sea hijos = [e]
             sea fin = e["fin"]
-            si (_sx_acepta(p, "from")) {
-                sea c = _sx_con(_sx_expresion(p), "cause")
+            si (_sx_acepta(&mut p, "from")) {
+                sea c = _sx_con(_sx_expresion(&mut p), "cause")
                 hijos.agregar(c)
                 fin = c["fin"]
             }
             retornar _sx_nodo("raise_statement", ini, fin, hijos)
         }
         si (w == "global" o w == "nonlocal") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             sea hijos = []
             mientras (verdadero) {
-                hijos.agregar(_sx_identificador(p))
-                si (_sx_acepta(p, ",") == falso) { romper }
+                hijos.agregar(_sx_identificador(&mut p))
+                si (_sx_acepta(&mut p, ",") == falso) { romper }
             }
             retornar _sx_nodo(w + "_statement", ini, hijos[longitud(hijos) - 1]["fin"], hijos)
         }
         si (w == "assert") {
-            _sx_tomar(p)
-            sea hijos = [_sx_expresion(p)]
-            si (_sx_acepta(p, ",")) { hijos.agregar(_sx_expresion(p)) }
+            _sx_tomar(&mut p)
+            sea hijos = [_sx_expresion(&mut p)]
+            si (_sx_acepta(&mut p, ",")) { hijos.agregar(_sx_expresion(&mut p)) }
             retornar _sx_nodo("assert_statement", ini, hijos[longitud(hijos) - 1]["fin"], hijos)
         }
         si (w == "import") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             sea hijos = []
             mientras (verdadero) {
-                hijos.agregar(_sx_con(_sx_importado(p), "name"))
-                si (_sx_acepta(p, ",") == falso) { romper }
+                hijos.agregar(_sx_con(_sx_importado(&mut p), "name"))
+                si (_sx_acepta(&mut p, ",") == falso) { romper }
             }
             retornar _sx_nodo("import_statement", ini, hijos[longitud(hijos) - 1]["fin"], hijos)
         }
         si (w == "from") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             sea modulo = nulo
             si (_sx_op(p, ".") o _sx_op(p, "...")) {
                 sea a = _sx_ver(p)["ini"]
                 sea b = a
-                mientras (_sx_op(p, ".") o _sx_op(p, "...")) { b = _sx_tomar(p)["fin"] }
+                mientras (_sx_op(p, ".") o _sx_op(p, "...")) { b = _sx_tomar(&mut p)["fin"] }
                 sea pref = _sx_nodo("import_prefix", a, b, [])
                 sea hs = [pref]
                 sea fin_r = b
                 si (_sx_kw(p, "import") == falso) {
-                    sea d = _sx_nombre_punteado(p)
+                    sea d = _sx_nombre_punteado(&mut p)
                     hs.agregar(d)
                     fin_r = d["fin"]
                 }
                 modulo = _sx_nodo("relative_import", a, fin_r, hs)
-            } sino { modulo = _sx_nombre_punteado(p) }
-            _sx_espera(p, "import")
-            sea hijos = [_sx_con(modulo, "module_name")]
+            } sino { modulo = _sx_nombre_punteado(&mut p) }
+            _sx_espera(&mut p, "import")
+            sea hijos = [_sx_con(&mut modulo, "module_name")]
             si (_sx_op(p, "*")) {
-                sea s = _sx_tomar(p)
+                sea s = _sx_tomar(&mut p)
                 hijos.agregar(_sx_nodo("wildcard_import", s["ini"], s["fin"], []))
                 retornar _sx_nodo("import_from_statement", ini, s["fin"], hijos)
             }
-            sea paren = _sx_acepta(p, "(")
+            sea paren = _sx_acepta(&mut p, "(")
             mientras (verdadero) {
                 si (paren y _sx_op(p, ")")) { romper }
-                hijos.agregar(_sx_con(_sx_importado(p), "name"))
-                si (_sx_acepta(p, ",") == falso) { romper }
+                hijos.agregar(_sx_con(_sx_importado(&mut p), "name"))
+                si (_sx_acepta(&mut p, ",") == falso) { romper }
             }
             sea fin = hijos[longitud(hijos) - 1]["fin"]
-            si (paren) { fin = _sx_espera(p, ")")["fin"] }
+            si (paren) { fin = _sx_espera(&mut p, ")")["fin"] }
             retornar _sx_nodo("import_from_statement", ini, fin, hijos)
         }
     }
-    si (_sx_kw(p, "yield")) { retornar _sx_expr_stmt(_sx_yield(p)) }
+    si (_sx_kw(p, "yield")) { retornar _sx_expr_stmt(_sx_yield(&mut p)) }
     // Expresión, asignación o asignación aumentada.
-    sea izq = _sx_lista_expr(p, "expression_list")
+    sea izq = _sx_lista_expr(&mut p, "expression_list")
     si (_sx_op(p, "=")) {
-        retornar _sx_expr_stmt(_sx_asignacion(p, izq))
+        retornar _sx_expr_stmt(_sx_asignacion(&mut p, izq))
     }
     si (_sx_op(p, ":") y izq["tipo"] != "expression_list") {
-        _sx_tomar(p)
-        sea e = _sx_expresion(p)
+        _sx_tomar(&mut p)
+        sea e = _sx_expresion(&mut p)
         sea hijos = [_sx_con(_sx_patron(izq), "left"), _sx_con(_sx_nodo("type", e["inicio"], e["fin"], [e]), "type")]
         sea fin = e["fin"]
-        si (_sx_acepta(p, "=")) {
-            sea d = _sx_con(_sx_lado_derecho(p), "right")
+        si (_sx_acepta(&mut p, "=")) {
+            sea d = _sx_con(_sx_lado_derecho(&mut p), "right")
             hijos.agregar(d)
             fin = d["fin"]
         }
@@ -603,9 +603,9 @@ funcion _sx_simple(p) {
     }
     sea t2 = _sx_ver(p)
     si (t2["t"] == "OP" y lista_contiene(_SX_AUMENTADAS, t2["v"])) {
-        _sx_tomar(p)
-        sea d = _sx_con(_sx_lado_derecho(p), "right")
-        retornar _sx_expr_stmt(_sx_nodo("augmented_assignment", izq["inicio"], d["fin"], [_sx_con(izq, "left"), d]))
+        _sx_tomar(&mut p)
+        sea d = _sx_con(_sx_lado_derecho(&mut p), "right")
+        retornar _sx_expr_stmt(_sx_nodo("augmented_assignment", izq["inicio"], d["fin"], [_sx_con(&mut izq, "left"), d]))
     }
     retornar _sx_expr_stmt(izq)
 }
@@ -614,16 +614,16 @@ funcion _sx_expr_stmt(e) { retornar _sx_nodo("expression_statement", e["inicio"]
 
 funcion _sx_fin_simple(p) { retornar _sx_tipo(p, "NEWLINE") o _sx_tipo(p, "END") o _sx_op(p, ";") o _sx_tipo(p, "DEDENT") }
 
-funcion _sx_lado_derecho(p) {
-    si (_sx_kw(p, "yield")) { retornar _sx_yield(p) }
-    retornar _sx_lista_expr(p, "expression_list")
+funcion _sx_lado_derecho(&mut p) {
+    si (_sx_kw(p, "yield")) { retornar _sx_yield(&mut p) }
+    retornar _sx_lista_expr(&mut p, "expression_list")
 }
 
-funcion _sx_asignacion(p, izq) {
-    _sx_espera(p, "=")
-    sea der = _sx_lado_derecho(p)
-    si (_sx_op(p, "=")) { der = _sx_asignacion(p, der) }
-    retornar _sx_nodo("assignment", izq["inicio"], der["fin"], [_sx_con(_sx_patron(izq), "left"), _sx_con(der, "right")])
+funcion _sx_asignacion(&mut p, izq) {
+    _sx_espera(&mut p, "=")
+    sea der = _sx_lado_derecho(&mut p)
+    si (_sx_op(p, "=")) { der = _sx_asignacion(&mut p, der) }
+    retornar _sx_nodo("assignment", izq["inicio"], der["fin"], [_sx_con(_sx_patron(izq), "left"), _sx_con(&mut der, "right")])
 }
 
 // Convierte una expresión en patrón (lado izquierdo).
@@ -643,61 +643,61 @@ funcion _sx_patron(e) {
     retornar e
 }
 
-funcion _sx_yield(p) {
-    sea t = _sx_tomar(p)
-    si (_sx_acepta(p, "from")) {
-        sea e = _sx_expresion(p)
+funcion _sx_yield(&mut p) {
+    sea t = _sx_tomar(&mut p)
+    si (_sx_acepta(&mut p, "from")) {
+        sea e = _sx_expresion(&mut p)
         retornar _sx_nodo("yield", t["ini"], e["fin"], [e])
     }
     si (_sx_fin_simple(p) o _sx_op(p, ")")) { retornar _sx_nodo("yield", t["ini"], t["fin"], []) }
-    sea e = _sx_lista_expr(p, "expression_list")
+    sea e = _sx_lista_expr(&mut p, "expression_list")
     retornar _sx_nodo("yield", t["ini"], e["fin"], [e])
 }
 
-funcion _sx_nombre_punteado(p) {
-    sea hs = [_sx_identificador(p)]
+funcion _sx_nombre_punteado(&mut p) {
+    sea hs = [_sx_identificador(&mut p)]
     mientras (_sx_op(p, ".")) {
-        _sx_tomar(p)
-        hs.agregar(_sx_identificador(p))
+        _sx_tomar(&mut p)
+        hs.agregar(_sx_identificador(&mut p))
     }
     retornar _sx_nodo("dotted_name", hs[0]["inicio"], hs[longitud(hs) - 1]["fin"], hs)
 }
 
-funcion _sx_importado(p) {
-    sea d = _sx_nombre_punteado(p)
+funcion _sx_importado(&mut p) {
+    sea d = _sx_nombre_punteado(&mut p)
     si (_sx_kw(p, "as")) {
-        _sx_tomar(p)
-        sea al = _sx_identificador(p)
-        retornar _sx_nodo("aliased_import", d["inicio"], al["fin"], [_sx_con(d, "name"), _sx_con(al, "alias")])
+        _sx_tomar(&mut p)
+        sea al = _sx_identificador(&mut p)
+        retornar _sx_nodo("aliased_import", d["inicio"], al["fin"], [_sx_con(&mut d, "name"), _sx_con(&mut al, "alias")])
     }
     retornar d
 }
 
 // Objetivos de for: lista de patrones sin "in".
-funcion _sx_objetivos(p) {
+funcion _sx_objetivos(&mut p) {
     sea antes = p["sin_in"]
     p["sin_in"] = verdadero
-    sea e = _sx_lista_expr(p, "expression_list")
+    sea e = _sx_lista_expr(&mut p, "expression_list")
     p["sin_in"] = antes
     retornar _sx_patron(e)
 }
 
-funcion _sx_objetivo_simple(p) {
+funcion _sx_objetivo_simple(&mut p) {
     sea antes = p["sin_in"]
     p["sin_in"] = verdadero
-    sea e = _sx_or(p)
+    sea e = _sx_or(&mut p)
     p["sin_in"] = antes
     retornar _sx_patron(e)
 }
 
 // Lista separada por comas: un solo elemento sin coma se devuelve tal cual.
-funcion _sx_lista_expr(p, tipo_n) {
-    sea primero = _sx_estrella_o_expr(p)
+funcion _sx_lista_expr(&mut p, tipo_n) {
+    sea primero = _sx_estrella_o_expr(&mut p)
     si (_sx_op(p, ",") == falso) { retornar primero }
     sea hs = [primero]
-    mientras (_sx_acepta(p, ",")) {
+    mientras (_sx_acepta(&mut p, ",")) {
         si (_sx_fin_lista(p)) { romper }
-        hs.agregar(_sx_estrella_o_expr(p))
+        hs.agregar(_sx_estrella_o_expr(&mut p))
     }
     retornar _sx_nodo(tipo_n, hs[0]["inicio"], hs[longitud(hs) - 1]["fin"], hs)
 }
@@ -707,75 +707,75 @@ funcion _sx_fin_lista(p) {
     retornar _sx_fin_simple(p) o (t["t"] == "OP" y lista_contiene(["=", ")", "]", "}", ":"], t["v"])) o lista_contiene(_SX_AUMENTADAS, t["v"]) o _sx_kw(p, "in")
 }
 
-funcion _sx_estrella_o_expr(p) {
+funcion _sx_estrella_o_expr(&mut p) {
     si (_sx_op(p, "*")) {
-        sea t = _sx_tomar(p)
-        sea e = _sx_or(p)
+        sea t = _sx_tomar(&mut p)
+        sea e = _sx_or(&mut p)
         retornar _sx_nodo("list_splat", t["ini"], e["fin"], [e])
     }
-    si (p["sin_in"]) { retornar _sx_or(p) }
-    retornar _sx_expresion(p)
+    si (p["sin_in"]) { retornar _sx_or(&mut p) }
+    retornar _sx_expresion(&mut p)
 }
 
 // named_expression permitida (condiciones, argumentos, paréntesis).
-funcion _sx_named(p) {
+funcion _sx_named(&mut p) {
     si (_sx_tipo(p, "NAME") y _sx_ver_en(p, 1)["v"] == ":=") {
-        sea id = _sx_identificador(p)
-        _sx_tomar(p)
-        sea v = _sx_expresion(p)
-        retornar _sx_nodo("named_expression", id["inicio"], v["fin"], [_sx_con(id, "name"), _sx_con(v, "value")])
+        sea id = _sx_identificador(&mut p)
+        _sx_tomar(&mut p)
+        sea v = _sx_expresion(&mut p)
+        retornar _sx_nodo("named_expression", id["inicio"], v["fin"], [_sx_con(&mut id, "name"), _sx_con(&mut v, "value")])
     }
-    retornar _sx_expresion(p)
+    retornar _sx_expresion(&mut p)
 }
 
-funcion _sx_expresion(p) {
+funcion _sx_expresion(&mut p) {
     si (_sx_kw(p, "lambda")) {
-        sea t = _sx_tomar(p)
+        sea t = _sx_tomar(&mut p)
         sea hs = []
-        si (_sx_op(p, ":") == falso) { hs.agregar(_sx_con(_sx_parametros(p, ":", "lambda_parameters"), "parameters")) }
-        _sx_espera(p, ":")
-        sea cuerpo = _sx_con(_sx_expresion(p), "body")
+        si (_sx_op(p, ":") == falso) { hs.agregar(_sx_con(_sx_parametros(&mut p, ":", "lambda_parameters"), "parameters")) }
+        _sx_espera(&mut p, ":")
+        sea cuerpo = _sx_con(_sx_expresion(&mut p), "body")
         hs.agregar(cuerpo)
         retornar _sx_nodo("lambda", t["ini"], cuerpo["fin"], hs)
     }
-    sea e = _sx_or(p)
+    sea e = _sx_or(&mut p)
     si (_sx_kw(p, "if") y p["en_comprension"] == falso) {
-        _sx_tomar(p)
-        sea c = _sx_or(p)
-        _sx_espera(p, "else")
-        sea otro = _sx_expresion(p)
+        _sx_tomar(&mut p)
+        sea c = _sx_or(&mut p)
+        _sx_espera(&mut p, "else")
+        sea otro = _sx_expresion(&mut p)
         retornar _sx_nodo("conditional_expression", e["inicio"], otro["fin"], [e, c, otro])
     }
     retornar e
 }
 
-funcion _sx_bin(tipo_n, a, b) { retornar _sx_nodo(tipo_n, a["inicio"], b["fin"], [_sx_con(a, "left"), _sx_con(b, "right")]) }
+funcion _sx_bin(tipo_n, &mut a, &mut b) { retornar _sx_nodo(tipo_n, a["inicio"], b["fin"], [_sx_con(&mut a, "left"), _sx_con(&mut b, "right")]) }
 
-funcion _sx_or(p) {
-    sea a = _sx_and(p)
+funcion _sx_or(&mut p) {
+    sea a = _sx_and(&mut p)
     mientras (_sx_kw(p, "or")) {
-        _sx_tomar(p)
-        a = _sx_bin("boolean_operator", a, _sx_and(p))
+        _sx_tomar(&mut p)
+        a = _sx_bin("boolean_operator", &mut a, _sx_and(&mut p))
     }
     retornar a
 }
 
-funcion _sx_and(p) {
-    sea a = _sx_not(p)
+funcion _sx_and(&mut p) {
+    sea a = _sx_not(&mut p)
     mientras (_sx_kw(p, "and")) {
-        _sx_tomar(p)
-        a = _sx_bin("boolean_operator", a, _sx_not(p))
+        _sx_tomar(&mut p)
+        a = _sx_bin("boolean_operator", &mut a, _sx_not(&mut p))
     }
     retornar a
 }
 
-funcion _sx_not(p) {
+funcion _sx_not(&mut p) {
     si (_sx_kw(p, "not")) {
-        sea t = _sx_tomar(p)
-        sea e = _sx_not(p)
-        retornar _sx_nodo("not_operator", t["ini"], e["fin"], [_sx_con(e, "argument")])
+        sea t = _sx_tomar(&mut p)
+        sea e = _sx_not(&mut p)
+        retornar _sx_nodo("not_operator", t["ini"], e["fin"], [_sx_con(&mut e, "argument")])
     }
-    retornar _sx_comparacion(p)
+    retornar _sx_comparacion(&mut p)
 }
 
 funcion _sx_es_comparador(p) {
@@ -789,103 +789,103 @@ funcion _sx_es_comparador(p) {
     retornar 0
 }
 
-funcion _sx_comparacion(p) {
-    sea a = _sx_bor(p)
+funcion _sx_comparacion(&mut p) {
+    sea a = _sx_bor(&mut p)
     si (_sx_es_comparador(p) == 0) { retornar a }
     sea hs = [a]
     mientras (_sx_es_comparador(p) > 0) {
         sea k = _sx_es_comparador(p)
-        para i en lista_rango(0, k) { _sx_tomar(p) }
-        hs.agregar(_sx_bor(p))
+        para i en lista_rango(0, k) { _sx_tomar(&mut p) }
+        hs.agregar(_sx_bor(&mut p))
     }
     retornar _sx_nodo("comparison_operator", hs[0]["inicio"], hs[longitud(hs) - 1]["fin"], hs)
 }
 
-funcion _sx_nivel_bin(p, ops, siguiente) {
+funcion _sx_nivel_bin(&mut p, ops, siguiente) {
     sea a = siguiente(p)
     mientras (_sx_ver(p)["t"] == "OP" y lista_contiene(ops, _sx_ver(p)["v"])) {
-        _sx_tomar(p)
-        a = _sx_bin("binary_operator", a, siguiente(p))
+        _sx_tomar(&mut p)
+        a = _sx_bin("binary_operator", &mut a, &mut siguiente(p))
     }
     retornar a
 }
 
-funcion _sx_bor(p) { retornar _sx_nivel_bin(p, ["|"], _sx_band) }
-funcion _sx_band(p) { retornar _sx_nivel_bin(p, ["&"], _sx_bxor) }
-funcion _sx_bxor(p) { retornar _sx_nivel_bin(p, ["^"], _sx_shift) }
-funcion _sx_shift(p) { retornar _sx_nivel_bin(p, ["<<", ">>"], _sx_arit) }
-funcion _sx_arit(p) { retornar _sx_nivel_bin(p, ["+", "-"], _sx_term) }
-funcion _sx_term(p) { retornar _sx_nivel_bin(p, ["*", "/", "//", "%", "@"], _sx_factor) }
+funcion _sx_bor(&mut p) { retornar _sx_nivel_bin(&mut p, ["|"], _sx_band) }
+funcion _sx_band(&mut p) { retornar _sx_nivel_bin(&mut p, ["&"], _sx_bxor) }
+funcion _sx_bxor(&mut p) { retornar _sx_nivel_bin(&mut p, ["^"], _sx_shift) }
+funcion _sx_shift(&mut p) { retornar _sx_nivel_bin(&mut p, ["<<", ">>"], _sx_arit) }
+funcion _sx_arit(&mut p) { retornar _sx_nivel_bin(&mut p, ["+", "-"], _sx_term) }
+funcion _sx_term(&mut p) { retornar _sx_nivel_bin(&mut p, ["*", "/", "//", "%", "@"], _sx_factor) }
 
-funcion _sx_factor(p) {
+funcion _sx_factor(&mut p) {
     si (_sx_op(p, "-") o _sx_op(p, "+") o _sx_op(p, "~")) {
-        sea t = _sx_tomar(p)
-        sea e = _sx_factor(p)
-        retornar _sx_nodo("unary_operator", t["ini"], e["fin"], [_sx_con(e, "argument")])
+        sea t = _sx_tomar(&mut p)
+        sea e = _sx_factor(&mut p)
+        retornar _sx_nodo("unary_operator", t["ini"], e["fin"], [_sx_con(&mut e, "argument")])
     }
-    retornar _sx_potencia(p)
+    retornar _sx_potencia(&mut p)
 }
 
-funcion _sx_potencia(p) {
-    sea a = _sx_await(p)
+funcion _sx_potencia(&mut p) {
+    sea a = _sx_await(&mut p)
     si (_sx_op(p, "**")) {
-        _sx_tomar(p)
-        retornar _sx_bin("binary_operator", a, _sx_factor(p))
+        _sx_tomar(&mut p)
+        retornar _sx_bin("binary_operator", &mut a, _sx_factor(&mut p))
     }
     retornar a
 }
 
-funcion _sx_await(p) {
+funcion _sx_await(&mut p) {
     si (_sx_kw(p, "await")) {
-        sea t = _sx_tomar(p)
-        sea e = _sx_primario(p)
+        sea t = _sx_tomar(&mut p)
+        sea e = _sx_primario(&mut p)
         retornar _sx_nodo("await", t["ini"], e["fin"], [e])
     }
-    retornar _sx_primario(p)
+    retornar _sx_primario(&mut p)
 }
 
-funcion _sx_primario(p) {
-    sea a = _sx_atomo(p)
+funcion _sx_primario(&mut p) {
+    sea a = _sx_atomo(&mut p)
     mientras (verdadero) {
         si (_sx_op(p, ".")) {
-            _sx_tomar(p)
-            sea id = _sx_identificador(p)
-            a = _sx_nodo("attribute", a["inicio"], id["fin"], [_sx_con(a, "object"), _sx_con(id, "attribute")])
+            _sx_tomar(&mut p)
+            sea id = _sx_identificador(&mut p)
+            a = _sx_nodo("attribute", a["inicio"], id["fin"], [_sx_con(&mut a, "object"), _sx_con(&mut id, "attribute")])
         } sino si (_sx_op(p, "(")) {
-            sea args = _sx_argumentos(p)
-            a = _sx_nodo("call", a["inicio"], args["fin"], [_sx_con(a, "function"), _sx_con(args, "arguments")])
+            sea args = _sx_argumentos(&mut p)
+            a = _sx_nodo("call", a["inicio"], args["fin"], [_sx_con(&mut a, "function"), _sx_con(&mut args, "arguments")])
         } sino si (_sx_op(p, "[")) {
-            _sx_tomar(p)
-            sea hs = [_sx_con(a, "value")]
+            _sx_tomar(&mut p)
+            sea hs = [_sx_con(&mut a, "value")]
             mientras (_sx_op(p, "]") == falso) {
-                hs.agregar(_sx_con(_sx_subindice(p), "subscript"))
-                si (_sx_acepta(p, ",") == falso) { romper }
+                hs.agregar(_sx_con(_sx_subindice(&mut p), "subscript"))
+                si (_sx_acepta(&mut p, ",") == falso) { romper }
             }
-            sea fin = _sx_espera(p, "]")["fin"]
+            sea fin = _sx_espera(&mut p, "]")["fin"]
             a = _sx_nodo("subscript", a["inicio"], fin, hs)
         } sino { romper }
     }
     retornar a
 }
 
-funcion _sx_subindice(p) {
+funcion _sx_subindice(&mut p) {
     sea ini = _sx_ver(p)["ini"]
     sea partes = []
     sea es_slice = falso
-    si (_sx_op(p, ":") == falso) { partes.agregar(_sx_expresion(p)) }
+    si (_sx_op(p, ":") == falso) { partes.agregar(_sx_expresion(&mut p)) }
     si (_sx_op(p, ":")) {
         es_slice = verdadero
-        _sx_tomar(p)
+        _sx_tomar(&mut p)
         sea fin = p["ultimo"]["fin"]
         si (_sx_op(p, ":") == falso y _sx_op(p, "]") == falso y _sx_op(p, ",") == falso) {
-            sea e = _sx_expresion(p)
+            sea e = _sx_expresion(&mut p)
             partes.agregar(e)
             fin = e["fin"]
         }
-        si (_sx_acepta(p, ":")) {
+        si (_sx_acepta(&mut p, ":")) {
             fin = p["ultimo"]["fin"]
             si (_sx_op(p, "]") == falso y _sx_op(p, ",") == falso) {
-                sea e = _sx_expresion(p)
+                sea e = _sx_expresion(&mut p)
                 partes.agregar(e)
                 fin = e["fin"]
             }
@@ -895,60 +895,60 @@ funcion _sx_subindice(p) {
     retornar partes[0]
 }
 
-funcion _sx_argumentos(p) {
-    sea ini = _sx_espera(p, "(")["ini"]
+funcion _sx_argumentos(&mut p) {
+    sea ini = _sx_espera(&mut p, "(")["ini"]
     sea hs = []
     sea antes = p["en_comprension"]
     p["en_comprension"] = falso
     mientras (_sx_op(p, ")") == falso) {
         sea t = _sx_ver(p)
         si (_sx_op(p, "*") o _sx_op(p, "**")) {
-            _sx_tomar(p)
-            sea e = _sx_expresion(p)
+            _sx_tomar(&mut p)
+            sea e = _sx_expresion(&mut p)
             hs.agregar(_sx_nodo(si(t["v"] == "*", "list_splat", "dictionary_splat"), t["ini"], e["fin"], [e]))
         } sino si (t["t"] == "NAME" y _sx_ver_en(p, 1)["v"] == "=" y _sx_ver_en(p, 1)["t"] == "OP") {
-            sea id = _sx_identificador(p)
-            _sx_tomar(p)
-            sea v = _sx_expresion(p)
-            hs.agregar(_sx_nodo("keyword_argument", id["inicio"], v["fin"], [_sx_con(id, "name"), _sx_con(v, "value")]))
+            sea id = _sx_identificador(&mut p)
+            _sx_tomar(&mut p)
+            sea v = _sx_expresion(&mut p)
+            hs.agregar(_sx_nodo("keyword_argument", id["inicio"], v["fin"], [_sx_con(&mut id, "name"), _sx_con(&mut v, "value")]))
         } sino {
-            sea e = _sx_named(p)
+            sea e = _sx_named(&mut p)
             si (_sx_kw(p, "for") o _sx_kw(p, "async")) {
                 // f(x for x in y): el argumento entero es un generador.
-                sea cl = _sx_clausulas(p)
-                sea fin = _sx_espera(p, ")")["fin"]
+                sea cl = _sx_clausulas(&mut p)
+                sea fin = _sx_espera(&mut p, ")")["fin"]
                 p["en_comprension"] = antes
-                sea hijos = [_sx_con(e, "body")]
+                sea hijos = [_sx_con(&mut e, "body")]
                 para c en cl { hijos.agregar(c) }
                 retornar _sx_nodo("generator_expression", ini, fin, hijos)
             }
             hs.agregar(e)
         }
-        si (_sx_acepta(p, ",") == falso) { romper }
+        si (_sx_acepta(&mut p, ",") == falso) { romper }
     }
-    sea fin = _sx_espera(p, ")")["fin"]
+    sea fin = _sx_espera(&mut p, ")")["fin"]
     p["en_comprension"] = antes
     retornar _sx_nodo("argument_list", ini, fin, hs)
 }
 
 // Cláusulas for/if de una comprensión.
-funcion _sx_clausulas(p) {
+funcion _sx_clausulas(&mut p) {
     sea r = []
     mientras (_sx_kw(p, "for") o _sx_kw(p, "if") o (_sx_kw(p, "async") y _sx_ver_en(p, 1)["v"] == "for")) {
-        sea t = _sx_tomar(p)
-        si (t["v"] == "async") { _sx_tomar(p) }
+        sea t = _sx_tomar(&mut p)
+        si (t["v"] == "async") { _sx_tomar(&mut p) }
         si (t["v"] == "if") {
             sea antes = p["en_comprension"]
             p["en_comprension"] = verdadero
-            sea c = _sx_or(p)
+            sea c = _sx_or(&mut p)
             p["en_comprension"] = antes
             r.agregar(_sx_nodo("if_clause", t["ini"], c["fin"], [c]))
         } sino {
-            sea izq = _sx_con(_sx_objetivos(p), "left")
-            _sx_espera(p, "in")
+            sea izq = _sx_con(_sx_objetivos(&mut p), "left")
+            _sx_espera(&mut p, "in")
             sea antes = p["en_comprension"]
             p["en_comprension"] = verdadero
-            sea der = _sx_con(_sx_or(p), "right")
+            sea der = _sx_con(_sx_or(&mut p), "right")
             p["en_comprension"] = antes
             r.agregar(_sx_nodo("for_in_clause", t["ini"], der["fin"], [izq, der]))
         }
@@ -956,95 +956,95 @@ funcion _sx_clausulas(p) {
     retornar r
 }
 
-funcion _sx_comprension(tipo_n, ini, cuerpo, p, cierre) {
-    sea cl = _sx_clausulas(p)
-    sea fin = _sx_espera(p, cierre)["fin"]
-    sea hijos = [_sx_con(cuerpo, "body")]
+funcion _sx_comprension(tipo_n, ini, &mut cuerpo, &mut p, cierre) {
+    sea cl = _sx_clausulas(&mut p)
+    sea fin = _sx_espera(&mut p, cierre)["fin"]
+    sea hijos = [_sx_con(&mut cuerpo, "body")]
     para c en cl { hijos.agregar(c) }
     retornar _sx_nodo(tipo_n, ini, fin, hijos)
 }
 
-funcion _sx_atomo(p) {
+funcion _sx_atomo(&mut p) {
     sea t = _sx_ver(p)
     si (t["t"] == "NAME") {
         si (t["v"] == "True" o t["v"] == "False" o t["v"] == "None") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             retornar _sx_nodo(texto_minusculas(t["v"]), t["ini"], t["fin"], [])
         }
-        retornar _sx_identificador(p)
+        retornar _sx_identificador(&mut p)
     }
     si (t["t"] == "NUMBER") {
-        _sx_tomar(p)
+        _sx_tomar(&mut p)
         retornar _sx_nodo(si(t["flotante"], "float", "integer"), t["ini"], t["fin"], [])
     }
     si (t["t"] == "STRING") {
         sea cadenas = []
-        mientras (_sx_tipo(p, "STRING")) { cadenas.agregar(_sx_cadena(p, _sx_tomar(p))) }
+        mientras (_sx_tipo(p, "STRING")) { cadenas.agregar(_sx_cadena(p, _sx_tomar(&mut p))) }
         si (longitud(cadenas) == 1) { retornar cadenas[0] }
         retornar _sx_nodo("concatenated_string", cadenas[0]["inicio"], cadenas[longitud(cadenas) - 1]["fin"], cadenas)
     }
     si (t["t"] == "OP") {
         si (t["v"] == "...") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             retornar _sx_nodo("ellipsis", t["ini"], t["fin"], [])
         }
-        si (t["v"] == "(") { retornar _sx_parentesis(p) }
+        si (t["v"] == "(") { retornar _sx_parentesis(&mut p) }
         si (t["v"] == "[") {
-            _sx_tomar(p)
+            _sx_tomar(&mut p)
             sea antes = p["en_comprension"]
             p["en_comprension"] = falso
             sea hs = []
             si (_sx_op(p, "]") == falso) {
-                sea e = _sx_estrella_o_expr(p)
+                sea e = _sx_estrella_o_expr(&mut p)
                 si (_sx_kw(p, "for") o _sx_kw(p, "async")) {
-                    sea r = _sx_comprension("list_comprehension", t["ini"], e, p, "]")
+                    sea r = _sx_comprension("list_comprehension", t["ini"], &mut e, &mut p, "]")
                     p["en_comprension"] = antes
                     retornar r
                 }
                 hs.agregar(e)
-                mientras (_sx_acepta(p, ",")) {
+                mientras (_sx_acepta(&mut p, ",")) {
                     si (_sx_op(p, "]")) { romper }
-                    hs.agregar(_sx_estrella_o_expr(p))
+                    hs.agregar(_sx_estrella_o_expr(&mut p))
                 }
             }
-            sea fin = _sx_espera(p, "]")["fin"]
+            sea fin = _sx_espera(&mut p, "]")["fin"]
             p["en_comprension"] = antes
             retornar _sx_nodo("list", t["ini"], fin, hs)
         }
-        si (t["v"] == "{") { retornar _sx_llaves(p) }
+        si (t["v"] == "{") { retornar _sx_llaves(&mut p) }
     }
     _sx_error(p, "expresión inesperada '" + t["v"] + "'")
     retornar nulo
 }
 
-funcion _sx_parentesis(p) {
-    sea t = _sx_tomar(p)
+funcion _sx_parentesis(&mut p) {
+    sea t = _sx_tomar(&mut p)
     sea antes = p["en_comprension"]
     sea antes_in = p["sin_in"]
     p["en_comprension"] = falso
     p["sin_in"] = falso
     sea r = nulo
     si (_sx_op(p, ")")) {
-        sea f = _sx_tomar(p)
+        sea f = _sx_tomar(&mut p)
         r = _sx_nodo("tuple", t["ini"], f["fin"], [])
     } sino si (_sx_kw(p, "yield")) {
-        sea y2 = _sx_yield(p)
-        sea f = _sx_espera(p, ")")
+        sea y2 = _sx_yield(&mut p)
+        sea f = _sx_espera(&mut p, ")")
         r = _sx_nodo("parenthesized_expression", t["ini"], f["fin"], [y2])
     } sino {
         sea e = nulo
-        si (_sx_op(p, "*")) { e = _sx_estrella_o_expr(p) } sino { e = _sx_named(p) }
-        si (_sx_kw(p, "for") o _sx_kw(p, "async")) { r = _sx_comprension("generator_expression", t["ini"], e, p, ")") }
+        si (_sx_op(p, "*")) { e = _sx_estrella_o_expr(&mut p) } sino { e = _sx_named(&mut p) }
+        si (_sx_kw(p, "for") o _sx_kw(p, "async")) { r = _sx_comprension("generator_expression", t["ini"], &mut e, &mut p, ")") }
         sino si (_sx_op(p, ",")) {
             sea hs = [e]
-            mientras (_sx_acepta(p, ",")) {
+            mientras (_sx_acepta(&mut p, ",")) {
                 si (_sx_op(p, ")")) { romper }
-                hs.agregar(_sx_estrella_o_expr(p))
+                hs.agregar(_sx_estrella_o_expr(&mut p))
             }
-            sea f = _sx_espera(p, ")")
+            sea f = _sx_espera(&mut p, ")")
             r = _sx_nodo("tuple", t["ini"], f["fin"], hs)
         } sino {
-            sea f = _sx_espera(p, ")")
+            sea f = _sx_espera(&mut p, ")")
             r = _sx_nodo("parenthesized_expression", t["ini"], f["fin"], [e])
         }
     }
@@ -1053,25 +1053,25 @@ funcion _sx_parentesis(p) {
     retornar r
 }
 
-funcion _sx_llaves(p) {
-    sea t = _sx_tomar(p)
+funcion _sx_llaves(&mut p) {
+    sea t = _sx_tomar(&mut p)
     sea antes = p["en_comprension"]
     p["en_comprension"] = falso
     sea r = nulo
     si (_sx_op(p, "}")) {
-        sea f = _sx_tomar(p)
+        sea f = _sx_tomar(&mut p)
         r = _sx_nodo("dictionary", t["ini"], f["fin"], [])
     } sino {
-        sea primero = _sx_elemento_llave(p)
+        sea primero = _sx_elemento_llave(&mut p)
         sea es_dic = primero["tipo"] == "pair" o primero["tipo"] == "dictionary_splat"
-        si (_sx_kw(p, "for") o _sx_kw(p, "async")) { r = _sx_comprension(si(es_dic, "dictionary_comprehension", "set_comprehension"), t["ini"], primero, p, "}") }
+        si (_sx_kw(p, "for") o _sx_kw(p, "async")) { r = _sx_comprension(si(es_dic, "dictionary_comprehension", "set_comprehension"), t["ini"], &mut primero, &mut p, "}") }
         sino {
             sea hs = [primero]
-            mientras (_sx_acepta(p, ",")) {
+            mientras (_sx_acepta(&mut p, ",")) {
                 si (_sx_op(p, "}")) { romper }
-                hs.agregar(_sx_elemento_llave(p))
+                hs.agregar(_sx_elemento_llave(&mut p))
             }
-            sea f = _sx_espera(p, "}")
+            sea f = _sx_espera(&mut p, "}")
             r = _sx_nodo(si(es_dic, "dictionary", "set"), t["ini"], f["fin"], hs)
         }
     }
@@ -1079,17 +1079,17 @@ funcion _sx_llaves(p) {
     retornar r
 }
 
-funcion _sx_elemento_llave(p) {
+funcion _sx_elemento_llave(&mut p) {
     si (_sx_op(p, "**")) {
-        sea t = _sx_tomar(p)
-        sea e = _sx_bor(p)
+        sea t = _sx_tomar(&mut p)
+        sea e = _sx_bor(&mut p)
         retornar _sx_nodo("dictionary_splat", t["ini"], e["fin"], [e])
     }
-    si (_sx_op(p, "*")) { retornar _sx_estrella_o_expr(p) }
-    sea k = _sx_expresion(p)
-    si (_sx_acepta(p, ":")) {
-        sea v = _sx_expresion(p)
-        retornar _sx_nodo("pair", k["inicio"], v["fin"], [_sx_con(k, "key"), _sx_con(v, "value")])
+    si (_sx_op(p, "*")) { retornar _sx_estrella_o_expr(&mut p) }
+    sea k = _sx_expresion(&mut p)
+    si (_sx_acepta(&mut p, ":")) {
+        sea v = _sx_expresion(&mut p)
+        retornar _sx_nodo("pair", k["inicio"], v["fin"], [_sx_con(&mut k, "key"), _sx_con(&mut v, "value")])
     }
     retornar k
 }
@@ -1140,7 +1140,7 @@ funcion _sx_partes_cadena(p, a, b, crudo, es_f) {
             i = i + 2
         } sino si (es_f y c == "{") {
             cerrar(i)
-            sea fin = _sx_interpolacion(p, i, b, r)
+            sea fin = _sx_interpolacion(p, i, b, &mut r)
             i = fin
             ini_c = i
         } sino { i = i + 1 }
@@ -1150,7 +1150,7 @@ funcion _sx_partes_cadena(p, a, b, crudo, es_f) {
 }
 
 // Analiza "{expr!r:fmt}" que empieza en i; agrega el nodo a r y devuelve el fin.
-funcion _sx_interpolacion(p, i, b, r) {
+funcion _sx_interpolacion(p, i, b, &mut r) {
     sea src = p["src"]
     // Busca el cierre respetando anidamiento y cadenas.
     sea nivel = 0
@@ -1179,7 +1179,7 @@ funcion _sx_interpolacion(p, i, b, r) {
         k = k + 1
     }
     sea e = _sx_sub_expresion(p, i + 1, k)
-    sea hijos = [_sx_con(e, "expression")]
+    sea hijos = [_sx_con(&mut e, "expression")]
     sea x = k
     si (subtexto(src, x, x + 1) == "!") {
         hijos.agregar(_sx_con(_sx_nodo("type_conversion", x, x + 2, []), "type_conversion"))
@@ -1202,7 +1202,7 @@ funcion _sx_interpolacion(p, i, b, r) {
                     fin_i = fin_i + 1
                 }
                 sea ex = _sx_sub_expresion(p, m + 1, fin_i)
-                fhs.agregar(_sx_nodo("format_expression", m, fin_i + 1, [_sx_con(ex, "expression")]))
+                fhs.agregar(_sx_nodo("format_expression", m, fin_i + 1, [_sx_con(&mut ex, "expression")]))
                 m = fin_i + 1
             } sino { m = m + 1 }
         }
@@ -1224,7 +1224,7 @@ funcion _sx_sub_expresion(p, a, b) {
         }
     }
     sea q = {"toks": toks, "i": 0, "src": p["src"], "sin_in": falso, "en_comprension": falso, "bloques": p["bloques"], "ultimo": nulo}
-    sea e = _sx_lista_expr(q, "expression_list")
+    sea e = _sx_lista_expr(&mut q, "expression_list")
     retornar e
 }
 
@@ -1253,7 +1253,7 @@ funcion _sx_json(src) {
                         si (subtexto(src, p["i"], p["i"] + 1) != ":") { lanzar "sintaxis: se esperaba ':' en el byte " + p["i"] }
                         p["i"] = p["i"] + 1
                         sea v = valor()
-                        hs.agregar(_sx_nodo("pair", k["inicio"], v["fin"], [_sx_con(k, "key"), _sx_con(v, "value")]))
+                        hs.agregar(_sx_nodo("pair", k["inicio"], v["fin"], [_sx_con(&mut k, "key"), _sx_con(&mut v, "value")]))
                     } sino { hs.agregar(valor()) }
                     saltar()
                     si (subtexto(src, p["i"], p["i"] + 1) == ",") { p["i"] = p["i"] + 1 } sino { romper }
@@ -1305,7 +1305,7 @@ funcion _sx_json(src) {
 
 // ---------- comentarios y posiciones ----------
 
-funcion _sx_extender_bloques(bloques, comentarios, src) {
+funcion _sx_extender_bloques(&mut bloques, comentarios, src) {
     // Comentarios al final de un bloque con su sangría (o en la línea del último
     // enunciado) le pertenecen. Los bloques internos se procesan primero.
     sea ordenados = ordenar(bloques, funcion(a, b) { retornar b["inicio"] - a["inicio"] })
@@ -1321,7 +1321,7 @@ funcion _sx_extender_bloques(bloques, comentarios, src) {
     }
 }
 
-funcion _sx_ajustar_fines(n) {
+funcion _sx_ajustar_fines(&mut n) {
     // Los padres terminan al menos donde termina su último hijo.
     para h en n["hijos"] {
         _sx_ajustar_fines(h)
@@ -1329,7 +1329,7 @@ funcion _sx_ajustar_fines(n) {
     }
 }
 
-funcion _sx_insertar_comentario(n, c) {
+funcion _sx_insertar_comentario(&mut n, c) {
     para h en n["hijos"] {
         si (h["tipo"] != "comment" y c["inicio"] >= h["inicio"] y c["fin"] <= h["fin"] y h["tipo"] != "string") {
             _sx_insertar_comentario(h, c)
@@ -1346,7 +1346,7 @@ funcion _sx_insertar_comentario(n, c) {
     retornar nulo
 }
 
-funcion _sx_puntos(n, lineas) {
+funcion _sx_puntos(&mut n, lineas) {
     n["punto_inicio"] = _sx_punto(lineas, n["inicio"])
     n["punto_fin"] = _sx_punto(lineas, n["fin"])
     para h en n["hijos"] { _sx_puntos(h, lineas) }
@@ -1380,10 +1380,10 @@ funcion sintaxis_analizar(codigo, lenguaje = nulo) {
         sino si (leng == "python" o leng == "py") {
             sea lx = _sx_lexico_py(codigo)
             sea p = {"toks": lx["toks"], "i": 0, "src": codigo, "sin_in": falso, "en_comprension": falso, "bloques": [], "ultimo": nulo}
-            raiz = _sx_modulo(p, longitud(codigo))
-            _sx_extender_bloques(p["bloques"], lx["comentarios"], codigo)
-            _sx_ajustar_fines(raiz)
-            para c en lx["comentarios"] { _sx_insertar_comentario(raiz, _sx_nodo("comment", c["ini"], c["fin"], [])) }
+            raiz = _sx_modulo(&mut p, longitud(codigo))
+            _sx_extender_bloques(&mut p["bloques"], lx["comentarios"], codigo)
+            _sx_ajustar_fines(&mut raiz)
+            para c en lx["comentarios"] { _sx_insertar_comentario(&mut raiz, _sx_nodo("comment", c["ini"], c["fin"], [])) }
         } sino { lanzar "sintaxis: lenguaje no soportado " + lenguaje }
     } capturar (e) {
         si (texto_empieza_con("" + e, "sintaxis: lenguaje")) { lanzar e }
@@ -1394,7 +1394,7 @@ funcion sintaxis_analizar(codigo, lenguaje = nulo) {
     para i en lista_rango(0, longitud(codigo)) {
         si (byte_en(codigo, i) == 10) { lineas.agregar(i + 1) }
     }
-    _sx_puntos(raiz, lineas)
+    _sx_puntos(&mut raiz, lineas)
     retornar {"raiz": raiz, "fuente": codigo, "lenguaje": leng, "tiene_error": error != nulo, "error": error}
 }
 
@@ -1496,13 +1496,13 @@ funcion _sx_q_lexico(t) {
     retornar r
 }
 
-funcion _sx_q_patron(p) {
+funcion _sx_q_patron(&mut p) {
     sea t = p["toks"][p["i"]]
     sea r = nulo
     si (t["t"] == "(" y (p["toks"][p["i"] + 1]["t"] == "(" o p["toks"][p["i"] + 1]["t"] == "[")) {
         // Agrupación: ((patrón) @x (#pred? …)).
         p["i"] = p["i"] + 1
-        r = _sx_q_patron(p)
+        r = _sx_q_patron(&mut p)
         mientras (p["toks"][p["i"]]["t"] != ")") {
             si (p["toks"][p["i"]]["t"] == "(" y texto_empieza_con(p["toks"][p["i"] + 1]["v"], "#")) {
                 p["i"] = p["i"] + 1
@@ -1536,19 +1536,19 @@ funcion _sx_q_patron(p) {
                 r["predicados"].agregar(pred)
             } sino si (x["t"] == "w" y texto_termina_con(x["v"], ":")) {
                 p["i"] = p["i"] + 1
-                sea h = _sx_q_patron(p)
+                sea h = _sx_q_patron(&mut p)
                 h["campo"] = subtexto(x["v"], 0, longitud(x["v"]) - 1)
                 r["hijos"].agregar(h)
             } sino si (x["t"] == "w" y texto_empieza_con(x["v"], "!")) {
                 r["sin_campo"] = subtexto(x["v"], 1, longitud(x["v"]))
                 p["i"] = p["i"] + 1
-            } sino { r["hijos"].agregar(_sx_q_patron(p)) }
+            } sino { r["hijos"].agregar(_sx_q_patron(&mut p)) }
         }
         p["i"] = p["i"] + 1
     } sino si (t["t"] == "[") {
         p["i"] = p["i"] + 1
         r = {"t": "alt", "opciones": [], "capturas": [], "predicados": []}
-        mientras (p["toks"][p["i"]]["t"] != "]") { r["opciones"].agregar(_sx_q_patron(p)) }
+        mientras (p["toks"][p["i"]]["t"] != "]") { r["opciones"].agregar(_sx_q_patron(&mut p)) }
         p["i"] = p["i"] + 1
     } sino si (t["t"] == "w" y t["v"] == "_") {
         p["i"] = p["i"] + 1
@@ -1566,7 +1566,7 @@ funcion _sx_q_patron(p) {
 funcion _sx_q_compilar(consulta) {
     sea p = {"toks": _sx_q_lexico(consulta), "i": 0}
     sea r = []
-    mientras (p["i"] < longitud(p["toks"])) { r.agregar(_sx_q_patron(p)) }
+    mientras (p["i"] < longitud(p["toks"])) { r.agregar(_sx_q_patron(&mut p)) }
     retornar r
 }
 
@@ -1626,7 +1626,7 @@ funcion _sx_q_hijos(pats, i, hijos, j, acum) {
 
 funcion _sx_q_predicados(pat, asign, arbol) {
     sea preds = []
-    _sx_q_juntar_preds(pat, preds)
+    _sx_q_juntar_preds(pat, &mut preds)
     para pr en preds {
         sea vals = []
         para a en pr["args"] {
@@ -1655,10 +1655,10 @@ funcion _sx_q_predicados(pat, asign, arbol) {
     retornar verdadero
 }
 
-funcion _sx_q_juntar_preds(pat, r) {
+funcion _sx_q_juntar_preds(pat, &mut r) {
     para x en pat["predicados"] { r.agregar(x) }
-    para h en pat["hijos"] ?? [] { _sx_q_juntar_preds(h, r) }
-    para h en pat["opciones"] ?? [] { _sx_q_juntar_preds(h, r) }
+    para h en pat["hijos"] ?? [] { _sx_q_juntar_preds(h, &mut r) }
+    para h en pat["opciones"] ?? [] { _sx_q_juntar_preds(h, &mut r) }
 }
 
 /// Coincidencias de una consulta: [{"patron", "capturas": [[nombre, nodo]…]}]

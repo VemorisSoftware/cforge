@@ -167,3 +167,24 @@ when some is and 2 when it could not audit.
 
 Advisories are added to `registry/avisos.json` with a pull request; when it
 reaches `main`, `.github/workflows/avisos.yml` signs and publishes it.
+
+## `cforge migrate --check` (`migrar --revisar`)
+
+Says what has to change in a program for 7.0's ownership model, without
+touching any file:
+
+```sh
+cforge migrate --check              # the project in this folder
+cforge migrate --check src/ --details
+cforge migrate --check app.cfv --json
+```
+
+It runs the borrow checker collecting every error and tries the fixes on a
+temporary copy, in rounds. It separates what is **automatic** (the compiler
+knows the fix: `&mut`, `mover` or `copiar`) from what needs a look **by
+hand**, and counts the values it cannot track because their type is
+unknown. Exit code: 0 if there is nothing to change, 1 if there are only
+automatic changes, 2 if something needs you or a file doesn't build.
+Writing the changes (`cforge migrate`) arrives in 6.29. Guide:
+[`migrar-a-7.en.md`](migrar-a-7.en.md).
+

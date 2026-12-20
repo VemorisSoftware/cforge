@@ -128,16 +128,16 @@ funcion voz_nuevo(modo) {
         v["minimos"].agregar(10000)
         i = i + 1
     }
-    voz_modo(v, modo ?? 0)
+    voz_modo(&mut v, modo ?? 0)
     retornar v
 }
 
 /// A 48 kHz con cuadros de 20 o 30 ms, WebRTC (y py-webrtcvad) analiza los
 /// primeros 10 ms repetidos. Por defecto se imita para dar sus mismas
 /// decisiones; con falso se analiza el cuadro entero.
-funcion voz_compat_48k(v, activo) { v["compat_48k"] = activo }
+funcion voz_compat_48k(&mut v, activo) { v["compat_48k"] = activo }
 
-funcion voz_modo(v, modo) {
+funcion voz_modo(&mut v, modo) {
     si (modo < 0 o modo > 3) { lanzar "vad: el modo va de 0 a 3" }
     sea m = _VA_MODOS[modo]
     v["colgado1"] = m[0]
@@ -149,7 +149,7 @@ funcion voz_modo(v, modo) {
 
 // ---------- banco de filtros ----------
 
-funcion _va_pasa_altos(datos, estado) {
+funcion _va_pasa_altos(datos, &mut estado) {
     sea r = []
     para x en datos {
         sea t = 6631 * x + -13262 * estado[0] + 6631 * estado[1]
@@ -164,7 +164,7 @@ funcion _va_pasa_altos(datos, estado) {
 }
 
 // Filtro pasa-todo sobre las muestras inicio, inicio+2, …
-funcion _va_pasa_todo(datos, inicio, n, coef, estados, k) {
+funcion _va_pasa_todo(datos, inicio, n, coef, &mut estados, k) {
     sea r = []
     sea s32 = estados[k] * 65536
     sea i = 0
@@ -180,10 +180,10 @@ funcion _va_pasa_todo(datos, inicio, n, coef, estados, k) {
     retornar r
 }
 
-funcion _va_dividir(v, datos, n, banda) {
+funcion _va_dividir(&mut v, datos, n, banda) {
     sea mitad = _va_shr(n, 1)
-    sea hp = _va_pasa_todo(datos, 0, mitad, 20972, v["sup"], banda)
-    sea lp = _va_pasa_todo(datos, 1, mitad, 5571, v["inf"], banda)
+    sea hp = _va_pasa_todo(datos, 0, mitad, 20972, &mut v["sup"], banda)
+    sea lp = _va_pasa_todo(datos, 1, mitad, 5571, &mut v["inf"], banda)
     sea i = 0
     mientras (i < mitad) {
         sea t = hp[i]
@@ -232,14 +232,14 @@ funcion _va_log_energia(datos, n, desplaz, total) {
     retornar [le, total]
 }
 
-funcion _va_rasgos(v, datos, n) {
+funcion _va_rasgos(&mut v, datos, n) {
     sea rasgos = [0, 0, 0, 0, 0, 0]
     sea total = 0
     sea mitad = _va_shr(n, 1)
-    sea p = _va_dividir(v, datos, n, 0)
+    sea p = _va_dividir(&mut v, datos, n, 0)
     sea hp120 = p[0]
     sea lp120 = p[1]
-    sea q = _va_dividir(v, hp120, mitad, 1)
+    sea q = _va_dividir(&mut v, hp120, mitad, 1)
     sea largo = _va_shr(mitad, 1)
     sea r = _va_log_energia(q[0], largo, _VA_DESPLAZ[5], total)
     rasgos[5] = r[0]
@@ -247,22 +247,22 @@ funcion _va_rasgos(v, datos, n) {
     r = _va_log_energia(q[1], largo, _VA_DESPLAZ[4], total)
     rasgos[4] = r[0]
     total = r[1]
-    q = _va_dividir(v, lp120, mitad, 2)
+    q = _va_dividir(&mut v, lp120, mitad, 2)
     largo = _va_shr(mitad, 1)
     r = _va_log_energia(q[0], largo, _VA_DESPLAZ[3], total)
     rasgos[3] = r[0]
     total = r[1]
-    sea b = _va_dividir(v, q[1], largo, 3)
+    sea b = _va_dividir(&mut v, q[1], largo, 3)
     largo = _va_shr(largo, 1)
     r = _va_log_energia(b[0], largo, _VA_DESPLAZ[2], total)
     rasgos[2] = r[0]
     total = r[1]
-    sea d = _va_dividir(v, b[1], largo, 4)
+    sea d = _va_dividir(&mut v, b[1], largo, 4)
     largo = _va_shr(largo, 1)
     r = _va_log_energia(d[0], largo, _VA_DESPLAZ[1], total)
     rasgos[1] = r[0]
     total = r[1]
-    sea pa = _va_pasa_altos(d[1], v["pa"])
+    sea pa = _va_pasa_altos(d[1], &mut v["pa"])
     r = _va_log_energia(pa, largo, _VA_DESPLAZ[0], total)
     rasgos[0] = r[0]
     total = r[1]
@@ -292,7 +292,7 @@ funcion _va_gauss(entrada, media, desv) {
     retornar [_va_s32(inv * ex), delta]
 }
 
-funcion _va_promedio(datos, canal, desplaz, pesos) {
+funcion _va_promedio(&mut datos, canal, desplaz, pesos) {
     sea r = 0
     sea k = 0
     mientras (k < 2) {
@@ -304,7 +304,7 @@ funcion _va_promedio(datos, canal, desplaz, pesos) {
     retornar _va_s32(r)
 }
 
-funcion _va_minimo(v, valor, canal) {
+funcion _va_minimo(&mut v, valor, canal) {
     sea o = canal * 16
     sea edad = v["edad"]
     sea mins = v["minimos"]
@@ -348,7 +348,7 @@ funcion _va_minimo(v, valor, canal) {
     retornar v["media"][canal]
 }
 
-funcion _va_gmm(v, rasgos, potencia_total, n) {
+funcion _va_gmm(&mut v, rasgos, potencia_total, n) {
     sea col = 2
     si (n == 80) { col = 0 }
     si (n == 160) { col = 1 }
@@ -407,8 +407,8 @@ funcion _va_gmm(v, rasgos, potencia_total, n) {
         sea maxspe = 12800
         canal = 0
         mientras (canal < 6) {
-            sea fmin = _va_minimo(v, rasgos[canal], canal)
-            sea ngm = _va_promedio(v["medias_ruido"], canal, 0, _VA_PESOS_RUIDO)
+            sea fmin = _va_minimo(&mut v, rasgos[canal], canal)
+            sea ngm = _va_promedio(&mut v["medias_ruido"], canal, 0, _VA_PESOS_RUIDO)
             sea t1s = _va_s16(_va_shr(ngm, 6))
             sea k = 0
             mientras (k < 2) {
@@ -464,15 +464,15 @@ funcion _va_gmm(v, rasgos, potencia_total, n) {
                 }
                 k = k + 1
             }
-            ngm = _va_promedio(v["medias_ruido"], canal, 0, _VA_PESOS_RUIDO)
-            sea sgm = _va_promedio(v["medias_voz"], canal, 0, _VA_PESOS_VOZ)
+            ngm = _va_promedio(&mut v["medias_ruido"], canal, 0, _VA_PESOS_RUIDO)
+            sea sgm = _va_promedio(&mut v["medias_voz"], canal, 0, _VA_PESOS_VOZ)
             sea dif = _va_s16(_va_s16(_va_shr(sgm, 9)) - _va_s16(_va_shr(ngm, 9)))
             si (dif < _VA_DIF_MINIMA[canal]) {
                 sea ts = _va_s16(_VA_DIF_MINIMA[canal] - dif)
                 sea a1 = _va_s16(_va_shr(13 * ts, 2))
                 sea a2 = _va_s16(_va_shr(3 * ts, 2))
-                sgm = _va_promedio(v["medias_voz"], canal, a1, _VA_PESOS_VOZ)
-                ngm = _va_promedio(v["medias_ruido"], canal, 0 - a2, _VA_PESOS_RUIDO)
+                sgm = _va_promedio(&mut v["medias_voz"], canal, a1, _VA_PESOS_VOZ)
+                ngm = _va_promedio(&mut v["medias_ruido"], canal, 0 - a2, _VA_PESOS_RUIDO)
             }
             maxspe = _VA_MAX_VOZ[canal]
             sea t2s = _va_s16(_va_shr(sgm, 7))
@@ -509,7 +509,7 @@ funcion _va_gmm(v, rasgos, potencia_total, n) {
 
 // ---------- remuestreo ----------
 
-funcion _va_bajar2(entrada, estado, k) {
+funcion _va_bajar2(entrada, &mut estado, k) {
     sea r = []
     sea t1 = estado[k]
     sea t2 = estado[k + 1]
@@ -530,7 +530,7 @@ funcion _va_bajar2(entrada, estado, k) {
 }
 
 // Una etapa pasa-todo de tres secciones (las de resample_by_2_internal).
-funcion _va_etapa(x, st, b, c) {
+funcion _va_etapa(x, &mut st, b, c) {
     sea d = _va_s32(x - st[b + 1])
     d = _va_shr(d + 8192, 14)
     sea t1 = _va_s32(st[b] + d * c[0])
@@ -549,7 +549,7 @@ funcion _va_etapa(x, st, b, c) {
 }
 
 // 48 kHz → 8 kHz para 10 ms (480 → 80 muestras).
-funcion _va_48a8(v, ent) {
+funcion _va_48a8(&mut v, ent) {
     // DownBy2ShortToInt: 480 → 240.
     sea a = []
     sea st = v["s48_24"]
@@ -659,13 +659,13 @@ funcion voz_cuadro_valido(frecuencia, n) {
 
 /// ¿Hay voz en el cuadro? cuadro: PCM de 16 bits (texto de bytes) o lista
 /// de muestras; debe durar 10, 20 o 30 ms.
-funcion voz_hay(v, cuadro, frecuencia) {
+funcion voz_hay(&mut v, cuadro, frecuencia) {
     sea x = cuadro
     si (tipo(cuadro) == "texto") { x = voz_muestras(cuadro) }
     si (voz_cuadro_valido(frecuencia, longitud(x)) == falso) { lanzar "vad: el cuadro debe durar 10, 20 o 30 ms a 8, 16, 32 o 48 kHz" }
     sea nb = x
-    si (frecuencia == 16000) { nb = _va_bajar2(x, v["estados_bajada"], 0) }
-    si (frecuencia == 32000) { nb = _va_bajar2(_va_bajar2(x, v["estados_bajada"], 2), v["estados_bajada"], 0) }
+    si (frecuencia == 16000) { nb = _va_bajar2(x, &mut v["estados_bajada"], 0) }
+    si (frecuencia == 32000) { nb = _va_bajar2(_va_bajar2(x, &mut v["estados_bajada"], 2), &mut v["estados_bajada"], 0) }
     si (frecuencia == 48000) {
         nb = []
         sea i = 0
@@ -679,12 +679,12 @@ funcion voz_hay(v, cuadro, frecuencia) {
                 si (v["compat_48k"]) { trozo.agregar(x[j]) } sino { trozo.agregar(x[i + j]) }
                 j = j + 1
             }
-            nb = nb + _va_48a8(v, trozo)
+            nb = nb + _va_48a8(&mut v, trozo)
             i = i + 480
         }
     }
-    sea r = _va_rasgos(v, nb, longitud(nb))
-    v["vad"] = _va_gmm(v, r[0], r[1], longitud(nb))
+    sea r = _va_rasgos(&mut v, nb, longitud(nb))
+    v["vad"] = _va_gmm(&mut v, r[0], r[1], longitud(nb))
     retornar v["vad"] > 0
 }
 
@@ -701,16 +701,16 @@ funcion voz_cuadros(pcm, frecuencia, ms) {
 }
 
 /// Decisión de cada cuadro de un audio completo.
-funcion voz_decisiones(v, pcm, frecuencia, ms) {
+funcion voz_decisiones(&mut v, pcm, frecuencia, ms) {
     sea r = []
-    para c en voz_cuadros(pcm, frecuencia, ms) { r.agregar(voz_hay(v, c, frecuencia)) }
+    para c en voz_cuadros(pcm, frecuencia, ms) { r.agregar(voz_hay(&mut v, c, frecuencia)) }
     retornar r
 }
 
 /// Segmentos de voz al estilo del ejemplo de py-webrtcvad: una ventana de
 /// relleno_ms; empieza cuando más del 90 % de la ventana es voz y termina
 /// cuando más del 90 % no lo es. Devuelve [{"inicio_ms", "fin_ms", "pcm"}].
-funcion voz_segmentos(v, pcm, frecuencia, ms, relleno_ms) {
+funcion voz_segmentos(&mut v, pcm, frecuencia, ms, relleno_ms) {
     sea n_vent = piso(relleno_ms / ms)
     sea ventana = []
     sea dentro = falso
@@ -718,7 +718,7 @@ funcion voz_segmentos(v, pcm, frecuencia, ms, relleno_ms) {
     sea actual = nulo
     sea t = 0
     para c en voz_cuadros(pcm, frecuencia, ms) {
-        sea voz = voz_hay(v, c, frecuencia)
+        sea voz = voz_hay(&mut v, c, frecuencia)
         ventana.agregar([c, voz, t])
         si (longitud(ventana) > n_vent) {
             sea w = []

@@ -86,9 +86,9 @@ funcion vector_nuevo(tipo_s, ancho, alto, opciones = nulo) {
         }
     }
     si (tipo_s != "png" y (op["fondo"] ?? nulo) != nulo) {
-        vector_rectangulo(c, 0, 0, ancho, alto)
-        vector_color(c, op["fondo"])
-        vector_rellenar(c)
+        vector_rectangulo(&mut c, 0, 0, ancho, alto)
+        vector_color(&mut c, op["fondo"])
+        vector_rellenar(&mut c)
     }
     retornar c
 }
@@ -101,14 +101,14 @@ funcion _ve_copiar_est(e) {
 }
 
 /// Guarda el estado (transformación, estilo, recorte).
-funcion vector_guardar(c) {
+funcion vector_guardar(&mut c) {
     c["pila"].agregar(c["est"])
     c["est"] = _ve_copiar_est(c["est"])
     si (c["tipo"] == "pdf") { c["flujo"].agregar("q") }
 }
 
 /// Vuelve al último estado guardado.
-funcion vector_restaurar(c) {
+funcion vector_restaurar(&mut c) {
     si (longitud(c["pila"]) == 0) { lanzar "vector: restaurar sin guardar" }
     si (c["tipo"] == "svg") {
         sea i = 0
@@ -122,17 +122,17 @@ funcion vector_restaurar(c) {
     quitar_ultimo(c["pila"])
 }
 
-funcion vector_transformar(c, m) { c["est"]["m"] = _ve_mul(c["est"]["m"], m) }
-funcion vector_trasladar(c, x, y) { vector_transformar(c, [1, 0, 0, 1, x, y]) }
-funcion vector_escalar(c, sx, sy = nulo) { vector_transformar(c, [sx, 0, 0, sy ?? sx, 0, 0]) }
-funcion vector_rotar(c, radianes) { vector_transformar(c, [coseno(radianes), seno(radianes), 0 - seno(radianes), coseno(radianes), 0, 0]) }
+funcion vector_transformar(&mut c, m) { c["est"]["m"] = _ve_mul(c["est"]["m"], m) }
+funcion vector_trasladar(&mut c, x, y) { vector_transformar(&mut c, [1, 0, 0, 1, x, y]) }
+funcion vector_escalar(&mut c, sx, sy = nulo) { vector_transformar(&mut c, [sx, 0, 0, sy ?? sx, 0, 0]) }
+funcion vector_rotar(&mut c, radianes) { vector_transformar(&mut c, [coseno(radianes), seno(radianes), 0 - seno(radianes), coseno(radianes), 0, 0]) }
 funcion vector_matriz(c) { retornar c["est"]["m"] }
-funcion vector_fijar_matriz(c, m) { c["est"]["m"] = m }
+funcion vector_fijar_matriz(&mut c, m) { c["est"]["m"] = m }
 
 // ---------- estilo ----------
 
 /// Color sólido de relleno y trazo.
-funcion vector_color(c, color) { c["est"]["fuente"] = {"color": vector_rgba(color)} }
+funcion vector_color(&mut c, color) { c["est"]["fuente"] = {"color": vector_rgba(color)} }
 
 funcion _ve_paradas(paradas) {
     sea r = []
@@ -141,28 +141,28 @@ funcion _ve_paradas(paradas) {
 }
 
 /// Degradado lineal de (x0, y0) a (x1, y1); paradas: [[t, color]…].
-funcion vector_degradado_lineal(c, x0, y0, x1, y1, paradas) {
+funcion vector_degradado_lineal(&mut c, x0, y0, x1, y1, paradas) {
     c["est"]["fuente"] = {"lineal": [x0, y0, x1, y1], "paradas": _ve_paradas(paradas), "m": c["est"]["m"]}
 }
 
 /// Degradado radial concéntrico en (cx, cy) desde r0 hasta r1.
-funcion vector_degradado_radial(c, cx, cy, r0, r1, paradas) {
+funcion vector_degradado_radial(&mut c, cx, cy, r0, r1, paradas) {
     c["est"]["fuente"] = {"radial": [cx, cy, r0, r1], "paradas": _ve_paradas(paradas), "m": c["est"]["m"]}
 }
 
-funcion vector_grosor(c, g) { c["est"]["grosor"] = g }
+funcion vector_grosor(&mut c, g) { c["est"]["grosor"] = g }
 /// "plano", "redondo" o "cuadrado".
-funcion vector_extremo(c, e) { c["est"]["extremo"] = e }
+funcion vector_extremo(&mut c, e) { c["est"]["extremo"] = e }
 /// "inglete", "redonda" o "bisel".
-funcion vector_union(c, u) { c["est"]["union"] = u }
-funcion vector_limite_inglete(c, l) { c["est"]["inglete"] = l }
-funcion vector_guiones(c, lista = nulo, desfase = nulo) {
+funcion vector_union(&mut c, u) { c["est"]["union"] = u }
+funcion vector_limite_inglete(&mut c, l) { c["est"]["inglete"] = l }
+funcion vector_guiones(&mut c, lista = nulo, desfase = nulo) {
     c["est"]["guiones"] = lista ?? []
     c["est"]["desfase"] = desfase ?? 0
 }
 /// "no_cero" o "par_impar".
-funcion vector_regla(c, r) { c["est"]["regla"] = r }
-funcion vector_fuente(c, tam, familia = nulo, negrita = nulo) {
+funcion vector_regla(&mut c, r) { c["est"]["regla"] = r }
+funcion vector_fuente(&mut c, tam, familia = nulo, negrita = nulo) {
     c["est"]["tam"] = tam
     si (familia != nulo) { c["est"]["familia"] = familia }
     c["est"]["negrita"] = negrita ?? falso
@@ -170,30 +170,30 @@ funcion vector_fuente(c, tam, familia = nulo, negrita = nulo) {
 
 // ---------- caminos (en coordenadas del dispositivo) ----------
 
-funcion vector_nuevo_camino(c) {
+funcion vector_nuevo_camino(&mut c) {
     c["camino"] = []
     c["actual"] = nulo
 }
 
 funcion _ve_sub(c) { retornar c["camino"][longitud(c["camino"]) - 1] }
 
-funcion vector_mover(c, x, y) {
+funcion vector_mover(&mut c, x, y) {
     sea p = _ve_ap(c["est"]["m"], x, y)
     c["camino"].agregar({"pts": [["M", p[0], p[1]]], "cerrado": falso})
     c["actual"] = [x, y]
     c["inicio"] = [x, y]
 }
 
-funcion vector_linea(c, x, y) {
-    si (c["actual"] == nulo) { retornar vector_mover(c, x, y) }
+funcion vector_linea(&mut c, x, y) {
+    si (c["actual"] == nulo) { retornar vector_mover(&mut c, x, y) }
     sea p = _ve_ap(c["est"]["m"], x, y)
     _ve_sub(c)["pts"].agregar(["L", p[0], p[1]])
     c["actual"] = [x, y]
 }
 
 /// Curva cúbica.
-funcion vector_curva(c, x1, y1, x2, y2, x3, y3) {
-    si (c["actual"] == nulo) { vector_mover(c, x1, y1) }
+funcion vector_curva(&mut c, x1, y1, x2, y2, x3, y3) {
+    si (c["actual"] == nulo) { vector_mover(&mut c, x1, y1) }
     sea m = c["est"]["m"]
     sea a = _ve_ap(m, x1, y1)
     sea b = _ve_ap(m, x2, y2)
@@ -203,12 +203,12 @@ funcion vector_curva(c, x1, y1, x2, y2, x3, y3) {
 }
 
 /// Curva cuadrática (se convierte a cúbica).
-funcion vector_cuadratica(c, x1, y1, x2, y2) {
+funcion vector_cuadratica(&mut c, x1, y1, x2, y2) {
     sea p = c["actual"] ?? [x1, y1]
-    vector_curva(c, p[0] + 2 / 3 * (x1 - p[0]), p[1] + 2 / 3 * (y1 - p[1]), x2 + 2 / 3 * (x1 - x2), y2 + 2 / 3 * (y1 - y2), x2, y2)
+    vector_curva(&mut c, p[0] + 2 / 3 * (x1 - p[0]), p[1] + 2 / 3 * (y1 - p[1]), x2 + 2 / 3 * (x1 - x2), y2 + 2 / 3 * (y1 - y2), x2, y2)
 }
 
-funcion vector_cerrar(c) {
+funcion vector_cerrar(&mut c) {
     si (longitud(c["camino"]) == 0) { retornar nulo }
     sea sub = _ve_sub(c)
     sub["cerrado"] = verdadero
@@ -217,7 +217,7 @@ funcion vector_cerrar(c) {
 
 /// Arco de circunferencia (ángulos en radianes, en sentido horario en
 /// pantalla). negativo: en sentido contrario.
-funcion vector_arco(c, cx, cy, r, a0, a1, negativo = nulo) {
+funcion vector_arco(&mut c, cx, cy, r, a0, a1, negativo = nulo) {
     sea neg = (negativo ?? falso) == verdadero
     sea fin = a1
     si (neg == falso) { mientras (fin < a0) { fin = fin + 2 * _VE_PI } } sino { mientras (fin > a0) { fin = fin - 2 * _VE_PI } }
@@ -227,7 +227,7 @@ funcion vector_arco(c, cx, cy, r, a0, a1, negativo = nulo) {
     sea paso = total / n
     sea x0 = cx + r * coseno(a0)
     sea y0 = cy + r * seno(a0)
-    si (c["actual"] == nulo) { vector_mover(c, x0, y0) } sino { vector_linea(c, x0, y0) }
+    si (c["actual"] == nulo) { vector_mover(&mut c, x0, y0) } sino { vector_linea(&mut c, x0, y0) }
     sea k = 4 / 3 * tangente(paso / 4)
     sea i = 0
     mientras (i < n) {
@@ -237,48 +237,48 @@ funcion vector_arco(c, cx, cy, r, a0, a1, negativo = nulo) {
         sea s0 = seno(t0)
         sea c1 = coseno(t1)
         sea s1 = seno(t1)
-        vector_curva(c, cx + r * (c0 - k * s0), cy + r * (s0 + k * c0), cx + r * (c1 + k * s1), cy + r * (s1 - k * c1), cx + r * c1, cy + r * s1)
+        vector_curva(&mut c, cx + r * (c0 - k * s0), cy + r * (s0 + k * c0), cx + r * (c1 + k * s1), cy + r * (s1 - k * c1), cx + r * c1, cy + r * s1)
         i = i + 1
     }
 }
 
-funcion vector_rectangulo(c, x, y, w, h) {
-    vector_mover(c, x, y)
-    vector_linea(c, x + w, y)
-    vector_linea(c, x + w, y + h)
-    vector_linea(c, x, y + h)
-    vector_cerrar(c)
+funcion vector_rectangulo(&mut c, x, y, w, h) {
+    vector_mover(&mut c, x, y)
+    vector_linea(&mut c, x + w, y)
+    vector_linea(&mut c, x + w, y + h)
+    vector_linea(&mut c, x, y + h)
+    vector_cerrar(&mut c)
 }
 
-funcion vector_rectangulo_redondeado(c, x, y, w, h, r) {
+funcion vector_rectangulo_redondeado(&mut c, x, y, w, h, r) {
     sea rr = minimo(r, minimo(w, h) / 2)
     c["actual"] = nulo
-    vector_arco(c, x + w - rr, y + rr, rr, 0 - _VE_PI / 2, 0, falso)
-    vector_arco(c, x + w - rr, y + h - rr, rr, 0, _VE_PI / 2, falso)
-    vector_arco(c, x + rr, y + h - rr, rr, _VE_PI / 2, _VE_PI, falso)
-    vector_arco(c, x + rr, y + rr, rr, _VE_PI, 3 * _VE_PI / 2, falso)
-    vector_cerrar(c)
+    vector_arco(&mut c, x + w - rr, y + rr, rr, 0 - _VE_PI / 2, 0, falso)
+    vector_arco(&mut c, x + w - rr, y + h - rr, rr, 0, _VE_PI / 2, falso)
+    vector_arco(&mut c, x + rr, y + h - rr, rr, _VE_PI / 2, _VE_PI, falso)
+    vector_arco(&mut c, x + rr, y + rr, rr, _VE_PI, 3 * _VE_PI / 2, falso)
+    vector_cerrar(&mut c)
 }
 
-funcion vector_elipse(c, cx, cy, rx, ry = nulo) {
-    vector_guardar_m(c)
-    vector_trasladar(c, cx, cy)
-    vector_escalar(c, rx, ry)
+funcion vector_elipse(&mut c, cx, cy, rx, ry = nulo) {
+    vector_guardar_m(&mut c)
+    vector_trasladar(&mut c, cx, cy)
+    vector_escalar(&mut c, rx, ry)
     c["actual"] = nulo
-    vector_arco(c, 0, 0, 1, 0, 2 * _VE_PI - 0.0000001, falso)
-    vector_cerrar(c)
-    vector_restaurar_m(c)
+    vector_arco(&mut c, 0, 0, 1, 0, 2 * _VE_PI - 0.0000001, falso)
+    vector_cerrar(&mut c)
+    vector_restaurar_m(&mut c)
 }
 
-funcion vector_circulo(c, cx, cy, r = nulo) { vector_elipse(c, cx, cy, r, r) }
+funcion vector_circulo(&mut c, cx, cy, r = nulo) { vector_elipse(&mut c, cx, cy, r, r) }
 
 // Guardar/restaurar solo la matriz (sin efectos en la salida).
-funcion vector_guardar_m(c) { c["pila_m"] = c["est"]["m"] }
-funcion vector_restaurar_m(c) { c["est"]["m"] = c["pila_m"] }
+funcion vector_guardar_m(&mut c) { c["pila_m"] = c["est"]["m"] }
+funcion vector_restaurar_m(&mut c) { c["est"]["m"] = c["pila_m"] }
 
 /// Agrega un camino en sintaxis de SVG (M L H V C S Q T Z, absolutos y
 /// relativos; sin A).
-funcion vector_camino_svg(c, d) {
+funcion vector_camino_svg(&mut c, d) {
     sea toks = _ve_tokens(d)
     sea i = 0
     sea cmd = ""
@@ -299,12 +299,12 @@ funcion vector_camino_svg(c, d) {
             oy = p[1]
         }
         si (C == "Z") {
-            vector_cerrar(c)
+            vector_cerrar(&mut c)
             p = ini
             ctrl = nulo
         } sino si (C == "M") {
             p = [ox + toks[i], oy + toks[i + 1]]
-            vector_mover(c, p[0], p[1])
+            vector_mover(&mut c, p[0], p[1])
             ini = p
             i = i + 2
             cmd = "L"
@@ -312,17 +312,17 @@ funcion vector_camino_svg(c, d) {
             ctrl = nulo
         } sino si (C == "L") {
             p = [ox + toks[i], oy + toks[i + 1]]
-            vector_linea(c, p[0], p[1])
+            vector_linea(&mut c, p[0], p[1])
             i = i + 2
             ctrl = nulo
         } sino si (C == "H") {
             p = [ox + toks[i], p[1]]
-            vector_linea(c, p[0], p[1])
+            vector_linea(&mut c, p[0], p[1])
             i = i + 1
             ctrl = nulo
         } sino si (C == "V") {
             p = [p[0], oy + toks[i]]
-            vector_linea(c, p[0], p[1])
+            vector_linea(&mut c, p[0], p[1])
             i = i + 1
             ctrl = nulo
         } sino si (C == "C" o C == "S") {
@@ -337,7 +337,7 @@ funcion vector_camino_svg(c, d) {
             sea b = [ox + toks[i], oy + toks[i + 1]]
             sea e = [ox + toks[i + 2], oy + toks[i + 3]]
             i = i + 4
-            vector_curva(c, a[0], a[1], b[0], b[1], e[0], e[1])
+            vector_curva(&mut c, a[0], a[1], b[0], b[1], e[0], e[1])
             ctrl = b
             p = e
         } sino si (C == "Q" o C == "T") {
@@ -351,7 +351,7 @@ funcion vector_camino_svg(c, d) {
             }
             sea e = [ox + toks[i], oy + toks[i + 1]]
             i = i + 2
-            vector_cuadratica(c, a[0], a[1], e[0], e[1])
+            vector_cuadratica(&mut c, a[0], a[1], e[0], e[1])
             ctrl = a
             p = e
         } sino { lanzar "vector: comando de camino no soportado '" + cmd + "'" }
@@ -425,19 +425,19 @@ funcion _ve_d_pdf(camino) {
 /// El camino actual como atributo "d" de SVG (coordenadas del dispositivo).
 funcion vector_camino_d(c) { retornar _ve_d_svg(c["camino"]) }
 
-funcion _ve_id(c, pref) {
+funcion _ve_id(&mut c, pref) {
     c["sig"] = c["sig"] + 1
     retornar pref + c["sig"]
 }
 
 // ---------- SVG ----------
 
-funcion _ve_svg_pintura(c, f) {
+funcion _ve_svg_pintura(&mut c, f) {
     si (tiene_clave(f, "color")) {
         sea r = {"pintura": _ve_css(f["color"]), "alfa": f["color"][3]}
         retornar r
     }
-    sea id = _ve_id(c, "g")
+    sea id = _ve_id(&mut c, "g")
     sea Q = caracter(34)
     sea m = f["m"]
     sea mt = "matrix(" + _ve_num(m[0]) + " " + _ve_num(m[1]) + " " + _ve_num(m[2]) + " " + _ve_num(m[3]) + " " + _ve_num(m[4]) + " " + _ve_num(m[5]) + ")"
@@ -478,18 +478,18 @@ funcion _ve_svg_trazo(c, e) {
     retornar t
 }
 
-funcion _ve_svg_dibujar(c, rellenar, trazar) {
+funcion _ve_svg_dibujar(&mut c, rellenar, trazar) {
     sea Q = caracter(34)
     sea e = c["est"]
     sea a = "<path d=" + Q + _ve_d_svg(c["camino"]) + Q
     si (rellenar) {
-        sea p = _ve_svg_pintura(c, e["fuente"])
+        sea p = _ve_svg_pintura(&mut c, e["fuente"])
         a = a + " fill=" + Q + p["pintura"] + Q
         si (p["alfa"] < 1) { a = a + " fill-opacity=" + Q + _ve_num(p["alfa"]) + Q }
         si (e["regla"] == "par_impar") { a = a + " fill-rule=" + Q + "evenodd" + Q }
     } sino { a = a + " fill=" + Q + "none" + Q }
     si (trazar) {
-        sea p = _ve_svg_pintura(c, e["fuente"])
+        sea p = _ve_svg_pintura(&mut c, e["fuente"])
         a = a + " stroke=" + Q + p["pintura"] + Q
         si (p["alfa"] < 1) { a = a + " stroke-opacity=" + Q + _ve_num(p["alfa"]) + Q }
         a = a + _ve_svg_trazo(c, e)
@@ -501,7 +501,7 @@ funcion _ve_xml(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar
 
 // ---------- PDF ----------
 
-funcion _ve_pdf_alfa(c, a, trazo) {
+funcion _ve_pdf_alfa(&mut c, a, trazo) {
     sea k = "" + _ve_num(a)
     si (tiene_clave(c["alfas"], k) == falso) { c["alfas"][k] = "GS" + (longitud(claves(c["alfas"])) + 1) }
     c["flujo"].agregar("/" + c["alfas"][k] + " gs")
@@ -528,13 +528,13 @@ funcion _ve_pdf_funcion(paradas) {
     retornar "<< /FunctionType 3 /Domain [0 1] /Functions [" + unir(fs, " ") + "] /Bounds [" + unir(bounds, " ") + "] /Encode [" + unir(enc, " ") + "] >>"
 }
 
-funcion _ve_pdf_pintura(c, f, trazo) {
+funcion _ve_pdf_pintura(&mut c, f, trazo) {
     si (tiene_clave(f, "color")) {
         sea k = f["color"]
         sea op = "rg"
         si (trazo) { op = "RG" }
         c["flujo"].agregar(_ve_num(k[0]) + " " + _ve_num(k[1]) + " " + _ve_num(k[2]) + " " + op)
-        si (k[3] < 1) { _ve_pdf_alfa(c, k[3], trazo) }
+        si (k[3] < 1) { _ve_pdf_alfa(&mut c, k[3], trazo) }
         retornar nulo
     }
     // Patrón de sombreado: coordenadas en espacio de usuario y matriz al
@@ -555,12 +555,12 @@ funcion _ve_pdf_pintura(c, f, trazo) {
     si (trazo) { c["flujo"].agregar("/Pattern CS /" + nombre + " SCN") } sino { c["flujo"].agregar("/Pattern cs /" + nombre + " scn") }
 }
 
-funcion _ve_pdf_dibujar(c, rellenar, trazar) {
+funcion _ve_pdf_dibujar(&mut c, rellenar, trazar) {
     sea e = c["est"]
     c["flujo"].agregar("q")
-    si (rellenar) { _ve_pdf_pintura(c, e["fuente"], falso) }
+    si (rellenar) { _ve_pdf_pintura(&mut c, e["fuente"], falso) }
     si (trazar) {
-        _ve_pdf_pintura(c, e["fuente"], verdadero)
+        _ve_pdf_pintura(&mut c, e["fuente"], verdadero)
         sea s = _ve_escala(e["m"])
         sea caps = {"plano": 0, "redondo": 1, "cuadrado": 2}
         sea joins = {"inglete": 0, "redonda": 1, "bisel": 2}
@@ -585,13 +585,13 @@ funcion _ve_pdf_texto(t) {
 }
 
 /// Nueva página (solo PDF).
-funcion vector_pagina(c) {
+funcion vector_pagina(&mut c) {
     si (c["tipo"] != "pdf") { lanzar "vector: las páginas son solo para PDF" }
     c["paginas"].agregar(unir(c["flujo"], "\n"))
     c["flujo"] = []
     c["pila"] = []
     c["est"]["m"] = [1, 0, 0, 1, 0, 0]
-    vector_nuevo_camino(c)
+    vector_nuevo_camino(&mut c)
 }
 
 funcion _ve_pdf_armar(c) {
@@ -968,38 +968,38 @@ funcion _ve_png_contornos_trazo(c) {
 
 // ---------- operaciones ----------
 
-funcion _ve_dibujar(c, rellenar, trazar) {
-    si (c["tipo"] == "svg") { _ve_svg_dibujar(c, rellenar, trazar) }
-    sino si (c["tipo"] == "pdf") { _ve_pdf_dibujar(c, rellenar, trazar) }
+funcion _ve_dibujar(&mut c, rellenar, trazar) {
+    si (c["tipo"] == "svg") { _ve_svg_dibujar(&mut c, rellenar, trazar) }
+    sino si (c["tipo"] == "pdf") { _ve_pdf_dibujar(&mut c, rellenar, trazar) }
     sino {
         si (rellenar) { _ve_png_pintar(c, _ve_png_contornos_relleno(c), c["est"]["regla"] == "par_impar") }
         si (trazar) { _ve_png_pintar(c, _ve_png_contornos_trazo(c), falso) }
     }
 }
 
-funcion vector_rellenar(c) {
-    _ve_dibujar(c, verdadero, falso)
-    vector_nuevo_camino(c)
+funcion vector_rellenar(&mut c) {
+    _ve_dibujar(&mut c, verdadero, falso)
+    vector_nuevo_camino(&mut c)
 }
-funcion vector_rellenar_mantener(c) { _ve_dibujar(c, verdadero, falso) }
-funcion vector_trazar(c) {
-    _ve_dibujar(c, falso, verdadero)
-    vector_nuevo_camino(c)
+funcion vector_rellenar_mantener(&mut c) { _ve_dibujar(&mut c, verdadero, falso) }
+funcion vector_trazar(&mut c) {
+    _ve_dibujar(&mut c, falso, verdadero)
+    vector_nuevo_camino(&mut c)
 }
-funcion vector_trazar_mantener(c) { _ve_dibujar(c, falso, verdadero) }
+funcion vector_trazar_mantener(&mut c) { _ve_dibujar(&mut c, falso, verdadero) }
 /// Rellena y traza con la misma fuente.
-funcion vector_rellenar_y_trazar(c) {
-    _ve_dibujar(c, verdadero, verdadero)
-    vector_nuevo_camino(c)
+funcion vector_rellenar_y_trazar(&mut c) {
+    _ve_dibujar(&mut c, verdadero, verdadero)
+    vector_nuevo_camino(&mut c)
 }
 
 /// Recorta lo que se dibuje después al camino actual (hasta restaurar).
-funcion vector_recortar(c) {
+funcion vector_recortar(&mut c) {
     sea e = c["est"]
     sea par = e["regla"] == "par_impar"
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
-        sea id = _ve_id(c, "c")
+        sea id = _ve_id(&mut c, "c")
         sea regla = ""
         si (par) { regla = " clip-rule=" + Q + "evenodd" + Q }
         c["defs"].agregar("<clipPath id=" + Q + id + Q + "><path d=" + Q + _ve_d_svg(c["camino"]) + Q + regla + "/></clipPath>")
@@ -1029,10 +1029,10 @@ funcion vector_recortar(c) {
         }
         e["mascara"] = m
     }
-    vector_nuevo_camino(c)
+    vector_nuevo_camino(&mut c)
 }
 
-funcion _ve_fuente_png(c) {
+funcion _ve_fuente_png(&mut c) {
     sea k = "fuente_png"
     si (c["est"]["negrita"]) { k = "fuente_png_negrita" }
     sea f = c[k] ?? nulo
@@ -1046,19 +1046,19 @@ funcion _ve_fuente_png(c) {
 
 /// Ancho de un texto con la fuente actual (en PDF y SVG, métricas de
 /// Helvetica; en PNG, las de la fuente TrueType usada).
-funcion vector_ancho_texto(c, texto) {
-    si (c["tipo"] == "png") { retornar texto_medir(_ve_fuente_png(c), texto, c["est"]["tam"])["ancho"] }
+funcion vector_ancho_texto(&mut c, texto) {
+    si (c["tipo"] == "png") { retornar texto_medir(_ve_fuente_png(&mut c), texto, c["est"]["tam"])["ancho"] }
     sea f = "Helvetica"
     si (c["est"]["negrita"]) { f = "Helvetica-Bold" }
     retornar documento_ancho(texto, f, c["est"]["tam"])
 }
 
 /// Texto con la línea base en (x, y). alinear: "izquierda", "centro" o "derecha".
-funcion vector_texto(c, x, y, texto, alinear) {
+funcion vector_texto(&mut c, x, y, texto, alinear) {
     sea e = c["est"]
     sea x0 = x
-    si (alinear == "centro") { x0 = x - vector_ancho_texto(c, texto) / 2 }
-    si (alinear == "derecha") { x0 = x - vector_ancho_texto(c, texto) }
+    si (alinear == "centro") { x0 = x - vector_ancho_texto(&mut c, texto) / 2 }
+    si (alinear == "derecha") { x0 = x - vector_ancho_texto(&mut c, texto) }
     sea m = e["m"]
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
@@ -1073,26 +1073,26 @@ funcion vector_texto(c, x, y, texto, alinear) {
         c["svg"].agregar(a + ">" + _ve_xml(texto) + "</text>")
     } sino si (c["tipo"] == "pdf") {
         c["flujo"].agregar("q")
-        _ve_pdf_pintura(c, e["fuente"], falso)
+        _ve_pdf_pintura(&mut c, e["fuente"], falso)
         sea p = _ve_ap(m, x0, y)
         sea fuente = "/F1"
         si (e["negrita"]) { fuente = "/F2" }
         c["flujo"].agregar("BT " + fuente + " " + _ve_num(e["tam"]) + " Tf " + _ve_num(m[0]) + " " + _ve_num(m[1]) + " " + _ve_num(0 - m[2]) + " " + _ve_num(0 - m[3]) + " " + _ve_num(p[0]) + " " + _ve_num(p[1]) + " Tm " + _ve_pdf_texto(texto) + " Tj ET")
         c["flujo"].agregar("Q")
     } sino {
-        sea f = _ve_fuente_png(c)
+        sea f = _ve_fuente_png(&mut c)
         sea col = [0, 0, 0, 1]
         si (tiene_clave(e["fuente"], "color")) { col = e["fuente"]["color"] }
         sea p = _ve_ap(m, x0, y)
         sea tam = e["tam"] * _ve_escala(m)
         sea asc = 0
         si (f["tipo"] != "bits") { asc = f["ascenso"] * tam / f["unidades"] }
-        lienzo_texto(c["lienzo"], f, texto, p[0], p[1] - asc, tam, [_ve_u8(col[0]), _ve_u8(col[1]), _ve_u8(col[2]), _ve_u8(col[3])])
+        lienzo_texto(c["lienzo"], &mut f, texto, p[0], p[1] - asc, tam, [_ve_u8(col[0]), _ve_u8(col[1]), _ve_u8(col[2]), _ve_u8(col[3])])
     }
 }
 
 /// Imagen PNG/RGBA en (x, y) con tamaño w × h (solo salida PNG y SVG).
-funcion vector_imagen(c, img, x, y, w, h) {
+funcion vector_imagen(&mut c, img, x, y, w, h) {
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
         c["svg"].agregar("<image x=" + Q + _ve_num(x) + Q + " y=" + Q + _ve_num(y) + Q + " width=" + Q + _ve_num(w) + Q + " height=" + Q + _ve_num(h) + Q + " href=" + Q + "data:image/png;base64," + base64_codificar(imagen_codificar_png(img)) + Q + "/>")
@@ -1102,10 +1102,10 @@ funcion vector_imagen(c, img, x, y, w, h) {
 }
 
 /// Resultado: texto SVG, bytes PDF o bytes PNG.
-funcion vector_terminar(c) {
+funcion vector_terminar(&mut c) {
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
-        mientras (longitud(c["pila"]) > 0) { vector_restaurar(c) }
+        mientras (longitud(c["pila"]) > 0) { vector_restaurar(&mut c) }
         sea i = 0
         mientras (i < c["est"]["recortes"]) {
             c["svg"].agregar("</g>")
@@ -1124,4 +1124,4 @@ funcion vector_terminar(c) {
 /// Lienzo RGBA de la salida PNG (para seguir dibujando con "graficos").
 funcion vector_lienzo(c) { retornar c["lienzo"] }
 
-funcion vector_guardar_archivo(c, ruta) { escribir_archivo(ruta, vector_terminar(c)) }
+funcion vector_guardar_archivo(&mut c, ruta) { escribir_archivo(ruta, vector_terminar(&mut c)) }

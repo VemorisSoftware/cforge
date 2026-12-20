@@ -54,7 +54,7 @@ funcion mapeador_abrir(ruta) { retornar {"db": db_abrir(ruta), "modelos": {}, "o
 funcion mapeador_cerrar(orm) { db_cerrar(orm["db"]) }
 
 /// Guarda cada sentencia SQL ejecutada en fn(sql, parametros) (nulo: nada).
-funcion mapeador_registro(orm, fn) { orm["registro"] = fn }
+funcion mapeador_registro(&mut orm, fn) { orm["registro"] = fn }
 
 funcion _ma_sql(orm, sql, params) {
     si (orm["registro"] != nulo) { orm["registro"](sql, params) }
@@ -67,7 +67,7 @@ funcion _ma_sql(orm, sql, params) {
 /// "Modelo"}}, "relaciones" {nombre: {"tiene_muchos" | "tiene_uno" |
 /// "pertenece_a": "Modelo", "clave": campo}}, "indices" [[campos…]],
 /// "antes_guardar" / "despues_guardar" (función(entidad)).
-funcion mapeador_modelo(orm, nombre, def) {
+funcion mapeador_modelo(&mut orm, nombre, def) {
     sea m = {"nombre": nombre, "tabla": def["tabla"] ?? (_ma_snake(nombre) + "s"), "campos": def["campos"] ?? {}, "relaciones": def["relaciones"] ?? {}, "indices": def["indices"] ?? [], "antes": def["antes_guardar"] ?? nulo, "despues": def["despues_guardar"] ?? nulo, "clave": nulo}
     para c en claves(m["campos"]) {
         sea f = m["campos"][c]
@@ -283,11 +283,11 @@ funcion mapeador_crear(orm, nombre, datos) {
     sea m = _ma_modelo(orm, nombre)
     sea e = {"__modelo": nombre, "__original": nulo}
     para c en claves(datos) { e[c] = datos[c] }
-    retornar mapeador_guardar(orm, e)
+    retornar mapeador_guardar(orm, &mut e)
 }
 
 /// Inserta o actualiza (solo los campos que cambiaron) y corre los ganchos.
-funcion mapeador_guardar(orm, e) {
+funcion mapeador_guardar(orm, &mut e) {
     sea m = _ma_modelo(orm, e["__modelo"])
     si (m["antes"] != nulo) { m["antes"](e) }
     // Valores por defecto al crear.
@@ -407,26 +407,26 @@ funcion _ma_valor_filtro(f, op, v) {
 
 /// Filtro campo op valor (op: =, !=, <, <=, >, >=, like, in, no_in,
 /// es_nulo, no_es_nulo, entre). Los filtros se unen con Y.
-funcion mapeador_donde(q, campo, op, valor = nulo) {
+funcion mapeador_donde(&mut q, campo, op, valor = nulo) {
     q["filtros"].agregar(_ma_filtro(q, campo, op, valor))
     retornar q
 }
 
 /// Igualdades desde un mapa {campo: valor}.
-funcion mapeador_donde_mapa(q, m) {
-    para k en claves(m) { mapeador_donde(q, k, "=", m[k]) }
+funcion mapeador_donde_mapa(&mut q, m) {
+    para k en claves(m) { mapeador_donde(&mut q, k, "=", m[k]) }
     retornar q
 }
 
 /// Grupo O: alternativas = [[campo, op, valor]…].
-funcion mapeador_o(q, alternativas) {
+funcion mapeador_o(&mut q, alternativas) {
     sea r = []
     para a en alternativas { r.agregar(_ma_filtro(q, a[0], a[1], a[2])) }
     q["filtros"].agregar({"o": r})
     retornar q
 }
 
-funcion mapeador_ordenar(q, campo, sentido) {
+funcion mapeador_ordenar(&mut q, campo, sentido) {
     si (tiene_clave(q["m"]["campos"], campo) == falso) { lanzar "mapeador: " + q["m"]["nombre"] + " no tiene el campo " + campo }
     sea s = "ASC"
     si (sentido == "desc") { s = "DESC" }
@@ -434,23 +434,23 @@ funcion mapeador_ordenar(q, campo, sentido) {
     retornar q
 }
 
-funcion mapeador_limite(q, n, desde) {
+funcion mapeador_limite(&mut q, n, desde) {
     q["limite"] = n
     q["desde"] = desde
     retornar q
 }
 
 /// Carga anticipada de una relación del modelo.
-funcion mapeador_incluir(q, relacion) {
+funcion mapeador_incluir(&mut q, relacion) {
     si (tiene_clave(q["m"]["relaciones"], relacion) == falso) { lanzar "mapeador: " + q["m"]["nombre"] + " no tiene la relación " + relacion }
     q["incluir"].agregar(relacion)
     retornar q
 }
 
-funcion _ma_cond(f, vals) {
+funcion _ma_cond(f, &mut vals) {
     si (tiene_clave(f, "o")) {
         sea p = []
-        para g en f["o"] { p.agregar(_ma_cond(g, vals)) }
+        para g en f["o"] { p.agregar(_ma_cond(g, &mut vals)) }
         retornar "(" + unir(p, " OR ") + ")"
     }
     sea c = _ma_ident(f["campo"])
@@ -478,17 +478,17 @@ funcion _ma_cond(f, vals) {
     retornar c + " " + op + " ?" + longitud(vals)
 }
 
-funcion _ma_where(q, vals) {
+funcion _ma_where(q, &mut vals) {
     si (longitud(q["filtros"]) == 0) { retornar "" }
     sea p = []
-    para f en q["filtros"] { p.agregar(_ma_cond(f, vals)) }
+    para f en q["filtros"] { p.agregar(_ma_cond(f, &mut vals)) }
     retornar " WHERE " + unir(p, " AND ")
 }
 
 /// SQL y parámetros que generaría la consulta (para depurar).
 funcion mapeador_sql(q) {
     sea vals = []
-    sea sql = "SELECT * FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, vals)
+    sea sql = "SELECT * FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals)
     si (longitud(q["orden"]) > 0) { sql = sql + " ORDER BY " + unir(q["orden"], ", ") }
     si (q["limite"] != nulo) {
         vals.agregar(q["limite"])
@@ -510,8 +510,8 @@ funcion mapeador_lista(q) {
     retornar r
 }
 
-funcion mapeador_primero(q) {
-    mapeador_limite(q, 1, nulo)
+funcion mapeador_primero(&mut q) {
+    mapeador_limite(&mut q, 1, nulo)
     sea l = mapeador_lista(q)
     si (longitud(l) == 0) { retornar nulo }
     retornar l[0]
@@ -519,7 +519,7 @@ funcion mapeador_primero(q) {
 
 funcion mapeador_contar(q) {
     sea vals = []
-    retornar db_valor(q["orm"]["db"], "SELECT COUNT(*) FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, vals), vals)
+    retornar db_valor(q["orm"]["db"], "SELECT COUNT(*) FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals), vals)
 }
 
 funcion mapeador_existe(q) { retornar mapeador_contar(q) > 0 }
@@ -530,7 +530,7 @@ funcion mapeador_agregado(q, funcion_ag, campo) {
     si (tiene_clave(fs, funcion_ag) == falso) { lanzar "mapeador: agregado desconocido " + funcion_ag }
     si (tiene_clave(q["m"]["campos"], campo) == falso) { lanzar "mapeador: " + q["m"]["nombre"] + " no tiene el campo " + campo }
     sea vals = []
-    retornar db_valor(q["orm"]["db"], "SELECT " + fs[funcion_ag] + "(" + _ma_ident(campo) + ") FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, vals), vals)
+    retornar db_valor(q["orm"]["db"], "SELECT " + fs[funcion_ag] + "(" + _ma_ident(campo) + ") FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals), vals)
 }
 
 /// Conteo por valores de un campo: [{"valor", "cantidad"}].
@@ -539,7 +539,7 @@ funcion mapeador_agrupar(q, campo) {
     sea vals = []
     sea c = _ma_ident(campo)
     sea r = []
-    para f en _ma_sql(q["orm"], "SELECT " + c + " AS valor, COUNT(*) AS cantidad FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, vals) + " GROUP BY " + c + " ORDER BY " + c, vals) {
+    para f en _ma_sql(q["orm"], "SELECT " + c + " AS valor, COUNT(*) AS cantidad FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals) + " GROUP BY " + c + " ORDER BY " + c, vals) {
         r.agregar({"valor": _ma_de_db(q["m"]["campos"][campo], f["valor"]), "cantidad": f["cantidad"]})
     }
     retornar r
@@ -554,14 +554,14 @@ funcion mapeador_actualizar_donde(q, datos) {
         vals.agregar(_ma_a_db(q["m"]["campos"][c], datos[c]))
         sets.agregar(_ma_ident(c) + " = ?" + longitud(vals))
     }
-    _ma_sql_escritura(q["orm"], q["m"], "UPDATE " + _ma_ident(q["m"]["tabla"]) + " SET " + unir(sets, ", ") + _ma_where(q, vals), vals)
+    _ma_sql_escritura(q["orm"], q["m"], "UPDATE " + _ma_ident(q["m"]["tabla"]) + " SET " + unir(sets, ", ") + _ma_where(q, &mut vals), vals)
     retornar db_cambios(q["orm"]["db"])
 }
 
 /// Borra lo que cumple la consulta; devuelve cuántas filas.
 funcion mapeador_borrar_donde(q) {
     sea vals = []
-    _ma_sql_escritura(q["orm"], q["m"], "DELETE FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, vals), vals)
+    _ma_sql_escritura(q["orm"], q["m"], "DELETE FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals), vals)
     retornar db_cambios(q["orm"]["db"])
 }
 

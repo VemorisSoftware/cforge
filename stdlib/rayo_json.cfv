@@ -296,28 +296,28 @@ funcion rayo_json_indice(texto) {
 
 // ---------- validación estricta ----------
 
-funcion _rz_err(v, msg, i) {
+funcion _rz_err(&mut v, msg, i) {
     v["error"] = msg
     v["pos"] = i
     lanzar "_rz_invalido"
 }
 
-funcion _rz_v_valor(v, t, i, n, prof) {
-    si (prof > 1024) { _rz_err(v, "demasiada profundidad", i) }
-    si (i >= n) { _rz_err(v, "se esperaba un valor", i) }
+funcion _rz_v_valor(&mut v, t, i, n, prof) {
+    si (prof > 1024) { _rz_err(&mut v, "demasiada profundidad", i) }
+    si (i >= n) { _rz_err(&mut v, "se esperaba un valor", i) }
     sea c = byte_en(t, i)
     si (c == 123) {
         sea k = _rz_ws(t, i + 1, n)
         si (k < n y byte_en(t, k) == 125) { retornar k + 1 }
         mientras (verdadero) {
-            si (k >= n o byte_en(t, k) != 34) { _rz_err(v, "se esperaba una clave entre comillas", k) }
-            k = _rz_ws(t, _rz_v_texto(v, t, k, n), n)
-            si (k >= n o byte_en(t, k) != 58) { _rz_err(v, "se esperaba ':'", k) }
-            k = _rz_ws(t, _rz_v_valor(v, t, _rz_ws(t, k + 1, n), n, prof + 1), n)
-            si (k >= n) { _rz_err(v, "objeto sin cerrar", k) }
+            si (k >= n o byte_en(t, k) != 34) { _rz_err(&mut v, "se esperaba una clave entre comillas", k) }
+            k = _rz_ws(t, _rz_v_texto(&mut v, t, k, n), n)
+            si (k >= n o byte_en(t, k) != 58) { _rz_err(&mut v, "se esperaba ':'", k) }
+            k = _rz_ws(t, _rz_v_valor(&mut v, t, _rz_ws(t, k + 1, n), n, prof + 1), n)
+            si (k >= n) { _rz_err(&mut v, "objeto sin cerrar", k) }
             sea d = byte_en(t, k)
             si (d == 125) { retornar k + 1 }
-            si (d != 44) { _rz_err(v, "se esperaba ',' o '}'", k) }
+            si (d != 44) { _rz_err(&mut v, "se esperaba ',' o '}'", k) }
             k = _rz_ws(t, k + 1, n)
         }
     }
@@ -325,24 +325,24 @@ funcion _rz_v_valor(v, t, i, n, prof) {
         sea k = _rz_ws(t, i + 1, n)
         si (k < n y byte_en(t, k) == 93) { retornar k + 1 }
         mientras (verdadero) {
-            k = _rz_ws(t, _rz_v_valor(v, t, k, n, prof + 1), n)
-            si (k >= n) { _rz_err(v, "lista sin cerrar", k) }
+            k = _rz_ws(t, _rz_v_valor(&mut v, t, k, n, prof + 1), n)
+            si (k >= n) { _rz_err(&mut v, "lista sin cerrar", k) }
             sea d = byte_en(t, k)
             si (d == 93) { retornar k + 1 }
-            si (d != 44) { _rz_err(v, "se esperaba ',' o ']'", k) }
+            si (d != 44) { _rz_err(&mut v, "se esperaba ',' o ']'", k) }
             k = _rz_ws(t, k + 1, n)
         }
     }
-    si (c == 34) { retornar _rz_v_texto(v, t, i, n) }
-    si (c == 116) { retornar _rz_v_literal(v, t, i, n, "true") }
-    si (c == 102) { retornar _rz_v_literal(v, t, i, n, "false") }
-    si (c == 110) { retornar _rz_v_literal(v, t, i, n, "null") }
-    si (c == 45 o (c >= 48 y c <= 57)) { retornar _rz_v_numero(v, t, i, n) }
-    _rz_err(v, "carácter inesperado", i)
+    si (c == 34) { retornar _rz_v_texto(&mut v, t, i, n) }
+    si (c == 116) { retornar _rz_v_literal(&mut v, t, i, n, "true") }
+    si (c == 102) { retornar _rz_v_literal(&mut v, t, i, n, "false") }
+    si (c == 110) { retornar _rz_v_literal(&mut v, t, i, n, "null") }
+    si (c == 45 o (c >= 48 y c <= 57)) { retornar _rz_v_numero(&mut v, t, i, n) }
+    _rz_err(&mut v, "carácter inesperado", i)
 }
 
-funcion _rz_v_literal(v, t, i, n, lit) {
-    si (i + longitud(lit) > n o subtexto(t, i, i + longitud(lit)) != lit) { _rz_err(v, "literal inválido (¿" + lit + "?)", i) }
+funcion _rz_v_literal(&mut v, t, i, n, lit) {
+    si (i + longitud(lit) > n o subtexto(t, i, i + longitud(lit)) != lit) { _rz_err(&mut v, "literal inválido (¿" + lit + "?)", i) }
     retornar i + longitud(lit)
 }
 
@@ -352,25 +352,25 @@ funcion _rz_digito(t, k, n) {
     retornar c >= 48 y c <= 57
 }
 
-funcion _rz_v_numero(v, t, i, n) {
+funcion _rz_v_numero(&mut v, t, i, n) {
     sea k = i
     si (byte_en(t, k) == 45) { k = k + 1 }
-    si (_rz_digito(t, k, n) == falso) { _rz_err(v, "número inválido", k) }
+    si (_rz_digito(t, k, n) == falso) { _rz_err(&mut v, "número inválido", k) }
     si (byte_en(t, k) == 48) {
         k = k + 1
-        si (_rz_digito(t, k, n)) { _rz_err(v, "número con ceros a la izquierda", k) }
+        si (_rz_digito(t, k, n)) { _rz_err(&mut v, "número con ceros a la izquierda", k) }
     } sino {
         mientras (_rz_digito(t, k, n)) { k = k + 1 }
     }
     si (k < n y byte_en(t, k) == 46) {
         k = k + 1
-        si (_rz_digito(t, k, n) == falso) { _rz_err(v, "faltan decimales", k) }
+        si (_rz_digito(t, k, n) == falso) { _rz_err(&mut v, "faltan decimales", k) }
         mientras (_rz_digito(t, k, n)) { k = k + 1 }
     }
     si (k < n y (byte_en(t, k) == 101 o byte_en(t, k) == 69)) {
         k = k + 1
         si (k < n y (byte_en(t, k) == 43 o byte_en(t, k) == 45)) { k = k + 1 }
-        si (_rz_digito(t, k, n) == falso) { _rz_err(v, "exponente inválido", k) }
+        si (_rz_digito(t, k, n) == falso) { _rz_err(&mut v, "exponente inválido", k) }
         mientras (_rz_digito(t, k, n)) { k = k + 1 }
     }
     retornar k
@@ -378,25 +378,25 @@ funcion _rz_v_numero(v, t, i, n) {
 
 funcion _rz_hex(c) { retornar (c >= 48 y c <= 57) o (c >= 65 y c <= 70) o (c >= 97 y c <= 102) }
 
-funcion _rz_v_texto(v, t, i, n) {
+funcion _rz_v_texto(&mut v, t, i, n) {
     sea k = i + 1
     mientras (verdadero) {
-        si (k >= n) { _rz_err(v, "texto sin cerrar", i) }
+        si (k >= n) { _rz_err(&mut v, "texto sin cerrar", i) }
         sea c = byte_en(t, k)
         si (c == 34) { retornar k + 1 }
-        si (c < 32) { _rz_err(v, "carácter de control dentro de un texto", k) }
+        si (c < 32) { _rz_err(&mut v, "carácter de control dentro de un texto", k) }
         si (c == 92) {
-            si (k + 1 >= n) { _rz_err(v, "escape incompleto", k) }
+            si (k + 1 >= n) { _rz_err(&mut v, "escape incompleto", k) }
             sea e = byte_en(t, k + 1)
             si (e == 117) {
                 sea j = 2
                 mientras (j < 6) {
-                    si (k + j >= n o _rz_hex(byte_en(t, k + j)) == falso) { _rz_err(v, "\\u inválido", k) }
+                    si (k + j >= n o _rz_hex(byte_en(t, k + j)) == falso) { _rz_err(&mut v, "\\u inválido", k) }
                     j = j + 1
                 }
                 k = k + 6
             } sino si (e == 34 o e == 92 o e == 47 o e == 98 o e == 102 o e == 110 o e == 114 o e == 116) { k = k + 2 } sino {
-                _rz_err(v, "escape inválido", k)
+                _rz_err(&mut v, "escape inválido", k)
             }
         } sino si (c < 128) { k = k + 1 } sino {
             // UTF-8: largo, continuación, sobrelargos y sustitutos.
@@ -415,16 +415,16 @@ funcion _rz_v_texto(v, t, i, n) {
                 largo = 4
                 cp = c - 240
                 minimo_cp = 65536
-            } sino { _rz_err(v, "UTF-8 inválido", k) }
+            } sino { _rz_err(&mut v, "UTF-8 inválido", k) }
             sea j = 1
             mientras (j < largo) {
-                si (k + j >= n) { _rz_err(v, "UTF-8 cortado", k) }
+                si (k + j >= n) { _rz_err(&mut v, "UTF-8 cortado", k) }
                 sea b = byte_en(t, k + j)
-                si (b < 128 o b > 191) { _rz_err(v, "UTF-8 inválido", k) }
+                si (b < 128 o b > 191) { _rz_err(&mut v, "UTF-8 inválido", k) }
                 cp = cp * 64 + (b - 128)
                 j = j + 1
             }
-            si (cp < minimo_cp o cp > 1114111 o (cp >= 55296 y cp <= 57343)) { _rz_err(v, "UTF-8 inválido", k) }
+            si (cp < minimo_cp o cp > 1114111 o (cp >= 55296 y cp <= 57343)) { _rz_err(&mut v, "UTF-8 inválido", k) }
             k = k + largo
         }
     }
@@ -448,8 +448,8 @@ funcion rayo_json_validar(texto) {
     sea v = {"error": nulo, "pos": 0}
     sea n = longitud(texto)
     intentar {
-        sea k = _rz_ws(texto, _rz_v_valor(v, texto, _rz_ws(texto, 0, n), n, 0), n)
-        si (k < n) { _rz_err(v, "sobra texto después del valor", k) }
+        sea k = _rz_ws(texto, _rz_v_valor(&mut v, texto, _rz_ws(texto, 0, n), n, 0), n)
+        si (k < n) { _rz_err(&mut v, "sobra texto después del valor", k) }
     } capturar (e) {
         si (v["error"] == nulo) { lanzar e }
         sea lc = _rz_linea_col(texto, v["pos"])
@@ -509,7 +509,7 @@ funcion _rz_hex4(t, i) {
     retornar r
 }
 
-funcion _rz_p(st, t, n) {
+funcion _rz_p(&mut st, t, n) {
     sea i = _rz_ws(t, st[0], n)
     sea c = byte_en(t, i)
     si (c == 34) {
@@ -528,7 +528,7 @@ funcion _rz_p(st, t, n) {
             sea f = _rz_fin_texto(t, i)
             sea k = _rz_desescapar(t, i, f)
             st[0] = _rz_ws(t, f, n) + 1
-            r[k] = _rz_p(st, t, n)
+            r[k] = _rz_p(&mut st, t, n)
             i = _rz_ws(t, st[0], n)
             si (byte_en(t, i) == 125) {
                 st[0] = i + 1
@@ -546,7 +546,7 @@ funcion _rz_p(st, t, n) {
         }
         st[0] = i
         mientras (verdadero) {
-            r.agregar(_rz_p(st, t, n))
+            r.agregar(_rz_p(&mut st, t, n))
             i = _rz_ws(t, st[0], n)
             si (byte_en(t, i) == 93) {
                 st[0] = i + 1

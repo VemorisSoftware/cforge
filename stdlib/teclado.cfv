@@ -142,7 +142,7 @@ funcion _tc_pausa(t) { si (t["retraso"] > 0) { hilo_dormir(t["retraso"]) } }
 funcion _tc_x_keysym(t, n) { retornar XStringToKeysym(n) }
 
 // Tecla (keycode) libre para letras que no están en el teclado.
-funcion _tc_x_libre(t) {
+funcion _tc_x_libre(&mut t) {
     si (tiene_clave(t, "kc_libre")) { retornar t["kc_libre"] }
     sea por = c_reservar(4)
     sea n = t["kc_max"] - t["kc_min"] + 1
@@ -184,19 +184,19 @@ funcion _tc_x_evento(t, kc, abajo) {
     _tc_pausa(t)
 }
 
-funcion _tc_x_tecla(t, nombre, abajo) {
+funcion _tc_x_tecla(&mut t, nombre, abajo) {
     sea ks = XStringToKeysym(teclado_nombre_tecla(nombre))
     si (ks == 0) { lanzar "teclado: tecla desconocida '" + nombre + "'" }
     sea kc = XKeysymToKeycode(t["d"], ks)
     si (kc == 0) {
-        kc = _tc_x_libre(t)
+        kc = _tc_x_libre(&mut t)
         _tc_x_asignar(t, kc, ks)
     }
     _tc_x_evento(t, kc, abajo)
     si (abajo) { t["abiertas"][nombre] = verdadero } sino { quitar_clave(t["abiertas"], nombre) }
 }
 
-funcion _tc_x_caracter(t, cp) {
+funcion _tc_x_caracter(&mut t, cp) {
     sea ks = cp
     si (cp == 10) { ks = 65293 }
     sino si (cp == 9) { ks = 65289 }
@@ -210,7 +210,7 @@ funcion _tc_x_caracter(t, cp) {
         }
     }
     si (kc == 0) {
-        kc = _tc_x_libre(t)
+        kc = _tc_x_libre(&mut t)
         _tc_x_asignar(t, kc, ks)
         temporal = verdadero
     }
@@ -305,41 +305,41 @@ funcion _tc_win_caracter(t, cp) {
 // ---------- API ----------
 
 /// Pulsa una tecla (y la deja abajo hasta teclado_soltar).
-funcion teclado_pulsar(t, nombre) {
-    si (t["sistema"] == "x11") { _tc_x_tecla(t, nombre, verdadero) }
+funcion teclado_pulsar(&mut t, nombre) {
+    si (t["sistema"] == "x11") { _tc_x_tecla(&mut t, nombre, verdadero) }
     sino si (t["sistema"] == "macos") { _tc_mac_tecla(t, nombre, verdadero) }
     sino { _tc_win_tecla(t, nombre, verdadero) }
     t["abiertas"][nombre] = verdadero
 }
 
 /// Suelta una tecla.
-funcion teclado_soltar(t, nombre) {
-    si (t["sistema"] == "x11") { _tc_x_tecla(t, nombre, falso) }
+funcion teclado_soltar(&mut t, nombre) {
+    si (t["sistema"] == "x11") { _tc_x_tecla(&mut t, nombre, falso) }
     sino si (t["sistema"] == "macos") { _tc_mac_tecla(t, nombre, falso) }
     sino { _tc_win_tecla(t, nombre, falso) }
     si (tiene_clave(t["abiertas"], nombre)) { quitar_clave(t["abiertas"], nombre) }
 }
 
 /// Pulsa y suelta una tecla.
-funcion teclado_tecla(t, nombre) {
-    teclado_pulsar(t, nombre)
-    teclado_soltar(t, nombre)
+funcion teclado_tecla(&mut t, nombre) {
+    teclado_pulsar(&mut t, nombre)
+    teclado_soltar(&mut t, nombre)
 }
 
 /// Atajo: pulsa en orden y suelta al revés (["ctrl", "shift", "t"]).
-funcion teclado_atajo(t, teclas) {
-    para k en teclas { teclado_pulsar(t, k) }
+funcion teclado_atajo(&mut t, teclas) {
+    para k en teclas { teclado_pulsar(&mut t, k) }
     sea i = longitud(teclas) - 1
     mientras (i >= 0) {
-        teclado_soltar(t, teclas[i])
+        teclado_soltar(&mut t, teclas[i])
         i = i - 1
     }
 }
 
 /// Escribe texto (UTF-8), cualquier carácter.
-funcion teclado_texto(t, texto) {
+funcion teclado_texto(&mut t, texto) {
     para cp en _tc_codigos(texto) {
-        si (t["sistema"] == "x11") { _tc_x_caracter(t, cp) }
+        si (t["sistema"] == "x11") { _tc_x_caracter(&mut t, cp) }
         sino si (t["sistema"] == "macos") { _tc_mac_caracter(t, cp) }
         sino { _tc_win_caracter(t, cp) }
     }
@@ -379,7 +379,7 @@ sea _TC_WIN_BOT = {"1": [2, 4], "2": [32, 64], "3": [8, 16]}
 sea _TC_BOTONES = {"izquierdo": 1, "left": 1, "medio": 2, "middle": 2, "derecho": 3, "right": 3, "atras": 8, "back": 8, "adelante": 9, "forward": 9}
 
 /// Mueve el puntero a (x, y) de la pantalla.
-funcion teclado_mover(t, x, y) {
+funcion teclado_mover(&mut t, x, y) {
     si (t["sistema"] == "x11") {
         XTestFakeMotionEvent(t["d"], -1, x, y, 0)
         XFlush(t["d"])
@@ -399,7 +399,7 @@ funcion teclado_mover(t, x, y) {
 }
 
 /// Mueve el puntero (dx, dy) desde donde está.
-funcion teclado_mover_relativo(t, dx, dy) {
+funcion teclado_mover_relativo(&mut t, dx, dy) {
     si (t["sistema"] == "x11") {
         XTestFakeRelativeMotionEvent(t["d"], dx, dy, 0)
         XFlush(t["d"])
@@ -407,7 +407,7 @@ funcion teclado_mover_relativo(t, dx, dy) {
         _tc_win_enviar(t, 0, dx, dy, 0, 1)
     } sino {
         sea p = teclado_posicion(t)
-        teclado_mover(t, p[0] + dx, p[1] + dy)
+        teclado_mover(&mut t, p[0] + dx, p[1] + dy)
     }
     _tc_pausa(t)
 }
@@ -459,13 +459,13 @@ funcion teclado_clic(t, boton, veces = nulo) {
 }
 
 /// Arrastra de (x0, y0) a (x1, y1) con el botón izquierdo, en "pasos".
-funcion teclado_arrastrar(t, x0, y0, x1, y1, pasos = nulo) {
+funcion teclado_arrastrar(&mut t, x0, y0, x1, y1, pasos = nulo) {
     sea n = pasos ?? 10
-    teclado_mover(t, x0, y0)
+    teclado_mover(&mut t, x0, y0)
     _tc_boton(t, "izquierdo", verdadero)
     sea i = 1
     mientras (i <= n) {
-        teclado_mover(t, x0 + piso((x1 - x0) * i / n), y0 + piso((y1 - y0) * i / n))
+        teclado_mover(&mut t, x0 + piso((x1 - x0) * i / n), y0 + piso((y1 - y0) * i / n))
         i = i + 1
     }
     _tc_boton(t, "izquierdo", falso)
@@ -535,8 +535,8 @@ funcion teclado_pantalla(t) {
 }
 
 /// Suelta todo lo que quedó apretado y cierra.
-funcion teclado_cerrar(t) {
-    para k en claves(t["abiertas"]) { teclado_soltar(t, k) }
+funcion teclado_cerrar(&mut t) {
+    para k en claves(t["abiertas"]) { teclado_soltar(&mut t, k) }
     si (t["sistema"] == "x11" y tiene_clave(t, "d")) {
         XSync(t["d"], 0)
         XCloseDisplay(t["d"])

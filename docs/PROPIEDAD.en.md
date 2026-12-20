@@ -429,7 +429,7 @@ This machine's timings vary by up to 20% between batches, so "before" and "after
    for long texts (§4.1). "Textos" and "Vistas" are also measured with
    Spanish text.
 
-## 15. The preview (6.27): what it does and what is missing
+## 15. The preview (6.27 and 6.28): what it does and what is missing
 
 Enable it with `--propiedad` (`--ownership` in English) or with
 `memoria = "propiedad"` under `[paquete]` in `cforge.toml`. Without it, the
@@ -457,23 +457,67 @@ language behaves as in 6.26.
 - `&mut` is an error (E0037).
 - Text views never copy: texts are immutable.
 
-**What is missing** (each item is a real limitation of 6.27):
+**What 6.28 adds** (December 20, 2026):
+
+- **Every error at once:** `cforge check --propiedad --todos` doesn't stop
+  at the first one. Each error is one line with its fix (file, line,
+  column and the text to insert), the format used by `cforge migrate` and,
+  later, the editor.
+- **`cforge migrate --check`** ([guide](guias/migrar-a-7.en.md)): says what
+  changes automatically and what needs a look, trying the fixes in rounds
+  on a copy. It touches no file.
+- **The stdlib joins the model:** functions that modify what they receive
+  carry `&mut` (10,004 marks across definitions and calls), and with
+  `--propiedad` the program's calls do too. The core (44 modules: memory,
+  text, collections, I/O, threads and networking) passes the checker in
+  full; 398 of 486 modules pass overall. The 88 remaining ones and their
+  421 errors are listed in [`PROPIEDAD-STDLIB.md`](PROPIEDAD-STDLIB.md),
+  and the gate does not let the number go up.
+- **Inferred types:** the checker reads the `retornar` statements of every
+  function (stdlib included) to tell whether it returns a number, a
+  string, a new value or a borrow of a parameter; it knows what 372
+  runtime functions return; it uses declared types (`sea n: numero = …`,
+  `funcion f(): lista`), default values (`x ?? 0`) and `si(c, a, b)`; and
+  it treats parameters used in arithmetic or comparisons as numbers.
+- **`--estricto`:** whatever is still unknown is treated as an owner. This
+  is the 7.0 rule (item 2 below).
+- **Different keys don't clash:** iterating `g["orden"]` while modifying
+  `g["ady"]` in the same loop is allowed, like distinct struct fields.
+- **Inner mutation** (`p["lista"].agregar(x)`) counts as modifying `p`.
+  6.27 didn't see it.
+- **7.0 warning** in `cforge build` and `cforge check` when the program
+  will need changes (`CFORGE_AVISOS_7=0` turns it off). It costs about 4 %
+  of compile time.
+
+**What is missing** (each item is a real limitation of 6.28):
 
 1. **Memory is still freed by the garbage collector.** Freeing at block
    exit without a collector needs the whole stdlib to follow the rules
    (block 2): today a stdlib function may keep a value the program thinks
    it owns. So there are still pauses, and `compartido` has no count.
-2. **Unknown types are not tracked** (decision of December 18, 2026, to
-   avoid false errors). **Mandatory before 7.0; to be solved in block 2.**
-   The result of a function or method whose type the compiler does not know
-   is not marked as moved (§9 says it moves). Tracked: list and map literals, objects created with `Clase(…)`,
-   copies and anonymous functions.
+2. **Unknown types: partly solved.** 6.28's inference leaves 2,486
+   untracked values in the stdlib, down from 9,301 under the 6.27 rules
+   (73 % fewer); in `ejemplos/`, 25 of 66. What remains (mostly the result
+   of a function stored in a variable, or `m[k] ?? {}`) is **not tracked
+   by default**, to avoid false errors (decision of December 18, 2026).
+   With `--estricto` it is treated as an owner, which is the 7.0 rule: if
+   it turns out to be a number or a string, you declare its type. Today
+   `--estricto` reports 124 more errors in the stdlib (545 in 115 modules
+   versus 421 in 88), so **it becomes the default once the stdlib has them
+   fixed**, before 7.0. `cforge migrate --check` tells how many untyped
+   values each program has.
 3. **`mut funcion` is not enforced:** a method can modify `esto` unmarked.
 4. **Storing a parameter in a field** (`esto.x = p`) does not require
    `mover` yet, because the type of `p` is unknown.
 5. **The body of a function passed to `tarea(…)`** is checked only for
    what it takes from outside.
-6. **The stdlib is not checked** (it is ported in 6.28).
+6. **The stdlib is half ported:** 398 of 486 modules pass (the whole
+   core). When a program is compiled only the stdlib's signatures are used
+   (the `&mut` marks and what each function returns); its bodies are
+   checked by the gate. Missing: 88 modules (421 errors, nearly all
+   use-after-move), the redesign of `nodos`, `ensayo`, `analitica` and
+   `cosecha` with `compartido` + `debil`, and the runtime, which is
+   written in the native dialect and is not checked.
 7. **Missing:**
    - views of `bytes`;
    - lazy `mapear` and `filtrar`;
@@ -481,6 +525,12 @@ language behaves as in 6.26.
    - `debil` that does not keep the value alive;
    - the automatic fix in the editor (today the fix is in the message).
 8. **A `&mut` borrow into a task of an `ambito`** is not supported yet.
+9. **Assigning another value to a `&mut` parameter** (`p = other`) only
+   changes the function's variable, not the caller's.
+10. **Dotted calls** (`x.f(y)` to a function `f(&mut x, y)`) and methods do
+    not check the call-site `&mut` marks.
+11. **`cforge migrate` does not write yet** (6.29); `--check` does not run
+    the program before and after.
 
 **6.27 measurements** (December 18, 2026, median of 3 batches of the median
 of 10, this machine):

@@ -33,7 +33,7 @@ funcion _ar_partes_ruta(ruta) {
 /// molde}, cuerpo (molde), respuesta (molde), estado (200), resumen,
 /// descripcion, etiquetas, seguridad (verdadero = exige la dependencia de
 /// seguridad), nombre (operationId).
-funcion api_ruta(app, metodo, ruta, spec, manejador) {
+funcion api_ruta(&mut app, metodo, ruta, spec, manejador) {
     sea s = spec ?? {}
     sea partes = _ar_partes_ruta(ruta)
     para p en partes {
@@ -49,22 +49,22 @@ funcion api_ruta(app, metodo, ruta, spec, manejador) {
     retornar app
 }
 
-funcion api_get(app, ruta, spec, f) { retornar api_ruta(app, "GET", ruta, spec, f) }
-funcion api_post(app, ruta, spec, f) { retornar api_ruta(app, "POST", ruta, spec, f) }
-funcion api_put(app, ruta, spec, f) { retornar api_ruta(app, "PUT", ruta, spec, f) }
-funcion api_patch(app, ruta, spec, f) { retornar api_ruta(app, "PATCH", ruta, spec, f) }
-funcion api_delete(app, ruta, spec, f) { retornar api_ruta(app, "DELETE", ruta, spec, f) }
+funcion api_get(&mut app, ruta, spec, f) { retornar api_ruta(&mut app, "GET", ruta, spec, f) }
+funcion api_post(&mut app, ruta, spec, f) { retornar api_ruta(&mut app, "POST", ruta, spec, f) }
+funcion api_put(&mut app, ruta, spec, f) { retornar api_ruta(&mut app, "PUT", ruta, spec, f) }
+funcion api_patch(&mut app, ruta, spec, f) { retornar api_ruta(&mut app, "PATCH", ruta, spec, f) }
+funcion api_delete(&mut app, ruta, spec, f) { retornar api_ruta(&mut app, "DELETE", ruta, spec, f) }
 
 /// Dependencia para todas las rutas: f(req) devuelve nulo para seguir o
 /// una respuesta (api_error) para cortar. Puede escribir en req["estado"].
-funcion api_dependencia(app, f) { app["dependencias"].agregar(f) }
+funcion api_dependencia(&mut app, f) { app["dependencias"].agregar(f) }
 
 /// Seguridad con token Bearer: verificar(token) → usuario o nulo. Se aplica
 /// a las rutas con "seguridad": verdadero; el usuario queda en req["usuario"].
-funcion api_bearer(app, verificar) { app["seguridad"] = verificar }
+funcion api_bearer(&mut app, verificar) { app["seguridad"] = verificar }
 
 /// Nombra un molde para que aparezca como componente en OpenAPI.
-funcion api_esquema(app, nombre, m) {
+funcion api_esquema(&mut app, nombre, &mut m) {
     app["esquemas"][nombre] = m
     m["_nombre_api"] = nombre
     retornar m
@@ -162,7 +162,7 @@ funcion _ar_detalle(donde, err) {
     retornar {"loc": loc, "msg": msg, "type": "value_error"}
 }
 
-funcion _ar_validar_mapa(def, valores, donde, detalles) {
+funcion _ar_validar_mapa(def, valores, donde, &mut detalles) {
     si (def == nulo) { retornar {} }
     sea campos = {}
     para k en claves(def) { campos[k] = def[k] }
@@ -184,7 +184,7 @@ funcion _ar_validar_mapa(def, valores, donde, detalles) {
     retornar salida
 }
 
-funcion _ar_cors(app, cab) {
+funcion _ar_cors(app, &mut cab) {
     si (app["cors"] == nulo) { retornar cab }
     sea c = app["cors"]
     cab["Access-Control-Allow-Origin"] = c["origen"] ?? (c["origin"] ?? "*")
@@ -193,8 +193,8 @@ funcion _ar_cors(app, cab) {
     retornar cab
 }
 
-funcion _ar_resp(app, estado, cuerpo, tipo_, cab) {
-    sea c = _ar_cors(app, cab ?? {})
+funcion _ar_resp(app, estado, cuerpo, tipo_, &mut cab) {
+    sea c = _ar_cors(app, &mut cab ?? {})
     si (tipo(cuerpo) == "texto" y tipo_ != nulo) { retornar {"estado": estado, "tipo": tipo_, "cuerpo": cuerpo, "cabeceras": c} }
     si (cuerpo == nulo y (estado == 204 o estado == 304)) { retornar {"estado": estado, "tipo": "application/json", "cuerpo": "", "cabeceras": c} }
     retornar {"estado": estado, "tipo": tipo_ ?? "application/json", "cuerpo": json_texto(cuerpo), "cabeceras": c}
@@ -238,7 +238,7 @@ funcion api_manejar(app, solicitud) {
     // Dependencias y seguridad.
     para dep en app["dependencias"] {
         sea x = dep(req)
-        si (x != nulo) { retornar _ar_resp(app, x["estado"], x["cuerpo"], x["tipo"] ?? nulo, x["cabeceras"]) }
+        si (x != nulo) { retornar _ar_resp(app, x["estado"], x["cuerpo"], x["tipo"] ?? nulo, &mut x["cabeceras"]) }
     }
     si ((s["seguridad"] ?? falso) y app["seguridad"] != nulo) {
         sea a = "" + (cab["authorization"] ?? "")
@@ -248,8 +248,8 @@ funcion api_manejar(app, solicitud) {
         req["usuario"] = u
     }
     sea detalles = []
-    req["parametros"] = _ar_validar_mapa(s["parametros"] ?? nulo, params, "path", detalles)
-    req["consulta"] = _ar_validar_mapa(s["consulta"] ?? nulo, consulta, "query", detalles)
+    req["parametros"] = _ar_validar_mapa(s["parametros"] ?? nulo, params, "path", &mut detalles)
+    req["consulta"] = _ar_validar_mapa(s["consulta"] ?? nulo, consulta, "query", &mut detalles)
     req["cuerpo"] = nulo
     si ((s["cuerpo"] ?? nulo) != nulo) {
         sea texto = "" + (solicitud["cuerpo"] ?? "")
@@ -270,7 +270,7 @@ funcion api_manejar(app, solicitud) {
     sea error = nulo
     intentar { res = ruta["f"](req) } capturar (e) { error = e }
     si (error != nulo) {
-        si (tipo(error) == "mapa" y tiene_clave(error, "__respuesta")) { retornar _ar_resp(app, error["estado"], error["cuerpo"], error["tipo"] ?? nulo, error["cabeceras"]) }
+        si (tipo(error) == "mapa" y tiene_clave(error, "__respuesta")) { retornar _ar_resp(app, error["estado"], error["cuerpo"], error["tipo"] ?? nulo, &mut error["cabeceras"]) }
         retornar _ar_resp(app, 500, {"detail": "Internal Server Error"}, nulo, {})
     }
     si (tipo(res) == "mapa" y tiene_clave(res, "__respuesta")) { retornar _ar_resp(app, res["estado"], res["cuerpo"], res["tipo"] ?? nulo, res["cabeceras"]) }
@@ -278,9 +278,9 @@ funcion api_manejar(app, solicitud) {
     si ((s["respuesta"] ?? nulo) != nulo) {
         sea salida = nulo
         intentar { salida = molde_a_dato(s["respuesta"], res) } capturar (e) { retornar _ar_resp(app, 500, {"detail": "La respuesta no cumple su molde: " + e}, nulo, {}) }
-        retornar _ar_resp(app, estado, salida, nulo, req["estado"])
+        retornar _ar_resp(app, estado, salida, nulo, &mut req["estado"])
     }
-    retornar _ar_resp(app, estado, res, nulo, req["estado"])
+    retornar _ar_resp(app, estado, res, nulo, &mut req["estado"])
 }
 
 // ── OpenAPI ───────────────────────────────────────────────────────────────

@@ -78,7 +78,7 @@ funcion pines_chips() {
             intentar {
                 sea c = pines_chip("/dev/" + n)
                 r.agregar({"ruta": c["ruta"], "nombre": c["nombre"], "etiqueta": c["etiqueta"], "lineas": c["lineas"]})
-                pines_cerrar(c)
+                pines_cerrar(&mut c)
             } capturar (e) { }
         }
     }
@@ -109,7 +109,7 @@ funcion pines_chip(cual) {
 }
 
 /// Cierra un chip, bus o pedido.
-funcion pines_cerrar(x) {
+funcion pines_cerrar(&mut x) {
     si (x["tipo"] == "real" y (x["fd"] ?? -1) >= 0) {
         close(x["fd"])
         x["fd"] = -1
@@ -336,7 +336,7 @@ funcion pines_leer(pedido) {
 }
 
 /// Escribe valores lógicos (uno o una lista; nulo deja esa línea igual).
-funcion pines_escribir(pedido, valores) {
+funcion pines_escribir(&mut pedido, valores) {
     sea vs = _pi_lista(valores)
     si (_pi_bit(pedido["flags"], 8) == falso) { lanzar "pines: la línea está como entrada" }
     si (pedido["tipo"] == "sim") {
@@ -364,7 +364,7 @@ funcion pines_escribir(pedido, valores) {
 }
 
 /// Cambia la configuración de un pedido (mismas opciones que pines_pedir).
-funcion pines_configurar(pedido, opciones = nulo) {
+funcion pines_configurar(&mut pedido, opciones = nulo) {
     sea op = {}
     para k en claves(pedido["op"]) { op[k] = pedido["op"][k] }
     para k en claves(opciones) { op[k] = opciones[k] }
@@ -398,7 +398,7 @@ funcion pines_configurar(pedido, opciones = nulo) {
 
 /// Eventos de flanco: espera hasta espera_ms (0 no espera) y devuelve
 /// [{"linea", "flanco" ("subida"/"bajada"), "ns", "seq"}].
-funcion pines_eventos(pedido, espera_ms = nulo) {
+funcion pines_eventos(&mut pedido, espera_ms = nulo) {
     si (pedido["tipo"] == "sim") {
         sea r = pedido["eventos"]
         pedido["eventos"] = []
@@ -426,7 +426,7 @@ funcion pines_eventos(pedido, espera_ms = nulo) {
 }
 
 /// Suelta las líneas pedidas.
-funcion pines_soltar(pedido) {
+funcion pines_soltar(&mut pedido) {
     si (pedido["tipo"] == "sim") {
         para l en pedido["lineas"] {
             sea sl = pedido["chip"]["sim"][l]
@@ -436,12 +436,12 @@ funcion pines_soltar(pedido) {
         }
         retornar nulo
     }
-    pines_cerrar(pedido)
+    pines_cerrar(&mut pedido)
 }
 
 /// Simulador: pone el nivel eléctrico que llega desde afuera a una línea
 /// (nulo la deja flotando). ns: marca de tiempo (para el antirrebote).
-funcion pines_sim_poner(chip, linea, nivel, ns = nulo) {
+funcion pines_sim_poner(&mut chip, linea, nivel, ns = nulo) {
     sea sl = chip["sim"][linea]
     sea t = ns ?? (chip["reloj"] + 1000000)
     chip["reloj"] = t
@@ -519,14 +519,14 @@ funcion pines_i2c_simulado() { retornar {"tipo": "sim", "ruta": "sim", "disposit
 /// registros: mapa de número de registro a byte (los que falten valen 0).
 /// La primera escritura de cada transacción fija el puntero de registro
 /// y las siguientes escriben con incremento automático.
-funcion pines_sim_i2c(bus, dir, registros = nulo) {
+funcion pines_sim_i2c(&mut bus, dir, registros = nulo) {
     sea d = {"registros": registros ?? {}, "puntero": 0, "escrituras": []}
     bus["dispositivos"]["" + dir] = d
     retornar d
 }
 
 // Transacciones: [{"dir", "escribir": bytes} o {"dir", "leer": n}].
-funcion _pi_i2c_transaccion(bus, mensajes) {
+funcion _pi_i2c_transaccion(&mut bus, mensajes) {
     si (bus["tipo"] == "sim") {
         sea res = []
         para m en mensajes {
@@ -598,34 +598,34 @@ funcion _pi_i2c_transaccion(bus, mensajes) {
 }
 
 /// Escribe bytes a un dispositivo.
-funcion pines_i2c_escribir(bus, dir, bytes) { _pi_i2c_transaccion(bus, [{"dir": dir, "escribir": bytes}]) }
+funcion pines_i2c_escribir(&mut bus, dir, bytes) { _pi_i2c_transaccion(&mut bus, [{"dir": dir, "escribir": bytes}]) }
 
 /// Lee n bytes de un dispositivo.
-funcion pines_i2c_leer(bus, dir, n) { retornar _pi_i2c_transaccion(bus, [{"dir": dir, "leer": n}])[0] }
+funcion pines_i2c_leer(&mut bus, dir, n) { retornar _pi_i2c_transaccion(&mut bus, [{"dir": dir, "leer": n}])[0] }
 
 /// Escribe y luego lee con inicio repetido (sin soltar el bus).
-funcion pines_i2c_escribir_leer(bus, dir, bytes, n) { retornar _pi_i2c_transaccion(bus, [{"dir": dir, "escribir": bytes}, {"dir": dir, "leer": n}])[0] }
+funcion pines_i2c_escribir_leer(&mut bus, dir, bytes, n) { retornar _pi_i2c_transaccion(&mut bus, [{"dir": dir, "escribir": bytes}, {"dir": dir, "leer": n}])[0] }
 
 /// Lee n bytes desde un registro.
-funcion pines_i2c_leer_registro(bus, dir, registro, n) { retornar pines_i2c_escribir_leer(bus, dir, char_de(registro), n) }
+funcion pines_i2c_leer_registro(&mut bus, dir, registro, n) { retornar pines_i2c_escribir_leer(&mut bus, dir, char_de(registro), n) }
 
 /// Lee un byte de un registro.
-funcion pines_i2c_leer_byte(bus, dir, registro) { retornar byte_en(pines_i2c_leer_registro(bus, dir, registro, 1), 0) }
+funcion pines_i2c_leer_byte(&mut bus, dir, registro) { retornar byte_en(pines_i2c_leer_registro(&mut bus, dir, registro, 1), 0) }
 
 /// Escribe bytes desde un registro (o un solo byte si es un número).
-funcion pines_i2c_escribir_registro(bus, dir, registro, datos) {
+funcion pines_i2c_escribir_registro(&mut bus, dir, registro, datos) {
     sea b = datos
     si (tipo(datos) == "numero") { b = char_de(datos) }
-    pines_i2c_escribir(bus, dir, char_de(registro) + b)
+    pines_i2c_escribir(&mut bus, dir, char_de(registro) + b)
 }
 
 /// Direcciones (0x08–0x77) donde responde algún dispositivo.
-funcion pines_i2c_escanear(bus) {
+funcion pines_i2c_escanear(&mut bus) {
     sea r = []
     sea d = 8
     mientras (d <= 119) {
         intentar {
-            _pi_i2c_transaccion(bus, [{"dir": d, "leer": 1}])
+            _pi_i2c_transaccion(&mut bus, [{"dir": d, "leer": 1}])
             r.agregar(d)
         } capturar (e) { }
         d = d + 1
@@ -661,7 +661,7 @@ funcion _pi_spi_ioctl(s, req, b) {
 funcion pines_spi_simulado(responder) { retornar {"tipo": "sim", "responder": responder, "registro": [], "velocidad": 1000000, "modo": 0, "bits": 8} }
 
 /// Transferencia dúplex: envía bytes y devuelve lo recibido (mismo largo).
-funcion pines_spi_transferir(spi, bytes) { retornar pines_spi_transferencias(spi, [{"tx": bytes}])[0] }
+funcion pines_spi_transferir(&mut spi, bytes) { retornar pines_spi_transferencias(&mut spi, [{"tx": bytes}])[0] }
 
 // spi_ioc_transfer (32 bytes).
 funcion _pi_spi_xfer_bytes(t, s) {
@@ -675,7 +675,7 @@ funcion _pi_spi_xfer_bytes(t, s) {
 /// Varias transferencias con el CS bajo entre ellas: [{"tx", "rx_n",
 /// "velocidad", "espera_us", "cs_cambio", "bits"}]. Devuelve lo recibido
 /// en cada una.
-funcion pines_spi_transferencias(spi, lista) {
+funcion pines_spi_transferencias(&mut spi, lista) {
     si (spi["tipo"] == "sim") {
         sea res = []
         para t en lista {
@@ -741,7 +741,7 @@ funcion pines_pwm(chip, canal, raiz = nulo) {
 
 /// Configura el PWM: "frecuencia" (Hz) o "periodo_ns", "ciclo" (0–1) o
 /// "activo_ns", "polaridad" ("normal"/"invertida"), "activo".
-funcion pines_pwm_configurar(pwm, opciones = nulo) {
+funcion pines_pwm_configurar(&mut pwm, opciones = nulo) {
     sea op = opciones ?? {}
     sea periodo = op["periodo_ns"] ?? nulo
     si (tiene_clave(op, "frecuencia")) { periodo = redondear(1000000000 / op["frecuencia"]) }
@@ -771,12 +771,12 @@ funcion pines_pwm_configurar(pwm, opciones = nulo) {
 
 /// Posición de un servo: ángulo 0–180 entre 1 y 2 ms a 50 Hz (ajustable
 /// con opciones "min_us", "max_us").
-funcion pines_pwm_servo(pwm, angulo, opciones = nulo) {
+funcion pines_pwm_servo(&mut pwm, angulo, opciones = nulo) {
     sea op = opciones ?? {}
     sea mn = op["min_us"] ?? 1000
     sea mx = op["max_us"] ?? 2000
-    si (pwm["periodo"] != 20000000) { pines_pwm_configurar(pwm, {"periodo_ns": 20000000}) }
-    pines_pwm_configurar(pwm, {"activo_ns": redondear((mn + (mx - mn) * _pi_limitar(angulo, 0, 180) / 180) * 1000), "activo": verdadero})
+    si (pwm["periodo"] != 20000000) { pines_pwm_configurar(&mut pwm, {"periodo_ns": 20000000}) }
+    pines_pwm_configurar(&mut pwm, {"activo_ns": redondear((mn + (mx - mn) * _pi_limitar(angulo, 0, 180) / 180) * 1000), "activo": verdadero})
 }
 
 funcion _pi_limitar(v, a, b) {
@@ -796,17 +796,17 @@ funcion _pi_u16(b, i) { retornar byte_en(b, i) + byte_en(b, i + 1) * 256 }
 
 /// Sensor BME280 (o BMP280, sin humedad) en la dirección dada (0x76 o
 /// 0x77). Lee la calibración y lo pone en modo normal con sobremuestreo ×1.
-funcion pines_bme280(bus, dir) {
-    sea id = pines_i2c_leer_byte(bus, dir, 208)
+funcion pines_bme280(&mut bus, dir) {
+    sea id = pines_i2c_leer_byte(&mut bus, dir, 208)
     si (id != 96 y id != 88 y id != 86 y id != 87) { lanzar "pines: en 0x" + hex_de_bytes(char_de(dir)) + " no hay un BME280/BMP280 (id " + id + ")" }
-    sea c = pines_i2c_leer_registro(bus, dir, 136, 24)
+    sea c = pines_i2c_leer_registro(&mut bus, dir, 136, 24)
     sea s = {"bus": bus, "dir": dir, "humedad": id == 96,
         "T1": _pi_u16(c, 0), "T2": _pi_s16(c, 2), "T3": _pi_s16(c, 4),
         "P1": _pi_u16(c, 6), "P2": _pi_s16(c, 8), "P3": _pi_s16(c, 10), "P4": _pi_s16(c, 12), "P5": _pi_s16(c, 14),
         "P6": _pi_s16(c, 16), "P7": _pi_s16(c, 18), "P8": _pi_s16(c, 20), "P9": _pi_s16(c, 22)}
     si (s["humedad"]) {
-        s["H1"] = pines_i2c_leer_byte(bus, dir, 161)
-        sea h = pines_i2c_leer_registro(bus, dir, 225, 7)
+        s["H1"] = pines_i2c_leer_byte(&mut bus, dir, 161)
+        sea h = pines_i2c_leer_registro(&mut bus, dir, 225, 7)
         s["H2"] = _pi_s16(h, 0)
         s["H3"] = byte_en(h, 2)
         sea e4 = byte_en(h, 3)
@@ -818,10 +818,10 @@ funcion pines_bme280(bus, dir) {
         si (e6 >= 128) { s["H5"] = s["H5"] - 4096 }
         s["H6"] = byte_en(h, 6)
         si (s["H6"] >= 128) { s["H6"] = s["H6"] - 256 }
-        pines_i2c_escribir_registro(bus, dir, 242, 1)
+        pines_i2c_escribir_registro(&mut bus, dir, 242, 1)
     }
-    pines_i2c_escribir_registro(bus, dir, 245, 0)
-    pines_i2c_escribir_registro(bus, dir, 244, 39)
+    pines_i2c_escribir_registro(&mut bus, dir, 245, 0)
+    pines_i2c_escribir_registro(&mut bus, dir, 244, 39)
     retornar s
 }
 
@@ -858,10 +858,10 @@ funcion pines_bme280_compensar(s, adc_t, adc_p, adc_h = nulo) {
 }
 
 /// Lee temperatura, presión y (en el BME280) humedad.
-funcion pines_bme280_leer(s) {
+funcion pines_bme280_leer(&mut s) {
     sea n = 6
     si (s["humedad"]) { n = 8 }
-    sea b = pines_i2c_leer_registro(s["bus"], s["dir"], 247, n)
+    sea b = pines_i2c_leer_registro(&mut s["bus"], s["dir"], 247, n)
     sea adc_p = byte_en(b, 0) * 4096 + byte_en(b, 1) * 16 + piso(byte_en(b, 2) / 16)
     sea adc_t = byte_en(b, 3) * 4096 + byte_en(b, 4) * 16 + piso(byte_en(b, 5) / 16)
     sea adc_h = nulo
@@ -872,7 +872,7 @@ funcion pines_bme280_leer(s) {
 // ---------- SSD1306 ----------
 
 /// Pantalla OLED SSD1306 por I2C (0x3C), de 128×64 o 128×32.
-funcion pines_ssd1306(bus, dir, ancho = nulo, alto = nulo) {
+funcion pines_ssd1306(&mut bus, dir, ancho = nulo, alto = nulo) {
     sea w = ancho ?? 128
     sea h = alto ?? 64
     sea com = 18
@@ -880,7 +880,7 @@ funcion pines_ssd1306(bus, dir, ancho = nulo, alto = nulo) {
     sea init = [174, 213, 128, 168, h - 1, 211, 0, 64, 141, 20, 32, 0, 161, 200, 218, com, 129, 207, 217, 241, 219, 64, 164, 166, 46, 175]
     sea t = char_de(0)
     para c en init { t = t + char_de(c) }
-    pines_i2c_escribir(bus, dir, t)
+    pines_i2c_escribir(&mut bus, dir, t)
     sea buf = []
     sea i = 0
     mientras (i < w * h / 8) {
@@ -891,7 +891,7 @@ funcion pines_ssd1306(bus, dir, ancho = nulo, alto = nulo) {
 }
 
 /// Enciende o apaga un píxel del búfer.
-funcion pines_ssd1306_pixel(p, x, py, encendido) {
+funcion pines_ssd1306_pixel(&mut p, x, py, encendido) {
     si (x < 0 o py < 0 o x >= p["ancho"] o py >= p["alto"]) { retornar nulo }
     sea i = piso(py / 8) * p["ancho"] + x
     sea bit = potencia(2, py % 8)
@@ -901,7 +901,7 @@ funcion pines_ssd1306_pixel(p, x, py, encendido) {
 }
 
 /// Borra el búfer.
-funcion pines_ssd1306_limpiar(p) {
+funcion pines_ssd1306_limpiar(&mut p) {
     sea i = 0
     mientras (i < longitud(p["buf"])) {
         p["buf"][i] = 0
@@ -910,7 +910,7 @@ funcion pines_ssd1306_limpiar(p) {
 }
 
 /// Texto con la fuente de mapa de bits 6×12.
-funcion pines_ssd1306_texto(p, x, py, texto) {
+funcion pines_ssd1306_texto(&mut p, x, py, texto) {
     sea f = fuente_basica()
     sea fx = x
     para cp en texto_codigos(texto) {
@@ -921,7 +921,7 @@ funcion pines_ssd1306_texto(p, x, py, texto) {
             sea bits = byte_en(f["datos"], (c - 32) * f["alto"] + fila)
             sea col = 0
             mientras (col < f["ancho"]) {
-                si (piso(bits / potencia(2, f["ancho"] - 1 - col)) % 2 == 1) { pines_ssd1306_pixel(p, fx + col, py + fila, verdadero) }
+                si (piso(bits / potencia(2, f["ancho"] - 1 - col)) % 2 == 1) { pines_ssd1306_pixel(&mut p, fx + col, py + fila, verdadero) }
                 col = col + 1
             }
             fila = fila + 1
@@ -931,7 +931,7 @@ funcion pines_ssd1306_texto(p, x, py, texto) {
 }
 
 /// Copia una imagen (de "imagen" o un lienzo) con umbral de brillo.
-funcion pines_ssd1306_imagen(p, img, umbral = nulo) {
+funcion pines_ssd1306_imagen(&mut p, img, umbral = nulo) {
     sea u = umbral ?? 128
     sea py = 0
     mientras (py < minimo(p["alto"], img["alto"])) {
@@ -939,7 +939,7 @@ funcion pines_ssd1306_imagen(p, img, umbral = nulo) {
         mientras (x < minimo(p["ancho"], img["ancho"])) {
             sea k = (py * img["ancho"] + x) * 4
             sea brillo = (byte_en(img["pixeles"], k) + byte_en(img["pixeles"], k + 1) + byte_en(img["pixeles"], k + 2)) / 3
-            pines_ssd1306_pixel(p, x, py, brillo >= u)
+            pines_ssd1306_pixel(&mut p, x, py, brillo >= u)
             x = x + 1
         }
         py = py + 1
@@ -947,9 +947,9 @@ funcion pines_ssd1306_imagen(p, img, umbral = nulo) {
 }
 
 /// Manda el búfer a la pantalla.
-funcion pines_ssd1306_mostrar(p) {
+funcion pines_ssd1306_mostrar(&mut p) {
     sea cmd = char_de(0) + char_de(33) + char_de(0) + char_de(p["ancho"] - 1) + char_de(34) + char_de(0) + char_de(p["alto"] / 8 - 1)
-    pines_i2c_escribir(p["bus"], p["dir"], cmd)
+    pines_i2c_escribir(&mut p["bus"], p["dir"], cmd)
     sea i = 0
     mientras (i < longitud(p["buf"])) {
         sea t = char_de(64)
@@ -958,15 +958,15 @@ funcion pines_ssd1306_mostrar(p) {
             t = t + char_de(p["buf"][i + k])
             k = k + 1
         }
-        pines_i2c_escribir(p["bus"], p["dir"], t)
+        pines_i2c_escribir(&mut p["bus"], p["dir"], t)
         i = i + 16
     }
 }
 
 /// Contraste (0–255) e inversión de la pantalla.
-funcion pines_ssd1306_contraste(p, valor) { pines_i2c_escribir(p["bus"], p["dir"], char_de(0) + char_de(129) + char_de(valor)) }
-funcion pines_ssd1306_invertir(p, si_) {
+funcion pines_ssd1306_contraste(&mut p, valor) { pines_i2c_escribir(&mut p["bus"], p["dir"], char_de(0) + char_de(129) + char_de(valor)) }
+funcion pines_ssd1306_invertir(&mut p, si_) {
     sea c = 166
     si (si_) { c = 167 }
-    pines_i2c_escribir(p["bus"], p["dir"], char_de(0) + char_de(c))
+    pines_i2c_escribir(&mut p["bus"], p["dir"], char_de(0) + char_de(c))
 }

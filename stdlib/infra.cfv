@@ -31,7 +31,7 @@ funcion _hc_falla(st, msg) {
 funcion _hc_ver(st) { retornar subcadena(st["t"], st["i"], st["i"] + 1) }
 
 // Salta espacios y comentarios; nl = verdadero también salta saltos de línea.
-funcion _hc_blancos(st, nl) {
+funcion _hc_blancos(&mut st, nl) {
     sea seguir = verdadero
     mientras (seguir y st["i"] < longitud(st["t"])) {
         sea c = _hc_ver(st)
@@ -57,7 +57,7 @@ funcion _hc_es_id(c, primero) {
     retornar (b >= 48 y b <= 57) o c == "-"
 }
 
-funcion _hc_id(st) {
+funcion _hc_id(&mut st) {
     sea ini = st["i"]
     si (_hc_es_id(_hc_ver(st), verdadero) == falso) { _hc_falla(st, "se esperaba un nombre") }
     mientras (_hc_es_id(_hc_ver(st), falso)) { st["i"] = st["i"] + 1 }
@@ -93,7 +93,7 @@ funcion _hc_interpolar(st, s) {
     retornar r
 }
 
-funcion _hc_texto(st) {
+funcion _hc_texto(&mut st) {
     st["i"] = st["i"] + 1
     sea r = ""
     mientras (verdadero) {
@@ -109,15 +109,15 @@ funcion _hc_texto(st) {
     }
 }
 
-funcion _hc_valor(st) {
-    _hc_blancos(st, verdadero)
+funcion _hc_valor(&mut st) {
+    _hc_blancos(&mut st, verdadero)
     sea c = _hc_ver(st)
-    si (c == "\"") { retornar _hc_texto(st) }
+    si (c == "\"") { retornar _hc_texto(&mut st) }
     si (subcadena(st["t"], st["i"], st["i"] + 2) == "<<") {
         st["i"] = st["i"] + 2
         sea recortar = falso
         si (_hc_ver(st) == "-") { recortar = verdadero  st["i"] = st["i"] + 1 }
-        sea marca = _hc_id(st)
+        sea marca = _hc_id(&mut st)
         sea fl = texto_indice(subcadena(st["t"], st["i"], longitud(st["t"])), "\n")
         st["i"] = st["i"] + fl + 1
         sea lineas = []
@@ -148,11 +148,11 @@ funcion _hc_valor(st) {
     si (c == "[") {
         st["i"] = st["i"] + 1
         sea l = []
-        _hc_blancos(st, verdadero)
+        _hc_blancos(&mut st, verdadero)
         mientras (_hc_ver(st) != "]") {
-            l.agregar(_hc_valor(st))
-            _hc_blancos(st, verdadero)
-            si (_hc_ver(st) == ",") { st["i"] = st["i"] + 1  _hc_blancos(st, verdadero) } sino {
+            l.agregar(_hc_valor(&mut st))
+            _hc_blancos(&mut st, verdadero)
+            si (_hc_ver(st) == ",") { st["i"] = st["i"] + 1  _hc_blancos(&mut st, verdadero) } sino {
                 si (_hc_ver(st) != "]") { _hc_falla(st, "se esperaba , o ]") }
             }
         }
@@ -162,16 +162,16 @@ funcion _hc_valor(st) {
     si (c == caracter(123)) {
         st["i"] = st["i"] + 1
         sea m = {}
-        _hc_blancos(st, verdadero)
+        _hc_blancos(&mut st, verdadero)
         mientras (_hc_ver(st) != caracter(125)) {
             sea k = nulo
-            si (_hc_ver(st) == "\"") { k = _hc_texto(st) } sino { k = _hc_id(st) }
-            _hc_blancos(st, falso)
+            si (_hc_ver(st) == "\"") { k = _hc_texto(&mut st) } sino { k = _hc_id(&mut st) }
+            _hc_blancos(&mut st, falso)
             si (_hc_ver(st) != "=" y _hc_ver(st) != ":") { _hc_falla(st, "se esperaba = en el mapa") }
             st["i"] = st["i"] + 1
-            m[k] = _hc_valor(st)
-            _hc_blancos(st, verdadero)
-            si (_hc_ver(st) == ",") { st["i"] = st["i"] + 1  _hc_blancos(st, verdadero) }
+            m[k] = _hc_valor(&mut st)
+            _hc_blancos(&mut st, verdadero)
+            si (_hc_ver(st) == ",") { st["i"] = st["i"] + 1  _hc_blancos(&mut st, verdadero) }
             si (st["i"] >= longitud(st["t"])) { _hc_falla(st, "mapa sin cerrar") }
         }
         st["i"] = st["i"] + 1
@@ -196,10 +196,10 @@ funcion _hc_valor(st) {
     retornar v
 }
 
-funcion _hc_cuerpo(st, cierre) {
+funcion _hc_cuerpo(&mut st, cierre) {
     sea r = {}
     mientras (verdadero) {
-        _hc_blancos(st, verdadero)
+        _hc_blancos(&mut st, verdadero)
         si (st["i"] >= longitud(st["t"])) {
             si (cierre) { _hc_falla(st, "falta }") }
             retornar r
@@ -209,21 +209,21 @@ funcion _hc_cuerpo(st, cierre) {
             st["i"] = st["i"] + 1
             retornar r
         }
-        sea nombre = _hc_id(st)
-        _hc_blancos(st, falso)
+        sea nombre = _hc_id(&mut st)
+        _hc_blancos(&mut st, falso)
         si (_hc_ver(st) == "=") {
             st["i"] = st["i"] + 1
             si (tiene_clave(r, nombre)) { _hc_falla(st, "atributo repetido " + nombre) }
-            r[nombre] = _hc_valor(st)
+            r[nombre] = _hc_valor(&mut st)
         } sino {
             sea etiquetas = []
             mientras (_hc_ver(st) == "\"" o _hc_es_id(_hc_ver(st), verdadero)) {
-                si (_hc_ver(st) == "\"") { etiquetas.agregar(_hc_texto(st)) } sino { etiquetas.agregar(_hc_id(st)) }
-                _hc_blancos(st, falso)
+                si (_hc_ver(st) == "\"") { etiquetas.agregar(_hc_texto(&mut st)) } sino { etiquetas.agregar(_hc_id(&mut st)) }
+                _hc_blancos(&mut st, falso)
             }
             si (_hc_ver(st) != caracter(123)) { _hc_falla(st, "se esperaba = o { después de " + nombre) }
             st["i"] = st["i"] + 1
-            sea cuerpo = _hc_cuerpo(st, verdadero)
+            sea cuerpo = _hc_cuerpo(&mut st, verdadero)
             si (longitud(etiquetas) == 0) {
                 si (tiene_clave(r, nombre)) {
                     si (tipo(r[nombre]) == "lista") { r[nombre].agregar(cuerpo) } sino { r[nombre] = [r[nombre], cuerpo] }
@@ -248,7 +248,7 @@ funcion _hc_cuerpo(st, cierre) {
 /// Texto HCL → mapa. contexto: variables para ${…} y referencias (p. ej. {"var": {…}}).
 funcion infra_leer(texto, contexto = nulo) {
     sea st = {"t": "" + texto, "i": 0, "ctx": contexto ?? {}}
-    retornar _hc_cuerpo(st, falso)
+    retornar _hc_cuerpo(&mut st, falso)
 }
 
 funcion _hc_escribir_valor(v, sangria) {

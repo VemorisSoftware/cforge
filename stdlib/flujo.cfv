@@ -59,44 +59,44 @@ funcion _kf_arr(items, f) {
 // Lector secuencial.
 funcion _kf_lector(d) { retornar {"d": d, "p": 0} }
 
-funcion _kf_u(r, n) {
+funcion _kf_u(&mut r, n) {
     si (r["p"] + n > longitud(r["d"])) { lanzar "flujo: mensaje truncado" }
     sea v = bytes_leer_entero(r["d"], r["p"], n, 0)
     r["p"] = r["p"] + n
     retornar v
 }
 
-funcion _kf_s(r, n) {
-    sea v = _kf_u(r, n)
+funcion _kf_s(&mut r, n) {
+    sea v = _kf_u(&mut r, n)
     sea lim = potencia(2, 8 * n - 1)
     retornar si(v >= lim, v - 2 * lim, v)
 }
 
-funcion _kf_s64(r) {
-    sea hi = _kf_u(r, 4)
-    sea lo = _kf_u(r, 4)
+funcion _kf_s64(&mut r) {
+    sea hi = _kf_u(&mut r, 4)
+    sea lo = _kf_u(&mut r, 4)
     si (hi >= 2147483648) { retornar 0 - ((4294967295 - hi) * 4294967296 + (4294967295 - lo)) - 1 }
     retornar hi * 4294967296 + lo
 }
 
-funcion _kf_rcad(r) {
-    sea n = _kf_s(r, 2)
+funcion _kf_rcad(&mut r) {
+    sea n = _kf_s(&mut r, 2)
     si (n < 0) { retornar nulo }
     sea t = subtexto(r["d"], r["p"], r["p"] + n)
     r["p"] = r["p"] + n
     retornar t
 }
 
-funcion _kf_rbyt(r) {
-    sea n = _kf_s(r, 4)
+funcion _kf_rbyt(&mut r) {
+    sea n = _kf_s(&mut r, 4)
     si (n < 0) { retornar nulo }
     sea t = subtexto(r["d"], r["p"], r["p"] + n)
     r["p"] = r["p"] + n
     retornar t
 }
 
-funcion _kf_rarr(r, f) {
-    sea n = _kf_s(r, 4)
+funcion _kf_rarr(&mut r, f) {
+    sea n = _kf_s(&mut r, 4)
     si (n < 0) { retornar nulo }
     sea l = []
     para i en lista_rango(0, n) { l.agregar(f(r)) }
@@ -114,11 +114,11 @@ funcion _kf_var(v) {
     retornar r + char_de(z)
 }
 
-funcion _kf_rvar(r) {
+funcion _kf_rvar(&mut r) {
     sea z = 0
     sea mult = 1
     mientras (verdadero) {
-        sea b = _kf_u(r, 1)
+        sea b = _kf_u(&mut r, 1)
         z = z + (b % 128) * mult
         mult = mult * 128
         si (b < 128) { romper }
@@ -220,47 +220,47 @@ funcion flujo_leer_lotes(d) {
     sea r = _kf_lector(d)
     sea regs = []
     mientras (r["p"] + 12 <= longitud(d)) {
-        sea base = _kf_s64(r)
-        sea largo = _kf_s(r, 4)
+        sea base = _kf_s64(&mut r)
+        sea largo = _kf_s(&mut r, 4)
         si (r["p"] + largo > longitud(d)) { romper }
         sea fin = r["p"] + largo
-        _kf_s(r, 4)
-        sea magic = _kf_u(r, 1)
+        _kf_s(&mut r, 4)
+        sea magic = _kf_u(&mut r, 1)
         si (magic != 2) { lanzar "flujo: formato de mensajes " + magic + " no soportado" }
-        sea crc = _kf_u(r, 4)
+        sea crc = _kf_u(&mut r, 4)
         si (flujo_crc32c(subtexto(d, r["p"], fin)) != crc) { lanzar "flujo: CRC inválido en el lote " + base }
-        sea atr = _kf_s(r, 2)
+        sea atr = _kf_s(&mut r, 2)
         si (atr % 8 != 0) { lanzar "flujo: compresión no soportada (" + (atr % 8) + ")" }
-        _kf_s(r, 4)
-        sea t0 = _kf_s64(r)
-        _kf_s64(r)
-        _kf_s64(r)
-        _kf_s(r, 2)
-        _kf_s(r, 4)
-        sea n = _kf_s(r, 4)
+        _kf_s(&mut r, 4)
+        sea t0 = _kf_s64(&mut r)
+        _kf_s64(&mut r)
+        _kf_s64(&mut r)
+        _kf_s(&mut r, 2)
+        _kf_s(&mut r, 4)
+        sea n = _kf_s(&mut r, 4)
         para i en lista_rango(0, n) {
-            _kf_rvar(r)
-            _kf_u(r, 1)
-            sea dt = _kf_rvar(r)
-            sea doff = _kf_rvar(r)
-            sea kl = _kf_rvar(r)
+            _kf_rvar(&mut r)
+            _kf_u(&mut r, 1)
+            sea dt = _kf_rvar(&mut r)
+            sea doff = _kf_rvar(&mut r)
+            sea kl = _kf_rvar(&mut r)
             sea k = nulo
             si (kl >= 0) {
                 k = subtexto(d, r["p"], r["p"] + kl)
                 r["p"] = r["p"] + kl
             }
-            sea vl = _kf_rvar(r)
+            sea vl = _kf_rvar(&mut r)
             sea v = nulo
             si (vl >= 0) {
                 v = subtexto(d, r["p"], r["p"] + vl)
                 r["p"] = r["p"] + vl
             }
             sea cab = []
-            para j en lista_rango(0, _kf_rvar(r)) {
-                sea hl = _kf_rvar(r)
+            para j en lista_rango(0, _kf_rvar(&mut r)) {
+                sea hl = _kf_rvar(&mut r)
                 sea hk = subtexto(d, r["p"], r["p"] + hl)
                 r["p"] = r["p"] + hl
-                sea hvl = _kf_rvar(r)
+                sea hvl = _kf_rvar(&mut r)
                 sea hv = nulo
                 si (hvl >= 0) {
                     hv = subtexto(d, r["p"], r["p"] + hvl)
@@ -289,7 +289,7 @@ funcion flujo_broker(opciones = nulo) {
 }
 
 /// Crea un tema en el broker.
-funcion flujo_broker_crear_tema(b, tema, particiones) {
+funcion flujo_broker_crear_tema(&mut b, tema, particiones) {
     si (tiene_clave(b["temas"], tema)) { retornar falso }
     sea ps = []
     para i en lista_rango(0, particiones) { ps.agregar({"registros": [], "siguiente": 0}) }
@@ -297,19 +297,19 @@ funcion flujo_broker_crear_tema(b, tema, particiones) {
     retornar verdadero
 }
 
-funcion _kf_tema(b, tema) {
-    si (tiene_clave(b["temas"], tema) == falso y b["crear"]) { flujo_broker_crear_tema(b, tema, b["particiones"]) }
+funcion _kf_tema(&mut b, tema) {
+    si (tiene_clave(b["temas"], tema) == falso y b["crear"]) { flujo_broker_crear_tema(&mut b, tema, b["particiones"]) }
     retornar b["temas"][tema] ?? nulo
 }
 
 /// Atiende una petición (sin el prefijo de tamaño) y devuelve la respuesta
 /// (sin prefijo). Sirve para usar el broker en el mismo proceso.
-funcion flujo_broker_atender(b, peticion) {
+funcion flujo_broker_atender(&mut b, peticion) {
     sea r = _kf_lector(peticion)
-    sea clave = _kf_s(r, 2)
-    sea version = _kf_s(r, 2)
-    sea corr = _kf_s(r, 4)
-    _kf_rcad(r)
+    sea clave = _kf_s(&mut r, 2)
+    sea version = _kf_s(&mut r, 2)
+    sea corr = _kf_s(&mut r, 4)
+    _kf_rcad(&mut r)
     b["peticiones"] = b["peticiones"] + 1
     sea cuerpo = ""
     sea soportada = falso
@@ -325,28 +325,28 @@ funcion flujo_broker_atender(b, peticion) {
         cuerpo = _kf_i(0, 2) + _kf_arr(_KF_VERSIONES, funcion(x) { retornar _kf_i(x[0], 2) + _kf_i(x[1], 2) + _kf_i(x[2], 2) })
         si (version >= 1) { cuerpo = cuerpo + _kf_i(0, 4) }
     } sino si (clave == 3) {
-        cuerpo = _kf_metadata(b, r, version)
+        cuerpo = _kf_metadata(&mut b, &mut r, version)
     } sino si (clave == 0) {
-        cuerpo = _kf_produce(b, r)
+        cuerpo = _kf_produce(&mut b, &mut r)
     } sino si (clave == 1) {
-        cuerpo = _kf_fetch(b, r)
+        cuerpo = _kf_fetch(b, &mut r)
     } sino si (clave == 2) {
-        cuerpo = _kf_list_offsets(b, r)
+        cuerpo = _kf_list_offsets(&mut b, &mut r)
     } sino si (clave == 19) {
-        cuerpo = _kf_create_topics(b, r)
+        cuerpo = _kf_create_topics(&mut b, &mut r)
     } sino si (clave == 22) {
         // InitProducerId: un id nuevo por productor (idempotencia sin transacciones).
-        _kf_rcad(r)
-        _kf_s(r, 4)
+        _kf_rcad(&mut r)
+        _kf_s(&mut r, 4)
         b["productores"] = (b["productores"] ?? 0) + 1
         cuerpo = _kf_i(0, 4) + _kf_i(0, 2) + _kf_i64(1000 + b["productores"]) + _kf_i(0, 2)
     }
     retornar _kf_i(corr, 4) + cuerpo
 }
 
-funcion _kf_metadata(b, r, version) {
-    sea pedidos = _kf_rarr(r, funcion(x) { retornar _kf_rcad(x) })
-    si (version >= 4) { _kf_u(r, 1) }
+funcion _kf_metadata(&mut b, &mut r, version) {
+    sea pedidos = _kf_rarr(&mut r, funcion(x) { retornar _kf_rcad(x) })
+    si (version >= 4) { _kf_u(&mut r, 1) }
     sea nombres = pedidos
     si (nombres == nulo o (version == 0 y longitud(nombres) == 0)) { nombres = ordenar(claves(b["temas"]), funcion(x, y) { retornar si(x < y, -1, si(x > y, 1, 0)) }) }
     sea out = ""
@@ -356,7 +356,7 @@ funcion _kf_metadata(b, r, version) {
     si (version >= 2) { out = out + _kf_cad(b["cluster"]) }
     si (version >= 1) { out = out + _kf_i(b["nodo"], 4) }
     out = out + _kf_arr(nombres, funcion(t) {
-        sea ps = _kf_tema(b, t)
+        sea ps = _kf_tema(&mut b, t)
         si (ps == nulo) {
             sea e = _kf_i(3, 2) + _kf_cad(t)
             si (version >= 1) { e = e + char_de(0) }
@@ -369,18 +369,18 @@ funcion _kf_metadata(b, r, version) {
     retornar out
 }
 
-funcion _kf_produce(b, r) {
-    _kf_rcad(r)
-    _kf_s(r, 2)
-    _kf_s(r, 4)
+funcion _kf_produce(&mut b, &mut r) {
+    _kf_rcad(&mut r)
+    _kf_s(&mut r, 2)
+    _kf_s(&mut r, 4)
     sea ahora = reloj_ms()
-    sea temas = _kf_rarr(r, funcion(x) {
+    sea temas = _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         sea ps = _kf_rarr(x, funcion(y) { retornar [_kf_s(y, 4), _kf_rbyt(y)] })
         retornar [t, ps]
     })
     sea out = _kf_arr(temas, funcion(tp) {
-        sea ps = _kf_tema(b, tp[0])
+        sea ps = _kf_tema(&mut b, tp[0])
         retornar _kf_cad(tp[0]) + _kf_arr(tp[1], funcion(p) {
             si (ps == nulo o p[0] < 0 o p[0] >= longitud(ps)) { retornar _kf_i(p[0], 4) + _kf_i(3, 2) + _kf_i64(-1) + _kf_i64(-1) }
             sea part = ps[p[0]]
@@ -398,13 +398,13 @@ funcion _kf_produce(b, r) {
     retornar out + _kf_i(0, 4)
 }
 
-funcion _kf_fetch(b, r) {
-    _kf_s(r, 4)
-    _kf_s(r, 4)
-    _kf_s(r, 4)
-    sea max_total = _kf_s(r, 4)
-    _kf_u(r, 1)
-    sea temas = _kf_rarr(r, funcion(x) {
+funcion _kf_fetch(b, &mut r) {
+    _kf_s(&mut r, 4)
+    _kf_s(&mut r, 4)
+    _kf_s(&mut r, 4)
+    sea max_total = _kf_s(&mut r, 4)
+    _kf_u(&mut r, 1)
+    sea temas = _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         retornar [t, _kf_rarr(x, funcion(y) { retornar [_kf_s(y, 4), _kf_s64(y), _kf_s(y, 4)] })]
     })
@@ -429,14 +429,14 @@ funcion _kf_fetch(b, r) {
     })
 }
 
-funcion _kf_list_offsets(b, r) {
-    _kf_s(r, 4)
-    sea temas = _kf_rarr(r, funcion(x) {
+funcion _kf_list_offsets(&mut b, &mut r) {
+    _kf_s(&mut r, 4)
+    sea temas = _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         retornar [t, _kf_rarr(x, funcion(y) { retornar [_kf_s(y, 4), _kf_s64(y)] })]
     })
     retornar _kf_arr(temas, funcion(tp) {
-        sea ps = _kf_tema(b, tp[0])
+        sea ps = _kf_tema(&mut b, tp[0])
         retornar _kf_cad(tp[0]) + _kf_arr(tp[1], funcion(p) {
             si (ps == nulo o p[0] >= longitud(ps)) { retornar _kf_i(p[0], 4) + _kf_i(3, 2) + _kf_i64(-1) + _kf_i64(-1) }
             sea part = ps[p[0]]
@@ -452,8 +452,8 @@ funcion _kf_list_offsets(b, r) {
     })
 }
 
-funcion _kf_create_topics(b, r) {
-    sea pedidos = _kf_rarr(r, funcion(x) {
+funcion _kf_create_topics(&mut b, &mut r) {
+    sea pedidos = _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         sea n = _kf_s(x, 4)
         _kf_s(x, 2)
@@ -464,11 +464,11 @@ funcion _kf_create_topics(b, r) {
         _kf_rarr(x, funcion(y) { retornar [_kf_rcad(y), _kf_rcad(y)] })
         retornar [t, n]
     })
-    _kf_s(r, 4)
+    _kf_s(&mut r, 4)
     retornar _kf_arr(pedidos, funcion(p) {
         si (tiene_clave(b["temas"], p[0])) { retornar _kf_cad(p[0]) + _kf_i(36, 2) }
         si (p[1] < 1) { retornar _kf_cad(p[0]) + _kf_i(37, 2) }
-        flujo_broker_crear_tema(b, p[0], p[1])
+        flujo_broker_crear_tema(&mut b, p[0], p[1])
         retornar _kf_cad(p[0]) + _kf_i(0, 2)
     })
 }
@@ -476,9 +476,9 @@ funcion _kf_create_topics(b, r) {
 /// Sirve el broker por TCP en host:puerto (0 = uno libre). Corre el bucle
 /// hasta que "hasta" (función sin argumentos) devuelva verdadero o pasen
 /// "max_ms". Devuelve el servidor (latido) tras terminar.
-funcion flujo_broker_servir(b, host, puerto, hasta = nulo, max_ms = nulo) {
+funcion flujo_broker_servir(&mut b, host, puerto, hasta = nulo, max_ms = nulo) {
     sea bucle = latido_bucle()
-    sea srv = latido_tcp_servidor(bucle, host, puerto, funcion(cli) {
+    sea srv = latido_tcp_servidor(&mut bucle, host, puerto, funcion(cli) {
         sea pend = {"d": ""}
         latido_leer(cli, funcion(s, datos) {
             si (datos == nulo) {
@@ -492,7 +492,7 @@ funcion flujo_broker_servir(b, host, puerto, hasta = nulo, max_ms = nulo) {
                 sea pet = subtexto(pend["d"], 4, 4 + n)
                 pend["d"] = subtexto(pend["d"], 4 + n, longitud(pend["d"]))
                 sea resp = nulo
-                intentar { resp = flujo_broker_atender(b, pet) } capturar (e) { resp = nulo }
+                intentar { resp = flujo_broker_atender(&mut b, pet) } capturar (e) { resp = nulo }
                 si (resp == nulo) {
                     latido_cerrar(s, nulo)
                     retornar nulo
@@ -504,11 +504,11 @@ funcion flujo_broker_servir(b, host, puerto, hasta = nulo, max_ms = nulo) {
     })
     b["puerto"] = latido_puerto(srv)
     sea inicio = reloj_ms()
-    latido_temporizador(bucle, 5, 5, funcion(t) {
-        si ((hasta != nulo y hasta()) o (max_ms != nulo y reloj_ms() - inicio > max_ms)) { latido_parar(bucle) }
+    latido_temporizador(&mut bucle, 5, 5, funcion(t) {
+        si ((hasta != nulo y hasta()) o (max_ms != nulo y reloj_ms() - inicio > max_ms)) { latido_parar(&mut bucle) }
     })
-    latido_correr(bucle, nulo)
-    latido_cerrar_servidor(srv)
+    latido_correr(&mut bucle, nulo)
+    latido_cerrar_servidor(&mut srv)
     retornar b["puerto"]
 }
 
@@ -517,37 +517,37 @@ funcion flujo_broker_servir(b, host, puerto, hasta = nulo, max_ms = nulo) {
 /// Conecta con un broker Kafka por TCP.
 funcion flujo_conectar(host, puerto) {
     sea c = {"tipo": "tcp", "fd": net_conectar(host, puerto), "corr": 0, "cliente": "cforge-flujo", "host": host, "puerto": puerto}
-    c["versiones"] = _kf_api_versions(c)
+    c["versiones"] = _kf_api_versions(&mut c)
     retornar c
 }
 
 /// Conexión en el mismo proceso con un broker de flujo_broker.
 funcion flujo_conectar_local(b) {
     sea c = {"tipo": "local", "broker": b, "corr": 0, "cliente": "cforge-flujo"}
-    c["versiones"] = _kf_api_versions(c)
+    c["versiones"] = _kf_api_versions(&mut c)
     retornar c
 }
 
-funcion _kf_peticion(c, clave, version, cuerpo) {
+funcion _kf_peticion(&mut c, clave, version, cuerpo) {
     c["corr"] = c["corr"] + 1
     sea pet = _kf_i(clave, 2) + _kf_i(version, 2) + _kf_i(c["corr"], 4) + _kf_cad(c["cliente"]) + cuerpo
     sea resp = nulo
-    si (c["tipo"] == "local") { resp = flujo_broker_atender(c["broker"], pet) } sino {
+    si (c["tipo"] == "local") { resp = flujo_broker_atender(&mut c["broker"], pet) } sino {
         net_enviar(c["fd"], _kf_i(longitud(pet), 4) + pet)
         sea n = bytes_leer_entero(net_recibir_exacto(c["fd"], 4), 0, 4, 0)
         resp = net_recibir_exacto(c["fd"], n)
     }
     sea r = _kf_lector(resp)
-    si (_kf_s(r, 4) != c["corr"]) { lanzar "flujo: respuesta con correlation_id inesperado" }
+    si (_kf_s(&mut r, 4) != c["corr"]) { lanzar "flujo: respuesta con correlation_id inesperado" }
     retornar r
 }
 
-funcion _kf_api_versions(c) {
-    sea r = _kf_peticion(c, 18, 0, "")
-    sea err = _kf_s(r, 2)
+funcion _kf_api_versions(&mut c) {
+    sea r = _kf_peticion(&mut c, 18, 0, "")
+    sea err = _kf_s(&mut r, 2)
     si (err != 0) { lanzar "flujo: ApiVersions falló con " + err }
     sea m = {}
-    _kf_rarr(r, funcion(x) {
+    _kf_rarr(&mut r, funcion(x) {
         sea k = _kf_s(x, 2)
         m["" + k] = [_kf_s(x, 2), _kf_s(x, 2)]
         retornar nulo
@@ -566,21 +566,21 @@ funcion _kf_version(c, clave, deseadas) {
 
 /// Metadatos del clúster: {"brokers", "temas": {tema: particiones}}. temas
 /// nulo = todos.
-funcion flujo_metadatos(c, temas) {
+funcion flujo_metadatos(&mut c, temas) {
     sea v = _kf_version(c, 3, [1, 4, 3, 2, 0])
     sea cuerpo = _kf_arr(temas, funcion(t) { retornar _kf_cad(t) })
     si (v >= 4) { cuerpo = cuerpo + char_de(0) }
-    sea r = _kf_peticion(c, 3, v, cuerpo)
-    si (v >= 3) { _kf_s(r, 4) }
-    sea brokers = _kf_rarr(r, funcion(x) {
+    sea r = _kf_peticion(&mut c, 3, v, cuerpo)
+    si (v >= 3) { _kf_s(&mut r, 4) }
+    sea brokers = _kf_rarr(&mut r, funcion(x) {
         sea b = {"nodo": _kf_s(x, 4), "host": _kf_rcad(x), "puerto": _kf_s(x, 4)}
         si (v >= 1) { _kf_rcad(x) }
         retornar b
     })
-    si (v >= 2) { _kf_rcad(r) }
-    si (v >= 1) { _kf_s(r, 4) }
+    si (v >= 2) { _kf_rcad(&mut r) }
+    si (v >= 1) { _kf_s(&mut r, 4) }
     sea t = {}
-    _kf_rarr(r, funcion(x) {
+    _kf_rarr(&mut r, funcion(x) {
         sea err = _kf_s(x, 2)
         sea nombre = _kf_rcad(x)
         si (v >= 1) { _kf_u(x, 1) }
@@ -599,11 +599,11 @@ funcion flujo_metadatos(c, temas) {
 }
 
 /// Crea un tema; devuelve verdadero si se creó y falso si ya existía.
-funcion flujo_crear_tema(c, tema, particiones) {
+funcion flujo_crear_tema(&mut c, tema, particiones) {
     _kf_version(c, 19, [0])
     sea cuerpo = _kf_arr([tema], funcion(t) { retornar _kf_cad(t) + _kf_i(particiones, 4) + _kf_i(1, 2) + _kf_arr([], nulo) + _kf_arr([], nulo) }) + _kf_i(5000, 4)
-    sea r = _kf_peticion(c, 19, 0, cuerpo)
-    sea res = _kf_rarr(r, funcion(x) { retornar [_kf_rcad(x), _kf_s(x, 2)] })
+    sea r = _kf_peticion(&mut c, 19, 0, cuerpo)
+    sea res = _kf_rarr(&mut r, funcion(x) { retornar [_kf_rcad(x), _kf_s(x, 2)] })
     si (res[0][1] == 36) { retornar falso }
     si (res[0][1] != 0) { lanzar "flujo: CreateTopics falló con " + res[0][1] }
     retornar verdadero
@@ -614,26 +614,26 @@ funcion flujo_productor(c, opciones = nulo) {
     retornar {"c": c, "acks": (opciones ?? {})["acks"] ?? 1, "pendientes": {}, "rr": 0, "particiones": {}}
 }
 
-funcion _kf_n_particiones(p, tema) {
+funcion _kf_n_particiones(&mut p, tema) {
     si (tiene_clave(p["particiones"], tema) == falso) {
-        sea m = flujo_metadatos(p["c"], [tema])
+        sea m = flujo_metadatos(&mut p["c"], [tema])
         p["particiones"][tema] = m["temas"][tema] ?? 1
     }
     retornar p["particiones"][tema]
 }
 
 /// Encola un registro. particion nulo = por clave (murmur2) o rotando.
-funcion flujo_enviar(p, tema, valor, clave, particion) { retornar flujo_enviar_con(p, tema, {"valor": valor, "clave": clave, "particion": particion}) }
+funcion flujo_enviar(&mut p, tema, valor, clave, particion) { retornar flujo_enviar_con(&mut p, tema, {"valor": valor, "clave": clave, "particion": particion}) }
 
 /// Encola un registro con todos sus campos: {"valor", "clave", "particion",
 /// "cabeceras": [[k, v]], "marca_tiempo"}.
-funcion flujo_enviar_con(p, tema, registro) {
+funcion flujo_enviar_con(&mut p, tema, registro) {
     // Acepta también los nombres en inglés (value, key, partition, headers, timestamp).
     sea reg = {"valor": registro["valor"] ?? registro["value"] ?? nulo, "clave": registro["clave"] ?? registro["key"] ?? nulo, "particion": registro["particion"] ?? registro["partition"] ?? nulo,
         "cabeceras": registro["cabeceras"] ?? registro["headers"] ?? [], "marca_tiempo": registro["marca_tiempo"] ?? registro["timestamp"] ?? reloj_ms()}
     sea part = reg["particion"] ?? nulo
     si (part == nulo) {
-        sea n = _kf_n_particiones(p, tema)
+        sea n = _kf_n_particiones(&mut p, tema)
         si ((reg["clave"] ?? nulo) != nulo) { part = flujo_particion_clave(reg["clave"], n) } sino {
             part = p["rr"] % n
             p["rr"] = p["rr"] + 1
@@ -646,7 +646,7 @@ funcion flujo_enviar_con(p, tema, registro) {
 }
 
 /// Envía lo encolado. Devuelve [{"tema", "particion", "offset"}] (offset base).
-funcion flujo_vaciar(p) {
+funcion flujo_vaciar(&mut p) {
     sea grupos = {}
     para k en claves(p["pendientes"]) {
         sea x = p["pendientes"][k]
@@ -659,9 +659,9 @@ funcion flujo_vaciar(p) {
     sea cuerpo = _kf_cad(nulo) + _kf_i(p["acks"], 2) + _kf_i(30000, 4) + _kf_arr(claves(grupos), funcion(t) {
         retornar _kf_cad(t) + _kf_arr(grupos[t], funcion(x) { retornar _kf_i(x["particion"], 4) + _kf_byt(flujo_lote(x["regs"], 0)) })
     })
-    sea r = _kf_peticion(p["c"], 0, 3, cuerpo)
+    sea r = _kf_peticion(&mut p["c"], 0, 3, cuerpo)
     sea res = []
-    _kf_rarr(r, funcion(x) {
+    _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         _kf_rarr(x, funcion(y) {
             sea part = _kf_s(y, 4)
@@ -679,25 +679,25 @@ funcion flujo_vaciar(p) {
 
 /// Consumidor de varias particiones. opciones: "desde" ("inicio" | "fin"),
 /// "max_bytes" (1 MiB por partición).
-funcion flujo_consumidor(c, temas, opciones = nulo) {
+funcion flujo_consumidor(&mut c, temas, opciones = nulo) {
     sea op = opciones ?? {}
     sea k = {"c": c, "posiciones": {}, "max": op["max_bytes"] ?? 1048576}
-    sea m = flujo_metadatos(c, temas)
+    sea m = flujo_metadatos(&mut c, temas)
     para t en temas {
         para i en lista_rango(0, m["temas"][t] ?? 0) { sea desde = op["desde"] ?? "fin"
-            k["posiciones"][t + "\n" + i] = flujo_offset(c, t, i, si(desde == "inicio" o desde == "earliest", -2, -1)) }
+            k["posiciones"][t + "\n" + i] = flujo_offset(&mut c, t, i, si(desde == "inicio" o desde == "earliest", -2, -1)) }
     }
     retornar k
 }
 
 /// Offset de una partición: tiempo -2 = el primero, -1 = el siguiente libre,
 /// o el primero con marca de tiempo ≥ tiempo (ms).
-funcion flujo_offset(c, tema, particion, tiempo) {
+funcion flujo_offset(&mut c, tema, particion, tiempo) {
     _kf_version(c, 2, [1])
     sea cuerpo = _kf_i(-1, 4) + _kf_arr([tema], funcion(t) { retornar _kf_cad(t) + _kf_arr([particion], funcion(pp) { retornar _kf_i(pp, 4) + _kf_i64(tiempo) }) })
-    sea r = _kf_peticion(c, 2, 1, cuerpo)
+    sea r = _kf_peticion(&mut c, 2, 1, cuerpo)
     sea res = {"off": -1}
-    _kf_rarr(r, funcion(x) {
+    _kf_rarr(&mut r, funcion(x) {
         _kf_rcad(x)
         _kf_rarr(x, funcion(y) {
             _kf_s(y, 4)
@@ -713,14 +713,14 @@ funcion flujo_offset(c, tema, particion, tiempo) {
 }
 
 /// Mueve la posición de lectura de una partición.
-funcion flujo_buscar(k, tema, particion, offset) {
+funcion flujo_buscar(&mut k, tema, particion, offset) {
     k["posiciones"][tema + "\n" + particion] = offset
     retornar nulo
 }
 
 /// Trae registros nuevos de todas las particiones asignadas: lista de
 /// {"tema", "particion", "offset", "clave", "valor", "cabeceras", "marca_tiempo"}.
-funcion flujo_sondear(k, espera_ms = nulo) {
+funcion flujo_sondear(&mut k, espera_ms = nulo) {
     _kf_version(k["c"], 1, [4])
     sea por_tema = {}
     para clave en claves(k["posiciones"]) {
@@ -731,10 +731,10 @@ funcion flujo_sondear(k, espera_ms = nulo) {
     sea cuerpo = _kf_i(-1, 4) + _kf_i(espera_ms ?? 0, 4) + _kf_i(0, 4) + _kf_i(52428800, 4) + char_de(0) + _kf_arr(claves(por_tema), funcion(t) {
         retornar _kf_cad(t) + _kf_arr(por_tema[t], funcion(pp) { retornar _kf_i(pp, 4) + _kf_i64(k["posiciones"][t + "\n" + pp]) + _kf_i(k["max"], 4) })
     })
-    sea r = _kf_peticion(k["c"], 1, 4, cuerpo)
-    _kf_s(r, 4)
+    sea r = _kf_peticion(&mut k["c"], 1, 4, cuerpo)
+    _kf_s(&mut r, 4)
     sea res = []
-    _kf_rarr(r, funcion(x) {
+    _kf_rarr(&mut r, funcion(x) {
         sea t = _kf_rcad(x)
         _kf_rarr(x, funcion(y) {
             sea part = _kf_s(y, 4)

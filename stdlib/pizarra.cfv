@@ -261,14 +261,14 @@ funcion pizarra_nueva(ancho, alto) {
 
 /// Escucha un evento: "agregado", "quitado", "seleccionado", "deseleccionado",
 /// "moviendo", "escalando", "girando", "modificado". fn(objeto).
-funcion pizarra_al(pz, evento, f) {
+funcion pizarra_al(&mut pz, evento, f) {
     si (tiene_clave(pz["eventos"], evento) == falso) { pz["eventos"][evento] = [] }
     pz["eventos"][evento].agregar(f)
 }
 
 funcion _pz_emitir(pz, evento, ob) { para f en pz["eventos"][evento] ?? [] { f(ob) } }
 
-funcion _pz_guardar_historial(pz) {
+funcion _pz_guardar_historial(&mut pz) {
     pz["historial"].agregar(pizarra_a_json(pz))
     si (longitud(pz["historial"]) > 100) {
         sea r = []
@@ -282,15 +282,15 @@ funcion _pz_guardar_historial(pz) {
     pz["futuro"] = []
 }
 
-funcion pizarra_agregar(pz, ob) {
-    _pz_guardar_historial(pz)
+funcion pizarra_agregar(&mut pz, ob) {
+    _pz_guardar_historial(&mut pz)
     pz["objetos"].agregar(ob)
     _pz_emitir(pz, "agregado", ob)
     retornar ob
 }
 
-funcion pizarra_quitar(pz, ob) {
-    _pz_guardar_historial(pz)
+funcion pizarra_quitar(&mut pz, ob) {
+    _pz_guardar_historial(&mut pz)
     sea r = []
     para x en pz["objetos"] { si (x["id"] != ob["id"]) { r.agregar(x) } }
     pz["objetos"] = r
@@ -305,8 +305,8 @@ funcion pizarra_obtener(pz, clave) {
 }
 
 /// Cambia propiedades (con historial y evento "modificado").
-funcion pizarra_cambiar(pz, ob, props) {
-    _pz_guardar_historial(pz)
+funcion pizarra_cambiar(&mut pz, &mut ob, props) {
+    _pz_guardar_historial(&mut pz)
     para k en claves(props) { ob[k] = props[k] }
     _pz_emitir(pz, "modificado", ob)
 }
@@ -322,10 +322,10 @@ funcion _pz_indice(pz, ob) {
     retornar -1
 }
 
-funcion _pz_mover_a(pz, ob, nuevo) {
+funcion _pz_mover_a(&mut pz, ob, nuevo) {
     sea i = _pz_indice(pz, ob)
     si (i < 0) { retornar nulo }
-    _pz_guardar_historial(pz)
+    _pz_guardar_historial(&mut pz)
     sea r = []
     para x en pz["objetos"] { si (x["id"] != ob["id"]) { r.agregar(x) } }
     sea n = nuevo
@@ -341,10 +341,10 @@ funcion _pz_mover_a(pz, ob, nuevo) {
     pz["objetos"] = fin
 }
 
-funcion pizarra_al_frente(pz, ob) { _pz_mover_a(pz, ob, longitud(pz["objetos"])) }
-funcion pizarra_al_fondo(pz, ob) { _pz_mover_a(pz, ob, 0) }
-funcion pizarra_subir(pz, ob) { _pz_mover_a(pz, ob, _pz_indice(pz, ob) + 1) }
-funcion pizarra_bajar(pz, ob) { _pz_mover_a(pz, ob, _pz_indice(pz, ob) - 1) }
+funcion pizarra_al_frente(&mut pz, ob) { _pz_mover_a(&mut pz, ob, longitud(pz["objetos"])) }
+funcion pizarra_al_fondo(&mut pz, ob) { _pz_mover_a(&mut pz, ob, 0) }
+funcion pizarra_subir(&mut pz, ob) { _pz_mover_a(&mut pz, ob, _pz_indice(pz, ob) + 1) }
+funcion pizarra_bajar(&mut pz, ob) { _pz_mover_a(&mut pz, ob, _pz_indice(pz, ob) - 1) }
 
 // ---------- selección y manijas ----------
 
@@ -359,7 +359,7 @@ funcion pizarra_objeto_en(pz, x, y) {
     retornar nulo
 }
 
-funcion pizarra_seleccionar(pz, ob = nulo) {
+funcion pizarra_seleccionar(&mut pz, ob = nulo) {
     si (pz["activo"] != nulo y (ob == nulo o pz["activo"]["id"] != ob["id"])) { _pz_emitir(pz, "deseleccionado", pz["activo"]) }
     pz["activo"] = ob
     si (ob != nulo) { _pz_emitir(pz, "seleccionado", ob) }
@@ -390,22 +390,22 @@ funcion _pz_manija_en(pz, ob, x, y) {
 
 /// Evento de ratón: tipo "bajar", "mover" o "subir". Selecciona, mueve,
 /// escala desde manijas o gira. opciones: "proporcional" (escala uniforme).
-funcion pizarra_raton(pz, tipo_e, x, y, opciones = nulo) {
+funcion pizarra_raton(&mut pz, tipo_e, x, y, opciones = nulo) {
     sea op = opciones ?? {}
     si (tipo_e == "bajar") {
         sea act = pz["activo"]
         si (act != nulo y act["bloqueado"] == falso) {
             sea mj = _pz_manija_en(pz, act, x, y)
             si (mj != nulo) {
-                _pz_guardar_historial(pz)
+                _pz_guardar_historial(&mut pz)
                 pz["arrastre"] = {"modo": mj, "ob": act, "x0": x, "y0": y, "inicial": json_parsear(json_texto(act))}
                 retornar act
             }
         }
         sea ob = pizarra_objeto_en(pz, x, y)
-        pizarra_seleccionar(pz, ob)
+        pizarra_seleccionar(&mut pz, ob)
         si (ob != nulo y ob["bloqueado"] == falso) {
-            _pz_guardar_historial(pz)
+            _pz_guardar_historial(&mut pz)
             pz["arrastre"] = {"modo": "mover", "ob": ob, "x0": x, "y0": y, "inicial": json_parsear(json_texto(ob))}
         }
         retornar ob
@@ -448,7 +448,7 @@ funcion pizarra_raton(pz, tipo_e, x, y, opciones = nulo) {
 }
 
 // Escala con la esquina o lado opuesto fijo.
-funcion _pz_escalar_desde(ob, ini, manija, x, y, proporcional) {
+funcion _pz_escalar_desde(&mut ob, ini, manija, x, y, proporcional) {
     sea w = ini["ancho"]
     sea h = ini["alto"]
     sea opuestos = {"ai": [w, h], "ad": [0, h], "bd": [0, 0], "bi": [w, 0], "ar": [w / 2, h], "ab": [w / 2, 0], "iz": [w, h / 2], "de": [0, h / 2]}
@@ -485,21 +485,21 @@ funcion _pz_escalar_desde(ob, ini, manija, x, y, proporcional) {
 
 // ---------- deshacer ----------
 
-funcion pizarra_deshacer(pz) {
+funcion pizarra_deshacer(&mut pz) {
     si (longitud(pz["historial"]) == 0) { retornar falso }
     pz["futuro"].agregar(pizarra_a_json(pz))
     sea j = pz["historial"][longitud(pz["historial"]) - 1]
     quitar_ultimo(pz["historial"])
-    _pz_cargar(pz, j)
+    _pz_cargar(&mut pz, j)
     retornar verdadero
 }
 
-funcion pizarra_rehacer(pz) {
+funcion pizarra_rehacer(&mut pz) {
     si (longitud(pz["futuro"]) == 0) { retornar falso }
     pz["historial"].agregar(pizarra_a_json(pz))
     sea j = pz["futuro"][longitud(pz["futuro"]) - 1]
     quitar_ultimo(pz["futuro"])
-    _pz_cargar(pz, j)
+    _pz_cargar(&mut pz, j)
     retornar verdadero
 }
 
@@ -508,7 +508,7 @@ funcion pizarra_rehacer(pz) {
 /// Estado como texto JSON.
 funcion pizarra_a_json(pz) { retornar json_texto({"version": 1, "ancho": pz["ancho"], "alto": pz["alto"], "fondo": pz["fondo"], "objetos": pz["objetos"]}) }
 
-funcion _pz_cargar(pz, j) {
+funcion _pz_cargar(&mut pz, j) {
     sea d = json_parsear(j)
     pz["objetos"] = d["objetos"]
     pz["fondo"] = d["fondo"] ?? "#ffffff"
@@ -519,94 +519,94 @@ funcion _pz_cargar(pz, j) {
 funcion pizarra_desde_json(j) {
     sea d = json_parsear(j)
     sea pz = pizarra_nueva(d["ancho"], d["alto"])
-    _pz_cargar(pz, j)
+    _pz_cargar(&mut pz, j)
     para ob en pz["objetos"] { si (ob["id"] > _PZ_SIG[0]) { _PZ_SIG[0] = ob["id"] } }
     retornar pz
 }
 
 // ---------- dibujo ----------
 
-funcion _pz_dibujar(c, ob) {
+funcion _pz_dibujar(&mut c, ob) {
     si (ob["visible"] == falso) { retornar nulo }
-    vector_guardar(c)
-    vector_transformar(c, pizarra_matriz(ob))
+    vector_guardar(&mut c)
+    vector_transformar(&mut c, pizarra_matriz(ob))
     sea t = ob["tipo"]
     sea alfa = ob["opacidad"]
     sea pintar = funcion() {
         si (ob["relleno"] != nulo y t != "linea") {
             sea k = vector_rgba(ob["relleno"])
-            vector_color(c, [k[0], k[1], k[2], k[3] * alfa])
-            vector_rellenar_mantener(c)
+            vector_color(&mut c, [k[0], k[1], k[2], k[3] * alfa])
+            vector_rellenar_mantener(&mut c)
         }
         si (ob["trazo"] != nulo) {
             sea k = vector_rgba(ob["trazo"])
-            vector_color(c, [k[0], k[1], k[2], k[3] * alfa])
-            vector_grosor(c, ob["grosor"])
-            vector_trazar_mantener(c)
+            vector_color(&mut c, [k[0], k[1], k[2], k[3] * alfa])
+            vector_grosor(&mut c, ob["grosor"])
+            vector_trazar_mantener(&mut c)
         }
-        vector_nuevo_camino(c)
+        vector_nuevo_camino(&mut c)
     }
     si (t == "rect") {
-        si (ob["radio"] > 0) { vector_rectangulo_redondeado(c, 0, 0, ob["ancho"], ob["alto"], ob["radio"]) } sino { vector_rectangulo(c, 0, 0, ob["ancho"], ob["alto"]) }
+        si (ob["radio"] > 0) { vector_rectangulo_redondeado(&mut c, 0, 0, ob["ancho"], ob["alto"], ob["radio"]) } sino { vector_rectangulo(&mut c, 0, 0, ob["ancho"], ob["alto"]) }
         pintar()
     } sino si (t == "circulo" o t == "elipse") {
-        vector_elipse(c, ob["ancho"] / 2, ob["alto"] / 2, ob["ancho"] / 2, ob["alto"] / 2)
+        vector_elipse(&mut c, ob["ancho"] / 2, ob["alto"] / 2, ob["ancho"] / 2, ob["alto"] / 2)
         pintar()
     } sino si (t == "linea") {
-        vector_mover(c, ob["puntos"][0][0], ob["puntos"][0][1])
-        vector_linea(c, ob["puntos"][1][0], ob["puntos"][1][1])
+        vector_mover(&mut c, ob["puntos"][0][0], ob["puntos"][0][1])
+        vector_linea(&mut c, ob["puntos"][1][0], ob["puntos"][1][1])
         pintar()
     } sino si (t == "poligono") {
         sea p = ob["puntos"]
-        vector_mover(c, p[0][0], p[0][1])
+        vector_mover(&mut c, p[0][0], p[0][1])
         sea i = 1
         mientras (i < longitud(p)) {
-            vector_linea(c, p[i][0], p[i][1])
+            vector_linea(&mut c, p[i][0], p[i][1])
             i = i + 1
         }
-        vector_cerrar(c)
+        vector_cerrar(&mut c)
         pintar()
     } sino si (t == "camino") {
-        vector_camino_svg(c, ob["d"])
+        vector_camino_svg(&mut c, ob["d"])
         pintar()
     } sino si (t == "texto") {
         sea k = vector_rgba(ob["relleno"] ?? "#000000")
-        vector_color(c, [k[0], k[1], k[2], k[3] * alfa])
-        vector_fuente(c, ob["tam"], nulo, ob["negrita"])
-        vector_texto(c, 0, ob["tam"] * 0.86, ob["texto"], nulo)
+        vector_color(&mut c, [k[0], k[1], k[2], k[3] * alfa])
+        vector_fuente(&mut c, ob["tam"], nulo, ob["negrita"])
+        vector_texto(&mut c, 0, ob["tam"] * 0.86, ob["texto"], nulo)
     } sino si (t == "grupo") {
-        para h en ob["objetos"] { _pz_dibujar(c, h) }
+        para h en ob["objetos"] { _pz_dibujar(&mut c, h) }
     }
-    vector_restaurar(c)
+    vector_restaurar(&mut c)
 }
 
 /// Dibuja en un contexto de "vector" (con o sin selección).
-funcion pizarra_dibujar(pz, c, con_seleccion = nulo) {
+funcion pizarra_dibujar(pz, &mut c, con_seleccion = nulo) {
     si (pz["fondo"] != nulo) {
-        vector_rectangulo(c, 0, 0, pz["ancho"], pz["alto"])
-        vector_color(c, pz["fondo"])
-        vector_rellenar(c)
+        vector_rectangulo(&mut c, 0, 0, pz["ancho"], pz["alto"])
+        vector_color(&mut c, pz["fondo"])
+        vector_rellenar(&mut c)
     }
-    para ob en pz["objetos"] { _pz_dibujar(c, ob) }
+    para ob en pz["objetos"] { _pz_dibujar(&mut c, ob) }
     sea act = pz["activo"]
     si ((con_seleccion ?? falso) == verdadero y act != nulo) {
         sea e = pizarra_esquinas(act)
-        vector_mover(c, e[0][0], e[0][1])
-        vector_linea(c, e[1][0], e[1][1])
-        vector_linea(c, e[2][0], e[2][1])
-        vector_linea(c, e[3][0], e[3][1])
-        vector_cerrar(c)
-        vector_color(c, "#2f80ed")
-        vector_grosor(c, 1)
-        vector_trazar(c)
+        vector_mover(&mut c, e[0][0], e[0][1])
+        vector_linea(&mut c, e[1][0], e[1][1])
+        vector_linea(&mut c, e[2][0], e[2][1])
+        vector_linea(&mut c, e[3][0], e[3][1])
+        vector_cerrar(&mut c)
+        vector_color(&mut c, "#2f80ed")
+        vector_grosor(&mut c, 1)
+        vector_trazar(&mut c)
         sea t = pz["tam_manija"]
         para k en claves(pizarra_manijas(act)) {
             sea p = pizarra_manijas(act)[k]
-            vector_rectangulo(c, p[0] - t / 2, p[1] - t / 2, t, t)
-            vector_color(c, "#ffffff")
-            vector_rellenar_mantener(c)
-            vector_color(c, "#2f80ed")
-            vector_trazar(c)
+            vector_rectangulo(&mut c, p[0] - t / 2, p[1] - t / 2, t, t)
+            vector_color(&mut c, "#ffffff")
+            vector_rellenar_mantener(&mut c)
+            vector_color(&mut c, "#2f80ed")
+            vector_trazar(&mut c)
         }
     }
 }
@@ -614,6 +614,6 @@ funcion pizarra_dibujar(pz, c, con_seleccion = nulo) {
 /// Exporta a "svg" (texto), "pdf" o "png" (bytes).
 funcion pizarra_exportar(pz, formato, con_seleccion = nulo) {
     sea c = vector_nuevo(formato, pz["ancho"], pz["alto"], nulo)
-    pizarra_dibujar(pz, c, con_seleccion)
-    retornar vector_terminar(c)
+    pizarra_dibujar(pz, &mut c, con_seleccion)
+    retornar vector_terminar(&mut c)
 }

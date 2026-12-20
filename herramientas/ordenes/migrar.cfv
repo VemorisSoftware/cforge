@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// herramientas/ordenes/migrar.cfv — cforge migrar --revisar [archivo|carpeta] [--json] [--detalle]
+//                                   cforge migrate --check [file|folder] [--json] [--details]
+//
+// Dice qué hay que cambiar en un programa para el modelo de propiedad de la
+// 7.0 (docs/PROPIEDAD.md, docs/MIGRAR-DISENO.md). No toca ningún archivo.
+// Corre el revisor de préstamos del compilador sobre cada .cfv juntando
+// todos los errores (cforge check --propiedad --todos --informe …) y los
+// separa en:
+//   · automático: el compilador da el arreglo (insertar «&mut », «mover » o
+//     copiar(…)); «cforge migrar» los aplicará en la 6.29;
+//   · a mano: no hay un arreglo seguro; se muestra el error con su ayuda.
+// Los arreglos salen del compilador en un formato único (archivo, línea,
+// columna y el texto a insertar), el mismo que usarán el editor y
+// «cforge revisar --arreglar».
+//
+// Sale con 0 si no hay nada que cambiar, 1 si hay cambios automáticos y
+// 2 si hay algo que hacer a mano o un archivo no compila.
+//
+// La CLI lo ejecuta con: <orden> <ejecutable> <plataforma> <versión> [argumentos…]
+// usar textos_por_bytes
+
+importar "json"
+
+sea args = argumentos()
+sea INGLES = args[0] == "migrate"
+sea EXE = args[1]
+sea REVISAR = falso
+sea JSON = falso
+sea DETALLE = falso
+sea DESTINO = "."
+sea i = 4
+mientras (i < longitud(args)) {
+    sea a = args[i]
+    si (a == "--revisar" o a == "--check") { REVISAR = verdadero } sino si (a == "--json") { JSON = verdadero } sino si (a == "--detalle" o a == "--details") { DETALLE = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
+        INGLES = args[i + 1] == "en"
+        i = i + 1
+    } sino si (texto_empieza_con(a, "--") == falso) { DESTINO = a }
+    i = i + 1
+}
+funcion t(es, en) {
+    si (INGLES) { retornar en }
+    retornar es
+}
+funcion decir(x) { mostrar("[C-Forge] " + x) }
+
+si (REVISAR == falso) {
+    decir(t("migrar: por ahora solo revisa. Usa «cforge migrar --revisar [carpeta]».", "migrate: for now it only checks. Use «cforge migrate --check [folder]»."))
+    decir(t("Escribir los cambios llega en la 6.29 (docs/MIGRAR-DISENO.md).", "Writing the changes arrives in 6.29 (docs/MIGRAR-DISENO.md)."))
+    salir(2)
+}
+
+funcion barras(r) { retornar texto_reemplazar(r, "\\", "/") }
+funcion limpia(r) {
+    sea x = barras(r)
+    mientras (texto_empieza_con(x, "./")) { x = subtexto(x, 2, longitud(x)) }
+    retornar x
+}
+
+// Los .cfv de la carpeta y sus subcarpetas (sin las que empiezan con "." ni
+// las de dependencias).
+funcion reunir(dir, lista, nivel) {
+    si (nivel > 12) { retornar nulo }
+    sea nombres = ordenar(listar_carpeta(dir))
+    para n en nombres {
+        si (texto_empieza_con(n, ".") == falso y n != "paquetes" y n != "node_modules" y n != "dist") {
+            sea r = dir + "/" + n
+            si (dir == ".") { r = n }
+            si (es_carpeta(r)) { reunir(r, lista, nivel + 1) } sino {
+                si (texto_termina_con(n, ".cfv")) { lista.agregar(r) }
+            }
+        }
+    }
+    retornar nulo
+}
+
+funcion carpeta_de(r) {
+    sea k = longitud(r) - 1
+    mientras (k >= 0 y subtexto(r, k, k + 1) != "/") { k = k - 1 }
+    si (k < 0) { retornar "." }
+    si (k == 0) { retornar "/" }
+    retornar subtexto(r, 0, k)
+}
+
+// RAIZ: la carpeta del proyecto. PRINCIPALES: lo que se revisa (rutas
+// relativas a RAIZ). TODOS: los .cfv de RAIZ, que se copian a la carpeta de
+// trabajo para probar ahí los arreglos sin tocar los originales.
+sea RAIZ = barras(DESTINO)
+sea PRINCIPALES = []
+sea TODOS = []
+si (es_carpeta(RAIZ)) {
+    reunir(RAIZ, TODOS, 0)
+    para r en TODOS { PRINCIPALES.agregar(r) }
+} sino {
+    si (existe_archivo(RAIZ) == falso) {
+        mostrar("[error] " + t("no existe ", "not found: ") + RAIZ)
+        salir(2)
+    }
+    sea unico = RAIZ
+    RAIZ = carpeta_de(RAIZ)
+    reunir(RAIZ, TODOS, 0)
+    PRINCIPALES.agregar(limpia(unico))
+}
+funcion relativa(r) {
+    sea x = limpia(r)
+    sea raiz = limpia(RAIZ)
+    si (raiz != "." y raiz != "" y texto_empieza_con(x, raiz + "/")) { retornar subtexto(x, longitud(raiz) + 1, longitud(x)) }
+    retornar x
+}
+
+sea base = variable_entorno("TMPDIR") ?? variable_entorno("TEMP") ?? "/tmp"
+si (base == "") { base = "/tmp" }
+// Una sola carpeta de trabajo, siempre la misma: al terminar se borran sus
+// archivos y no se acumulan carpetas temporales.
+sea TRABAJO = barras(base) + "/cforge-migrar-trabajo"
+sea INFORME = TRABAJO + "-" + tiempo_ms() + ".txt"
+
+funcion asegurar_carpeta(dir) {
+    si (dir == "" o dir == "." o dir == "/" o es_carpeta(dir)) { retornar nulo }
+    asegurar_carpeta(carpeta_de(dir))
+    intentar { crear_carpeta(dir) } capturar (e) { }
+    retornar nulo
+}
+// La copia de trabajo: los .cfv y el cforge.toml del proyecto.
+funcion copiar_proyecto() {
+    asegurar_carpeta(TRABAJO)
+    para r en TODOS {
+        sea rel = relativa(r)
+        asegurar_carpeta(carpeta_de(TRABAJO + "/" + rel))
+        escribir_archivo(TRABAJO + "/" + rel, leer_archivo(r))
+    }
+    para extra en ["cforge.toml", "cforge.lock"] {
+        sea origen = RAIZ + "/" + extra
+        si (existe_archivo(origen)) { escribir_archivo(TRABAJO + "/" + extra, leer_archivo(origen)) }
+    }
+    retornar nulo
+}
+funcion borrar_trabajo() {
+    para r en TODOS { intentar { eliminar_archivo(TRABAJO + "/" + relativa(r)) } capturar (e) { } }
+    para extra en ["cforge.toml", "cforge.lock"] { intentar { eliminar_archivo(TRABAJO + "/" + extra) } capturar (e) { } }
+    retornar nulo
+}
+
+// Corre el revisor sobre un archivo de la copia. Devuelve el texto del
+// informe, o nulo si no compila (un error que no es de propiedad).
+funcion revisar_archivo(ruta) {
+    intentar { eliminar_archivo(INFORME) } capturar (e) { }
+    sea orden = ["check", "--propiedad", "--todos", ruta, "--informe", INFORME]
+    si (INGLES) {
+        orden.agregar("--idioma")
+        orden.agregar("en")
+    }
+    // en silencio donde se puede capturar la salida (Linux); si no, a la terminal
+    sea hecho = falso
+    intentar {
+        ejecutar_capturar(EXE, orden)
+        hecho = verdadero
+    } capturar (e) { hecho = falso }
+    si (hecho == falso) {
+        intentar { ejecutar_programa(EXE, orden) } capturar (e2) { retornar nulo }
+    }
+    si (existe_archivo(INFORME) == falso) { retornar nulo }
+    sea texto = leer_archivo(INFORME)
+    intentar { eliminar_archivo(INFORME) } capturar (e3) { }
+    retornar texto
+}
+
+// "archivo:línea:columna: resto" → [archivo, línea, columna, resto] (el
+// archivo puede llevar ":" en Windows: los dos números son los últimos).
+funcion partir_ubicacion(linea) {
+    sea fin = texto_buscar(linea, ": ")
+    si (fin < 0) { retornar nulo }
+    sea cabeza = subtexto(linea, 0, fin)
+    sea resto = subtexto(linea, fin + 2, longitud(linea))
+    sea p = texto_dividir(cabeza, ":")
+    si (longitud(p) < 3) { retornar nulo }
+    sea col = a_numero(p[longitud(p) - 1])
+    sea lin = a_numero(p[longitud(p) - 2])
+    si (col == nulo o lin == nulo) { retornar nulo }
+    sea archivo = p[0]
+    sea k = 1
+    mientras (k < longitud(p) - 2) {
+        archivo = archivo + ":" + p[k]
+        k = k + 1
+    }
+    archivo = limpia(archivo)
+    sea trabajo = limpia(TRABAJO)
+    si (texto_empieza_con(archivo, trabajo + "/")) { archivo = subtexto(archivo, longitud(trabajo) + 1, longitud(archivo)) }
+    retornar [archivo, lin, col, resto]
+}
+
+sea AUTOMATICOS = []      // {archivo, linea, columna, texto, codigo}, en las coordenadas del original
+sea A_MANO = []           // {archivo, linea, columna, codigo, mensaje, ayuda}
+sea NO_COMPILA = []
+sea VALORES = 0
+sea DESCONOCIDOS = 0
+// Lo insertado en la copia: "archivo:línea" → [[columna actual, largo]…]
+sea INSERTADO = {}
+
+// La columna del original que corresponde a la columna c de la copia.
+funcion columna_original(archivo, linea, c) {
+    sea clave = archivo + ":" + linea
+    si (tiene_clave(INSERTADO, clave) == falso) { retornar c }
+    sea menos = 0
+    para seg en INSERTADO[clave] { si (seg[0] < c) { menos = menos + seg[1] } }
+    retornar c - menos
+}
+
+// Lee un informe: deja los arreglos nuevos en «arreglos» (coordenadas de la
+// copia) y los errores sin arreglo en «manuales».
+funcion leer_informe(texto, arreglos, manuales, vistos) {
+    sea lineas = texto_dividir(texto, "\n")
+    sea n = longitud(lineas)
+    sea k = 0
+    mientras (k < n) {
+        sea l = lineas[k]
+        si (texto_empieza_con(l, "tipos: ")) {
+            sea p = texto_dividir(l, " ")
+            sea a = a_numero(p[1])
+            si (a != nulo) { VALORES = VALORES + a }
+            sea b = a_numero(p[4])
+            si (b != nulo) { DESCONOCIDOS = DESCONOCIDOS + b }
+        } sino si (texto_empieza_con(l, "\t") == falso y l != "") {
+            sea u = partir_ubicacion(l)
+            si (u != nulo) {
+                sea resto = u[3]
+                sea codigo = ""
+                si (texto_empieza_con(resto, "E") y longitud(resto) > 7 y subtexto(resto, 5, 7) == ": ") {
+                    codigo = subtexto(resto, 0, 5)
+                    resto = subtexto(resto, 7, longitud(resto))
+                }
+                sea mensaje = resto
+                sea ayuda = ""
+                sea raya = texto_buscar(resto, " — ")
+                si (raya >= 0) {
+                    mensaje = subtexto(resto, 0, raya)
+                    ayuda = subtexto(resto, raya + longitud(" — "), longitud(resto))
+                }
+                sea propios = 0
+                mientras (k + 1 < n y texto_empieza_con(lineas[k + 1], "\t=> ")) {
+                    k = k + 1
+                    sea cuerpo = subtexto(lineas[k], 4, longitud(lineas[k]))
+                    sea tab = texto_buscar(cuerpo, "\t")
+                    si (tab > 0) {
+                        sea ua = partir_ubicacion(subtexto(cuerpo, 0, tab) + ": ")
+                        si (ua != nulo) {
+                            propios = propios + 1
+                            sea txt = subtexto(cuerpo, tab + 1, longitud(cuerpo))
+                            sea ca = "=>" + ua[0] + ":" + ua[1] + ":" + ua[2] + ":" + txt
+                            si (tiene_clave(vistos, ca) == falso) {
+                                vistos[ca] = verdadero
+                                arreglos.agregar({"archivo": ua[0], "linea": ua[1], "columna": ua[2], "texto": txt, "codigo": codigo})
+                            }
+                        }
+                    }
+                }
+                si (propios == 0) {
+                    sea clave = u[0] + ":" + u[1] + ":" + u[2] + ":" + codigo + ":" + mensaje
+                    si (tiene_clave(vistos, clave) == falso) {
+                        vistos[clave] = verdadero
+                        manuales.agregar({"archivo": u[0], "linea": u[1], "columna": columna_original(u[0], u[1], u[2]), "codigo": codigo, "mensaje": mensaje, "ayuda": ayuda})
+                    }
+                }
+            }
+        }
+        k = k + 1
+    }
+    retornar nulo
+}
+
+// Aplica en la copia los arreglos de una vuelta (todos están en las mismas
+// coordenadas) y los anota en AUTOMATICOS con las del original.
+funcion aplicar(arreglos) {
+    sea por_linea = {}
+    sea orden_claves = []
+    para ar en arreglos {
+        sea clave = ar["archivo"] + ":" + ar["linea"]
+        si (tiene_clave(por_linea, clave) == falso) {
+            por_linea[clave] = []
+            orden_claves.agregar(clave)
+        }
+        por_linea[clave].agregar(copiar(ar))
+    }
+    sea textos = {}
+    para clave en orden_claves {
+        sea grupo = por_linea[clave]
+        sea archivo = grupo[0]["archivo"]
+        sea linea = grupo[0]["linea"]
+        si (tiene_clave(textos, archivo) == falso) {
+            sea contenido = nulo
+            intentar { contenido = leer_archivo(TRABAJO + "/" + archivo) } capturar (e) { contenido = nulo }
+            si (contenido != nulo) { textos[archivo] = texto_dividir(contenido, "\n") }
+        }
+        si (tiene_clave(textos, archivo) y linea >= 1 y linea <= longitud(textos[archivo])) {
+            // de la columna más alta a la más baja, para no mover las que faltan
+            sea columnas = []
+            para ar en grupo { si (columnas.contiene(ar["columna"]) == falso) { columnas.agregar(ar["columna"]) } }
+            columnas = ordenar(columnas)
+            sea s = textos[archivo][linea - 1]
+            sea nuevos = []
+            sea q = longitud(columnas) - 1
+            mientras (q >= 0) {
+                sea c = columnas[q]
+                para ar en grupo {
+                    si (ar["columna"] == c y c >= 1 y c <= longitud(s) + 1) {
+                        AUTOMATICOS.agregar({"archivo": archivo, "linea": linea, "columna": columna_original(archivo, linea, c), "texto": ar["texto"], "codigo": ar["codigo"]})
+                        s = subtexto(s, 0, c - 1) + ar["texto"] + subtexto(s, c - 1, longitud(s))
+                        nuevos.agregar([c, longitud(ar["texto"])])
+                    }
+                }
+                q = q - 1
+            }
+            textos[archivo][linea - 1] = s
+            // las columnas de lo ya insertado, en las coordenadas nuevas
+            sea previos = []
+            si (tiene_clave(INSERTADO, clave)) { previos = INSERTADO[clave] }
+            sea juntos = []
+            para seg en previos {
+                sea mas = 0
+                para nv en nuevos { si (nv[0] <= seg[0]) { mas = mas + nv[1] } }
+                juntos.agregar([seg[0] + mas, seg[1]])
+            }
+            para nv en nuevos {
+                sea mas = 0
+                para otro en nuevos { si (otro[0] < nv[0]) { mas = mas + otro[1] } }
+                juntos.agregar([nv[0] + mas, nv[1]])
+            }
+            INSERTADO[clave] = juntos
+        }
+    }
+    para archivo en claves(textos) { escribir_archivo(TRABAJO + "/" + archivo, texto_unir(textos[archivo], "\n")) }
+    retornar nulo
+}
+
+// Vueltas: marcar un parámetro con &mut obliga a marcar las llamadas, y eso
+// puede pedir marcar a quien llama. Hasta 8; lo que quede sin arreglo es «a mano».
+copiar_proyecto()
+sea VUELTAS = 0
+sea seguir = verdadero
+sea vistos_arreglos = {}
+mientras (seguir y VUELTAS < 8) {
+    VUELTAS = VUELTAS + 1
+    sea arreglos = []
+    sea manuales = []
+    NO_COMPILA = []
+    VALORES = 0
+    DESCONOCIDOS = 0
+    sea vistos = {}
+    para rel en PRINCIPALES {
+        sea texto = revisar_archivo(TRABAJO + "/" + relativa(rel))
+        si (texto == nulo) { NO_COMPILA.agregar(relativa(rel)) } sino { leer_informe(texto, arreglos, manuales, vistos) }
+    }
+    A_MANO = manuales
+    si (longitud(arreglos) == 0) { seguir = falso } sino { aplicar(arreglos) }
+}
+borrar_trabajo()
+
+// En orden: archivo, línea y columna.
+funcion antes_que(a, b) {
+    si (a["archivo"] != b["archivo"]) { retornar a["archivo"] < b["archivo"] }
+    si (a["linea"] != b["linea"]) { retornar a["linea"] < b["linea"] }
+    retornar a["columna"] < b["columna"]
+}
+funcion en_orden(lista) {
+    sea r = []
+    para x en lista {
+        sea k = longitud(r)
+        r.agregar(x)
+        mientras (k > 0 y antes_que(x, r[k - 1])) {
+            r[k] = r[k - 1]
+            k = k - 1
+        }
+        r[k] = x
+    }
+    retornar r
+}
+AUTOMATICOS = en_orden(AUTOMATICOS)
+A_MANO = en_orden(A_MANO)
+
+// Los cambios automáticos por clase: «)» cierra un copiar( y no se cuenta.
+sea N_MUT = 0
+sea N_MOVER = 0
+sea N_COPIAR = 0
+sea CON_CAMBIOS = {}
+para ar en AUTOMATICOS {
+    si (ar["texto"] == "&mut ") { N_MUT = N_MUT + 1 }
+    si (ar["texto"] == "mover ") { N_MOVER = N_MOVER + 1 }
+    si (ar["texto"] == "copiar(") { N_COPIAR = N_COPIAR + 1 }
+    CON_CAMBIOS[ar["archivo"]] = verdadero
+}
+sea N_AUTO = N_MUT + N_MOVER + N_COPIAR
+
+sea CODIGO = 0
+si (N_AUTO > 0) { CODIGO = 1 }
+si (longitud(A_MANO) > 0 o longitud(NO_COMPILA) > 0) { CODIGO = 2 }
+
+si (JSON) {
+    sea arreglos = []
+    para ar en AUTOMATICOS {
+        arreglos.agregar({"archivo": ar["archivo"], "desde": [ar["linea"], ar["columna"]], "hasta": [ar["linea"], ar["columna"]], "texto": ar["texto"], "codigo": ar["codigo"]})
+    }
+    mostrar(json_serializar({"archivos": longitud(PRINCIPALES), "automaticos": arreglos, "a_mano": A_MANO, "no_compila": NO_COMPILA, "valores": VALORES, "desconocidos": DESCONOCIDOS, "cambios": {"mut": N_MUT, "mover": N_MOVER, "copiar": N_COPIAR}, "vueltas": VUELTAS}))
+    salir(CODIGO)
+}
+
+funcion plural(n, uno, varios) {
+    si (n == 1) { retornar "1 " + uno }
+    retornar "" + n + " " + varios
+}
+
+decir(t("migrar --revisar: ", "migrate --check: ") + plural(longitud(PRINCIPALES), t("archivo", "file"), t("archivos", "files")))
+si (CODIGO == 0) {
+    mostrar(t("  ✓ nada que cambiar: el programa ya pasa el revisor de préstamos", "  ✓ nothing to change: the program already passes the borrow checker"))
+} sino {
+    si (N_AUTO > 0) {
+        mostrar(t("  automático  ", "  automatic   ") + plural(N_AUTO, t("cambio", "change"), t("cambios", "changes")) + t(" en ", " in ") + plural(longitud(claves(CON_CAMBIOS)), t("archivo", "file"), t("archivos", "files")) + " (&mut " + N_MUT + " · mover " + N_MOVER + " · copiar " + N_COPIAR + ")")
+        si (DETALLE) {
+            para ar en AUTOMATICOS {
+                si (ar["texto"] != ")") { mostrar("    " + ar["archivo"] + ":" + ar["linea"] + ":" + ar["columna"] + "  " + ar["codigo"] + t("  insertar «", "  insert «") + ar["texto"] + "»") }
+            }
+        }
+        si (N_COPIAR > 0) { mostrar(t("              cada copiar(…) cuesta una copia: revisa si puedes usar al nuevo dueño o un préstamo (&)", "              each copiar(…) costs a copy: check whether you can use the new owner or a borrow (&)")) }
+    }
+    si (longitud(A_MANO) > 0) {
+        mostrar(t("  a mano      ", "  by hand     ") + plural(longitud(A_MANO), t("caso", "case"), t("casos", "cases")) + ":")
+        para m en A_MANO {
+            mostrar("    " + m["archivo"] + ":" + m["linea"] + ":" + m["columna"] + "  " + m["codigo"] + "  " + m["mensaje"])
+            si (m["ayuda"] != "") { mostrar("        → " + m["ayuda"]) }
+        }
+    }
+    si (longitud(NO_COMPILA) > 0) {
+        mostrar(t("  no compila  ", "  won't build ") + plural(longitud(NO_COMPILA), t("archivo", "file"), t("archivos", "files")) + t(" (corrige eso primero: cforge check archivo)", " (fix that first: cforge check file)") + ":")
+        para r en NO_COMPILA { mostrar("    " + r) }
+    }
+}
+si (DESCONOCIDOS > 0) {
+    mostrar(t("  sin tipo    ", "  untyped     ") + DESCONOCIDOS + t(" de ", " of ") + VALORES + t(" valores no se pueden seguir: declara su tipo (sea x: lista = …) para que el revisor los vea", " values cannot be tracked: declare their type (sea x: lista = …) so the checker sees them"))
+}
+si (N_AUTO > 0) {
+    decir(t("no se escribió nada. «cforge migrar» (6.29) aplicará los cambios automáticos; con --detalle se ven uno por uno.", "nothing was written. «cforge migrate» (6.29) will apply the automatic changes; --details lists them one by one."))
+} sino si (CODIGO != 0) {
+    decir(t("no se escribió nada.", "nothing was written."))
+}
+decir(t("guía: docs/guias/migrar-a-7.md · cada código: cforge explicar E0037", "guide: docs/guias/migrar-a-7.en.md · each code: cforge explain E0037"))
+salir(CODIGO)
