@@ -23,7 +23,7 @@ sea _HU_INF = 1e308 * 10
 sea _HU_NAN = _HU_INF - _HU_INF
 
 // En C-Forge NaN == NaN da verdadero, así que se reconoce por su texto.
-funcion _hu_nan(v) {
+funcion _hu_nan(v): booleano {
     si (tipo(v) == "texto" o tipo(v) == "lista" o v == nulo) { retornar falso }
     sea t = "" + v
     retornar t == "nan" o t == "-nan"
@@ -31,13 +31,13 @@ funcion _hu_nan(v) {
 
 // ---------- lectura binaria ----------
 
-funcion _hu_u8(&mut st) {
+funcion _hu_u8(&mut st): numero {
     sea b = byte_en(st["t"], st["p"])
     st["p"] = st["p"] + 1
     retornar b
 }
 
-funcion _hu_uleb(&mut st) {
+funcion _hu_uleb(&mut st): numero {
     sea v = 0
     sea f = 1
     mientras (verdadero) {
@@ -48,7 +48,7 @@ funcion _hu_uleb(&mut st) {
     }
 }
 
-funcion _hu_sleb32(&mut st) {
+funcion _hu_sleb32(&mut st): numero {
     sea v = 0
     sea f = 1
     sea b = 0
@@ -87,7 +87,7 @@ funcion _hu_sleb64(&mut st) {
     retornar v
 }
 
-funcion _hu_nombre(&mut st) {
+funcion _hu_nombre(&mut st): texto {
     sea n = _hu_uleb(&mut st)
     sea r = subcadena(st["t"], st["p"], st["p"] + n)
     st["p"] = st["p"] + n
@@ -96,7 +96,7 @@ funcion _hu_nombre(&mut st) {
 
 sea _HU_TIPOS = {"127": "i32", "126": "i64", "125": "f32", "124": "f64", "112": "funcref", "111": "externref", "123": "v128"}
 
-funcion _hu_tipo_valor(&mut st) {
+funcion _hu_tipo_valor(&mut st): texto {
     sea b = _hu_u8(&mut st)
     sea t = _HU_TIPOS["" + b] ?? nulo
     si (t == nulo) { lanzar "wasm: tipo de valor desconocido " + b }
@@ -135,7 +135,7 @@ funcion _hu_const(&mut st, globales) {
 
 // ---------- flotantes (IEEE 754 a mano) ----------
 
-funcion _sc_de_ieee_hu(b, p, ancho) {
+funcion _sc_de_ieee_hu(b, p, ancho): numero {
     sea alto = byte_en(b, p + ancho - 1)
     sea s = 1
     si (alto >= 128) { s = -1 }
@@ -172,7 +172,7 @@ funcion _sc_de_ieee_hu(b, p, ancho) {
 }
 
 // Bits de un f32 como u32 (redondeo al par más cercano).
-funcion _hu_f32_bits(v) {
+funcion _hu_f32_bits(v): numero {
     si (_hu_nan(v)) { retornar 2143289344 }
     sea s = 0
     sea m = v
@@ -212,7 +212,7 @@ funcion _hu_f32_bits(v) {
     retornar s * _HU_2_31 + ex * 8388608 + mant
 }
 
-funcion _hu_redondear_par(x) {
+funcion _hu_redondear_par(x): numero {
     sea f = piso(x)
     sea d = x - f
     si (d > 0.5) { retornar f + 1 }
@@ -221,10 +221,10 @@ funcion _hu_redondear_par(x) {
     retornar f + 1
 }
 
-funcion _hu_f32_de_bits(u) { retornar _sc_de_ieee_hu(bytes_entero(u, 4, 1), 0, 4) }
+funcion _hu_f32_de_bits(u): numero { retornar _sc_de_ieee_hu(bytes_entero(u, 4, 1), 0, 4) }
 
 // Redondea un número a precisión f32.
-funcion _hu_f32(v) {
+funcion _hu_f32(v): numero {
     si (_hu_nan(v)) { retornar v }
     si (v == 0) { retornar v }
     retornar _hu_f32_de_bits(_hu_f32_bits(v))
@@ -268,22 +268,22 @@ funcion _hu_f64_de_bits(par) { retornar _sc_de_ieee_hu(bytes_entero(par[1], 4, 1
 
 // ---------- enteros de 32 bits (u32 canónicos) ----------
 
-funcion _hu_s32(a) {
+funcion _hu_s32(a): numero {
     si (a >= _HU_2_31) { retornar a - _HU_2_32 }
     retornar a
 }
 
-funcion _hu_u32(a) { retornar ((a % _HU_2_32) + _HU_2_32) % _HU_2_32 }
+funcion _hu_u32(a): numero { retornar ((a % _HU_2_32) + _HU_2_32) % _HU_2_32 }
 
-funcion _hu_mul32(a, b) {
+funcion _hu_mul32(a, b): numero {
     sea al = a % 65536
     sea ah = piso(a / 65536)
     retornar (al * b + ((ah * b) % 65536) * 65536) % _HU_2_32
 }
 
-funcion _hu_shl32(a, n) { retornar (a * potencia(2, n % 32)) % _HU_2_32 }
-funcion _hu_shr_u32(a, n) { retornar piso(a / potencia(2, n % 32)) }
-funcion _hu_shr_s32(a, n) { retornar _hu_u32(piso(_hu_s32(a) / potencia(2, n % 32))) }
+funcion _hu_shl32(a, n): numero { retornar (a * potencia(2, n % 32)) % _HU_2_32 }
+funcion _hu_shr_u32(a, n): numero { retornar piso(a / potencia(2, n % 32)) }
+funcion _hu_shr_s32(a, n): numero { retornar _hu_u32(piso(_hu_s32(a) / potencia(2, n % 32))) }
 
 funcion _hu_rotl32(a, n) {
     sea k = n % 32
@@ -291,7 +291,7 @@ funcion _hu_rotl32(a, n) {
     retornar _hu_shl32(a, k) + _hu_shr_u32(a, 32 - k)
 }
 
-funcion _hu_clz32(a) {
+funcion _hu_clz32(a): numero {
     si (a == 0) { retornar 32 }
     sea n = 0
     sea x = a
@@ -330,7 +330,7 @@ funcion _hu_bit32(op, a, b) {
 }
 
 // División truncada hacia cero.
-funcion _hu_div_trunc(a, b) {
+funcion _hu_div_trunc(a, b): numero {
     sea q = a / b
     si (q < 0) { retornar 0 - piso(0 - q) }
     retornar piso(q)
@@ -345,7 +345,7 @@ funcion _hu_i64(n) {
     retornar _hu_neg64(p)
 }
 
-funcion _hu_a_numero64(p, con_signo) {
+funcion _hu_a_numero64(p, con_signo): numero {
     si (con_signo y p[0] >= _HU_2_31) { retornar 0 - _hu_a_numero64(_hu_neg64(p), falso) }
     retornar p[0] * _HU_2_32 + p[1]
 }
@@ -390,7 +390,7 @@ funcion _hu_mul64(a, b) {
     retornar [hi, lo]
 }
 
-funcion _hu_cmp64u(a, b) {
+funcion _hu_cmp64u(a, b): numero {
     si (a[0] != b[0]) {
         si (a[0] < b[0]) { retornar -1 }
         retornar 1
@@ -490,7 +490,7 @@ funcion _hu_divmod64s(a, b) {
     retornar [q, m]
 }
 
-funcion _hu_clz64(a) {
+funcion _hu_clz64(a): numero {
     si (a[0] != 0) { retornar _hu_clz32(a[0]) }
     retornar 32 + _hu_clz32(a[1])
 }
@@ -918,13 +918,13 @@ funcion _hu_memoria_nueva(paginas) {
 
 funcion _hu_trampa(msj) { lanzar "wasm: trampa: " + msj }
 
-funcion _hu_dir(mem, base, off, n) {
+funcion _hu_dir(mem, base, off, n): numero {
     sea d = base + off
     si (d + n > longitud(mem)) { _hu_trampa("acceso fuera de la memoria (" + d + ")") }
     retornar d
 }
 
-funcion _hu_leer_mem(mem, d, n) { retornar bytes_leer_entero(mem, d, n, 1) }
+funcion _hu_leer_mem(mem, d, n): numero { retornar bytes_leer_entero(mem, d, n, 1) }
 
 funcion _hu_escribir_mem(mem, d, v, n) { bytes_escribir_entero(mem, d, n, piso(v)) }
 
@@ -1156,7 +1156,7 @@ funcion _hu_ejecutar(&mut inst, ins, &mut locales, n_res) {
         sino si (op == 64) {
             sea d = pila[longitud(pila) - 1]
             pila = _hu_quitar(&mut pila, 1)
-            sea viejo = inst["memoria"]["paginas"]
+            sea viejo: numero = inst["memoria"]["paginas"]
             si (viejo + d > inst["max_paginas"] o viejo + d > 1024) { pila.agregar(_HU_2_32 - 1) } sino {
                 bytes_crecer(mem, d * 65536)
                 inst["memoria"]["paginas"] = viejo + d
@@ -1185,7 +1185,7 @@ funcion _hu_quitar(&mut p, n) {
     retornar p
 }
 
-funcion _hu_b(v) {
+funcion _hu_b(v): numero {
     si (v) { retornar 1 }
     retornar 0
 }
@@ -1262,12 +1262,12 @@ funcion _hu_unaria(op, a) {
     _hu_trampa("instrucción desconocida " + op)
 }
 
-funcion _hu_ext_signo(v, bits) {
+funcion _hu_ext_signo(v, bits): numero {
     si (v >= potencia(2, bits - 1)) { retornar v - potencia(2, bits) }
     retornar v
 }
 
-funcion _hu_trunc(v) {
+funcion _hu_trunc(v): numero {
     si (_hu_nan(v)) { retornar v }
     // Los flotantes grandes ya son enteros (y piso desbordaría).
     si (absoluto(v) >= 4503599627370496) { retornar v }
@@ -1275,7 +1275,7 @@ funcion _hu_trunc(v) {
     retornar piso(v)
 }
 
-funcion _hu_float_unaria(k, a) {
+funcion _hu_float_unaria(k, a): numero {
     si (k == 0) { retornar absoluto(a) }
     si (k == 1) { retornar 0 - a }
     si (_hu_nan(a) o a == 0) { retornar a }
@@ -1395,7 +1395,7 @@ funcion _hu_binaria(op, a, b) {
 
 funcion _hu_negativo(v) { retornar v < 0 }
 
-funcion _hu_float_binaria(k, a, b) {
+funcion _hu_float_binaria(k, a, b): numero {
     si (k == 0) { retornar a + b }
     si (k == 1) { retornar a - b }
     si (k == 2) { retornar a * b }
@@ -1466,7 +1466,7 @@ funcion _hu_ext(inst, x, &mut pila) {
 // ---------- api ----------
 
 /// i64 [alto, bajo] como texto decimal.
-funcion huesped_i64_texto(p, con_signo = nulo) {
+funcion huesped_i64_texto(p, con_signo = nulo): texto {
     sea neg = (con_signo ?? verdadero) y p[0] >= _HU_2_31
     sea x = p
     si (neg) { x = _hu_neg64(p) }
@@ -1561,7 +1561,7 @@ funcion huesped_exportaciones(inst) {
 }
 
 /// Lee bytes de la memoria como texto.
-funcion huesped_leer(inst, dir, n) {
+funcion huesped_leer(inst, dir, n): texto {
     sea mem = inst["memoria"]["bytes"]
     si (dir + n > longitud(mem)) { lanzar "wasm: lectura fuera de la memoria" }
     retornar subtexto(mem, dir, dir + n)
@@ -1575,7 +1575,7 @@ funcion huesped_escribir(inst, dir, datos) {
 }
 
 /// Texto terminado en cero desde la memoria.
-funcion huesped_texto_c(inst, dir) {
+funcion huesped_texto_c(inst, dir): texto {
     sea mem = inst["memoria"]["bytes"]
     sea k = bytes_buscar(mem, char_de(0), dir)
     si (k < 0) { k = longitud(mem) }
@@ -1583,7 +1583,7 @@ funcion huesped_texto_c(inst, dir) {
 }
 
 /// Valor de un global exportado.
-funcion huesped_global(inst, nombre) {
+funcion huesped_global(inst, nombre): numero {
     sea e = inst["m"]["exportaciones"][nombre] ?? nulo
     si (e == nulo o e["clase"] != 3) { lanzar "wasm: no se exporta el global " + nombre }
     sea g = inst["globales"][e["indice"]]

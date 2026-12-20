@@ -26,12 +26,12 @@ importar "latido"
 
 // ---------- enteros ----------
 
-funcion _kf_i(v, n) {
+funcion _kf_i(v, n): texto {
     si (v < 0) { v = v + potencia(2, 8 * n) }
     retornar bytes_entero(v, n, 0)
 }
 
-funcion _kf_i64(v) {
+funcion _kf_i64(v): texto {
     si (v >= 0) { retornar bytes_entero(cociente(v, 4294967296), 4, 0) + bytes_entero(v % 4294967296, 4, 0) }
     sea a = 0 - v - 1
     sea hi = 4294967295 - cociente(a, 4294967296)
@@ -39,17 +39,17 @@ funcion _kf_i64(v) {
     retornar bytes_entero(hi, 4, 0) + bytes_entero(lo, 4, 0)
 }
 
-funcion _kf_cad(t) {
+funcion _kf_cad(t): texto {
     si (t == nulo) { retornar _kf_i(-1, 2) }
     retornar _kf_i(longitud(t), 2) + t
 }
 
-funcion _kf_byt(t) {
+funcion _kf_byt(t): texto {
     si (t == nulo) { retornar _kf_i(-1, 4) }
     retornar _kf_i(longitud(t), 4) + t
 }
 
-funcion _kf_arr(items, f) {
+funcion _kf_arr(items, f): texto {
     si (items == nulo) { retornar _kf_i(-1, 4) }
     sea partes = [_kf_i(longitud(items), 4)]
     para x en items { partes.agregar(f(x)) }
@@ -59,27 +59,27 @@ funcion _kf_arr(items, f) {
 // Lector secuencial.
 funcion _kf_lector(d) { retornar {"d": d, "p": 0} }
 
-funcion _kf_u(&mut r, n) {
+funcion _kf_u(&mut r, n): numero {
     si (r["p"] + n > longitud(r["d"])) { lanzar "flujo: mensaje truncado" }
     sea v = bytes_leer_entero(r["d"], r["p"], n, 0)
     r["p"] = r["p"] + n
     retornar v
 }
 
-funcion _kf_s(&mut r, n) {
+funcion _kf_s(&mut r, n): numero {
     sea v = _kf_u(&mut r, n)
     sea lim = potencia(2, 8 * n - 1)
     retornar si(v >= lim, v - 2 * lim, v)
 }
 
-funcion _kf_s64(&mut r) {
+funcion _kf_s64(&mut r): numero {
     sea hi = _kf_u(&mut r, 4)
     sea lo = _kf_u(&mut r, 4)
     si (hi >= 2147483648) { retornar 0 - ((4294967295 - hi) * 4294967296 + (4294967295 - lo)) - 1 }
     retornar hi * 4294967296 + lo
 }
 
-funcion _kf_rcad(&mut r) {
+funcion _kf_rcad(&mut r): texto? {
     sea n = _kf_s(&mut r, 2)
     si (n < 0) { retornar nulo }
     sea t = subtexto(r["d"], r["p"], r["p"] + n)
@@ -104,7 +104,7 @@ funcion _kf_rarr(&mut r, f) {
 }
 
 // Varints en zigzag (como protobuf sint64).
-funcion _kf_var(v) {
+funcion _kf_var(v): texto {
     sea z = si(v >= 0, 2 * v, 0 - 2 * v - 1)
     sea r = ""
     mientras (z >= 128) {
@@ -114,7 +114,7 @@ funcion _kf_var(v) {
     retornar r + char_de(z)
 }
 
-funcion _kf_rvar(&mut r) {
+funcion _kf_rvar(&mut r): numero {
     sea z = 0
     sea mult = 1
     mientras (verdadero) {
@@ -143,17 +143,17 @@ funcion _kf_tabla_crc() {
 }
 
 /// CRC-32C (Castagnoli) de unos bytes.
-funcion flujo_crc32c(d) {
+funcion flujo_crc32c(d): numero {
     sea t = _kf_tabla_crc()
     sea c = 4294967295
     para i en lista_rango(0, longitud(d)) { c = bits_xo(t[bits_xo(c, byte_en(d, i)) % 256], cociente(c, 256)) }
     retornar bits_xo(c, 4294967295)
 }
 
-funcion _kf_mul32(a, b) { retornar ((a * (b % 65536)) % 4294967296 + ((a * cociente(b, 65536)) % 65536) * 65536) % 4294967296 }
+funcion _kf_mul32(a, b): numero { retornar ((a * (b % 65536)) % 4294967296 + ((a * cociente(b, 65536)) % 65536) * 65536) % 4294967296 }
 
 /// Hash murmur2 de Kafka (el del particionador por defecto), sin signo.
-funcion flujo_murmur2(d) {
+funcion flujo_murmur2(d): numero {
     sea m = 1540483477
     sea n = longitud(d)
     sea h = bits_xo(2538058380, n)
@@ -180,13 +180,13 @@ funcion flujo_murmur2(d) {
 }
 
 /// Partición de una clave como el particionador por defecto de Kafka.
-funcion flujo_particion_clave(clave, n) { retornar bits_y(flujo_murmur2(clave), 2147483647) % n }
+funcion flujo_particion_clave(clave, n): numero { retornar bits_y(flujo_murmur2(clave), 2147483647) % n }
 
 // ---------- lotes de registros v2 ----------
 
 /// Codifica un lote: registros [{"clave", "valor", "cabeceras": [[k, v]],
 /// "marca_tiempo"}] a partir de base_offset.
-funcion flujo_lote(registros, base_offset) {
+funcion flujo_lote(registros, base_offset): texto {
     sea t0 = (registros[0]["marca_tiempo"] ?? 0)
     sea tmax = t0
     sea cuerpos = []
@@ -289,7 +289,7 @@ funcion flujo_broker(opciones = nulo) {
 }
 
 /// Crea un tema en el broker.
-funcion flujo_broker_crear_tema(&mut b, tema, particiones) {
+funcion flujo_broker_crear_tema(&mut b, tema, particiones): booleano {
     si (tiene_clave(b["temas"], tema)) { retornar falso }
     sea ps = []
     para i en lista_rango(0, particiones) { ps.agregar({"registros": [], "siguiente": 0}) }
@@ -304,7 +304,7 @@ funcion _kf_tema(&mut b, tema) {
 
 /// Atiende una petición (sin el prefijo de tamaño) y devuelve la respuesta
 /// (sin prefijo). Sirve para usar el broker en el mismo proceso.
-funcion flujo_broker_atender(&mut b, peticion) {
+funcion flujo_broker_atender(&mut b, peticion): texto {
     sea r = _kf_lector(peticion)
     sea clave = _kf_s(&mut r, 2)
     sea version = _kf_s(&mut r, 2)
@@ -555,7 +555,7 @@ funcion _kf_api_versions(&mut c) {
     retornar m
 }
 
-funcion _kf_version(c, clave, deseadas) {
+funcion _kf_version(c, clave, deseadas): numero {
     sea v = c["versiones"]["" + clave] ?? nulo
     si (v == nulo) { lanzar "flujo: el broker no soporta la API " + clave }
     para d en deseadas {
@@ -623,11 +623,11 @@ funcion _kf_n_particiones(&mut p, tema) {
 }
 
 /// Encola un registro. particion nulo = por clave (murmur2) o rotando.
-funcion flujo_enviar(&mut p, tema, valor, clave, particion) { retornar flujo_enviar_con(&mut p, tema, {"valor": valor, "clave": clave, "particion": particion}) }
+funcion flujo_enviar(&mut p, tema, valor, clave, particion): numero { retornar flujo_enviar_con(&mut p, tema, {"valor": valor, "clave": clave, "particion": particion}) }
 
 /// Encola un registro con todos sus campos: {"valor", "clave", "particion",
 /// "cabeceras": [[k, v]], "marca_tiempo"}.
-funcion flujo_enviar_con(&mut p, tema, registro) {
+funcion flujo_enviar_con(&mut p, tema, registro): numero {
     // Acepta también los nombres en inglés (value, key, partition, headers, timestamp).
     sea reg = {"valor": registro["valor"] ?? registro["value"] ?? nulo, "clave": registro["clave"] ?? registro["key"] ?? nulo, "particion": registro["particion"] ?? registro["partition"] ?? nulo,
         "cabeceras": registro["cabeceras"] ?? registro["headers"] ?? [], "marca_tiempo": registro["marca_tiempo"] ?? registro["timestamp"] ?? reloj_ms()}

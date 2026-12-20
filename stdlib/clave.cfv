@@ -155,7 +155,7 @@ funcion _cl_cifrar(st, l, r) {
 }
 
 // Palabra de 32 bits que recorre los datos de forma cíclica.
-funcion _cl_palabra(datos, &mut pos) {
+funcion _cl_palabra(datos, &mut pos): numero {
     sea w = 0
     sea k = 0
     mientras (k < 4) {
@@ -197,7 +197,7 @@ funcion _cl_expandir(&mut st, clave, sal) {
 
 sea _CL_B64 = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-funcion _cl_b64(b, n) {
+funcion _cl_b64(b, n): texto {
     // Base64 de bcrypt (otro alfabeto, sin relleno), n caracteres.
     sea r = ""
     sea i = 0
@@ -219,7 +219,7 @@ funcion _cl_b64(b, n) {
     retornar r
 }
 
-funcion _cl_de_b64(t, nbytes) {
+funcion _cl_de_b64(t, nbytes): texto {
     sea r = ""
     sea acc = 0
     sea bits = 0
@@ -244,7 +244,7 @@ funcion _cl_de_b64(t, nbytes) {
 
 /// Hash bcrypt crudo (23 bytes) para una clave de hasta 72 bytes, sal de 16
 /// bytes y costo 4–31.
-funcion clave_bcrypt_crudo(contrasena, sal, costo) {
+funcion clave_bcrypt_crudo(contrasena, sal, costo): texto {
     si (costo < 4 o costo > 31) { lanzar "clave: el costo de bcrypt va de 4 a 31" }
     si (longitud(sal) != 16) { lanzar "clave: la sal de bcrypt mide 16 bytes" }
     sea k = "" + contrasena + caracter(0)
@@ -282,7 +282,7 @@ funcion clave_bcrypt_crudo(contrasena, sal, costo) {
 
 /// "$2b$<costo>$<sal><hash>". costo: 4–31 (12 por defecto). sal: 16 bytes
 /// (aleatoria si es nulo).
-funcion clave_bcrypt(contrasena, costo = nulo, sal = nulo) {
+funcion clave_bcrypt(contrasena, costo = nulo, sal = nulo): texto {
     sea c = costo ?? 12
     sea s = sal ?? bytes_aleatorios(16)
     sea cc = "" + c
@@ -290,7 +290,7 @@ funcion clave_bcrypt(contrasena, costo = nulo, sal = nulo) {
     retornar "$2b$" + cc + "$" + _cl_b64(s, 22) + _cl_b64(clave_bcrypt_crudo(contrasena, s, c), 31)
 }
 
-funcion _cl_bcrypt_verificar(contrasena, h) {
+funcion _cl_bcrypt_verificar(contrasena, h): booleano {
     si (longitud(h) != 60) { retornar falso }
     sea v = subcadena(h, 1, 3)
     si (v != "2b" y v != "2a" y v != "2y") { retornar falso }
@@ -304,7 +304,7 @@ funcion _cl_bcrypt_verificar(contrasena, h) {
 
 // ── scrypt ────────────────────────────────────────────────────────────────
 
-funcion _cl_rotl(x, n) {
+funcion _cl_rotl(x, n): numero {
     sea div = 1
     sea k = 0
     mientras (k < 32 - n) { div = div * 2  k = k + 1 }
@@ -380,7 +380,7 @@ funcion _cl_blockmix(b, r) {
     retornar out
 }
 
-funcion _cl_romix(bloque, r, n) {
+funcion _cl_romix(bloque, r, n): texto {
     sea x = []
     sea i = 0
     mientras (i < 32 * r) { x.agregar(bytes_leer_entero(bloque, i * 4, 4, 1))  i = i + 1 }
@@ -403,7 +403,7 @@ funcion _cl_romix(bloque, r, n) {
 }
 
 /// scrypt (RFC 7914). n: potencia de 2 (16384), r (8), p (1), largo (32).
-funcion clave_scrypt(contrasena, sal, n = nulo, r = nulo, p = nulo, largo = nulo) {
+funcion clave_scrypt(contrasena, sal, n = nulo, r = nulo, p = nulo, largo = nulo): texto {
     sea nn = n ?? 16384
     sea rr = r ?? 8
     sea pp = p ?? 1
@@ -436,13 +436,13 @@ funcion _cl_phc(h) {
     retornar r
 }
 
-funcion _cl_de_b64_phc(t) {
+funcion _cl_de_b64_phc(t): texto {
     sea x = texto_reemplazar(texto_reemplazar(texto_reemplazar("" + t, "-", "+"), "_", "/"), ".", "+")
     mientras (longitud(x) % 4 != 0) { x = x + "=" }
     retornar base64_decodificar(x)
 }
 
-funcion _cl_b64_phc(b) {
+funcion _cl_b64_phc(b): texto {
     sea t = base64_codificar(b)
     mientras (texto_termina_con(t, "=")) { t = subcadena(t, 0, longitud(t) - 1) }
     retornar t
@@ -451,7 +451,7 @@ funcion _cl_b64_phc(b) {
 /// Hash de contraseña. opciones: algoritmo ("argon2id" | "bcrypt" | "scrypt"
 /// | "pbkdf2_sha256"), y sus parámetros: t (2), m (19456 KiB), p (1);
 /// costo (12); n (32768), r (8); iteraciones (600000).
-funcion clave_hash(contrasena, opciones = nulo) {
+funcion clave_hash(contrasena, opciones = nulo): texto {
     sea o = opciones ?? {}
     sea alg = o["algoritmo"] ?? "argon2id"
     si (alg == "bcrypt") { retornar clave_bcrypt(contrasena, o["costo"] ?? 12, nulo) }
@@ -481,7 +481,7 @@ funcion clave_hash(contrasena, opciones = nulo) {
 /// Verifica una contraseña contra un hash bcrypt, Argon2id, scrypt o
 /// PBKDF2 (formato PHC o el de Django "pbkdf2_sha256$it$sal$hash").
 /// Compara en tiempo constante; un formato inválido devuelve falso.
-funcion clave_verificar(contrasena, h) {
+funcion clave_verificar(contrasena, h): booleano {
     sea ok = falso
     intentar {
         si (texto_empieza_con(h, "$2")) { ok = _cl_bcrypt_verificar(contrasena, h) } sino {
@@ -525,7 +525,7 @@ funcion clave_info(h) {
 
 /// ¿Conviene volver a calcular el hash (al iniciar sesión) porque usa otro
 /// algoritmo o parámetros más débiles que las opciones dadas?
-funcion clave_rehacer(h, opciones = nulo) {
+funcion clave_rehacer(h, opciones = nulo): booleano {
     sea o = opciones ?? {}
     sea alg = o["algoritmo"] ?? "argon2id"
     sea i = clave_info(h)

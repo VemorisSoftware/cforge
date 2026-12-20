@@ -562,3 +562,34 @@ dinámicos. Llegar a 1,2× de Rust necesita el optimizador del bloque 4 y
 vistas que no reserven memoria: **la meta de 1,2× pasa al bloque 4**
 (decisión del 18 de diciembre de 2026), y la 6.27 se publica con estos
 números.
+
+## 16. Decisiones de la 6.29 (en curso)
+
+Tomadas el 20 de diciembre de 2026 con el criterio «elegir la recomendación,
+anotarla y seguir»:
+
+1. **`l[i]`, `o.campo` y `m["clave"]` ya no se suponen escalares.** Si se
+   sabe que guardan un número o un texto, se copian; si se sabe que guardan
+   una lista, un mapa o un objeto, es E0043 (el arreglo es `&` o `&mut`); si
+   no se sabe, la variable que los recibe queda como un préstamo de donde
+   salieron. Dos claves literales distintas no chocan.
+2. **Tipos de retorno declarados en la stdlib** (2.760 funciones). Se
+   propusieron observando qué devuelve cada función en las pruebas y se
+   confirmaron así: el módulo compila con el tipo; el revisor no ve un
+   `retornar` que devuelva una lista, un mapa o un objeto (E0044); ningún
+   `retornar` depende de lo que la función recibe (un elemento de un
+   parámetro podría ser de otro tipo con otros datos); y el tipo se
+   comprueba al ejecutar, con las pruebas de la stdlib pasando. Son parte
+   de la API: [`STDLIB-TIPOS.md`](STDLIB-TIPOS.md), protegido por el gate.
+   Las 3.502 funciones que ninguna prueba ejercita no tienen tipo
+   (`tests/propiedad/stdlib_sin_observar.txt`).
+3. **Lo mismo para variables locales** que nacen de un elemento y después
+   chocan (`sea s: texto = p["s"]`): 64 declaradas.
+4. **Resultado medido:** los tipos quitaron solo una parte de los errores
+   (de 1.818 a 1.609). De 226 declaraciones observadas donde nace un
+   préstamo que después choca, 64 eran un número o un texto y 145 eran una
+   lista, un mapa o un objeto: **la mayoría de los choques son reales**. El
+   código de la stdlib comparte y modifica las mismas estructuras desde
+   varias variables, y eso hay que reescribirlo módulo por módulo.
+5. **E0044** (nuevo): el tipo de retorno declarado no coincide con lo que
+   se devuelve.

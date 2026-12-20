@@ -17,26 +17,26 @@
 
 // ---------- lectura GGUF ----------
 
-funcion _orc_u(&mut st, n) {
+funcion _orc_u(&mut st, n): numero {
     sea v = bytes_leer_entero(st["d"], st["p"], n, 1)
     st["p"] = st["p"] + n
     retornar v
 }
 
-funcion _orc_u64(&mut st) {
+funcion _orc_u64(&mut st): numero {
     sea bajo = _orc_u(&mut st, 4)
     sea alto = _orc_u(&mut st, 4)
     retornar alto * 4294967296 + bajo
 }
 
-funcion _orc_texto(&mut st) {
+funcion _orc_texto(&mut st): texto {
     sea n = _orc_u64(&mut st)
     sea t = subtexto(st["d"], st["p"], st["p"] + n)
     st["p"] = st["p"] + n
     retornar t
 }
 
-funcion _orc_f32(b, i) {
+funcion _orc_f32(b, i): numero {
     sea bits = bytes_leer_entero(b, i, 4, 1)
     sea signo = si(bits >= 2147483648, -1, 1)
     sea e = cociente(bits, 8388608) % 256
@@ -45,7 +45,7 @@ funcion _orc_f32(b, i) {
     retornar signo * (1 + m / 8388608) * potencia(2, e - 127)
 }
 
-funcion _orc_f16(b, i) {
+funcion _orc_f16(b, i): numero {
     sea bits = bytes_leer_entero(b, i, 2, 1)
     sea signo = si(bits >= 32768, -1, 1)
     sea e = cociente(bits, 1024) % 32
@@ -127,7 +127,7 @@ funcion oraculo_gguf(datos) {
     retornar {"meta": meta, "tensores": tensores, "datos": datos, "version": version}
 }
 
-funcion _orc_n(t) {
+funcion _orc_n(t): numero {
     sea n = 1
     para d en t["dims"] { n = n * d }
     retornar n
@@ -271,7 +271,7 @@ funcion oraculo_evaluar(&mut m, token) {
             m["cache"]["v"].agregar([])
         }
     }
-    sea cache = m["cache"]
+    sea cache = &mut m["cache"]
     sea pos = cache["pos"]
     si (pos >= m["contexto"]) { lanzar "oraculo: se llenó el contexto (" + m["contexto"] + " tokens)" }
     si (token < 0 o token >= m["n_vocab"]) { lanzar "oraculo: token fuera del vocabulario " + token }
@@ -387,7 +387,7 @@ funcion oraculo_tokenizar(m, texto, con_bos = nulo) {
 }
 
 /// Tokens → texto.
-funcion oraculo_texto(m, tokens) {
+funcion oraculo_texto(m, tokens): texto {
     sea partes = []
     para t en tokens {
         sea tipo_t = si(t < longitud(m["tipos_tok"]), m["tipos_tok"][t], 1)
@@ -403,7 +403,7 @@ funcion oraculo_texto(m, tokens) {
 
 // ---------- generación ----------
 
-funcion _orc_azar(&mut estado) {
+funcion _orc_azar(&mut estado): numero {
     // xorshift sobre 31 bits.
     sea x = estado["s"]
     x = (x * 1103515245 + 12345) % 2147483648
@@ -413,7 +413,7 @@ funcion _orc_azar(&mut estado) {
 
 /// Elige el siguiente token: temperatura 0 = el más probable; si no,
 /// muestreo con top_k y top_p.
-funcion oraculo_muestrear(logits, opciones, &mut estado) {
+funcion oraculo_muestrear(logits, opciones, &mut estado): numero {
     sea temp = opciones["temperatura"] ?? 0
     si (temp <= 0) {
         sea mejor = 0
@@ -485,4 +485,4 @@ funcion oraculo_generar(&mut m, prompt, opciones = nulo) {
 }
 
 /// Atajo: solo el texto generado.
-funcion oraculo_completar(&mut m, prompt, opciones = nulo) { retornar oraculo_generar(&mut m, prompt, opciones)["texto"] }
+funcion oraculo_completar(&mut m, prompt, opciones = nulo): texto { retornar oraculo_generar(&mut m, prompt, opciones)["texto"] }

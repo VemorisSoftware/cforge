@@ -25,7 +25,7 @@ funcion _cp_bytes() {
     retornar _CP_B
 }
 
-funcion _cp_a_texto(lista, desde, hasta) {
+funcion _cp_a_texto(lista, desde, hasta): texto {
     sea b = _cp_bytes()
     sea partes = []
     sea i = desde
@@ -33,21 +33,21 @@ funcion _cp_a_texto(lista, desde, hasta) {
     retornar unir(partes, "")
 }
 
-funcion _cp_le(d, p, n) {
+funcion _cp_le(d, p, n): numero {
     sea v = 0
     sea k = n - 1
     mientras (k >= 0) { v = v * 256 + byte_en(d, p + k)  k = k - 1 }
     retornar v
 }
 
-funcion _cp_bit_alto(v) {
+funcion _cp_bit_alto(v): numero {
     sea n = -1
     mientras (v > 0) { v = cociente(v, 2)  n = n + 1 }
     retornar n
 }
 
 sea _CP_POT = nulo
-funcion _cp_pot(n) {
+funcion _cp_pot(n): numero {
     si (_CP_POT == nulo) {
         _CP_POT = []
         sea v = 1
@@ -68,7 +68,7 @@ funcion _cp_atras(d, ini, fin) {
     retornar {"d": d, "ini": ini, "p": (fin - ini - 1) * 8 + _cp_bit_alto(ultimo)}
 }
 
-funcion _cp_ver(r, n) {
+funcion _cp_ver(r, n): numero {
     si (n == 0) { retornar 0 }
     sea p = r["p"] - n
     sea neg = 0
@@ -90,14 +90,14 @@ funcion _cp_ver(r, n) {
     retornar v * _cp_pot(neg)
 }
 
-funcion _cp_leer(&mut r, n) {
+funcion _cp_leer(&mut r, n): numero {
     sea v = _cp_ver(r, n)
     r["p"] = r["p"] - n
     retornar v
 }
 
 // Hacia adelante (descripción de tablas FSE): bits menos significativos primero.
-funcion _cp_ver_ad(d, pos_bit, n) {
+funcion _cp_ver_ad(d, pos_bit, n): numero {
     sea byte0 = cociente(pos_bit, 8)
     sea desp = pos_bit % 8
     sea total = n + desp
@@ -244,7 +244,7 @@ funcion _cp_huff_tabla(pesos) {
         sea w = ws[s]
         si (w > 0) {
             sea largo = _cp_pot(w - 1)
-            sea j = inicio[w]
+            sea j: numero = inicio[w]
             sea k = 0
             mientras (k < largo) {
                 sim[j + k] = s
@@ -494,7 +494,7 @@ funcion _cp_bloque(d, ini, tam, &mut st, &mut salida) {
 
 /// Descomprime Zstandard (uno o varios frames, también saltables).
 /// opciones: diccionario (texto de contenido crudo), maximo (bytes).
-funcion compacta_zstd_descomprimir(datos, opciones = nulo) {
+funcion compacta_zstd_descomprimir(datos, opciones = nulo): texto {
     sea o = opciones ?? {}
     sea d = "" + datos
     sea salida = []
@@ -572,7 +572,7 @@ funcion compacta_zstd_descomprimir(datos, opciones = nulo) {
 /// Comprime en Zstandard válido (bloques RLE para tramos repetidos y crudos
 /// para el resto, con el tamaño en la cabecera). Rápido y sin pérdida;
 /// cualquier zstd lo descomprime.
-funcion compacta_zstd_comprimir(datos) {
+funcion compacta_zstd_comprimir(datos): texto {
     sea d = "" + datos
     sea n = longitud(d)
     sea partes = [bytes_entero(4247762216, 4, 1)]
@@ -645,7 +645,7 @@ funcion compacta_zstd_tamano(datos) {
 sea _CP_CRC = nulo
 
 /// CRC-32 (el de zip, gzip y PNG).
-funcion compacta_crc32(datos, inicial = nulo) {
+funcion compacta_crc32(datos, inicial = nulo): numero {
     si (_CP_CRC == nulo) {
         _CP_CRC = []
         sea n = 0
@@ -670,7 +670,7 @@ funcion compacta_crc32(datos, inicial = nulo) {
     retornar bits_xo(c, 4294967295)
 }
 
-funcion compacta_adler32(datos) {
+funcion compacta_adler32(datos): numero {
     sea a = 1
     sea b = 0
     sea d = "" + datos
@@ -684,16 +684,16 @@ funcion compacta_adler32(datos) {
 }
 
 // Producto módulo 2^32 sin desbordar (los enteros nativos tienen 62 bits).
-funcion _cp_mul32(a, b) {
+funcion _cp_mul32(a, b): numero {
     sea bl = b % 65536
     sea bh = cociente(b, 65536)
     retornar (a * bl + ((a * bh) % 65536) * 65536) % 4294967296
 }
 
-funcion _cp_rotl32(x, r) { retornar (x % _cp_pot(32 - r)) * _cp_pot(r) + cociente(x, _cp_pot(32 - r)) }
+funcion _cp_rotl32(x, r): numero { retornar (x % _cp_pot(32 - r)) * _cp_pot(r) + cociente(x, _cp_pot(32 - r)) }
 
 /// XXH32 (el de LZ4).
-funcion compacta_xxh32(datos, semilla = nulo) {
+funcion compacta_xxh32(datos, semilla = nulo): numero {
     sea P1 = 2654435761
     sea P2 = 2246822519
     sea P3 = 3266489917
@@ -736,7 +736,7 @@ funcion compacta_xxh32(datos, semilla = nulo) {
 // ══ LZ4 ════════════════════════════════════════════════════════════════════
 
 /// Comprime un bloque LZ4 crudo (sin frame).
-funcion compacta_lz4_bloque(datos) {
+funcion compacta_lz4_bloque(datos): texto {
     sea d = "" + datos
     sea n = longitud(d)
     sea b = _cp_bytes()
@@ -793,7 +793,7 @@ funcion compacta_lz4_bloque(datos) {
 }
 
 /// Descomprime un bloque LZ4 crudo.
-funcion compacta_lz4_bloque_descomprimir(datos, maximo_ = nulo) {
+funcion compacta_lz4_bloque_descomprimir(datos, maximo_ = nulo): texto {
     sea d = "" + datos
     sea n = longitud(d)
     sea salida = []
@@ -837,7 +837,7 @@ funcion compacta_lz4_bloque_descomprimir(datos, maximo_ = nulo) {
 
 /// Frame LZ4 estándar (el de la herramienta lz4 y lz4.frame): bloques
 /// independientes de 64 KiB con tamaño y suma del contenido.
-funcion compacta_lz4_comprimir(datos) {
+funcion compacta_lz4_comprimir(datos): texto {
     sea d = "" + datos
     // FLG: versión 01, bloques independientes, tamaño y suma del contenido.
     sea flg = 64 + 32 + 8 + 4
@@ -858,7 +858,7 @@ funcion compacta_lz4_comprimir(datos) {
 }
 
 /// Descomprime frames LZ4 (verifica las sumas si vienen).
-funcion compacta_lz4_descomprimir(datos) {
+funcion compacta_lz4_descomprimir(datos): texto {
     sea d = "" + datos
     sea r = []
     sea p = 0
@@ -941,7 +941,7 @@ funcion _cp_concatenar_lz4(dic, bloque) {
 
 // ══ Snappy ═════════════════════════════════════════════════════════════════
 
-funcion _cp_varint(n) {
+funcion _cp_varint(n): texto {
     sea r = ""
     mientras (n >= 128) {
         r = r + bytes_entero(n % 128 + 128, 1, 0)
@@ -951,7 +951,7 @@ funcion _cp_varint(n) {
 }
 
 /// Comprime en Snappy crudo.
-funcion compacta_snappy_comprimir(datos) {
+funcion compacta_snappy_comprimir(datos): texto {
     sea d = "" + datos
     sea n = longitud(d)
     sea salida = [_cp_varint(n)]
@@ -987,7 +987,7 @@ funcion _cp_snappy_lit(&mut salida, d, a, z) {
     salida.agregar(subcadena(d, a, z))
 }
 
-funcion compacta_snappy_descomprimir(datos) {
+funcion compacta_snappy_descomprimir(datos): texto {
     sea d = "" + datos
     sea p = 0
     sea total = 0
@@ -1046,7 +1046,7 @@ funcion compacta_snappy_descomprimir(datos) {
 // ══ gzip ═══════════════════════════════════════════════════════════════════
 
 /// gzip (RFC 1952) con el deflate nativo. nivel 0–9 (6).
-funcion compacta_gzip(datos, nivel = nulo) {
+funcion compacta_gzip(datos, nivel = nulo): texto {
     sea d = "" + datos
     sea z = zlib_comprimir(d, nivel ?? 6)
     // zlib = 2 bytes de cabecera + deflate + 4 de Adler-32.
@@ -1056,7 +1056,7 @@ funcion compacta_gzip(datos, nivel = nulo) {
 }
 
 /// Descomprime gzip (también varios miembros seguidos).
-funcion compacta_gunzip(datos, maximo_ = nulo) {
+funcion compacta_gunzip(datos, maximo_ = nulo): texto {
     sea d = "" + datos
     sea r = []
     sea p = 0
@@ -1085,7 +1085,7 @@ sea _CP_LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4
 sea _CP_DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
 sea _CP_DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 
-funcion _cp_bits_ad(&mut st, n) {
+funcion _cp_bits_ad(&mut st, n): numero {
     sea v = _cp_ver_ad(st["d"], st["pb"], n)
     st["pb"] = st["pb"] + n
     retornar v
@@ -1135,7 +1135,7 @@ funcion _cp_canonica(largos) {
     retornar {"t": t, "max": maxl}
 }
 
-funcion _cp_simbolo(&mut st, tabla) {
+funcion _cp_simbolo(&mut st, tabla): numero {
     sea codigo = 0
     sea l = 1
     mientras (l <= tabla["max"]) {

@@ -42,14 +42,14 @@ funcion vector_rgba(c) {
     retornar [c[0], c[1], c[2], c[3]]
 }
 
-funcion _ve_hex2(v) {
+funcion _ve_hex2(v): texto {
     sea n = redondear(v * 255)
     si (n < 0) { n = 0 }
     si (n > 255) { n = 255 }
     retornar hex_de_bytes(bytes_entero(n, 1, 0))
 }
 
-funcion _ve_css(c) { retornar "#" + _ve_hex2(c[0]) + _ve_hex2(c[1]) + _ve_hex2(c[2]) }
+funcion _ve_css(c): texto { retornar "#" + _ve_hex2(c[0]) + _ve_hex2(c[1]) + _ve_hex2(c[2]) }
 
 // ---------- matrices [a, b, c, d, e, f] ----------
 
@@ -66,7 +66,7 @@ funcion _ve_inv(m) {
     retornar [m[3] / det, 0 - m[1] / det, 0 - m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]
 }
 
-funcion _ve_escala(m) { retornar raiz(abs(m[0] * m[3] - m[1] * m[2])) }
+funcion _ve_escala(m): numero { retornar raiz(abs(m[0] * m[3] - m[1] * m[2])) }
 
 // ---------- contexto ----------
 
@@ -93,7 +93,7 @@ funcion vector_nuevo(tipo_s, ancho, alto, opciones = nulo) {
     retornar c
 }
 
-funcion _ve_copiar_est(e) {
+funcion _ve_copiar_est(&mut e) {
     sea r = {}
     para k en claves(e) { r[k] = e[k] }
     r["recortes"] = 0
@@ -103,7 +103,7 @@ funcion _ve_copiar_est(e) {
 /// Guarda el estado (transformación, estilo, recorte).
 funcion vector_guardar(&mut c) {
     c["pila"].agregar(c["est"])
-    c["est"] = _ve_copiar_est(c["est"])
+    c["est"] = _ve_copiar_est(&mut c["est"])
     si (c["tipo"] == "pdf") { c["flujo"].agregar("q") }
 }
 
@@ -212,7 +212,7 @@ funcion vector_cerrar(&mut c) {
     si (longitud(c["camino"]) == 0) { retornar nulo }
     sea sub = _ve_sub(c)
     sub["cerrado"] = verdadero
-    c["actual"] = c["inicio"]
+    c["actual"] = &mut c["inicio"]
 }
 
 /// Arco de circunferencia (ángulos en radianes, en sentido horario en
@@ -390,13 +390,13 @@ funcion _ve_tokens(d) {
 
 // ---------- salida común ----------
 
-funcion _ve_num(v) {
+funcion _ve_num(v): texto {
     sea r = redondear(v * 1000) / 1000
     si (r == piso(r)) { retornar "" + piso(r) }
     retornar "" + r
 }
 
-funcion _ve_d_svg(camino) {
+funcion _ve_d_svg(camino): texto {
     sea p = []
     para s en camino {
         para q en s["pts"] {
@@ -409,7 +409,7 @@ funcion _ve_d_svg(camino) {
     retornar unir(p, "")
 }
 
-funcion _ve_d_pdf(camino) {
+funcion _ve_d_pdf(camino): texto {
     sea p = []
     para s en camino {
         para q en s["pts"] {
@@ -423,7 +423,7 @@ funcion _ve_d_pdf(camino) {
 }
 
 /// El camino actual como atributo "d" de SVG (coordenadas del dispositivo).
-funcion vector_camino_d(c) { retornar _ve_d_svg(c["camino"]) }
+funcion vector_camino_d(c): texto { retornar _ve_d_svg(c["camino"]) }
 
 funcion _ve_id(&mut c, pref) {
     c["sig"] = c["sig"] + 1
@@ -444,10 +444,10 @@ funcion _ve_svg_pintura(&mut c, f) {
     sea paradas = f["paradas"]
     sea cab = ""
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         cab = "<linearGradient id=" + Q + id + Q + " gradientUnits=" + Q + "userSpaceOnUse" + Q + " x1=" + Q + _ve_num(g[0]) + Q + " y1=" + Q + _ve_num(g[1]) + Q + " x2=" + Q + _ve_num(g[2]) + Q + " y2=" + Q + _ve_num(g[3]) + Q + " gradientTransform=" + Q + mt + Q + ">"
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         cab = "<radialGradient id=" + Q + id + Q + " gradientUnits=" + Q + "userSpaceOnUse" + Q + " cx=" + Q + _ve_num(g[0]) + Q + " cy=" + Q + _ve_num(g[1]) + Q + " r=" + Q + _ve_num(g[3]) + Q + " gradientTransform=" + Q + mt + Q + ">"
         // Radio interior: se reescalan las paradas.
         sea base = g[2] / g[3]
@@ -462,7 +462,7 @@ funcion _ve_svg_pintura(&mut c, f) {
     retornar {"pintura": "url(#" + id + ")", "alfa": 1}
 }
 
-funcion _ve_svg_trazo(c, e) {
+funcion _ve_svg_trazo(c, e): texto {
     sea Q = caracter(34)
     sea s = _ve_escala(e["m"])
     sea caps = {"plano": "butt", "redondo": "round", "cuadrado": "square"}
@@ -497,7 +497,7 @@ funcion _ve_svg_dibujar(&mut c, rellenar, trazar) {
     c["svg"].agregar(a + "/>")
 }
 
-funcion _ve_xml(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
+funcion _ve_xml(t): texto { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
 
 // ---------- PDF ----------
 
@@ -507,7 +507,7 @@ funcion _ve_pdf_alfa(&mut c, a, trazo) {
     c["flujo"].agregar("/" + c["alfas"][k] + " gs")
 }
 
-funcion _ve_pdf_funcion(paradas) {
+funcion _ve_pdf_funcion(paradas): texto {
     sea f = funcion(a, b) { retornar "<< /FunctionType 2 /Domain [0 1] /C0 [" + _ve_num(a[0]) + " " + _ve_num(a[1]) + " " + _ve_num(a[2]) + "] /C1 [" + _ve_num(b[0]) + " " + _ve_num(b[1]) + " " + _ve_num(b[2]) + "] /N 1 >>" }
     sea ps = paradas
     si (longitud(ps) == 1) { ps = [ps[0], [1, ps[0][1]]] }
@@ -544,10 +544,10 @@ funcion _ve_pdf_pintura(&mut c, f, trazo) {
     sea pm = [m[0], 0 - m[1], m[2], 0 - m[3], m[4], H - m[5]]
     sea sh = ""
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         sh = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [" + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[2]) + " " + _ve_num(g[3]) + "] /Function " + _ve_pdf_funcion(f["paradas"]) + " /Extend [true true] >>"
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         sh = "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [" + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[2]) + " " + _ve_num(g[0]) + " " + _ve_num(g[1]) + " " + _ve_num(g[3]) + "] /Function " + _ve_pdf_funcion(f["paradas"]) + " /Extend [true true] >>"
     }
     sea nombre = "P" + (longitud(c["patrones"]) + 1)
@@ -579,7 +579,7 @@ funcion _ve_pdf_dibujar(&mut c, rellenar, trazar) {
     c["flujo"].agregar("Q")
 }
 
-funcion _ve_pdf_texto(t) {
+funcion _ve_pdf_texto(t): texto {
     sea w = documento_winansi(t)
     retornar "(" + texto_reemplazar(texto_reemplazar(texto_reemplazar(w, "\\", "\\\\"), "(", "\\("), ")", "\\)") + ")"
 }
@@ -594,7 +594,7 @@ funcion vector_pagina(&mut c) {
     vector_nuevo_camino(&mut c)
 }
 
-funcion _ve_pdf_armar(c) {
+funcion _ve_pdf_armar(c): texto {
     sea pags = c["paginas"] + [unir(c["flujo"], "\n")]
     sea objs = []
     // 1 catálogo, 2 páginas, 3 fuente normal, 4 fuente negrita, 5 recursos.
@@ -674,7 +674,7 @@ funcion _ve_aplanar(camino, tol) {
     retornar r
 }
 
-funcion _ve_area(p) {
+funcion _ve_area(p): numero {
     sea a = 0
     sea i = 0
     mientras (i < longitud(p)) {
@@ -855,7 +855,7 @@ funcion _ve_trazo_poligonos(pts0, cerrado, w, extremo, union, limite) {
     retornar r
 }
 
-funcion _ve_u8(v) {
+funcion _ve_u8(v): numero {
     sea n = redondear(v * 255)
     si (n < 0) { retornar 0 }
     si (n > 255) { retornar 255 }
@@ -869,13 +869,13 @@ funcion _ve_color_en(f, x, y) {
     sea u = _ve_ap(inv, x, y)
     sea t = 0
     si (tiene_clave(f, "lineal")) {
-        sea g = f["lineal"]
+        sea g = &f["lineal"]
         sea dx = g[2] - g[0]
         sea dy = g[3] - g[1]
         sea dd = dx * dx + dy * dy
         si (dd > 0) { t = ((u[0] - g[0]) * dx + (u[1] - g[1]) * dy) / dd }
     } sino {
-        sea g = f["radial"]
+        sea g = &f["radial"]
         sea d = raiz((u[0] - g[0]) * (u[0] - g[0]) + (u[1] - g[1]) * (u[1] - g[1]))
         si (g[3] != g[2]) { t = (d - g[2]) / (g[3] - g[2]) }
     }
@@ -905,9 +905,9 @@ funcion _ve_mascara(c, contornos, par_impar) {
     retornar m
 }
 
-funcion _ve_png_pintar(c, contornos, par_impar) {
+funcion _ve_png_pintar(&mut c, contornos, par_impar) {
     sea e = c["est"]
-    sea f = e["fuente"]
+    sea f = &mut e["fuente"]
     si (tiene_clave(f, "color") y e["mascara"] == nulo) {
         sea k = f["color"]
         si (longitud(contornos) > 0) { lienzo_contornos(c["lienzo"], contornos, [_ve_u8(k[0]), _ve_u8(k[1]), _ve_u8(k[2]), _ve_u8(k[3])], par_impar) }
@@ -972,8 +972,8 @@ funcion _ve_dibujar(&mut c, rellenar, trazar) {
     si (c["tipo"] == "svg") { _ve_svg_dibujar(&mut c, rellenar, trazar) }
     sino si (c["tipo"] == "pdf") { _ve_pdf_dibujar(&mut c, rellenar, trazar) }
     sino {
-        si (rellenar) { _ve_png_pintar(c, _ve_png_contornos_relleno(c), c["est"]["regla"] == "par_impar") }
-        si (trazar) { _ve_png_pintar(c, _ve_png_contornos_trazo(c), falso) }
+        si (rellenar) { _ve_png_pintar(&mut c, _ve_png_contornos_relleno(c), c["est"]["regla"] == "par_impar") }
+        si (trazar) { _ve_png_pintar(&mut c, _ve_png_contornos_trazo(c), falso) }
     }
 }
 
@@ -1062,7 +1062,7 @@ funcion vector_texto(&mut c, x, y, texto, alinear) {
     sea m = e["m"]
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
-        sea f = e["fuente"]
+        sea f = &mut e["fuente"]
         sea col = [0, 0, 0, 1]
         si (tiene_clave(f, "color")) { col = f["color"] }
         sea a = "<text x=" + Q + _ve_num(x0) + Q + " y=" + Q + _ve_num(y) + Q + " font-family=" + Q + "Helvetica, Arial, sans-serif" + Q + " font-size=" + Q + _ve_num(e["tam"]) + Q
@@ -1102,7 +1102,7 @@ funcion vector_imagen(&mut c, img, x, y, w, h) {
 }
 
 /// Resultado: texto SVG, bytes PDF o bytes PNG.
-funcion vector_terminar(&mut c) {
+funcion vector_terminar(&mut c): texto {
     si (c["tipo"] == "svg") {
         sea Q = caracter(34)
         mientras (longitud(c["pila"]) > 0) { vector_restaurar(&mut c) }

@@ -2,8 +2,10 @@
 // herramientas/ordenes/migrar.cfv — cforge migrar --revisar [archivo|carpeta] [--json] [--detalle]
 //                                   cforge migrate --check [file|folder] [--json] [--details]
 //
-// Dice qué hay que cambiar en un programa para el modelo de propiedad de la
-// 7.0 (docs/PROPIEDAD.md, docs/MIGRAR-DISENO.md). No toca ningún archivo.
+// Con --revisar dice qué hay que cambiar en un programa para el modelo de
+// propiedad de la 7.0 (docs/PROPIEDAD.md, docs/MIGRAR-DISENO.md) sin tocar
+// ningún archivo. Sin --revisar escribe los cambios automáticos, después
+// de comprobar que el programa da la misma salida (--diff solo los muestra).
 // Corre el revisor de préstamos del compilador sobre cada .cfv juntando
 // todos los errores (cforge check --propiedad --todos --informe …) y los
 // separa en:
@@ -30,11 +32,13 @@ sea EXE = args[1]
 sea REVISAR = falso
 sea JSON = falso
 sea DETALLE = falso
+sea DIFF = falso
+sea SIN_COMPARAR = falso
 sea DESTINO = "."
 sea i = 4
 mientras (i < longitud(args)) {
     sea a = args[i]
-    si (a == "--revisar" o a == "--check") { REVISAR = verdadero } sino si (a == "--json") { JSON = verdadero } sino si (a == "--detalle" o a == "--details") { DETALLE = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
+    si (a == "--revisar" o a == "--check") { REVISAR = verdadero } sino si (a == "--json") { JSON = verdadero } sino si (a == "--detalle" o a == "--details") { DETALLE = verdadero } sino si (a == "--diff") { DIFF = verdadero } sino si (a == "--sin-comparar" o a == "--no-compare") { SIN_COMPARAR = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
         INGLES = args[i + 1] == "en"
         i = i + 1
     } sino si (texto_empieza_con(a, "--") == falso) { DESTINO = a }
@@ -45,12 +49,6 @@ funcion t(es, en) {
     retornar es
 }
 funcion decir(x) { mostrar("[C-Forge] " + x) }
-
-si (REVISAR == falso) {
-    decir(t("migrar: por ahora solo revisa. Usa «cforge migrar --revisar [carpeta]».", "migrate: for now it only checks. Use «cforge migrate --check [folder]»."))
-    decir(t("Escribir los cambios llega en la 6.29 (docs/MIGRAR-DISENO.md).", "Writing the changes arrives in 6.29 (docs/MIGRAR-DISENO.md)."))
-    salir(2)
-}
 
 funcion barras(r) { retornar texto_reemplazar(r, "\\", "/") }
 funcion limpia(r) {
@@ -152,7 +150,7 @@ funcion revisar_archivo(ruta) {
         orden.agregar("--idioma")
         orden.agregar("en")
     }
-    // en silencio donde se puede capturar la salida (Linux); si no, a la terminal
+    // en silencio (se captura la salida); si no se puede, a la terminal
     sea hecho = falso
     intentar {
         ejecutar_capturar(EXE, orden)
@@ -355,7 +353,10 @@ mientras (seguir y VUELTAS < 8) {
     A_MANO = manuales
     si (longitud(arreglos) == 0) { seguir = falso } sino { aplicar(arreglos) }
 }
-borrar_trabajo()
+funcion terminar(codigo) {
+    borrar_trabajo()
+    salir(codigo)
+}
 
 // En orden: archivo, línea y columna.
 funcion antes_que(a, b) {
@@ -383,14 +384,16 @@ A_MANO = en_orden(A_MANO)
 sea N_MUT = 0
 sea N_MOVER = 0
 sea N_COPIAR = 0
+sea N_PRESTAR = 0
 sea CON_CAMBIOS = {}
 para ar en AUTOMATICOS {
     si (ar["texto"] == "&mut ") { N_MUT = N_MUT + 1 }
     si (ar["texto"] == "mover ") { N_MOVER = N_MOVER + 1 }
     si (ar["texto"] == "copiar(") { N_COPIAR = N_COPIAR + 1 }
+    si (ar["texto"] == "&") { N_PRESTAR = N_PRESTAR + 1 }
     CON_CAMBIOS[ar["archivo"]] = verdadero
 }
-sea N_AUTO = N_MUT + N_MOVER + N_COPIAR
+sea N_AUTO = N_MUT + N_MOVER + N_COPIAR + N_PRESTAR
 
 sea CODIGO = 0
 si (N_AUTO > 0) { CODIGO = 1 }
@@ -401,8 +404,8 @@ si (JSON) {
     para ar en AUTOMATICOS {
         arreglos.agregar({"archivo": ar["archivo"], "desde": [ar["linea"], ar["columna"]], "hasta": [ar["linea"], ar["columna"]], "texto": ar["texto"], "codigo": ar["codigo"]})
     }
-    mostrar(json_serializar({"archivos": longitud(PRINCIPALES), "automaticos": arreglos, "a_mano": A_MANO, "no_compila": NO_COMPILA, "valores": VALORES, "desconocidos": DESCONOCIDOS, "cambios": {"mut": N_MUT, "mover": N_MOVER, "copiar": N_COPIAR}, "vueltas": VUELTAS}))
-    salir(CODIGO)
+    mostrar(json_serializar({"archivos": longitud(PRINCIPALES), "automaticos": arreglos, "a_mano": A_MANO, "no_compila": NO_COMPILA, "valores": VALORES, "desconocidos": DESCONOCIDOS, "cambios": {"mut": N_MUT, "mover": N_MOVER, "copiar": N_COPIAR, "prestar": N_PRESTAR}, "vueltas": VUELTAS}))
+    terminar(CODIGO)
 }
 
 funcion plural(n, uno, varios) {
@@ -410,12 +413,14 @@ funcion plural(n, uno, varios) {
     retornar "" + n + " " + varios
 }
 
-decir(t("migrar --revisar: ", "migrate --check: ") + plural(longitud(PRINCIPALES), t("archivo", "file"), t("archivos", "files")))
+sea TITULO = t("migrar: ", "migrate: ")
+si (REVISAR) { TITULO = t("migrar --revisar: ", "migrate --check: ") }
+decir(TITULO + plural(longitud(PRINCIPALES), t("archivo", "file"), t("archivos", "files")))
 si (CODIGO == 0) {
     mostrar(t("  ✓ nada que cambiar: el programa ya pasa el revisor de préstamos", "  ✓ nothing to change: the program already passes the borrow checker"))
 } sino {
     si (N_AUTO > 0) {
-        mostrar(t("  automático  ", "  automatic   ") + plural(N_AUTO, t("cambio", "change"), t("cambios", "changes")) + t(" en ", " in ") + plural(longitud(claves(CON_CAMBIOS)), t("archivo", "file"), t("archivos", "files")) + " (&mut " + N_MUT + " · mover " + N_MOVER + " · copiar " + N_COPIAR + ")")
+        mostrar(t("  automático  ", "  automatic   ") + plural(N_AUTO, t("cambio", "change"), t("cambios", "changes")) + t(" en ", " in ") + plural(longitud(claves(CON_CAMBIOS)), t("archivo", "file"), t("archivos", "files")) + " (&mut " + N_MUT + " · & " + N_PRESTAR + " · mover " + N_MOVER + " · copiar " + N_COPIAR + ")")
         si (DETALLE) {
             para ar en AUTOMATICOS {
                 si (ar["texto"] != ")") { mostrar("    " + ar["archivo"] + ":" + ar["linea"] + ":" + ar["columna"] + "  " + ar["codigo"] + t("  insertar «", "  insert «") + ar["texto"] + "»") }
@@ -438,10 +443,124 @@ si (CODIGO == 0) {
 si (DESCONOCIDOS > 0) {
     mostrar(t("  sin tipo    ", "  untyped     ") + DESCONOCIDOS + t(" de ", " of ") + VALORES + t(" valores se tratan como dueños porque no se sabe qué son: si alguno es un número o un texto, declara su tipo (sea x: numero = …)", " values are treated as owners because their type is unknown: if one is a number or a string, declare its type (sea x: numero = …)"))
 }
-si (N_AUTO > 0) {
-    decir(t("no se escribió nada. «cforge migrar» (6.29) aplicará los cambios automáticos; con --detalle se ven uno por uno.", "nothing was written. «cforge migrate» (6.29) will apply the automatic changes; --details lists them one by one."))
-} sino si (CODIGO != 0) {
-    decir(t("no se escribió nada.", "nothing was written."))
+// ── Escribir (cforge migrar sin --revisar) ───────────────────────────────
+// --diff muestra las líneas que cambian y no escribe. Antes de escribir se
+// compila y se corre el programa original y el migrado (este, con el
+// código del modo propiedad y sin el revisor, porque puede quedar algo a
+// mano) y se comparan la salida y el código de salida. Si difieren, o si no
+// se puede comparar, no se escribe (salvo con --sin-comparar).
+funcion lineas_de(ruta) {
+    sea c = nulo
+    intentar { c = leer_archivo(ruta) } capturar (e) { c = nulo }
+    si (c == nulo) { retornar [] }
+    retornar texto_dividir(c, "\n")
 }
-decir(t("guía: docs/guias/migrar-a-7.md · cada código: cforge explicar E0037", "guide: docs/guias/migrar-a-7.en.md · each code: cforge explain E0037"))
-salir(CODIGO)
+// El programa que se corre para comparar: el archivo pedido, o
+// principal.cfv / main.cfv de la carpeta.
+funcion programa_a_comparar() {
+    si (longitud(PRINCIPALES) == 1) { retornar relativa(PRINCIPALES[0]) }
+    para candidato en ["principal.cfv", "main.cfv", "src/principal.cfv", "src/main.cfv"] {
+        si (existe_archivo(RAIZ + "/" + candidato)) { retornar candidato }
+    }
+    retornar nulo
+}
+// Los ejecutables de Windows llevan .exe (args[2] es la plataforma).
+sea EXT = ""
+si (texto_buscar(args[2], "indows") >= 0) { EXT = ".exe" }
+// Devuelve "igual", "distinto" o el motivo por el que no se pudo comparar.
+funcion comparar_salidas() {
+    sea prog = programa_a_comparar()
+    si (prog == nulo) { retornar t("no hay un programa que correr (principal.cfv o main.cfv)", "there is no program to run (principal.cfv or main.cfv)") }
+    sea antes = nulo
+    sea despues = nulo
+    intentar {
+        sea b1 = ejecutar_capturar(EXE, ["build", RAIZ + "/" + prog, "-o", TRABAJO + "-antes" + EXT])
+        si (b1["codigo"] != 0) { retornar t("el programa original no compila", "the original program does not build") }
+        sea b2 = ejecutar_capturar(EXE, ["build", TRABAJO + "/" + prog, "--propiedad", "--sin-revisar", "-o", TRABAJO + "-despues" + EXT])
+        si (b2["codigo"] != 0) { retornar t("el programa migrado no compila", "the migrated program does not build") }
+        antes = ejecutar_capturar_limite(TRABAJO + "-antes" + EXT, [], 20)
+        despues = ejecutar_capturar_limite(TRABAJO + "-despues" + EXT, [], 20)
+    } capturar (e) {
+        retornar t("no se pudo correr el programa", "the program could not be run")
+    }
+    intentar { eliminar_archivo(TRABAJO + "-antes" + EXT) } capturar (e1) { }
+    intentar { eliminar_archivo(TRABAJO + "-despues" + EXT) } capturar (e2) { }
+    si (antes["codigo"] == 124) { retornar t("el programa no termina solo en 20 segundos", "the program does not finish on its own within 20 seconds") }
+    si (antes["codigo"] == despues["codigo"] y antes["salida"] == despues["salida"]) { retornar "igual" }
+    // la primera línea distinta
+    sea la = texto_dividir(antes["salida"], "\n")
+    sea ld = texto_dividir(despues["salida"], "\n")
+    sea k = 0
+    mientras (k < longitud(la) y k < longitud(ld) y la[k] == ld[k]) { k = k + 1 }
+    mostrar(t("  la salida cambia en la línea ", "  the output changes on line ") + (k + 1) + ":")
+    si (k < longitud(la)) { mostrar("    - " + la[k]) }
+    si (k < longitud(ld)) { mostrar("    + " + ld[k]) }
+    si (antes["codigo"] != despues["codigo"]) { mostrar(t("  código de salida: ", "  exit code: ") + antes["codigo"] + " → " + despues["codigo"]) }
+    retornar "distinto"
+}
+
+si (REVISAR) {
+    si (N_AUTO > 0) {
+        decir(t("no se escribió nada. «cforge migrar» aplica los cambios automáticos; «cforge migrar --diff» los muestra.", "nothing was written. «cforge migrate» applies the automatic changes; «cforge migrate --diff» shows them."))
+    } sino si (CODIGO != 0) {
+        decir(t("no se escribió nada.", "nothing was written."))
+    }
+    decir(t("guía: docs/guias/migrar-a-7.md · cada código: cforge explicar E0037", "guide: docs/guias/migrar-a-7.en.md · each code: cforge explain E0037"))
+    terminar(CODIGO)
+}
+si (N_AUTO == 0) {
+    si (CODIGO != 0) { decir(t("no hay cambios automáticos que escribir.", "there are no automatic changes to write.")) }
+    terminar(CODIGO)
+}
+sea CAMBIADOS = ordenar(claves(CON_CAMBIOS))
+si (DIFF) {
+    para archivo en CAMBIADOS {
+        sea viejas = lineas_de(RAIZ + "/" + archivo)
+        sea nuevas = lineas_de(TRABAJO + "/" + archivo)
+        sea k = 0
+        mientras (k < longitud(viejas) y k < longitud(nuevas)) {
+            si (viejas[k] != nuevas[k]) {
+                mostrar("--- " + archivo + ":" + (k + 1))
+                mostrar("- " + viejas[k])
+                mostrar("+ " + nuevas[k])
+            }
+            k = k + 1
+        }
+    }
+    decir(t("no se escribió nada (--diff).", "nothing was written (--diff)."))
+    terminar(CODIGO)
+}
+sea RESULTADO = "sin comparar"
+si (SIN_COMPARAR == falso) {
+    RESULTADO = comparar_salidas()
+    si (RESULTADO == "distinto") {
+        decir(t("no se escribió nada: el programa migrado no da la misma salida. Mira los copiar(…) con «cforge migrar --diff».", "nothing was written: the migrated program does not print the same output. Check the copiar(…) with «cforge migrate --diff»."))
+        terminar(2)
+    }
+    si (RESULTADO != "igual") {
+        decir(t("no se escribió nada: no se pudo comparar la salida antes y después (", "nothing was written: the output before and after could not be compared (") + RESULTADO + t("). Si igual quieres escribir: --sin-comparar.", "). To write anyway: --no-compare."))
+        terminar(2)
+    }
+}
+// las líneas con un copiar(…) nuevo llevan un comentario para revisarlas
+sea CON_COPIA = {}
+para ar en AUTOMATICOS { si (ar["texto"] == "copiar(") { CON_COPIA[ar["archivo"] + ":" + ar["linea"]] = verdadero } }
+para archivo en CAMBIADOS {
+    sea nuevas = lineas_de(TRABAJO + "/" + archivo)
+    sea k = 0
+    mientras (k < longitud(nuevas)) {
+        si (tiene_clave(CON_COPIA, archivo + ":" + (k + 1)) y texto_buscar(nuevas[k], "// migrar:") < 0) {
+            nuevas[k] = nuevas[k] + t("  // migrar: copia nueva; mira si puedes usar al nuevo dueño o un préstamo (&)", "  // migrar: new copy; check whether you can use the new owner or a borrow (&)")
+        }
+        k = k + 1
+    }
+    escribir_archivo(RAIZ + "/" + archivo, texto_unir(nuevas, "\n"))
+}
+si (RESULTADO == "igual") {
+    decir(t("escritos ", "wrote ") + plural(N_AUTO, t("cambio", "change"), t("cambios", "changes")) + t(" en ", " in ") + plural(longitud(CAMBIADOS), t("archivo", "file"), t("archivos", "files")) + t(": el programa da la misma salida antes y después.", ": the program prints the same output before and after."))
+} sino {
+    decir(t("escritos ", "wrote ") + plural(N_AUTO, t("cambio", "change"), t("cambios", "changes")) + t(" en ", " in ") + plural(longitud(CAMBIADOS), t("archivo", "file"), t("archivos", "files")) + t(", sin comparar la salida (--sin-comparar).", ", without comparing the output (--no-compare)."))
+}
+si (longitud(A_MANO) > 0) { decir(t("queda lo de «a mano». Activa el modelo con memoria = \"propiedad\" en cforge.toml o --propiedad.", "the «by hand» cases remain. Turn the model on with memoria = \"propiedad\" in cforge.toml or --propiedad.")) } sino { decir(t("listo: activa el modelo con memoria = \"propiedad\" en cforge.toml o --propiedad.", "done: turn the model on with memoria = \"propiedad\" in cforge.toml or --propiedad.")) }
+si (longitud(A_MANO) > 0 o longitud(NO_COMPILA) > 0) { terminar(2) }
+terminar(0)

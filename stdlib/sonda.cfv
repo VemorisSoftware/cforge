@@ -24,16 +24,16 @@ importar "sistema"
 
 // ---------- utilidades ----------
 
-funcion _snd_u16(b, i) { retornar bytes_leer_entero(b, i, 2, 0) }
-funcion _snd_u32(b, i) { retornar bytes_leer_entero(b, i, 4, 0) }
+funcion _snd_u16(b, i): numero { retornar bytes_leer_entero(b, i, 2, 0) }
+funcion _snd_u32(b, i): numero { retornar bytes_leer_entero(b, i, 4, 0) }
 
-funcion _snd_hex2(v) {
+funcion _snd_hex2(v): texto {
     sea h = "0123456789abcdef"
     retornar subtexto(h, piso(v / 16), piso(v / 16) + 1) + subtexto(h, v % 16, v % 16 + 1)
 }
 
 /// "aa:bb:cc:dd:ee:ff" de 6 bytes.
-funcion sonda_mac_texto(b) {
+funcion sonda_mac_texto(b): texto {
     sea p = []
     sea i = 0
     mientras (i < 6) {
@@ -44,7 +44,7 @@ funcion sonda_mac_texto(b) {
 }
 
 /// 6 bytes de "aa:bb:cc:dd:ee:ff" (también con "-").
-funcion sonda_mac_bytes(t) {
+funcion sonda_mac_bytes(t): texto {
     sea s = texto_reemplazar(texto_minusculas(t), "-", ":")
     sea r = ""
     para x en texto_dividir(s, ":") { r = r + char_de(_snd_hex_valor(x)) }
@@ -52,7 +52,7 @@ funcion sonda_mac_bytes(t) {
     retornar r
 }
 
-funcion _snd_hex_valor(x) {
+funcion _snd_hex_valor(x): numero {
     sea v = 0
     sea i = 0
     mientras (i < longitud(x)) {
@@ -65,10 +65,10 @@ funcion _snd_hex_valor(x) {
 }
 
 /// "a.b.c.d" de 4 bytes.
-funcion sonda_ipv4_texto(b) { retornar "" + byte_en(b, 0) + "." + byte_en(b, 1) + "." + byte_en(b, 2) + "." + byte_en(b, 3) }
+funcion sonda_ipv4_texto(b): texto { retornar "" + byte_en(b, 0) + "." + byte_en(b, 1) + "." + byte_en(b, 2) + "." + byte_en(b, 3) }
 
 /// 4 bytes de "a.b.c.d".
-funcion sonda_ipv4_bytes(t) {
+funcion sonda_ipv4_bytes(t): texto {
     sea p = texto_dividir(t, ".")
     si (longitud(p) != 4) { lanzar "sonda: IPv4 inválida " + t }
     sea r = ""
@@ -81,7 +81,7 @@ funcion sonda_ipv4_bytes(t) {
 }
 
 /// Texto IPv6 (RFC 5952: minúsculas, "::" en la racha de ceros más larga).
-funcion sonda_ipv6_texto(b) {
+funcion sonda_ipv6_texto(b): texto {
     sea g = []
     sea i = 0
     mientras (i < 8) {
@@ -120,7 +120,7 @@ funcion sonda_ipv6_texto(b) {
     retornar unir(partes, ":")
 }
 
-funcion _snd_hex_corto(v) {
+funcion _snd_hex_corto(v): texto {
     si (v == 0) { retornar "0" }
     sea h = "0123456789abcdef"
     sea r = ""
@@ -133,7 +133,7 @@ funcion _snd_hex_corto(v) {
 }
 
 /// 16 bytes de un texto IPv6 (acepta "::" y un IPv4 final).
-funcion sonda_ipv6_bytes(t) {
+funcion sonda_ipv6_bytes(t): texto {
     sea s = texto_minusculas(t)
     sea cola_v4 = ""
     sea ult = texto_dividir(s, ":")
@@ -167,7 +167,7 @@ funcion sonda_ipv6_bytes(t) {
 }
 
 /// Suma de verificación de Internet (RFC 1071) de unos bytes.
-funcion sonda_suma_verificacion(b) {
+funcion sonda_suma_verificacion(b): numero {
     sea s = 0
     sea i = 0
     sea n = longitud(b)
@@ -284,11 +284,11 @@ funcion _snd_leer_pcapng(b) {
 }
 
 /// Escribe una captura. opciones: {"formato": "pcap" | "pcapng", "enlace": 1, "nano": falso}.
-funcion sonda_escribir(ruta, paquetes, opciones = nulo) { escribir_archivo(ruta, sonda_a_bytes(paquetes, opciones)) }
+funcion sonda_escribir(ruta, &mut paquetes, opciones = nulo) { escribir_archivo(ruta, sonda_a_bytes(&mut paquetes, opciones)) }
 
 /// Bytes de una captura (paquetes: lista de {"datos", "tiempo" o "ts_ns", "largo_original"}
 /// o una captura entera de sonda_leer).
-funcion sonda_a_bytes(paquetes, opciones = nulo) {
+funcion sonda_a_bytes(&mut paquetes, opciones = nulo): texto {
     sea op = opciones ?? {}
     sea lista = paquetes
     si (tipo(paquetes) == "mapa") {
@@ -319,14 +319,14 @@ funcion _snd_ns(p) {
     retornar s * 1000000000 + redondear((t - s) * 1000000) * 1000
 }
 
-funcion _snd_bloque(tipo_b, cuerpo) {
+funcion _snd_bloque(tipo_b, cuerpo): texto {
     sea c = cuerpo
     mientras (longitud(c) % 4 != 0) { c = c + char_de(0) }
     sea l = longitud(c) + 12
     retornar bytes_entero(tipo_b, 4, 1) + bytes_entero(l, 4, 1) + c + bytes_entero(l, 4, 1)
 }
 
-funcion _snd_pcapng_bytes(lista, enlace, nano) {
+funcion _snd_pcapng_bytes(lista, enlace, nano): texto {
     sea shb = _snd_bloque(168627466, bytes_de_hex("4d3c2b1a") + bytes_entero(1, 2, 1) + bytes_entero(0, 2, 1) + bytes_de_hex("ffffffffffffffff") + bytes_entero(0, 4, 1))
     sea opciones_idb = ""
     si (nano) { opciones_idb = bytes_entero(9, 2, 1) + bytes_entero(1, 2, 1) + char_de(9) + char_de(0) + char_de(0) + char_de(0) }
@@ -466,7 +466,7 @@ funcion _snd_ipv6(&mut r, d, p) {
     retornar _snd_transporte(&mut r, siguiente, subtexto(d, q, fin), subtexto(d, p + 8, p + 24), subtexto(d, p + 24, p + 40))
 }
 
-funcion _snd_pseudo(origen, destino, proto, largo) {
+funcion _snd_pseudo(origen, destino, proto, largo): texto {
     si (longitud(origen) == 4) { retornar origen + destino + char_de(0) + char_de(proto) + bytes_entero(largo, 2, 0) }
     retornar origen + destino + bytes_entero(largo, 4, 0) + bytes_entero(0, 3, 0) + char_de(proto)
 }
@@ -646,11 +646,11 @@ funcion sonda_dns(m) {
     retornar r
 }
 
-funcion _snd_dns_tipo(t) {
+funcion _snd_dns_tipo(t): texto {
     retornar {"1": "A", "2": "NS", "5": "CNAME", "6": "SOA", "12": "PTR", "15": "MX", "16": "TXT", "28": "AAAA", "33": "SRV", "41": "OPT", "65": "HTTPS", "255": "ANY"}["" + t] ?? t
 }
 
-funcion _snd_resumen(r) {
+funcion _snd_resumen(r): texto {
     sea ip_o = nulo
     sea ip_d = nulo
     si (tiene_clave(r, "ipv4")) {
@@ -690,7 +690,7 @@ funcion _snd_resumen(r) {
         retornar "ICMPv6 " + (nombres["" + r["icmpv6"]["tipo"]] ?? ("tipo " + r["icmpv6"]["tipo"])) + " " + ip_o + " → " + ip_d
     }
     si (tiene_clave(r, "arp")) {
-        sea a = r["arp"]
+        sea a = &r["arp"]
         si (a["operacion"] == 1) { retornar "ARP ¿quién tiene " + a["ip_destino"] + "? pregunta " + a["ip_origen"] }
         retornar "ARP " + a["ip_origen"] + " está en " + a["mac_origen"]
     }
@@ -699,7 +699,7 @@ funcion _snd_resumen(r) {
     retornar "paquete de " + r["largo"] + " bytes"
 }
 
-funcion _snd_extremo(ip, puerto) {
+funcion _snd_extremo(ip, puerto): texto {
     si (ip != nulo y texto_contiene(ip, ":")) { retornar "[" + ip + "]:" + puerto }
     retornar ip + ":" + puerto
 }
@@ -873,12 +873,12 @@ funcion _snd_mascara_bits(m) {
     retornar n
 }
 
-funcion _snd_ip_crudo(t) {
+funcion _snd_ip_crudo(t): texto {
     si (texto_contiene(t, ":")) { retornar sonda_ipv6_bytes(t) }
     retornar sonda_ipv4_bytes(t)
 }
 
-funcion _snd_en_red(ip, red) {
+funcion _snd_en_red(ip, red): booleano {
     sea p = texto_dividir(red, "/")
     sea base = p[0]
     // "10.1" o "10.1.2" (redes por clase de tcpdump).
@@ -926,13 +926,13 @@ funcion _snd_dir(par, dir, prueba) {
     retornar prueba(par[0]) o prueba(par[1])
 }
 
-funcion _snd_misma_ip(a, b) {
+funcion _snd_misma_ip(a, b): booleano {
     si (texto_contiene(a, ":") != texto_contiene(b, ":")) { retornar falso }
     intentar { retornar _snd_ip_crudo(a) == _snd_ip_crudo(b) } capturar (e) { retornar falso }
 }
 
 /// ¿El paquete decodificado (de sonda_decodificar) cumple el filtro?
-funcion sonda_coincide(d, f) {
+funcion sonda_coincide(d, f): booleano {
     sea op = f["op"]
     si (op == "todo") { retornar verdadero }
     si (op == "y") { retornar sonda_coincide(d, f["a"]) y sonda_coincide(d, f["b"]) }
@@ -1010,7 +1010,7 @@ funcion sonda_estadisticas(captura) {
 /// "ipv4": {"origen", "destino", "ttl"} o "ipv6": {...}, "tcp": {"puerto_origen",
 /// "puerto_destino", "secuencia", "acuse", "banderas": ["SYN"], "ventana"} o
 /// "udp": {...} o "icmp": {"tipo", "codigo", "id", "secuencia"}, "carga": bytes}.
-funcion sonda_paquete(capas) {
+funcion sonda_paquete(capas): texto {
     sea carga = capas["carga"] ?? ""
     sea origen_ip = nulo
     sea destino_ip = nulo
@@ -1056,7 +1056,7 @@ funcion sonda_paquete(capas) {
             l4 = subtexto(l4, 0, 6) + bytes_entero(s, 2, 0) + subtexto(l4, 8, longitud(l4))
         }
     } sino si (tiene_clave(capas, "icmp")) {
-        sea c = capas["icmp"]
+        sea c = &capas["icmp"]
         proto = 1
         si (es6) { proto = 58 }
         l4 = char_de(c["tipo"] ?? 8) + char_de(c["codigo"] ?? 0) + bytes_entero(0, 2, 0) + bytes_entero(c["id"] ?? 0, 2, 0) + bytes_entero(c["secuencia"] ?? 0, 2, 0) + carga
@@ -1081,7 +1081,7 @@ funcion sonda_paquete(capas) {
         l3 = bytes_entero(1610612736 + (ip["flujo"] ?? 0), 4, 0) + bytes_entero(longitud(l4), 2, 0) + char_de(ip["siguiente"] ?? proto) + char_de(ip["saltos"] ?? 64) + origen_ip + destino_ip + l4
     }
     si (tiene_clave(capas, "ethernet")) {
-        sea e = capas["ethernet"]
+        sea e = &capas["ethernet"]
         sea tipo_final = e["tipo"] ?? tipo_eth
         sea marco = sonda_mac_bytes(e["destino"] ?? "ff:ff:ff:ff:ff:ff") + sonda_mac_bytes(e["origen"] ?? "00:00:00:00:00:00")
         si (tiene_clave(capas, "vlan")) { marco = marco + bytes_entero(33024, 2, 0) + bytes_entero((capas["vlan"]["prioridad"] ?? 0) * 8192 + capas["vlan"]["id"], 2, 0) }

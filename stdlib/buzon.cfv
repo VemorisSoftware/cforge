@@ -26,34 +26,34 @@ funcion __buzon_declaraciones() {
     extern "libc" funcion poll(fds: puntero, n: entero, espera: entero): entero
 }
 
-funcion _bz_b(n) { retornar bytes_entero(n, 1, 0) }
+funcion _bz_b(n): texto { retornar bytes_entero(n, 1, 0) }
 
 sea _BZ_COMPATIBLES = {"REQ": ["REP", "ROUTER"], "REP": ["REQ", "DEALER"], "PUB": ["SUB", "XSUB"], "SUB": ["PUB", "XPUB"], "PUSH": ["PULL"], "PULL": ["PUSH"], "DEALER": ["REP", "DEALER", "ROUTER"], "ROUTER": ["REQ", "DEALER", "ROUTER"], "PAIR": ["PAIR"], "XPUB": ["SUB", "XSUB"], "XSUB": ["PUB", "XPUB"]}
 
 // ---------- codificación ----------
 
 /// Saludo ZMTP de 64 bytes.
-funcion buzon_saludo(servidor) {
+funcion buzon_saludo(servidor): texto {
     sea s = _bz_b(255) + bytes_entero(0, 8, 0) + _bz_b(127) + _bz_b(3) + _bz_b(0) + "NULL" + bytes_entero(0, 16, 0)
     si (servidor) { s = s + _bz_b(1) } sino { s = s + _bz_b(0) }
     retornar s + bytes_entero(0, 31, 0)
 }
 
-funcion _bz_trama(flags, cuerpo) {
+funcion _bz_trama(flags, cuerpo): texto {
     sea n = longitud(cuerpo)
     si (n <= 255) { retornar _bz_b(flags) + _bz_b(n) + cuerpo }
     retornar _bz_b(flags + 2) + bytes_entero(n, 8, 0) + cuerpo
 }
 
 /// Comando con propiedades {nombre: valor}.
-funcion buzon_comando(nombre, props = nulo) {
+funcion buzon_comando(nombre, props = nulo): texto {
     sea partes = [_bz_b(longitud(nombre)) + nombre]
     para k en ordenar(claves(props ?? {})) { partes.agregar(_bz_b(longitud(k)) + k + bytes_entero(longitud(props[k]), 4, 0) + props[k]) }
     retornar _bz_trama(4, unir(partes, ""))
 }
 
 /// Mensaje de varias partes (lista de textos).
-funcion buzon_mensaje(partes) {
+funcion buzon_mensaje(partes): texto {
     sea r = []
     sea i = 0
     mientras (i < longitud(partes)) {
@@ -338,7 +338,7 @@ funcion buzon_enviar(&mut s, mensaje) {
         sea pr = s["peers"][s["turno"] % longitud(s["peers"])]
         s["turno"] = s["turno"] + 1
         s["actual"] = pr
-        _bz_listo(&mut s, pr)
+        _bz_listo(&mut s, &mut pr)
         sea env = [""]
         para p en partes { env.agregar(p) }
         pr["t"]["enviar"](buzon_mensaje(env))
@@ -379,7 +379,7 @@ funcion buzon_enviar(&mut s, mensaje) {
         // PUSH, DEALER, PAIR: turno rotativo.
         sea pr = s["peers"][s["turno"] % longitud(s["peers"])]
         s["turno"] = s["turno"] + 1
-        _bz_listo(&mut s, pr)
+        _bz_listo(&mut s, &mut pr)
         pr["t"]["enviar"](buzon_mensaje(partes))
     }
 }

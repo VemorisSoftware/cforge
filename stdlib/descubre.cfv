@@ -16,7 +16,7 @@
 importar "json"
 importar "base64"
 
-funcion _ds_http(cli, metodo, ruta, cuerpo) {
+funcion _ds_http(&mut cli, metodo, ruta, cuerpo) {
     sea t = cli["transporte"]
     si (t == nulo) { t = funcion(m, url, o) { retornar http_solicitud(m, url, {"cuerpo": o["cuerpo"], "tipo": "application/json", "cabeceras": o["cabeceras"]}) } }
     sea cab = {}
@@ -48,14 +48,14 @@ funcion descubre_etcd(url, opciones = nulo) {
     sea u = url
     si (texto_termina_con(u, "/")) { u = subcadena(u, 0, longitud(u) - 1) }
     sea cli = {"tipo": "etcd", "url": u, "transporte": op["transporte"] ?? nulo, "token": nulo}
-    si ((op["usuario"] ?? nulo) != nulo) { cli["token"] = _ds_json(_ds_http(cli, "POST", "/v3/auth/authenticate", {"name": op["usuario"], "password": op["clave"] ?? ""}))["token"] }
+    si ((op["usuario"] ?? nulo) != nulo) { cli["token"] = _ds_json(_ds_http(&mut cli, "POST", "/v3/auth/authenticate", {"name": op["usuario"], "password": op["clave"] ?? ""}))["token"] }
     retornar cli
 }
 
-funcion _ds_b64(t) { retornar base64_codificar("" + t) }
+funcion _ds_b64(t): texto { retornar base64_codificar("" + t) }
 
 // Fin del rango de un prefijo: incrementa el último byte.
-funcion descubre_fin_prefijo(p) {
+funcion descubre_fin_prefijo(p): texto {
     sea i = longitud(p) - 1
     mientras (i >= 0) {
         sea b = byte_en(p, i)
@@ -71,60 +71,60 @@ funcion _ds_kv(kv) {
 }
 
 /// Guarda clave=valor. opciones: "arriendo" (id).
-funcion descubre_etcd_poner(cli, clave, valor, opciones = nulo) {
+funcion descubre_etcd_poner(&mut cli, clave, valor, opciones = nulo): numero {
     sea op = opciones ?? {}
     sea c = {"key": _ds_b64(clave), "value": _ds_b64(valor)}
     si ((op["arriendo"] ?? nulo) != nulo) { c["lease"] = "" + op["arriendo"] }
-    sea r = _ds_json(_ds_http(cli, "POST", "/v3/kv/put", c))
+    sea r = _ds_json(_ds_http(&mut cli, "POST", "/v3/kv/put", c))
     retornar a_numero("" + ((r["header"] ?? {})["revision"] ?? "0"))
 }
 
 /// Valor de una clave o nulo.
-funcion descubre_etcd_obtener(cli, clave) {
-    sea l = descubre_etcd_rango(cli, clave, nulo)
+funcion descubre_etcd_obtener(&mut cli, clave): texto? {
+    sea l = descubre_etcd_rango(&mut cli, clave, nulo)
     si (longitud(l) == 0) { retornar nulo }
     retornar l[0]["valor"]
 }
 
 /// Pares de un rango. opciones: "prefijo" (verdadero: todas las claves
 /// que empiezan con `clave`), "limite", "revision", "solo_claves".
-funcion descubre_etcd_rango(cli, clave, opciones = nulo) {
+funcion descubre_etcd_rango(&mut cli, clave, opciones = nulo) {
     sea op = opciones ?? {}
     sea c = {"key": _ds_b64(clave)}
     si (op["prefijo"] ?? falso) { c["range_end"] = _ds_b64(descubre_fin_prefijo(clave)) }
     si ((op["limite"] ?? nulo) != nulo) { c["limit"] = "" + op["limite"] }
     si ((op["revision"] ?? nulo) != nulo) { c["revision"] = "" + op["revision"] }
     si (op["solo_claves"] ?? falso) { c["keys_only"] = verdadero }
-    sea r = _ds_json(_ds_http(cli, "POST", "/v3/kv/range", c))
+    sea r = _ds_json(_ds_http(&mut cli, "POST", "/v3/kv/range", c))
     sea l = []
     para kv en r["kvs"] ?? [] { l.agregar(_ds_kv(kv)) }
     retornar l
 }
 
 /// Borra una clave (o un prefijo). Devuelve cuántas borró.
-funcion descubre_etcd_borrar(cli, clave, prefijo = nulo) {
+funcion descubre_etcd_borrar(&mut cli, clave, prefijo = nulo): numero {
     sea c = {"key": _ds_b64(clave)}
     si (prefijo ?? falso) { c["range_end"] = _ds_b64(descubre_fin_prefijo(clave)) }
-    retornar a_numero("" + (_ds_json(_ds_http(cli, "POST", "/v3/kv/deleterange", c))["deleted"] ?? "0"))
+    retornar a_numero("" + (_ds_json(_ds_http(&mut cli, "POST", "/v3/kv/deleterange", c))["deleted"] ?? "0"))
 }
 
 /// Arrendamiento con TTL (segundos). Devuelve el id.
-funcion descubre_etcd_arriendo(cli, ttl) { retornar _ds_json(_ds_http(cli, "POST", "/v3/lease/grant", {"TTL": "" + ttl}))["ID"] }
+funcion descubre_etcd_arriendo(&mut cli, ttl): texto { retornar _ds_json(_ds_http(&mut cli, "POST", "/v3/lease/grant", {"TTL": "" + ttl}))["ID"] }
 
 /// Renueva un arrendamiento (keepalive). Devuelve el TTL restante.
-funcion descubre_etcd_renovar(cli, id) {
-    sea r = _ds_json(_ds_http(cli, "POST", "/v3/lease/keepalive", {"ID": "" + id}))
+funcion descubre_etcd_renovar(&mut cli, id): numero {
+    sea r = _ds_json(_ds_http(&mut cli, "POST", "/v3/lease/keepalive", {"ID": "" + id}))
     sea x = r["result"] ?? r
     retornar a_numero("" + (x["TTL"] ?? "0"))
 }
 
-funcion descubre_etcd_revocar(cli, id) { _ds_http(cli, "POST", "/v3/lease/revoke", {"ID": "" + id}) }
+funcion descubre_etcd_revocar(&mut cli, id) { _ds_http(&mut cli, "POST", "/v3/lease/revoke", {"ID": "" + id}) }
 
 /// Transacción: si todas las comparaciones se cumplen hace `exito`, si no
 /// `fallo`. Comparaciones: ["valor"|"version"|"creado"|"modificado", clave,
 /// "=="|"!="|"<"|">", valor]. Operaciones: ["poner", clave, valor] |
 /// ["borrar", clave] | ["obtener", clave]. Devuelve {"exito", "respuestas"}.
-funcion descubre_etcd_txn(cli, comparar, exito, fallo) {
+funcion descubre_etcd_txn(&mut cli, comparar, exito, fallo) {
     sea res = {"==": "EQUAL", "!=": "NOT_EQUAL", "<": "LESS", ">": "GREATER"}
     sea obj = {"valor": "VALUE", "version": "VERSION", "creado": "CREATE", "modificado": "MOD"}
     sea campo = {"valor": "value", "version": "version", "creado": "create_revision", "modificado": "mod_revision"}
@@ -143,7 +143,7 @@ funcion descubre_etcd_txn(cli, comparar, exito, fallo) {
         }
         retornar r
     }
-    sea r = _ds_json(_ds_http(cli, "POST", "/v3/kv/txn", {"compare": cmp, "success": ops(exito), "failure": ops(fallo)}))
+    sea r = _ds_json(_ds_http(&mut cli, "POST", "/v3/kv/txn", {"compare": cmp, "success": ops(exito), "failure": ops(fallo)}))
     sea resp = []
     para x en r["responses"] ?? [] {
         si ((x["response_range"] ?? nulo) != nulo) {
@@ -156,32 +156,32 @@ funcion descubre_etcd_txn(cli, comparar, exito, fallo) {
 }
 
 /// Crea la clave solo si no existe (útil para bloqueos). Devuelve verdadero si la creó.
-funcion descubre_etcd_crear(cli, clave, valor, arriendo = nulo) {
-    sea r = descubre_etcd_txn(cli, [["creado", clave, "==", 0]], [["poner", clave, valor]], nulo)
-    si (r["exito"] y arriendo != nulo) { descubre_etcd_poner(cli, clave, valor, {"arriendo": arriendo}) }
+funcion descubre_etcd_crear(&mut cli, clave, valor, arriendo = nulo): booleano {
+    sea r = descubre_etcd_txn(&mut cli, [["creado", clave, "==", 0]], [["poner", clave, valor]], nulo)
+    si (r["exito"] y arriendo != nulo) { descubre_etcd_poner(&mut cli, clave, valor, {"arriendo": arriendo}) }
     retornar r["exito"]
 }
 
 /// Bloqueo simple: intenta tomar `nombre` con un arrendamiento de ttl.
 /// Devuelve {"tomado", "arriendo"}.
-funcion descubre_etcd_bloquear(cli, nombre, dueno, ttl = nulo) {
-    sea id = descubre_etcd_arriendo(cli, ttl ?? 15)
-    sea ok = descubre_etcd_crear(cli, "/bloqueos/" + nombre, dueno, id)
-    si (ok == falso) { descubre_etcd_revocar(cli, id) }
+funcion descubre_etcd_bloquear(&mut cli, nombre, dueno, ttl = nulo) {
+    sea id = descubre_etcd_arriendo(&mut cli, ttl ?? 15)
+    sea ok = descubre_etcd_crear(&mut cli, "/bloqueos/" + nombre, dueno, id)
+    si (ok == falso) { descubre_etcd_revocar(&mut cli, id) }
     retornar {"tomado": ok, "arriendo": id}
 }
 
-funcion descubre_etcd_soltar(cli, nombre, b = nulo) {
-    descubre_etcd_borrar(cli, "/bloqueos/" + nombre, falso)
-    si (b != nulo) { descubre_etcd_revocar(cli, b["arriendo"]) }
+funcion descubre_etcd_soltar(&mut cli, nombre, b = nulo) {
+    descubre_etcd_borrar(&mut cli, "/bloqueos/" + nombre, falso)
+    si (b != nulo) { descubre_etcd_revocar(&mut cli, b["arriendo"]) }
 }
 
 /// Elección de líder: el primero en crear la clave gana. Devuelve el líder actual.
-funcion descubre_etcd_elegir(cli, eleccion, candidato, ttl = nulo) {
+funcion descubre_etcd_elegir(&mut cli, eleccion, candidato, ttl = nulo): texto {
     sea clave = "/elecciones/" + eleccion
-    sea id = descubre_etcd_arriendo(cli, ttl ?? 15)
-    si (descubre_etcd_crear(cli, clave, candidato, id) == falso) { descubre_etcd_revocar(cli, id) }
-    retornar descubre_etcd_obtener(cli, clave)
+    sea id = descubre_etcd_arriendo(&mut cli, ttl ?? 15)
+    si (descubre_etcd_crear(&mut cli, clave, candidato, id) == falso) { descubre_etcd_revocar(&mut cli, id) }
+    retornar descubre_etcd_obtener(&mut cli, clave)
 }
 
 /// Eventos de un watch ya leído (texto con un JSON por línea).
@@ -210,7 +210,7 @@ funcion descubre_consul(url, opciones = nulo) {
     retornar {"tipo": "consul", "url": u, "transporte": op["transporte"] ?? nulo, "token": op["token"] ?? nulo, "dc": op["dc"] ?? nulo}
 }
 
-funcion _ds_dc(cli, sep) {
+funcion _ds_dc(cli, sep): texto {
     si (cli["dc"] == nulo) { retornar "" }
     retornar sep + "dc=" + cli["dc"]
 }
@@ -218,7 +218,7 @@ funcion _ds_dc(cli, sep) {
 /// Registra un servicio en el agente. s: {"nombre", "id", "direccion",
 /// "puerto", "etiquetas", "meta", "chequeo": {"http"|"tcp", "intervalo",
 /// "ttl", "deregistrar_tras"}}.
-funcion descubre_consul_registrar(cli, s) {
+funcion descubre_consul_registrar(&mut cli, s): texto {
     sea c = {"Name": s["nombre"], "ID": s["id"] ?? s["nombre"], "Address": s["direccion"] ?? "", "Port": s["puerto"] ?? 0, "Tags": s["etiquetas"] ?? [], "Meta": s["meta"] ?? {}}
     sea ch = s["chequeo"] ?? nulo
     si (ch != nulo) {
@@ -230,22 +230,22 @@ funcion descubre_consul_registrar(cli, s) {
         si ((ch["deregistrar_tras"] ?? nulo) != nulo) { x["DeregisterCriticalServiceAfter"] = ch["deregistrar_tras"] }
         c["Check"] = x
     }
-    _ds_http(cli, "PUT", "/v1/agent/service/register", c)
+    _ds_http(&mut cli, "PUT", "/v1/agent/service/register", c)
     retornar c["ID"]
 }
 
-funcion descubre_consul_baja(cli, id) { _ds_http(cli, "PUT", "/v1/agent/service/deregister/" + id, nulo) }
+funcion descubre_consul_baja(&mut cli, id) { _ds_http(&mut cli, "PUT", "/v1/agent/service/deregister/" + id, nulo) }
 
 /// Marca un chequeo TTL: estado "pass", "warn" o "fail".
-funcion descubre_consul_ttl(cli, id_chequeo, estado = nulo, nota = nulo) { _ds_http(cli, "PUT", "/v1/agent/check/" + (estado ?? "pass") + "/" + id_chequeo + "?note=" + (nota ?? ""), nulo) }
+funcion descubre_consul_ttl(&mut cli, id_chequeo, estado = nulo, nota = nulo) { _ds_http(&mut cli, "PUT", "/v1/agent/check/" + (estado ?? "pass") + "/" + id_chequeo + "?note=" + (nota ?? ""), nulo) }
 
 /// Instancias de un servicio: [{"id", "direccion", "puerto", "etiquetas",
 /// "meta", "sano"}]. sanos: solo las que pasan todos los chequeos.
-funcion descubre_consul_servicio(cli, nombre, sanos = nulo, etiqueta = nulo) {
+funcion descubre_consul_servicio(&mut cli, nombre, sanos = nulo, etiqueta = nulo) {
     sea q = "?"
     si (sanos ?? verdadero) { q = q + "passing=true&" }
     si (etiqueta != nulo) { q = q + "tag=" + etiqueta + "&" }
-    sea r = _ds_json(_ds_http(cli, "GET", "/v1/health/service/" + nombre + q + _ds_dc(cli, ""), nulo)) ?? []
+    sea r = _ds_json(_ds_http(&mut cli, "GET", "/v1/health/service/" + nombre + q + _ds_dc(cli, ""), nulo)) ?? []
     sea l = []
     para x en r {
         sea s = x["Service"]
@@ -259,11 +259,11 @@ funcion descubre_consul_servicio(cli, nombre, sanos = nulo, etiqueta = nulo) {
 }
 
 /// Nombres de servicios del catálogo con sus etiquetas.
-funcion descubre_consul_servicios(cli) { retornar _ds_json(_ds_http(cli, "GET", "/v1/catalog/services" + _ds_dc(cli, "?"), nulo)) ?? {} }
+funcion descubre_consul_servicios(&mut cli) { retornar _ds_json(_ds_http(&mut cli, "GET", "/v1/catalog/services" + _ds_dc(cli, "?"), nulo)) ?? {} }
 
 /// KV: valor o nulo.
-funcion descubre_consul_obtener(cli, clave) {
-    sea r = _ds_http(cli, "GET", "/v1/kv/" + clave + _ds_dc(cli, "?"), nulo)
+funcion descubre_consul_obtener(&mut cli, clave): texto? {
+    sea r = _ds_http(&mut cli, "GET", "/v1/kv/" + clave + _ds_dc(cli, "?"), nulo)
     si (r["estado"] == 404) { retornar nulo }
     sea l = _ds_json(r)
     si (l == nulo o longitud(l) == 0) { retornar nulo }
@@ -272,8 +272,8 @@ funcion descubre_consul_obtener(cli, clave) {
 }
 
 /// KV con prefijo: [{"clave", "valor", "indice"}].
-funcion descubre_consul_prefijo(cli, prefijo) {
-    sea r = _ds_http(cli, "GET", "/v1/kv/" + prefijo + "?recurse=true" + _ds_dc(cli, "&"), nulo)
+funcion descubre_consul_prefijo(&mut cli, prefijo) {
+    sea r = _ds_http(&mut cli, "GET", "/v1/kv/" + prefijo + "?recurse=true" + _ds_dc(cli, "&"), nulo)
     si (r["estado"] == 404) { retornar [] }
     sea l = []
     para x en _ds_json(r) ?? [] {
@@ -285,17 +285,17 @@ funcion descubre_consul_prefijo(cli, prefijo) {
 }
 
 /// Guarda en el KV. cas: índice para comparar y cambiar. Devuelve verdadero si guardó.
-funcion descubre_consul_poner(cli, clave, valor, cas = nulo) {
+funcion descubre_consul_poner(&mut cli, clave, valor, cas = nulo): booleano {
     sea q = ""
     si (cas != nulo) { q = "?cas=" + cas }
-    sea r = _ds_http(cli, "PUT", "/v1/kv/" + clave + q, "" + valor)
+    sea r = _ds_http(&mut cli, "PUT", "/v1/kv/" + clave + q, "" + valor)
     retornar texto_recortar("" + r["cuerpo"]) == "true"
 }
 
-funcion descubre_consul_borrar(cli, clave, recursivo = nulo) {
+funcion descubre_consul_borrar(&mut cli, clave, recursivo = nulo) {
     sea q = ""
     si (recursivo ?? falso) { q = "?recurse=true" }
-    _ds_http(cli, "DELETE", "/v1/kv/" + clave + q, nulo)
+    _ds_http(&mut cli, "DELETE", "/v1/kv/" + clave + q, nulo)
 }
 
 // ---------- balanceo ----------
@@ -315,4 +315,4 @@ funcion descubre_elegir(instancias, politica = nulo, bal = nulo) {
 }
 
 /// URL "http://direccion:puerto" de una instancia.
-funcion descubre_url(inst, esquema = nulo) { retornar (esquema ?? "http") + "://" + inst["direccion"] + ":" + inst["puerto"] }
+funcion descubre_url(inst, esquema = nulo): texto { retornar (esquema ?? "http") + "://" + inst["direccion"] + ":" + inst["puerto"] }

@@ -4,6 +4,8 @@
 # prueba: el informe en español, en inglés y en JSON, el código de salida y
 # que no toque ningún archivo. Uso: sh tests/migrar/prueba.sh [ruta/a/cforge]
 set -eu
+# macOS no trae el comando timeout: sin él, se corre sin límite
+command -v timeout > /dev/null 2>&1 || timeout() { shift; "$@"; }
 CFORGE=${1:-$(dirname "$0")/../../cforge}
 case "$CFORGE" in /*) ;; *) CFORGE="$(pwd)/$CFORGE" ;; esac
 cd "$(dirname "$0")"
@@ -23,12 +25,37 @@ timeout 120 "$CFORGE" migrar proyecto > "$T/sin.txt" 2>&1; c5=$?
 set -e
 [ "$c1" = 2 ] && [ "$c2" = 2 ] && [ "$c3" = 2 ] || fallar "con casos a mano tiene que salir con 2 (salió $c1, $c2, $c3)"
 [ "$c4" = 0 ] || fallar "un programa que ya pasa el revisor tiene que salir con 0 (salió $c4)"
-[ "$c5" = 2 ] || fallar "sin --revisar tiene que avisar y salir con 2 (salió $c5)"
+[ "$c5" = 2 ] || fallar "un proyecto que no compila sin --propiedad no se puede comparar: no se escribe y sale con 2 (salió $c5)"
+grep -q "no se escribió nada: no se pudo comparar" "$T/sin.txt" || fallar "falta el motivo por el que no se escribió"
 diff -u esperado.es.txt "$T/es.txt" || fallar "el informe en español cambió"
 diff -u esperado.en.txt "$T/en.txt" || fallar "el informe en inglés cambió"
 diff -u esperado.json "$T/json.txt" || fallar "el informe en JSON cambió"
 grep -q "nada que cambiar" "$T/limpio.txt" || fallar "el proyecto limpio no dice «nada que cambiar»"
 [ "$antes" = "$(suma)" ] || fallar "--revisar cambió un archivo"
+# Escribir (6.29): sobre copias, para no tocar los casos. La salida de los
+# programas se captura en Linux, macOS y Windows.
+if true; then
+    cp -r escribir "$T/esc"; cp -r alias "$T/alias"
+    esperada=$(cd "$T/esc" && timeout 60 "$CFORGE" principal.cfv)
+    (cd "$T/esc" && timeout 120 "$CFORGE" migrar --diff . > "$T/diff.txt" 2>&1) || true
+    grep -q "^+ funcion anotar(&mut lista, x) {" "$T/diff.txt" || fallar "--diff no muestra las líneas nuevas"
+    cmp -s escribir/principal.cfv "$T/esc/principal.cfv" || fallar "--diff escribió"
+    (cd "$T/esc" && timeout 180 "$CFORGE" migrar . > "$T/esc.txt" 2>&1) || fallar "migrar tenía que escribir y salir con 0: $(tail -2 "$T/esc.txt")"
+    grep -q "la misma salida antes y después" "$T/esc.txt" || fallar "migrar no dice que comparó la salida"
+    grep -q "pila_apilar(&mut p, \"ñandú\")" "$T/esc/principal.cfv" || fallar "migrar no escribió las marcas en principal.cfv"
+    grep -q "funcion pila_apilar(&mut pila, x)" "$T/esc/lib/pila.cfv" || fallar "migrar no escribió las marcas en lib/pila.cfv"
+    real=$(cd "$T/esc" && timeout 60 "$CFORGE" --propiedad principal.cfv) || fallar "el programa migrado no pasa el revisor"
+    [ "$esperada" = "$real" ] || fallar "el programa migrado no da la misma salida"
+    (cd "$T/esc" && timeout 120 "$CFORGE" migrar --revisar . > "$T/esc2.txt" 2>&1) || fallar "después de migrar no tiene que quedar nada"
+    grep -q "nada que cambiar" "$T/esc2.txt" || fallar "después de migrar, --revisar tiene que decir «nada que cambiar»"
+    set +e; (cd "$T/alias" && timeout 180 "$CFORGE" migrar . > "$T/alias.txt" 2>&1); ca=$?; set -e
+    [ "$ca" = 2 ] || fallar "si la salida cambia, migrar tiene que salir con 2 (salió $ca)"
+    grep -q "no da la misma salida" "$T/alias.txt" || fallar "migrar no avisa que la salida cambia"
+    cmp -s alias/principal.cfv "$T/alias/principal.cfv" || fallar "migrar escribió aunque la salida cambia"
+    (cd "$T/alias" && timeout 180 "$CFORGE" migrar . --sin-comparar > "$T/alias2.txt" 2>&1) || true
+    grep -q "// migrar: copia nueva" "$T/alias/principal.cfv" || fallar "con --sin-comparar tiene que escribir, con el comentario junto al copiar"
+    echo "  ✓ migrar: escribe los cambios si la salida no cambia, se niega si cambia, y --diff solo muestra"
+fi
 # El aviso de la 7.0: en build y check de un programa que necesita cambios,
 # por stderr y solo si compila; no sale si ya pasa el revisor ni con
 # CFORGE_AVISOS_7=0.

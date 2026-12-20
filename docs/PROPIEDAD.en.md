@@ -550,3 +550,34 @@ window and the creation of each view still go through dynamic values.
 Reaching 1.2× of Rust needs the block 4 optimizer and views that do not
 allocate: **the 1.2× target moves to block 4** (decision of December 18,
 2026), and 6.27 ships with these numbers.
+
+## 16. Decisions for 6.29 (in progress)
+
+Taken on December 20, 2026 under the rule "pick the recommendation, write
+it down and continue":
+
+1. **`l[i]`, `o.campo` and `m["clave"]` are no longer assumed scalar.** If
+   they are known to hold a number or a string they are copied; if they are
+   known to hold a list, a map or an object it is E0043 (the fix is `&` or
+   `&mut`); if unknown, the receiving variable becomes a borrow of where
+   they came from. Two different literal keys do not clash.
+2. **Declared return types in the stdlib** (2,760 functions). They were
+   proposed by observing what each function returns under the tests and
+   confirmed this way: the module builds with the type; the checker sees no
+   `retornar` returning a list, a map or an object (E0044); no `retornar`
+   depends on what the function receives (an element of a parameter could
+   have another type with other data); and the type is checked at run time,
+   with the stdlib tests passing. They are part of the API:
+   [`STDLIB-TIPOS.md`](STDLIB-TIPOS.md), guarded by the gate. The 3,502
+   functions no test exercises have no type
+   (`tests/propiedad/stdlib_sin_observar.txt`).
+3. **The same for local variables** born from an element that later clash
+   (`sea s: texto = p["s"]`): 64 declared.
+4. **Measured result:** the types removed only part of the errors (1,818 to
+   1,609). Of 226 observed declarations where a later-clashing borrow is
+   born, 64 were a number or a string and 145 were a list, a map or an
+   object: **most clashes are real**. Stdlib code shares and mutates the
+   same structures through several variables, and that has to be rewritten
+   module by module.
+5. **E0044** (new): the declared return type does not match what is
+   returned.

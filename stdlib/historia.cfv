@@ -23,21 +23,21 @@
 
 // ---------- utilidades ----------
 
-funcion _gt_u32(b, i) { retornar bytes_leer_entero(b, i, 4, 0) }
+funcion _gt_u32(b, i): numero { retornar bytes_leer_entero(b, i, 4, 0) }
 
-funcion _gt_unir(a, b) {
+funcion _gt_unir(a, b): texto {
     si (texto_termina_con(a, "/")) { retornar a + b }
     retornar a + "/" + b
 }
 
-funcion _gt_leer(ruta) {
+funcion _gt_leer(ruta): texto? {
     si (existe_archivo(ruta) == falso) { retornar nulo }
     intentar { retornar leer_archivo(ruta) } capturar (e) { retornar nulo }
 }
 
 funcion _gt_hex(b) { retornar hex_de_bytes(b) }
 
-funcion _gt_sha(tipo_o, datos) { retornar hex_de_bytes(sha1_bytes(tipo_o + " " + longitud(datos) + char_de(0) + datos)) }
+funcion _gt_sha(tipo_o, datos): texto { retornar hex_de_bytes(sha1_bytes(tipo_o + " " + longitud(datos) + char_de(0) + datos)) }
 
 // ---------- repositorio ----------
 
@@ -81,7 +81,7 @@ funcion _gt_packs(&mut r) {
     retornar lista
 }
 
-funcion _gt_buscar_idx(p, sha) {
+funcion _gt_buscar_idx(p, sha): numero {
     sea idx = p["idx"]
     sea bin = bytes_de_hex(sha)
     sea b0 = byte_en(bin, 0)
@@ -98,7 +98,7 @@ funcion _gt_buscar_idx(p, sha) {
     retornar -1
 }
 
-funcion _gt_offset(p, i) {
+funcion _gt_offset(p, i): numero {
     sea idx = p["idx"]
     sea n = p["total"]
     sea base = 8 + 1024 + n * 20 + n * 4
@@ -122,7 +122,7 @@ funcion _gt_fin(&mut p, off) {
         }
         p["ordenados"] = ordenar(l)
     }
-    sea l = p["ordenados"]
+    sea l = &mut p["ordenados"]
     sea lo = 0
     sea hi = longitud(l)
     mientras (lo < hi) {
@@ -147,7 +147,7 @@ funcion _gt_delta_tam(d, i) {
     retornar [v, k]
 }
 
-funcion _gt_aplicar_delta(base, d) {
+funcion _gt_aplicar_delta(base, d): texto {
     sea a = _gt_delta_tam(d, 0)
     sea b = _gt_delta_tam(d, a[1])
     si (a[0] != longitud(base)) { lanzar "historia: delta con base de tamaño distinto" }
@@ -274,7 +274,7 @@ funcion _gt_packed_refs(r) {
     retornar m
 }
 
-funcion _gt_ref_directa(r, nombre, saltos) {
+funcion _gt_ref_directa(r, nombre, saltos): texto? {
     si (saltos > 10) { lanzar "historia: referencias simbólicas en ciclo" }
     sea t = _gt_leer(_gt_unir(r["git"], nombre))
     si (t != nulo) {
@@ -285,7 +285,7 @@ funcion _gt_ref_directa(r, nombre, saltos) {
     retornar _gt_packed_refs(r)[nombre] ?? nulo
 }
 
-funcion _gt_es_hex(t) {
+funcion _gt_es_hex(t): booleano {
     para c en texto_codigos(t) { si ((c < 48 o c > 57) y (c < 97 o c > 102)) { retornar falso } }
     retornar verdadero
 }
@@ -476,7 +476,7 @@ funcion _gt_recorrer(&mut r, arbol, prefijo, &mut m) {
 }
 
 /// Contenido de un archivo en una revisión (o nulo si no existe).
-funcion historia_archivo(&mut r, rev, ruta) {
+funcion historia_archivo(&mut r, rev, ruta): texto? {
     sea arbol = historia_commit(&mut r, rev)["arbol"]
     sea partes = texto_dividir(ruta, "/")
     sea i = 0
@@ -585,7 +585,7 @@ funcion historia_indice(r) {
     retornar l
 }
 
-funcion _gt_modo_texto(m) {
+funcion _gt_modo_texto(m): texto {
     si (m == 33261) { retornar "100755" }
     si (m == 40960) { retornar "120000" }
     si (m == 57344) { retornar "160000" }
@@ -643,7 +643,7 @@ funcion historia_iniciar(ruta, rama = nulo) {
 }
 
 /// Guarda un objeto ("blob", "tree", "commit", "tag") y devuelve su SHA.
-funcion historia_guardar_objeto(r, tipo_o, datos) {
+funcion historia_guardar_objeto(r, tipo_o, datos): texto {
     sea sha = _gt_sha(tipo_o, datos)
     sea dir = _gt_unir(r["objetos"], subtexto(sha, 0, 2))
     sea ruta = _gt_unir(dir, subtexto(sha, 2, 40))
@@ -655,7 +655,7 @@ funcion historia_guardar_objeto(r, tipo_o, datos) {
 }
 
 // Árbol desde {ruta: contenido o {"contenido", "modo"}}.
-funcion _gt_arbol_de(r, archivos) {
+funcion _gt_arbol_de(r, &mut archivos): texto {
     sea hijos = {}
     sea locales = {}
     para ruta en claves(archivos) {
@@ -677,7 +677,7 @@ funcion _gt_arbol_de(r, archivos) {
         }
         entradas.agregar([n, modo, historia_guardar_objeto(r, "blob", contenido)])
     }
-    para d en claves(hijos) { entradas.agregar([d + "/", "40000", _gt_arbol_de(r, hijos[d])]) }
+    para d en claves(hijos) { entradas.agregar([d + "/", "40000", _gt_arbol_de(r, &mut hijos[d])]) }
     // Git ordena los nombres con "/" al final de las carpetas.
     sea i = 1
     mientras (i < longitud(entradas)) {
@@ -699,7 +699,7 @@ funcion _gt_arbol_de(r, archivos) {
     retornar historia_guardar_objeto(r, "tree", datos)
 }
 
-funcion _gt_firma(p, defecto_fecha) {
+funcion _gt_firma(p, defecto_fecha): texto {
     // Acepta las claves en español o en inglés (name, email, time, offset).
     sea fecha = p["fecha"] ?? (p["time"] ?? defecto_fecha)
     retornar (p["nombre"] ?? (p["name"] ?? "C-Forge")) + " <" + (p["correo"] ?? (p["email"] ?? "cforge@localhost")) + "> " + fecha + " " + (p["zona"] ?? (p["offset"] ?? "+0000"))
@@ -709,9 +709,9 @@ funcion _gt_firma(p, defecto_fecha) {
 /// exactamente ese conjunto) sobre la rama actual. opciones: "autor"
 /// ({"nombre", "correo", "fecha", "zona"}), "confirmador", "padres".
 /// Devuelve el SHA del commit.
-funcion historia_confirmar(&mut r, archivos, mensaje, opciones = nulo) {
+funcion historia_confirmar(&mut r, &mut archivos, mensaje, opciones = nulo): texto {
     sea op = opciones ?? {}
-    sea arbol = _gt_arbol_de(r, archivos)
+    sea arbol = _gt_arbol_de(r, &mut archivos)
     sea padres = op["padres"] ?? nulo
     si (padres == nulo) {
         padres = []
@@ -738,7 +738,7 @@ funcion historia_confirmar(&mut r, archivos, mensaje, opciones = nulo) {
 }
 
 /// Crea (o mueve) una rama a una revisión.
-funcion historia_crear_rama(&mut r, nombre, rev = nulo) {
+funcion historia_crear_rama(&mut r, nombre, rev = nulo): texto {
     sea sha = historia_resolver(&mut r, rev ?? "HEAD")
     escribir_archivo(_gt_unir(_gt_unir(r["git"], "refs/heads"), nombre), sha + "\n")
     retornar sha
@@ -750,7 +750,7 @@ funcion historia_cambiar_rama(r, nombre) {
 }
 
 /// Crea una etiqueta (anotada si hay mensaje).
-funcion historia_etiquetar(&mut r, nombre, rev = nulo, mensaje = nulo, opciones = nulo) {
+funcion historia_etiquetar(&mut r, nombre, rev = nulo, mensaje = nulo, opciones = nulo): texto {
     sea sha = historia_resolver(&mut r, rev ?? "HEAD")
     sea destino = sha
     si (mensaje != nulo) {
@@ -764,4 +764,4 @@ funcion historia_etiquetar(&mut r, nombre, rev = nulo, mensaje = nulo, opciones 
 }
 
 /// SHA que tendría un blob con ese contenido (como git hash-object).
-funcion historia_hash(datos) { retornar _gt_sha("blob", datos) }
+funcion historia_hash(datos): texto { retornar _gt_sha("blob", datos) }
