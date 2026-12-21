@@ -1,0 +1,23 @@
+// Los largos que viajan en los protocolos de PostgreSQL, MySQL y Redis se
+// cuentan en bytes, no en caracteres: con un texto que tiene caracteres de
+// varios bytes, un largo en caracteres dejaría bytes sueltos que el servidor
+// leería como el mensaje siguiente.
+importar "postgres"
+importar "mysql"
+importar "redis"
+sea t = "ñ€"                                  // 2 caracteres, 5 bytes
+afirmar(longitud_bytes(t) == 5, "el texto de prueba tiene 5 bytes")
+// PostgreSQL: tipo (1) + largo (4, cuenta sus propios 4 bytes) + cuerpo
+sea m = pg_mensaje("Q", t)
+afirmar(hex_de_bytes(m) == "5100000009c3b1e282ac", "pg_mensaje: " + hex_de_bytes(m))
+afirmar(hex_de_bytes(pg_parametro(t)) == "00000005c3b1e282ac", "parámetro de PostgreSQL: " + hex_de_bytes(pg_parametro(t)))
+// MySQL: un parámetro de texto lleva su largo en bytes delante
+sea p = mysql_parametro(t)
+afirmar(hex_de_bytes(p[1]) == "05c3b1e282ac", "mysql_parametro: " + hex_de_bytes(p[1]))
+sea largo = ""
+para i en rango(0, 100) { largo = largo + "ñ€x" }      // 600 bytes
+afirmar(hex_de_bytes(subtexto_bytes(mysql_parametro(largo)[1], 0, 3)) == "fc5802", "mysql_parametro de 600 bytes")
+afirmar(mysql_sql("SELECT ?", [t]) == "SELECT 'ñ€'", "mysql_sql")
+// Redis: $<bytes>
+afirmar(_resp_serializar([t]) == "*1\r\n$5\r\nñ€\r\n", "redis")
+mostrar("[OK] largos de protocolo en bytes")

@@ -1,0 +1,29 @@
+importar "mysql"
+sea my = mysql_conectar({"host": "127.0.0.1", "puerto": a_numero(argumentos()[0]), "usuario": "cforge", "clave": "secreto", "base": "prueba"})
+funcion ver(que, v) { mostrar(que + ": " + json_texto(v)) }
+ver("eco", mysql_consultar(my, "SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e", ["o'x\\y\"z", 5, 2.5, nulo, verdadero])["filas"])
+mysql_consultar(my, "SET sql_mode = 'NO_BACKSLASH_ESCAPES'")
+ver("modo", my["sin_barra"])
+ver("inyección 1", mysql_consultar(my, "SELECT ? AS a, ? AS b", ["x\\' OR 1=1 -- ", 5])["filas"])
+ver("inyección 2", mysql_consultar(my, "SELECT ? AS a", ["\\' UNION SELECT user() -- "])["filas"])
+ver("literal sin barra", mysql_sql("SELECT ?", ["\\' UNION SELECT user() -- "], verdadero))
+ver("literal a mano", mysql_consultar(my, mysql_sql("SELECT ? AS a", ["\\' UNION SELECT user() -- "], my["sin_barra"]))["filas"])
+mysql_consultar(my, "SET sql_mode = ''")
+ver("modo", my["sin_barra"])
+ver("literal con barra", mysql_consultar(my, mysql_sql("SELECT ? AS a", ["\\' UNION SELECT user() -- \n"], my["sin_barra"]))["filas"])
+mysql_consultar(my, "DROP TABLE IF EXISTS tipos")
+mysql_consultar(my, "CREATE TABLE tipos (id INT AUTO_INCREMENT PRIMARY KEY, t TINYINT, b BOOLEAN, s SMALLINT UNSIGNED, i INT, g BIGINT, gu BIGINT UNSIGNED, f FLOAT, d DOUBLE, de DECIMAL(10,3), fe DATE, fh DATETIME, h TIME, tx TEXT, bl BLOB, n INT) CHARACTER SET utf8mb4")
+ver("insertar", mysql_ejecutar(my, "INSERT INTO tipos (t, b, s, i, g, gu, f, d, de, fe, fh, h, tx, bl, n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [0 - 5, verdadero, 65535, 0 - 2000000000, 0 - 9007199254740000, 9007199254740000, 1.5, 2.25, "1234.567", "2026-12-20", "2026-12-20 21:30:05", "-12:34:56", "té ñandú '\\ ?", "a?b", nulo]))
+sea con = mysql_consultar(my, "SELECT * FROM tipos WHERE id = ?", [1])["filas"]
+sea sin = mysql_consultar(my, "SELECT * FROM tipos WHERE id = 1")["filas"]
+ver("preparada", con)
+afirmar(json_texto(con) == json_texto(sin), "la fila binaria y la de texto son iguales: " + json_texto(sin))
+ver("limite", mysql_consultar(my, "SELECT id FROM tipos LIMIT ?", [1])["filas"])
+ver("marca en comillas y comentario", mysql_consultar(my, "SELECT '?' AS a, ? AS b /* ? */ -- ?", ["x"])["filas"])
+intentar { mysql_consultar(my, "SELECT ?, ?", [1]) } capturar (e) { mostrar(e) }
+intentar { mysql_consultar(my, "SELECT ?", [1, 2]) } capturar (e) { mostrar(e) }
+intentar { mysql_consultar(my, "SELECT * FROM no_existe WHERE a = ?", [1]) } capturar (e) { mostrar(e) }
+ver("sigue", mysql_consultar(my, "SELECT 40 + ? AS n", [2])["filas"])
+mysql_consultar(my, "DROP TABLE tipos")
+mysql_cerrar(my)
+mostrar("[OK] mysql preparadas")
