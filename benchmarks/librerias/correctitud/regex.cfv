@@ -1,0 +1,33 @@
+// medicion/correctitud/regex_json/regex.cfv — suite de pruebas de `regex` de
+// Rust (rust-lang/regex, testdata/) contra el módulo regex de C-Forge.
+// Compara los textos de cada coincidencia (la API no devuelve posiciones).
+importar "regex"
+importar "json"
+sea casos = json_parsear(leer_archivo("casos.json"))
+sea pasa = 0
+sea falla = 0
+sea por_archivo = {}
+sea ejemplos = []
+para c en casos {
+    sea bien = falso
+    sea detalle = ""
+    intentar {
+        sea r = regex_buscar_todos(c["regex"], c["texto"])
+        si (no c["compila"]) { detalle = "compiló una regex inválida" } sino {
+            bien = r == c["esperados"]
+            si (no bien) { detalle = "obtuvo " + r + " esperaba " + c["esperados"] }
+        }
+    } capturar (e) {
+        si (no c["compila"]) { bien = verdadero } sino { detalle = "error: " + subtexto("" + e, 0, 80) }
+    }
+    sea a = c["archivo"]
+    si (no tiene_clave(por_archivo, a)) { por_archivo[a] = [0, 0] }
+    si (bien) { pasa = pasa + 1 por_archivo[a][0] = por_archivo[a][0] + 1 } sino {
+        falla = falla + 1
+        por_archivo[a][1] = por_archivo[a][1] + 1
+        si (longitud(ejemplos) < 30) { ejemplos.agregar(a + " / " + c["nombre"] + " /" + c["regex"] + "/ " + subtexto(detalle, 0, 140)) }
+    }
+}
+mostrar("regex\t" + (pasa + falla) + "\tpasa=" + pasa + "\tfalla=" + falla)
+para a en claves(por_archivo) { mostrar("  " + a + "\t" + por_archivo[a][0] + "/" + (por_archivo[a][0] + por_archivo[a][1])) }
+para e en ejemplos { mostrar("  ✗ " + e) }
