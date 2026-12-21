@@ -57,6 +57,11 @@ jobs:
           MYSQL_ROOT_PASSWORD: raiz
         ports: ["3307:3306"]
         options: --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -praiz" --health-interval 2s --health-timeout 5s --health-retries 60
+      # Redis real para el cliente nativo (tests/red/redis_vivo.cfv).
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
 
@@ -95,6 +100,18 @@ jobs:
         run: |
           sleep 5
           CFORGE_STDLIB="$PWD/stdlib" ./cforge tests/sql/prueba.cfv 5432 3307 | diff -u tests/sql/prueba.salida -
+
+      - name: Cliente HTTP contra un servidor hostil (límites, Content-Length, chunked, plazo)
+        run: python3 tests/red/cliente_limites.py ./cforge
+
+      - name: Redis real (valores con \r\n, respuestas en varias lecturas)
+        run: CFORGE_STDLIB="$PWD/stdlib" ./cforge tests/red/redis_vivo.cfv 6379 | tail -1 | grep -q '^\[OK\]'
+
+      - name: MySQL y MariaDB con sentencias preparadas (parámetros fuera del SQL, NO_BACKSLASH_ESCAPES)
+        run: |
+          for puerto in 3306 3307; do
+            CFORGE_STDLIB="$PWD/stdlib" ./cforge tests/sql/mysql_preparadas.cfv $puerto | tee /tmp/preparadas.txt | tail -1 | grep -q '^\[OK\]' || { cat /tmp/preparadas.txt; exit 1; }
+          done
 
       - name: SQLite completo (transacciones anidadas, BLOB, pool, inyección)
         run: |

@@ -42,7 +42,7 @@ os.unlink(f.name)
 PUERTO = 18000 + os.getpid() % 1000
 fuente = f'''importar "red"
 sea srv = servidor_http_escuchar({PUERTO})
-servidor_http_limites(srv, nulo, 1000, 1500, 2000)
+servidor_http_limites(srv, nulo, 1000, 1500, 2000, 3000, 1000)
 mientras (verdadero) {{
     sea req = servidor_http_solicitud(srv)
     si (ws_es_solicitud(req)) {{
@@ -114,6 +114,27 @@ try:
     t = time.time(); r = http(b"GET / HTTP/1.1\r\nHost: " + b"x" * 40 + b"\r\n", pausa=0.3)
     esperar("Slowloris cortado en menos de 5 s", time.time() - t < 5 and not r.startswith("HTTP/1.1 200"))
     esperar("cliente mudo → 408", http(b"GET / HTTP/1.1\r\n").startswith("HTTP/1.1 408"))
+    # Cuerpo que gotea: cada byte llega antes de que venza la espera por
+    # lectura (1,5 s), así que sin un plazo total el servidor quedaría tomado
+    # 150 s. Con 3 s para la solicitud más 500 bytes a 1000 B/s, corta a los 3,5 s.
+    def goteo():
+        s = socket.create_connection(("127.0.0.1", PUERTO)); s.settimeout(8)
+        try:
+            s.sendall(b"POST / HTTP/1.1\r\nContent-Length: 500\r\n\r\n")
+            for _ in range(500):
+                s.send(b"a"); time.sleep(0.3)
+                s.settimeout(0.01)
+                try:
+                    r = s.recv(200)
+                    if r: return r.split(b"\r\n")[0].decode()
+                    return "cerrado"
+                except socket.timeout: pass
+            return "sin corte"
+        except Exception as e: return type(e).__name__
+        finally: s.close()
+    t = time.time(); r = goteo()
+    esperar("cuerpo que gotea → 408 en menos de 6 s", r.startswith("HTTP/1.1 408") and time.time() - t < 6)
+    esperar("después del goteo el servidor sigue atendiendo", http(b"POST / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc").startswith("HTTP/1.1 200"))
     esperar("el servidor sigue atendiendo", http(b"GET / HTTP/1.1\r\n\r\n") == "HTTP/1.1 200 OK")
     esperar("WebSocket normal", ws([trama(1, b"hola")]) == b"\x81\x05eco 4")
     esperar("trama de 2^62 bytes → 1009", ws([trama(2, b"", largo=2**62)]) == 1009)

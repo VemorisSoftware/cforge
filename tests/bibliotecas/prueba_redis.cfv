@@ -1,0 +1,54 @@
+// redis: lector RESP por estado (6.28.3). Sin servidor: redis_parsear recibe
+// los bytes como llegarían del socket, enteros o en trozos.
+importar "redis"
+funcion eq(a, b, que) { afirmar(json_texto(a) == json_texto(b), que + ": " + json_texto(a) + " != " + json_texto(b)) }
+funcion falla(entrada, parte, que) {
+    sea e2 = ""
+    intentar { redis_parsear(entrada) } capturar (e) { e2 = "" + e }
+    afirmar(texto_contiene(e2, parte), que + ": se esperaba un error con «" + parte + "» y salió «" + e2 + "»")
+}
+// tipos básicos
+eq(redis_parsear("+OK\r\n"), ["OK"], "estado")
+eq(redis_parsear(":-42\r\n"), [0 - 42], "entero")
+eq(redis_parsear("$-1\r\n"), [nulo], "nulo")
+eq(redis_parsear("$0\r\n\r\n"), [""], "bulk vacío")
+eq(redis_parsear("-ERR mal\r\n"), [{"error": "ERR mal"}], "error")
+// un bulk string son exactamente N bytes, aunque traiga \r\n y texto que parece protocolo
+eq(redis_parsear("$16\r\nhola\r\n+OK\r\n:1\r\nx\r\n"), ["hola\r\n+OK\r\n:1\r\nx"], "bulk con \\r\\n adentro")
+eq(redis_parsear("*2\r\n$8\r\na\r\n$1\r\nb\r\n$1\r\nc\r\n"), [["a\r\n$1\r\nb", "c"]], "lista con un valor que imita el protocolo")
+// los largos son bytes, no caracteres
+eq(redis_parsear("$5\r\nñ€\r\n"), ["ñ€"], "bulk con caracteres de varios bytes")
+afirmar(_resp_serializar(["SET", "ñ", "a€"]) == "*3\r\n$3\r\nSET\r\n$2\r\nñ\r\n$4\r\na€\r\n", "al enviar, los largos son bytes")
+// listas anidadas, nulos y errores dentro de una lista
+eq(redis_parsear("*3\r\n*2\r\n:1\r\n$-1\r\n*0\r\n-ERR x\r\n"), [[[1, nulo], [], {"error": "ERR x"}]], "anidadas")
+eq(redis_parsear("*-1\r\n"), [nulo], "lista nula")
+// varias respuestas seguidas
+eq(redis_parsear("+A\r\n:2\r\n$1\r\nz\r\n"), ["A", 2, "z"], "tres respuestas")
+// lo mismo llegando en trozos de cualquier tamaño: se lee hasta completar
+sea completo = "*3\r\n$10\r\nuno\r\ndos\r\n\r\n:12345\r\n*1\r\n$5\r\nñ€\r\n"
+sea esperado = redis_parsear(completo)
+para corte en rango(1, longitud_bytes(completo)) {
+    eq(redis_parsear([subtexto_bytes(completo, 0, corte), subtexto_bytes(completo, corte, longitud_bytes(completo))]), esperado, "en dos trozos, corte " + corte)
+}
+sea de_a_uno = []
+para i en rango(0, longitud_bytes(completo)) { de_a_uno.agregar(subtexto_bytes(completo, i, i + 1)) }
+eq(redis_parsear(de_a_uno), esperado, "byte por byte")
+// incompletas: nunca se devuelve un valor a medias
+falla("$10\r\nhola\r\n", "incompleta", "bulk más corto que su largo")
+falla("*2\r\n:1\r\n", "incompleta", "lista sin terminar")
+falla("+OK", "incompleta", "línea sin \\r\\n")
+// mal formadas: se rechazan
+falla("$3\r\nholaX\r\n", "mal formada", "bulk que no termina en \\r\\n")
+falla("$-5\r\n", "mal formada", "largo negativo")
+falla("$abc\r\n", "mal formada", "largo que no es número")
+falla("$1 \r\na\r\n", "mal formada", "largo con espacio")
+falla("$999999999999\r\n", "mal formada", "largo enorme")
+falla("*999999999999\r\n", "mal formada", "demasiados elementos")
+falla(":12a\r\n", "mal formada", "entero con letras")
+falla(":\r\n", "mal formada", "entero vacío")
+falla("?que\r\n", "mal formada", "tipo desconocido")
+falla("\r\n", "mal formada", "línea vacía")
+sea profunda = ""
+para i en rango(0, 40) { profunda = profunda + "*1\r\n" }
+falla(profunda + ":1\r\n", "mal formada", "demasiados niveles")
+mostrar("[OK] redis")
