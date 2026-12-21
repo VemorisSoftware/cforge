@@ -166,35 +166,16 @@ funcion _co_bn_mod_r2(n, k) {
 
 /// base^exp mod n con textos de bytes (big-endian). Devuelve bytes del
 /// largo del módulo.
-funcion correo_rsa_potencia(base, exp, modulo) {
-    sea n = _co_bn_de_bytes(modulo)
-    sea k = longitud(n)
-    si (n[0] % 2 == 0) { lanzar "correo: el módulo RSA debe ser impar" }
-    sea ninv = _co_ninv(n[0])
-    sea r2 = _co_bn_mod_r2(n, k)
-    sea b = _co_bn_de_bytes(base)
-    mientras (longitud(b) < k) { b.agregar(0) }
-    si (_co_bn_cmp(b, n) >= 0) { lanzar "correo: la base RSA es mayor que el módulo" }
-    sea uno = [1]
-    mientras (longitud(uno) < k) { uno.agregar(0) }
-    sea bm = _co_mont(b, r2, n, k, ninv)
-    sea x = _co_mont(uno, r2, n, k, ninv)
-    // Ventana de 4 bits.
-    sea tabla = [x, bm]
-    sea t = 2
-    mientras (t < 16) { tabla.agregar(_co_mont(tabla[t - 1], bm, n, k, ninv))  t = t + 1 }
-    sea i = 0
-    mientras (i < longitud(exp)) {
-        sea byte = byte_en(exp, i)
-        para nib en [cociente(byte, 16), byte % 16] {
-            sea s = 0
-            mientras (s < 4) { x = _co_mont(x, x, n, k, ninv)  s = s + 1 }
-            si (nib > 0) { x = _co_mont(x, tabla[nib], n, k, ninv) }
-        }
-        i = i + 1
+funcion correo_rsa_potencia(base, exp, modulo, e_publico = nulo) {
+    si (longitud(modulo) == 0 o byte_en(modulo, longitud(modulo) - 1) % 2 == 0) { lanzar "correo: el módulo RSA debe ser impar" }
+    // En el runtime y en tiempo constante: el exponente puede ser la clave
+    // privada. Con e_publico, además con cegado y comprobación del resultado.
+    sea r = ""
+    intentar { r = rsa_potencia_segura(base, exp, modulo, e_publico) } capturar (e) {
+        si (contiene("" + e, "mayor que el módulo")) { lanzar "correo: la base RSA es mayor que el módulo" }
+        lanzar e
     }
-    x = _co_mont(x, uno, n, k, ninv)
-    retornar _co_bn_a_bytes(x, longitud(modulo) - _co_ceros(modulo))
+    retornar r
 }
 
 funcion _co_ceros(b) {
@@ -302,13 +283,15 @@ funcion _co_rsa_firmar(k, resumen) {
     sea i = 0
     mientras (i < n - longitud(t) - 3) { relleno = relleno + bytes_entero(255, 1, 0)  i = i + 1 }
     sea em = caracter(0) + bytes_entero(1, 1, 0) + relleno + caracter(0) + t
-    retornar correo_rsa_potencia(em, k["d"], k["n"])
+    retornar correo_rsa_potencia(em, k["d"], k["n"], k["e"])
 }
 
 funcion _co_rsa_verificar(k, resumen, firma) {
     sea n = longitud(k["n"])
     si (longitud(firma) != n) { retornar falso }
-    sea em = correo_rsa_potencia(firma, k["e"], k["n"])
+    sea em = ""
+    // una firma mayor que el módulo no es válida
+    intentar { em = correo_rsa_potencia(firma, k["e"], k["n"]) } capturar (e) { retornar falso }
     sea t = bytes_de_hex(_CO_SHA256_INFO) + resumen
     retornar texto_termina_con(em, caracter(0) + t) y texto_empieza_con(em, caracter(0) + bytes_entero(1, 1, 0))
 }

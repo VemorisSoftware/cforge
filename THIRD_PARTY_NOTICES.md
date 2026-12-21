@@ -68,3 +68,31 @@ is preserved.
 
 Optimizaciones de `__rem_pio2.c` por Bruce D. Evans (FreeBSD).
 Optimizations of `__rem_pio2.c` by Bruce D. Evans (FreeBSD).
+
+## Vectores de prueba / Test vectors: Wycheproof (`tests/wycheproof/vectores.tsv`)
+
+Vectores de prueba de criptografía del proyecto Wycheproof
+(https://github.com/C2SP/wycheproof), convertidos a un archivo de texto con
+`herramientas/seguridad/wycheproof.py`. Solo se usan en las pruebas: no van
+en el compilador ni en los programas compilados.
+
+Cryptography test vectors from Project Wycheproof, converted to a text file.
+Used only by the tests: they are not part of the compiler or of compiled
+programs.
+
+```
+Copyright 2016-2026 Google LLC and the Wycheproof authors.
+Licensed under the Apache License, Version 2.0.
+http://www.apache.org/licenses/LICENSE-2.0
+```
+
+## Curvas elípticas / Elliptic curves: suma completa (`ec_sumar`)
+
+La suma de puntos sigue el algoritmo 1 de Joost Renes, Craig Costello y
+Lejla Batina, "Complete addition formulas for prime order elliptic curves"
+(EUROCRYPT 2016). El código es propio.
+
+Point addition follows Algorithm 1 of Renes, Costello and Batina, "Complete
+addition formulas for prime order elliptic curves" (EUROCRYPT 2016). The
+code is our own.
+

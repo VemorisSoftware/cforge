@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.27.1
+VERSION  := 6.27.2
 # Sin betas: cada versión que pasa los gates (CI, release-check, Fuzz Lab de
 # 30 min con 0 fallas en docs/fuzz/VERSION.md y actualizar encima de la
 # anterior en macOS, Linux y Windows) se publica como Latest.
@@ -296,6 +296,9 @@ stdlib-check: build
 	echo "  ✓ gráficos: PNG/JPEG/BMP, zlib, TrueType, render 2D/3D y audio idénticos bit a bit"; \
 	echo "  ✓ juego: física 2D/3D, colisiones, entrada y partículas"; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - || { echo "  ✗ tests/seguridad"; exit 1; }; \
+	(cd tests/wycheproof && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof"; exit 1; }; \
+	sh tests/obsoletas/prueba.sh ./$(TARGET) || exit 1; \
+	sh tests/instalar/sigstore.sh || exit 1; \
 	(cd tests/seguridad && CFORGE_GC_ESTRES=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - >/dev/null || { echo "  ✗ tests/seguridad (GC en estrés)"; exit 1; }; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) fuzzlab_regresiones.cfv) | diff -u tests/seguridad/fuzzlab_regresiones.salida - || { echo "  ✗ tests/seguridad (regresiones del Fuzz Lab)"; exit 1; }; \
 	printf 'mostrar("antes")\nretornar 5\n' > /tmp/cforge_retornar.cfv; \
@@ -636,3 +639,5 @@ help:
 dudect: $(TARGET)
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 60000
 	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 4000 gcm
+	@for q in p256 p384 secp256k1 rsa x25519 ed25519; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 2000 || exit 1; done
+	@for q in hmac cbc; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 60000 || exit 1; done
