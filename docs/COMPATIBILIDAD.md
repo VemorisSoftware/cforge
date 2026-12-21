@@ -35,8 +35,17 @@ bytes). Y siempre con las cuatro cosas:
 
 Nada desaparece de golpe. Una función o una sintaxis se marca como obsoleta
 (el compilador avisa y dice el reemplazo) durante al menos **dos versiones
-menores** antes de quitarse. Hoy no hay nada marcado como obsoleto; el aviso
-del compilador se estrena con lo primero que se marque.
+menores** antes de quitarse.
+
+Marcado como obsoleto hoy:
+
+| Qué | Desde | Se quita | Reemplazo |
+|---|---|---|---|
+| `aes_cifrar`, `aes_descifrar` (AES-CBC sin autenticar) | 6.28.2 y 6.27.2 | 7.0 | `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (mismos argumentos), o `aes_gcm_cifrar` y `aes_gcm_descifrar` |
+| `crypto_descifrar_heredado` (el formato anterior a `cf2:`; solo para migrar datos) | 6.28.2 y 6.27.2 | 7.0 | Descifrar una vez y volver a cifrar con `crypto_cifrar` |
+
+El aviso sale en `cforge build` y `cforge check`, con archivo y línea, y se
+apaga con `CFORGE_AVISOS_OBSOLETAS=0`.
 
 ## Qué es estable
 
