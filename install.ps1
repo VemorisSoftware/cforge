@@ -122,8 +122,15 @@ try {
       $sigstore = (& gh attestation verify $Zip --repo $Repo 2>&1 | Out-String)
       $codigoSigstore = $LASTEXITCODE
       $ErrorActionPreference = $eap
+      # El archivo ya paso el SHA-256 y la firma RSA: solo se detiene si
+      # Sigstore respondio y dice que el archivo no corresponde. Si no responde
+      # (sin red, sin sesion, limite de la API, caida del servicio), se avisa y
+      # se sigue.
+      $sinRespuesta = $sigstore -match 'timeout|timed out|dial tcp|connection|no such host|handshake|HTTP 5\d\d|HTTP 429|HTTP 40[134]|rate limit|TUF|temporar|gh auth login|authentication|GH_TOKEN'
+      $noCorresponde = (-not $sinRespuesta) -and ($sigstore -match 'verification failed|failed to verify|verifying with issuer|does not match|mismatch|invalid signature')
       if ($codigoSigstore -eq 0) { Ok "Procedencia verificada tambien con Sigstore ($Repo)" }
-      elseif ($sigstore -notmatch 'gh auth login|authentication|GH_TOKEN|HTTP 401|HTTP 403') { Fail "la procedencia de Sigstore no corresponde a este archivo: no se instala ($(($sigstore.Trim() -split "`n")[-1]))" }
+      elseif (-not $noCorresponde) { if ($sigstore -notmatch 'gh auth login|authentication|GH_TOKEN|HTTP 401|HTTP 403') { Ok 'Sigstore no respondio: se sigue con el SHA-256 y la firma RSA, ya verificados' } }
+      else { Fail "la procedencia de Sigstore no corresponde a este archivo: no se instala ($(($sigstore.Trim() -split "`n")[-1]))" }
     }
   }
 

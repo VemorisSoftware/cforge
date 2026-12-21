@@ -69,6 +69,16 @@ jobs:
             echo "::error::no existe el release v$V"; exit 1
           fi
           [ "$(echo "$INFO" | jq -r .isDraft)" = false ] || { echo "::error::v$V es un borrador"; exit 1; }
+          # Versiones de mantenimiento (por ejemplo 6.27.1 cuando la actual es la
+          # 6.28): el Marketplace sigue con la extensión de la versión actual.
+          if [ "$EVENTO" != workflow_dispatch ]; then
+            ESTABLE=$(gh api "repos/$GITHUB_REPOSITORY/contents/Makefile?ref=main" --jq .content | base64 -d \
+                | sed -n 's/^VERSION_ESTABLE[[:space:]]*:=[[:space:]]*//p' | head -1)
+            if [ -n "$ESTABLE" ] && [ "$V" != "$ESTABLE" ] && [ "$(printf '%s\n%s\n' "$V" "$ESTABLE" | sort -V | tail -1)" = "$ESTABLE" ]; then
+              echo "v$V es anterior a la versión actual ($ESTABLE): versión de mantenimiento, no se publica la extensión."
+              echo "publicar=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
           PRE=$(echo "$INFO" | jq -r .isPrerelease)
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"

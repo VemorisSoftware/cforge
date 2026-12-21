@@ -361,7 +361,7 @@ sea _FD_DIGEST = {"RS256": "3031300d060960864801650304020105000420", "RS384": "3
 
 funcion _fd_resumen(alg, t) {
     si (alg == "RS256") { retornar sha256_bytes(t) }
-    si (alg == "RS384") { retornar bytes_de_hex(sha384(t)) }
+    si (alg == "RS384") { retornar sha384_bytes(t) }
     retornar sha512_bytes(t)
 }
 
@@ -369,8 +369,21 @@ funcion _fd_resumen(alg, t) {
 funcion federa_rsa_verificar(n_bytes, e_bytes, mensaje, firma, alg = nulo) {
     sea a = alg ?? "RS256"
     si (tiene_clave(_FD_DIGEST, a) == falso) { lanzar "federa: algoritmo RSA no soportado " + a }
+    // El módulo puede venir con ceros a la izquierda (como en DER).
+    mientras (longitud(n_bytes) > 1 y byte_en(n_bytes, 0) == 0) { n_bytes = subtexto(n_bytes, 1, longitud(n_bytes)) }
     si (longitud(n_bytes) < 256) { lanzar "federa: clave RSA demasiado corta (mínimo 2048 bits)" }
     si (longitud(firma) != longitud(n_bytes)) { retornar falso }
+    // La firma, como número, tiene que ser menor que el módulo.
+    sea menor = falso
+    sea j = 0
+    mientras (j < longitud(firma)) {
+        si (byte_en(firma, j) != byte_en(n_bytes, j)) {
+            menor = byte_en(firma, j) < byte_en(n_bytes, j)
+            romper
+        }
+        j = j + 1
+    }
+    si (menor == falso) { retornar falso }
     sea em = _fd_modexp(firma, e_bytes, n_bytes)
     sea esperado = bytes_de_hex(_FD_DIGEST[a]) + _fd_resumen(a, mensaje)
     sea k = longitud(n_bytes)

@@ -2,6 +2,125 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.28.2 — 2026-12-20
+
+<!-- web
+fix | Corrección de seguridad en curvas elípticas y RSA | Corrección de seguridad para los programas que firman con ECDSA o acuerdan claves con P-256, P-384 o secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) y para la firma DKIM con RSA. Los programas siguen funcionando igual. Si los usas, actualiza. | Security fix in elliptic curves and RSA | Security fix for programs that sign with ECDSA or agree on keys with P-256, P-384 or secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) and for DKIM signing with RSA. Programs keep working the same. If you use them, update.
+fix | crypto_descifrar solo acepta cf2: | Corrección de seguridad: crypto_descifrar ya no descifra el formato anterior (AES-CBC sin autenticar). Para migrar datos guardados: crypto_descifrar_heredado y volver a cifrar con crypto_cifrar. | crypto_descifrar only accepts cf2: | Security fix: crypto_descifrar no longer decrypts the old format (unauthenticated AES-CBC). To migrate stored data: crypto_descifrar_heredado, then encrypt again with crypto_cifrar.
+change | aes_cifrar y aes_descifrar, obsoletas | El compilador avisa al usarlas y se quitan en la 7.0. El reemplazo, con los mismos argumentos, es aes_cifrar_autenticado. | aes_cifrar and aes_descifrar are deprecated | The compiler warns when they are used and they are removed in 7.0. The replacement, with the same arguments, is aes_cifrar_autenticado.
+-->
+
+### Corrección de seguridad (curvas elípticas y RSA)
+
+Afecta, en todas las versiones anteriores, a los programas que usan una
+clave privada de P-256, P-384 o secp256k1 (firmar con ECDSA o Schnorr,
+ECDH, derivar claves): el TLS de `blindaje` y `directo`, `certifica` y
+`acme`, `curva`, `secp256k1`, `cadena`, `evm` y `semilla`; y a la firma DKIM
+con RSA de `correo`. Los detalles están en el aviso de seguridad del
+repositorio. **Si usas alguno, actualiza.** Ed25519 y X25519 no están
+afectados.
+
+*Security fix, for all earlier versions, for programs that use a P-256,
+P-384 or secp256k1 private key (ECDSA or Schnorr signing, ECDH, key
+derivation) — the TLS in `blindaje` and `directo`, `certifica` and `acme`,
+`curva`, `secp256k1`, `cadena`, `evm` and `semilla` — and for RSA DKIM
+signing in `correo`. Details are in the repository's security advisory.
+**If you use any of them, update.** Ed25519 and X25519 are not affected.*
+
+- **Los programas no cambian.** Las claves, los secretos compartidos y las
+  firmas de secp256k1 y Schnorr salen idénticos. Las firmas ECDSA de
+  P-256 y P-384 ahora son deterministas (RFC 6979): la misma clave y el
+  mismo mensaje dan siempre la misma firma, igual de válida.
+- **Es más rápido, medido** (Linux x86-64, el mejor de varias corridas):
+  k·P en P-256, de 56,3 a 3,3 ms; en P-384, de 163,4 a 8,5 ms; firmar con
+  ECDSA P-256, de 55,4 a 3,4 ms, y verificar, de 98,7 a 6,4 ms; RSA-2048
+  con la clave privada, de 444 a 38 ms.
+- **Funciones nuevas del runtime**, que usan esos módulos por dentro:
+  `ec_multiplicar`, `ecdsa_firmar`, `ecdsa_verificar`, `ec_escalar_muladd`,
+  `ec_escalar_inverso` y `rsa_potencia_segura`. Guía:
+  `docs/guias/criptografia.md` (ES/EN).
+- **Verificaciones más estrictas**, encontradas con los vectores de
+  Wycheproof: una firma ECDSA en DER mal codificada se rechaza (`blindaje`);
+  `federa_rsa_verificar` rechaza una firma que no es menor que el módulo y
+  acepta el módulo con ceros a la izquierda; `hkdf_sha256` y `hkdf_sha512`
+  dan error si se piden más de 255 bloques.
+
+### ⚠️ Corrección de seguridad: `crypto_descifrar` solo acepta `cf2:`
+
+**Es el único cambio de esta versión que puede detener un programa.**
+`crypto_descifrar` descifraba dos formatos: el actual (`cf2:…`, autenticado)
+y el anterior (`iv:datos`, AES-CBC sin autenticar). Ahora solo el actual; con
+el anterior da un error que dice cómo migrar. Los detalles están en el aviso
+de seguridad del repositorio. Lo permite `docs/COMPATIBILIDAD.md` por ser
+una corrección de seguridad.
+
+*This is the only change in this version that can stop a program.
+`crypto_descifrar` now only decrypts the current format (`cf2:…`); the old
+one (`iv:datos`, unauthenticated AES-CBC) gives an error that says how to
+migrate.*
+
+| Tenías | Haz ahora |
+|---|---|
+| Datos cifrados con `crypto_cifrar` (empiezan con `cf2:`) | Nada: `crypto_descifrar` los descifra igual |
+| Datos guardados en el formato anterior (`iv:datos`) | Una vez: `sea claro = crypto_descifrar_heredado(clave, viejo)` y `guardar(crypto_cifrar(clave, claro))` |
+| Un programa que recibe los dos formatos | `si (texto_empieza_con(c, "cf2:")) { crypto_descifrar(clave, c) } sino { crypto_descifrar_heredado(clave, c) }`, solo mientras migras y solo con datos tuyos |
+
+- `crypto_descifrar_heredado` nace obsoleta: el compilador avisa al usarla
+  y se quita en la 7.0. No la uses con datos que llegan de fuera: lo
+  alterado no se detecta.
+
+### `aes_cifrar` y `aes_descifrar`, obsoletas
+
+Cifran con AES-CBC sin autenticar: si alguien altera lo cifrado, no se
+nota. El formato no cambia y lo ya cifrado se descifra igual.
+
+| Escribías | Escribe ahora |
+|---|---|
+| `aes_cifrar(clave, texto)` | `aes_cifrar_autenticado(clave, texto)` |
+| `aes_descifrar(clave, cifrado)` | `aes_descifrar_autenticado(clave, cifrado)` |
+
+- El compilador avisa al usarlas, con archivo y línea, en `cforge build` y
+  `cforge check`. `CFORGE_AVISOS_OBSOLETAS=0` apaga el aviso. Se quitan en
+  la 7.0 (`docs/COMPATIBILIDAD.md`).
+- `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (AES-256-GCM) son
+  nuevas. Con una clave de 16 o 32 bytes y tu propio nonce, `aes_gcm_cifrar`.
+- `aes_descifrar` comprueba el relleno en tiempo constante y da un solo
+  error para todo lo que no descifra.
+
+### HMAC-SHA256 y SHA-256 (gravedad baja)
+
+- `hmac_sha256`, `hmac_sha256_bytes` y `sha256_bytes` calculan en bytes, sin
+  pasar por hexadecimal, y el estado de SHA-256 ya no pasa por el
+  recolector. De ahí cuelgan HKDF, PBKDF2, el TLS 1.3 de `blindaje`, JWT
+  HS256 (`auth`, `federa`) y SCRAM (`postgres`), que no cambian de
+  resultado. HMAC-SHA256 es además un 27 % más rápido (22 → 16 µs).
+- Pasar a hexadecimal y de vuelta (`hex_de_bytes`, `bytes_de_hex`) ya no
+  tiene ramas que dependan del contenido.
+- Nuevas: `sha384_bytes` y `hmac_sha384_bytes`.
+
+### Instalador
+
+- `install.sh` e `install.ps1` ya no se detienen si Sigstore no responde
+  (sin red, límite de la API, caída del servicio) cuando hay `gh` instalado:
+  el SHA-256 y la firma RSA ya están verificados, así que avisan y siguen.
+  Siguen deteniéndose si Sigstore responde que el archivo no corresponde.
+
+### Pruebas
+
+- **5 740 vectores de Wycheproof** en el gate (`tests/wycheproof`): ECDSA
+  (los 988 de P-256 y P-384 en DER incluidos), ECDH, X25519, Ed25519,
+  AES-GCM, ChaCha20-Poly1305, RSA, HMAC, HKDF y PBKDF2.
+- `tests/cfv/33_curvas_tiempo_constante.cfv`, en las 6 plataformas: los
+  vectores de la RFC 6979 y 58 comparaciones con OpenSSL.
+- `make dudect` mide también las curvas, RSA, X25519, Ed25519, HMAC-SHA256
+  y el relleno de AES-CBC. Hay evidencia de fuga desde |t| = 4,5. Curvas y
+  RSA, con 2 000 muestras: de 0,09 a 1,5 (en la 6.28.1, P-256 daba 378).
+  HMAC-SHA256, con 60 000: de 0,06 a 1,2 (antes, 125). El relleno de
+  AES-CBC no se distinguía ni antes (1,0 y 2,2) ni ahora (0,4 y 2,1): el
+  cambio ahí es por construcción, no medido.
+- `SECURITY.md`: tabla de la criptografía y versiones con soporte (6.28.x y
+  6.27.x).
+
 ## 6.28.1 — 2026-12-20
 
 <!-- web

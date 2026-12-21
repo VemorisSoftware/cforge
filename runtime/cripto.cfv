@@ -145,7 +145,7 @@ funcion sha512_crudo(m, es384) {
     retornar r
 }
 
-funcion sha256_crudo(m) { retornar hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(m)), "sha256")) }
+funcion sha256_crudo(m) { retornar sha256_nativo(m) }
 funcion sha1_crudo_bytes(m) { retornar hex_a_bytes(sha1_crudo(m)) }
 
 // Resumen por nombre: 1 sha1 · 256 sha256 · 384 · 512.
@@ -189,6 +189,8 @@ funcion hmac_crudo(alg, k, m) {
 // HKDF (RFC 5869): extraer y expandir.
 funcion hkdf_crudo(alg, ikm, sal, info, largo) {
     sea hlen = str_largo(cr_resumen(alg, ""))
+    // RFC 5869: como mucho 255 bloques (el contador es de un byte).
+    si (largo < 0 o largo > 255 * hlen) { dyn_error("hkdf: el largo pedido pasa del máximo (255 veces el largo del resumen)") }
     si (str_largo(sal) == 0) {
         sal = str_nuevo(hlen)
         sea z = 0
@@ -217,6 +219,10 @@ funcion hkdf_crudo(alg, ikm, sal, info, largo) {
 funcion sha512(t) { retornar dyn_texto(cr_hex(sha512_crudo(dyn_a_str(t), 0))) }
 funcion sha384(t) { retornar dyn_texto(cr_hex(sha512_crudo(dyn_a_str(t), 1))) }
 funcion sha512_bytes(t) { retornar dyn_texto(sha512_crudo(dyn_a_str(t), 0)) }
+/// SHA-384 de un texto, en bytes (48).
+funcion sha384_bytes(t) { retornar dyn_texto(sha512_crudo(dyn_a_str(t), 1)) }
+/// HMAC-SHA384, en bytes (48).
+funcion hmac_sha384_bytes(clave, mensaje) { retornar dyn_texto(hmac_crudo(384, dyn_a_str(clave), dyn_a_str(mensaje))) }
 funcion hmac_sha512(clave, mensaje) { retornar dyn_texto(cr_hex(hmac_crudo(512, dyn_a_str(clave), dyn_a_str(mensaje)))) }
 funcion hmac_sha512_bytes(clave, mensaje) { retornar dyn_texto(hmac_crudo(512, dyn_a_str(clave), dyn_a_str(mensaje))) }
 funcion hkdf_sha256(ikm, sal, info, largo) { retornar dyn_texto(hkdf_crudo(256, dyn_a_str(ikm), dyn_a_str(sal), dyn_a_str(info), dyn_valor_entero(largo))) }
@@ -2376,4 +2382,930 @@ funcion blake3(mensaje, largo = 0, clave = 0) {
 funcion blake3_derivar(contexto, material, largo) {
     sea ck = blake3_crudo(b3_clave_iv(), dyn_a_str(contexto), 32, 32)
     retornar dyn_texto(blake3_crudo(b3_clave_de(ck), dyn_a_str(material), dyn_valor_entero(largo), 64))
+}
+
+// ── Aritmética modular de tiempo constante (Montgomery, cifras de 28 bits) ──
+//
+// Para las curvas P-256, P-384 y secp256k1 y para RSA con la clave privada.
+// Ninguna función fm_* tiene ramas ni índices de memoria que dependan de los
+// valores: solo del tamaño del módulo, que es público. Las que no cumplen
+// eso llevan "_var" en el nombre y solo reciben datos públicos o de un uso.
+//
+// Campo F (7 palabras): k, ni = -n^-1 mod 2^28, n, R² mod n, R mod n,
+// borrador de k + 2 cifras, borrador de k + 1 cifras.
+
+funcion fm_k(F) { retornar __cargar64(F) }
+funcion fm_n(F) { retornar __cargar64(F + 16) }
+funcion fm_r2(F) { retornar __cargar64(F + 24) }
+funcion fm_uno(F) { retornar __cargar64(F + 32) }
+funcion fm_nuevo(k) { retornar bn_nuevo(k + 2) }
+
+funcion fm_copiar(r, a, k) {
+    sea i = 0
+    mientras (i < k) {
+        __guardar64(r + i * 8, __cargar64(a + i * 8))
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Bytes big endian → k cifras de 28 bits (las posiciones son públicas).
+funcion fm_de_bytes(s, k) {
+    sea p = fm_nuevo(k)
+    sea n = str_largo(s)
+    sea i = 0
+    mientras (i < n) {
+        sea b = str_byte(s, n - 1 - i)
+        sea cifra = (i * 8) / 28
+        sea pos = (i * 8) % 28
+        si (cifra < k) {
+            __guardar64(p + cifra * 8, __o_bits(__cargar64(p + cifra * 8), __y_bits(__desplazar_izq(b, pos), 268435455)))
+            si (pos > 20 y cifra + 1 < k) {
+                __guardar64(p + cifra * 8 + 8, __o_bits(__cargar64(p + cifra * 8 + 8), __desplazar_der(b, 28 - pos)))
+            }
+        }
+        i = i + 1
+    }
+    retornar p
+}
+
+funcion fm_a_bytes(p, k, largo) {
+    sea r = str_nuevo(largo)
+    sea i = largo - 1
+    mientras (i >= 0) {
+        sea cifra = (i * 8) / 28
+        sea pos = (i * 8) % 28
+        sea v = 0
+        si (cifra < k) { v = __desplazar_der(__cargar64(p + cifra * 8), pos) }
+        si (pos > 20 y cifra + 1 < k) { v = __o_bits(v, __desplazar_izq(__cargar64(p + cifra * 8 + 8), 28 - pos)) }
+        str_agregar_byte(r, __y_bits(v, 255))
+        i = i - 1
+    }
+    retornar r
+}
+
+// r = a - b sobre c cifras; devuelve el préstamo (0 o 1). Sin ramas.
+funcion fm_restar_crudo(r, a, b, c) {
+    sea prestamo = 0
+    sea i = 0
+    mientras (i < c) {
+        sea v = __cargar64(a + i * 8) - __cargar64(b + i * 8) - prestamo
+        prestamo = __y_bits(__desplazar_der(v, 63), 1)
+        __guardar64(r + i * 8, __y_bits(v, 268435455))
+        i = i + 1
+    }
+    retornar prestamo
+}
+
+// r = a + b sobre c cifras; devuelve el acarreo. Sin ramas.
+funcion fm_sumar_crudo(r, a, b, c) {
+    sea acarreo = 0
+    sea i = 0
+    mientras (i < c) {
+        sea v = __cargar64(a + i * 8) + __cargar64(b + i * 8) + acarreo
+        acarreo = __desplazar_der(v, 28)
+        __guardar64(r + i * 8, __y_bits(v, 268435455))
+        i = i + 1
+    }
+    retornar acarreo
+}
+
+// r = (bit == 1) ? a : r, con máscaras.
+funcion fm_elegir(r, a, bit, k) {
+    sea m = 0 - bit
+    sea i = 0
+    mientras (i < k) {
+        sea x = __cargar64(r + i * 8)
+        __guardar64(r + i * 8, __xo_bits(x, __y_bits(m, __xo_bits(x, __cargar64(a + i * 8)))))
+        i = i + 1
+    }
+    retornar 0
+}
+
+// 1 si a < b (k cifras), sin ramas.
+funcion fm_menor(a, b, k) {
+    sea prestamo = 0
+    sea i = 0
+    mientras (i < k) {
+        sea v = __cargar64(a + i * 8) - __cargar64(b + i * 8) - prestamo
+        prestamo = __y_bits(__desplazar_der(v, 63), 1)
+        i = i + 1
+    }
+    retornar prestamo
+}
+
+// 1 si a == 0, sin ramas.
+funcion fm_es_cero(a, k) {
+    sea o = 0
+    sea i = 0
+    mientras (i < k) {
+        o = __o_bits(o, __cargar64(a + i * 8))
+        i = i + 1
+    }
+    retornar __y_bits(__desplazar_der(o - 1, 63), 1)
+}
+
+// El campo módulo n (impar), a partir de sus bytes. Todo aquí es público.
+funcion fm_campo(n_bytes) {
+    sea ini = 0
+    mientras (ini < str_largo(n_bytes) - 1 y str_byte(n_bytes, ini) == 0) { ini = ini + 1 }
+    sea nb = str_rebanar(n_bytes, ini, str_largo(n_bytes))
+    sea k = (str_largo(nb) * 8 + 27) / 28
+    sea n = fm_de_bytes(nb, k)
+    sea x = 1
+    sea it = 0
+    mientras (it < 5) {
+        x = __y_bits(x * (2 - __y_bits(__cargar64(n) * x, 268435455)), 268435455)
+        it = it + 1
+    }
+    sea ni = __y_bits(268435456 - x, 268435455)
+    sea r2 = fm_nuevo(k)
+    sea uno = fm_nuevo(k)
+    sea tmp = fm_nuevo(k)
+    __guardar64(r2, 1)
+    sea paso = 0
+    mientras (paso < 2 * 28 * k) {
+        // r2 = 2·r2 mod n
+        sea acarreo = fm_sumar_crudo(r2, r2, r2, k)
+        sea prestamo = fm_restar_crudo(tmp, r2, n, k)
+        si (acarreo == 1 o prestamo == 0) { fm_copiar(r2, tmp, k) }
+        paso = paso + 1
+        si (paso == 28 * k) { fm_copiar(uno, r2, k) }
+    }
+    sea F = mem_reservar(56)
+    __guardar64(F, k)
+    __guardar64(F + 8, ni)
+    __guardar64(F + 16, n)
+    __guardar64(F + 24, r2)
+    __guardar64(F + 32, uno)
+    __guardar64(F + 40, fm_nuevo(k + 2))
+    __guardar64(F + 48, fm_nuevo(k + 1))
+    retornar F
+}
+
+// r = a · b · R^-1 mod n (r puede ser a o b).
+funcion fm_mul(r, a, b, F) {
+    sea k = __cargar64(F)
+    sea ni = __cargar64(F + 8)
+    sea n = __cargar64(F + 16)
+    sea t = __cargar64(F + 40)
+    sea i = 0
+    mientras (i < k + 2) {
+        __guardar64(t + i * 8, 0)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < k) {
+        sea ai = __cargar64(a + i * 8)
+        sea acarreo = 0
+        sea j = 0
+        mientras (j < k) {
+            sea v = __cargar64(t + j * 8) + ai * __cargar64(b + j * 8) + acarreo
+            __guardar64(t + j * 8, __y_bits(v, 268435455))
+            acarreo = __desplazar_der(v, 28)
+            j = j + 1
+        }
+        sea v2 = __cargar64(t + k * 8) + acarreo
+        __guardar64(t + k * 8, __y_bits(v2, 268435455))
+        __guardar64(t + k * 8 + 8, __cargar64(t + k * 8 + 8) + __desplazar_der(v2, 28))
+        sea m = __y_bits(__cargar64(t) * ni, 268435455)
+        // la cifra 0 queda en cero: se guarda cada cifra un lugar más abajo
+        acarreo = __desplazar_der(__cargar64(t) + m * __cargar64(n), 28)
+        j = 1
+        mientras (j < k) {
+            sea v = __cargar64(t + j * 8) + m * __cargar64(n + j * 8) + acarreo
+            __guardar64(t + j * 8 - 8, __y_bits(v, 268435455))
+            acarreo = __desplazar_der(v, 28)
+            j = j + 1
+        }
+        v2 = __cargar64(t + k * 8) + acarreo
+        __guardar64(t + k * 8 - 8, __y_bits(v2, 268435455))
+        __guardar64(t + k * 8, __cargar64(t + k * 8 + 8) + __desplazar_der(v2, 28))
+        __guardar64(t + k * 8 + 8, 0)
+        i = i + 1
+    }
+    // t < 2n: se resta n siempre y se elige con una máscara.
+    sea d = __cargar64(F + 48)
+    __guardar64(n + k * 8, 0)
+    sea prestamo = fm_restar_crudo(d, t, n, k + 1)
+    fm_copiar(r, d, k)
+    fm_elegir(r, t, prestamo, k)
+    retornar 0
+}
+
+funcion fm_sumar(r, a, b, F) {
+    sea k = __cargar64(F)
+    sea n = __cargar64(F + 16)
+    sea s = __cargar64(F + 40)
+    sea d = __cargar64(F + 48)
+    sea acarreo = fm_sumar_crudo(s, a, b, k)
+    sea prestamo = fm_restar_crudo(d, s, n, k)
+    fm_copiar(r, d, k)
+    fm_elegir(r, s, __y_bits(prestamo, 1 - acarreo), k)
+    retornar 0
+}
+
+funcion fm_restar(r, a, b, F) {
+    sea k = __cargar64(F)
+    sea n = __cargar64(F + 16)
+    sea d = __cargar64(F + 40)
+    sea s = __cargar64(F + 48)
+    sea prestamo = fm_restar_crudo(d, a, b, k)
+    fm_sumar_crudo(s, d, n, k)
+    fm_copiar(r, d, k)
+    fm_elegir(r, s, prestamo, k)
+    retornar 0
+}
+
+// a (< 2^(28k), menor que 2n) → a mod n, con una resta enmascarada.
+funcion fm_reducir_una(a, F) {
+    sea k = __cargar64(F)
+    sea d = __cargar64(F + 48)
+    sea prestamo = fm_restar_crudo(d, a, __cargar64(F + 16), k)
+    fm_elegir(a, d, 1 - prestamo, k)
+    retornar 0
+}
+
+funcion fm_a_mont(r, a, F) { retornar fm_mul(r, a, fm_r2(F), F) }
+funcion fm_de_mont(r, a, F) {
+    sea k = __cargar64(F)
+    sea uno = fm_nuevo(k)
+    __guardar64(uno, 1)
+    retornar fm_mul(r, a, uno, F)
+}
+
+// r = a^e mod n (a y r en Montgomery), con ventana fija de 4 bits: cuatro
+// cuadrados y un producto por cada medio byte del exponente, siempre, y la
+// entrada de la tabla se elige recorriéndola entera con máscaras. El tiempo
+// depende solo del largo en bytes del exponente.
+funcion fm_potencia(r, a, e_bytes, F) {
+    sea k = __cargar64(F)
+    sea tabla = mem_reservar(16 * 8)
+    sea i = 0
+    mientras (i < 16) {
+        __guardar64(tabla + i * 8, fm_nuevo(k))
+        i = i + 1
+    }
+    fm_copiar(__cargar64(tabla), fm_uno(F), k)
+    fm_copiar(__cargar64(tabla + 8), a, k)
+    i = 2
+    mientras (i < 16) {
+        fm_mul(__cargar64(tabla + i * 8), __cargar64(tabla + i * 8 - 8), a, F)
+        i = i + 1
+    }
+    sea acc = fm_nuevo(k)
+    sea elegido = fm_nuevo(k)
+    fm_copiar(acc, fm_uno(F), k)
+    i = 0
+    mientras (i < str_largo(e_bytes) * 2) {
+        sea medio = __y_bits(__desplazar_der(str_byte(e_bytes, i / 2), 4 - (i % 2) * 4), 15)
+        fm_mul(acc, acc, acc, F)
+        fm_mul(acc, acc, acc, F)
+        fm_mul(acc, acc, acc, F)
+        fm_mul(acc, acc, acc, F)
+        sea j = 0
+        mientras (j < 16) {
+            sea x = __xo_bits(j, medio)
+            fm_elegir(elegido, __cargar64(tabla + j * 8), __y_bits(__desplazar_der(x - 1, 63), 1), k)
+            j = j + 1
+        }
+        fm_mul(acc, acc, elegido, F)
+        i = i + 1
+    }
+    fm_copiar(r, acc, k)
+    i = 0
+    mientras (i < 16) {
+        mem_borrar_seguro(__cargar64(tabla + i * 8), k * 8)
+        i = i + 1
+    }
+    mem_borrar_seguro(acc, k * 8)
+    mem_borrar_seguro(elegido, k * 8)
+    retornar 0
+}
+
+// n - 2 en bytes (n primo impar mayor que 2): el exponente del inverso.
+funcion fm_menos_dos(n_bytes) {
+    sea r = str_nuevo(str_largo(n_bytes))
+    sea i = 0
+    mientras (i < str_largo(n_bytes) - 1) {
+        str_agregar_byte(r, str_byte(n_bytes, i))
+        i = i + 1
+    }
+    // los módulos de las curvas terminan en un byte >= 2
+    str_agregar_byte(r, str_byte(n_bytes, i) - 2)
+    retornar r
+}
+
+// Inverso de a módulo n impar por el algoritmo binario. NO es de tiempo
+// constante: solo para el factor de cegado de RSA, que es al azar y de un
+// solo uso. Valores normales (no Montgomery). Devuelve 0 si no hay inverso.
+funcion fm_mitad_var(x, F) {
+    sea k = __cargar64(F)
+    sea acarreo = 0
+    si (__y_bits(__cargar64(x), 1) == 1) { acarreo = fm_sumar_crudo(x, x, __cargar64(F + 16), k) }
+    sea i = 0
+    mientras (i < k) {
+        sea arriba = acarreo
+        si (i + 1 < k) { arriba = __y_bits(__cargar64(x + i * 8 + 8), 1) }
+        __guardar64(x + i * 8, __o_bits(__desplazar_der(__cargar64(x + i * 8), 1), __desplazar_izq(arriba, 27)))
+        i = i + 1
+    }
+    retornar 0
+}
+funcion fm_mitad_simple_var(x, k) {
+    sea i = 0
+    mientras (i < k) {
+        sea arriba = 0
+        si (i + 1 < k) { arriba = __y_bits(__cargar64(x + i * 8 + 8), 1) }
+        __guardar64(x + i * 8, __o_bits(__desplazar_der(__cargar64(x + i * 8), 1), __desplazar_izq(arriba, 27)))
+        i = i + 1
+    }
+    retornar 0
+}
+funcion fm_es_uno_var(x, k) {
+    si (__cargar64(x) != 1) { retornar 0 }
+    sea i = 1
+    mientras (i < k) {
+        si (__cargar64(x + i * 8) != 0) { retornar 0 }
+        i = i + 1
+    }
+    retornar 1
+}
+funcion fm_inverso_var(r, a, F) {
+    sea k = __cargar64(F)
+    sea u = fm_nuevo(k)
+    sea v = fm_nuevo(k)
+    sea x1 = fm_nuevo(k)
+    sea x2 = fm_nuevo(k)
+    fm_copiar(u, a, k)
+    fm_copiar(v, fm_n(F), k)
+    __guardar64(x1, 1)
+    sea vueltas = 0
+    mientras (fm_es_uno_var(u, k) == 0 y fm_es_uno_var(v, k) == 0) {
+        si (fm_es_cero(u, k) == 1 o vueltas > 56 * k + 64) { retornar 0 }
+        mientras (__y_bits(__cargar64(u), 1) == 0) {
+            fm_mitad_simple_var(u, k)
+            fm_mitad_var(x1, F)
+        }
+        mientras (__y_bits(__cargar64(v), 1) == 0) {
+            fm_mitad_simple_var(v, k)
+            fm_mitad_var(x2, F)
+        }
+        si (fm_menor(u, v, k) == 0) {
+            fm_restar_crudo(u, u, v, k)
+            fm_restar(x1, x1, x2, F)
+        } sino {
+            fm_restar_crudo(v, v, u, k)
+            fm_restar(x2, x2, x1, F)
+        }
+        vueltas = vueltas + 1
+    }
+    si (fm_es_uno_var(u, k) == 1) { fm_copiar(r, x1, k) } sino { fm_copiar(r, x2, k) }
+    retornar 1
+}
+
+// ── Curvas de Weierstrass y² = x³ + ax + b de orden primo ───────────────
+//
+// P-256, P-384 (a = -3) y secp256k1 (a = 0). Coordenadas proyectivas y la
+// fórmula de suma completa de Renes, Costello y Batina (2016, algoritmo 1):
+// la misma secuencia de operaciones sirve para sumar, duplicar, sumar el
+// punto del infinito y sumar un punto con su opuesto, sin casos especiales.
+//
+// Curva C (10 palabras): F (mod p), N (mod n), a, 3b, gx, gy (Montgomery),
+// bytes por coordenada, bytes de p, bytes de n, bloque de 9 temporales.
+
+funcion ec_F(C) { retornar __cargar64(C) }
+funcion ec_N(C) { retornar __cargar64(C + 8) }
+funcion ec_bytes(C) { retornar __cargar64(C + 48) }
+
+funcion ec_curva(nombre) {
+    sea p = ""
+    sea n = ""
+    sea a = ""
+    sea b = ""
+    sea gx = ""
+    sea gy = ""
+    si (str_igual(nombre, "P-256")) {
+        p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+        n = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+        a = "ffffffff00000001000000000000000000000000fffffffffffffffffffffffc"
+        b = "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"
+        gx = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+        gy = "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+    } sino {
+        si (str_igual(nombre, "P-384")) {
+            p = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+            n = "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+            a = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000fffffffc"
+            b = "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef"
+            gx = "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7"
+            gy = "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
+        } sino {
+            si (str_igual(nombre, "secp256k1")) {
+                p = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"
+                n = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"
+                a = "0000000000000000000000000000000000000000000000000000000000000000"
+                b = "0000000000000000000000000000000000000000000000000000000000000007"
+                gx = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+                gy = "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+            } sino { dyn_error("curva no soportada (las curvas son \"P-256\", \"P-384\" y \"secp256k1\")") }
+        }
+    }
+    sea pb = hex_a_bytes(p)
+    sea nb = hex_a_bytes(n)
+    sea F = fm_campo(pb)
+    sea k = fm_k(F)
+    sea C = mem_reservar(80)
+    __guardar64(C, F)
+    __guardar64(C + 8, fm_campo(nb))
+    sea am = fm_de_bytes(hex_a_bytes(a), k)
+    fm_a_mont(am, am, F)
+    __guardar64(C + 16, am)
+    sea bm = fm_de_bytes(hex_a_bytes(b), k)
+    fm_a_mont(bm, bm, F)
+    sea b3 = fm_nuevo(k)
+    fm_sumar(b3, bm, bm, F)
+    fm_sumar(b3, b3, bm, F)
+    __guardar64(C + 24, b3)
+    sea gxm = fm_de_bytes(hex_a_bytes(gx), k)
+    fm_a_mont(gxm, gxm, F)
+    __guardar64(C + 32, gxm)
+    sea gym = fm_de_bytes(hex_a_bytes(gy), k)
+    fm_a_mont(gym, gym, F)
+    __guardar64(C + 40, gym)
+    __guardar64(C + 48, str_largo(pb))
+    __guardar64(C + 56, pb)
+    __guardar64(C + 64, nb)
+    sea tmp = mem_reservar(9 * 8)
+    sea i = 0
+    mientras (i < 9) {
+        __guardar64(tmp + i * 8, fm_nuevo(k))
+        i = i + 1
+    }
+    __guardar64(C + 72, tmp)
+    retornar C
+}
+
+// Un punto: tres coordenadas (X : Y : Z). El infinito es (0 : 1 : 0).
+funcion ec_punto(C) {
+    sea k = fm_k(ec_F(C))
+    sea P = mem_reservar(24)
+    __guardar64(P, fm_nuevo(k))
+    __guardar64(P + 8, fm_nuevo(k))
+    __guardar64(P + 16, fm_nuevo(k))
+    fm_copiar(__cargar64(P + 8), fm_uno(ec_F(C)), k)
+    retornar P
+}
+
+// R = P + Q (R puede ser P o Q, y P puede ser Q).
+funcion ec_sumar(C, R, P, Q) {
+    sea F = __cargar64(C)
+    sea k = __cargar64(F)
+    sea a = __cargar64(C + 16)
+    sea b3 = __cargar64(C + 24)
+    sea T = __cargar64(C + 72)
+    sea t0 = __cargar64(T)
+    sea t1 = __cargar64(T + 8)
+    sea t2 = __cargar64(T + 16)
+    sea t3 = __cargar64(T + 24)
+    sea t4 = __cargar64(T + 32)
+    sea t5 = __cargar64(T + 40)
+    sea X3 = __cargar64(T + 48)
+    sea Y3 = __cargar64(T + 56)
+    sea Z3 = __cargar64(T + 64)
+    sea X1 = __cargar64(P)
+    sea Y1 = __cargar64(P + 8)
+    sea Z1 = __cargar64(P + 16)
+    sea X2 = __cargar64(Q)
+    sea Y2 = __cargar64(Q + 8)
+    sea Z2 = __cargar64(Q + 16)
+    fm_mul(t0, X1, X2, F)
+    fm_mul(t1, Y1, Y2, F)
+    fm_mul(t2, Z1, Z2, F)
+    fm_sumar(t3, X1, Y1, F)
+    fm_sumar(t4, X2, Y2, F)
+    fm_mul(t3, t3, t4, F)
+    fm_sumar(t4, t0, t1, F)
+    fm_restar(t3, t3, t4, F)
+    fm_sumar(t4, X1, Z1, F)
+    fm_sumar(t5, X2, Z2, F)
+    fm_mul(t4, t4, t5, F)
+    fm_sumar(t5, t0, t2, F)
+    fm_restar(t4, t4, t5, F)
+    fm_sumar(t5, Y1, Z1, F)
+    fm_sumar(X3, Y2, Z2, F)
+    fm_mul(t5, t5, X3, F)
+    fm_sumar(X3, t1, t2, F)
+    fm_restar(t5, t5, X3, F)
+    fm_mul(Z3, a, t4, F)
+    fm_mul(X3, b3, t2, F)
+    fm_sumar(Z3, X3, Z3, F)
+    fm_restar(X3, t1, Z3, F)
+    fm_sumar(Z3, t1, Z3, F)
+    fm_mul(Y3, X3, Z3, F)
+    fm_sumar(t1, t0, t0, F)
+    fm_sumar(t1, t1, t0, F)
+    fm_mul(t2, a, t2, F)
+    fm_mul(t4, b3, t4, F)
+    fm_sumar(t1, t1, t2, F)
+    fm_restar(t2, t0, t2, F)
+    fm_mul(t2, a, t2, F)
+    fm_sumar(t4, t4, t2, F)
+    fm_mul(t0, t1, t4, F)
+    fm_sumar(Y3, Y3, t0, F)
+    fm_mul(t0, t5, t4, F)
+    fm_mul(X3, t3, X3, F)
+    fm_restar(X3, X3, t0, F)
+    fm_mul(t0, t3, t1, F)
+    fm_mul(Z3, t5, Z3, F)
+    fm_sumar(Z3, Z3, t0, F)
+    fm_copiar(__cargar64(R), X3, k)
+    fm_copiar(__cargar64(R + 8), Y3, k)
+    fm_copiar(__cargar64(R + 16), Z3, k)
+    retornar 0
+}
+
+// R = k · P. Por cada bit del escalar, siempre una duplicación y una suma;
+// el resultado de la suma se toma o se descarta con máscaras. El tiempo
+// depende solo del largo en bytes del escalar, que es fijo por curva.
+funcion ec_por(C, R, escalar, P) {
+    sea k = fm_k(ec_F(C))
+    sea T = ec_punto(C)
+    sea A = ec_punto(C)
+    sea i = 0
+    mientras (i < str_largo(escalar)) {
+        sea byte = str_byte(escalar, i)
+        sea b = 7
+        mientras (b >= 0) {
+            sea bit = __y_bits(__desplazar_der(byte, b), 1)
+            ec_sumar(C, A, A, A)
+            ec_sumar(C, T, A, P)
+            fm_elegir(__cargar64(A), __cargar64(T), bit, k)
+            fm_elegir(__cargar64(A + 8), __cargar64(T + 8), bit, k)
+            fm_elegir(__cargar64(A + 16), __cargar64(T + 16), bit, k)
+            b = b - 1
+        }
+        i = i + 1
+    }
+    sea j = 0
+    mientras (j < 3) {
+        fm_copiar(__cargar64(R + j * 8), __cargar64(A + j * 8), k)
+        mem_borrar_seguro(__cargar64(A + j * 8), k * 8)
+        mem_borrar_seguro(__cargar64(T + j * 8), k * 8)
+        j = j + 1
+    }
+    sea tmp = __cargar64(C + 72)
+    j = 0
+    mientras (j < 9) {
+        mem_borrar_seguro(__cargar64(tmp + j * 8), k * 8)
+        j = j + 1
+    }
+    retornar 0
+}
+
+// Punto → X || Y afines ("" si es el infinito).
+funcion ec_a_bytes(C, P) {
+    sea F = ec_F(C)
+    sea k = fm_k(F)
+    sea largo = ec_bytes(C)
+    sea z = fm_nuevo(k)
+    fm_de_mont(z, __cargar64(P + 16), F)
+    si (fm_es_cero(z, k) == 1) { retornar "" }
+    sea zi = fm_nuevo(k)
+    fm_potencia(zi, __cargar64(P + 16), fm_menos_dos(__cargar64(C + 56)), F)
+    sea x = fm_nuevo(k)
+    fm_mul(x, __cargar64(P), zi, F)
+    fm_de_mont(x, x, F)
+    sea y = fm_nuevo(k)
+    fm_mul(y, __cargar64(P + 8), zi, F)
+    fm_de_mont(y, y, F)
+    sea r = fm_a_bytes(x, k, largo)
+    str_agregar(r, fm_a_bytes(y, k, largo))
+    mem_borrar_seguro(z, k * 8)
+    mem_borrar_seguro(zi, k * 8)
+    mem_borrar_seguro(x, k * 8)
+    mem_borrar_seguro(y, k * 8)
+    retornar r
+}
+
+// X || Y → punto, o 0 si no está en la curva (el punto es público).
+funcion ec_de_bytes(C, xy) {
+    sea F = ec_F(C)
+    sea k = fm_k(F)
+    sea largo = ec_bytes(C)
+    si (str_largo(xy) != 2 * largo) { retornar 0 }
+    sea x = fm_de_bytes(str_rebanar(xy, 0, largo), k)
+    sea y = fm_de_bytes(str_rebanar(xy, largo, 2 * largo), k)
+    si (fm_menor(x, fm_n(F), k) == 0 o fm_menor(y, fm_n(F), k) == 0) { retornar 0 }
+    fm_a_mont(x, x, F)
+    fm_a_mont(y, y, F)
+    // y² = x³ + ax + b, con 3b = b + b + b
+    sea izq = fm_nuevo(k)
+    fm_mul(izq, y, y, F)
+    fm_sumar(izq, izq, izq, F)
+    sea tres = fm_nuevo(k)
+    fm_mul(tres, y, y, F)
+    fm_sumar(izq, izq, tres, F)
+    sea der = fm_nuevo(k)
+    fm_mul(der, x, x, F)
+    fm_sumar(der, der, __cargar64(C + 16), F)
+    fm_mul(der, der, x, F)
+    fm_sumar(tres, der, der, F)
+    fm_sumar(der, tres, der, F)
+    fm_sumar(der, der, __cargar64(C + 24), F)
+    fm_restar(izq, izq, der, F)
+    si (fm_es_cero(izq, k) == 0) { retornar 0 }
+    sea P = ec_punto(C)
+    fm_copiar(__cargar64(P), x, k)
+    fm_copiar(__cargar64(P + 8), y, k)
+    fm_copiar(__cargar64(P + 16), fm_uno(F), k)
+    retornar P
+}
+
+funcion ec_base(C) {
+    sea k = fm_k(ec_F(C))
+    sea P = ec_punto(C)
+    fm_copiar(__cargar64(P), __cargar64(C + 32), k)
+    fm_copiar(__cargar64(P + 8), __cargar64(C + 40), k)
+    fm_copiar(__cargar64(P + 16), fm_uno(ec_F(C)), k)
+    retornar P
+}
+
+// Bytes (del largo de la curva) → escalar reducido módulo n, normal.
+funcion ec_escalar_de(C, s, que) {
+    sea N = ec_N(C)
+    si (str_largo(s) != ec_bytes(C)) { dyn_error("ec_escalar: cada número debe tener el largo de la curva (32 bytes, o 48 en P-384)") }
+    sea x = fm_de_bytes(s, fm_k(N))
+    fm_reducir_una(x, N)
+    retornar x
+}
+
+/// k · P en P-256, P-384 o secp256k1, en tiempo constante. `escalar` son los
+/// bytes del número (32 o 48, big endian) y `punto` es X || Y (sin el byte
+/// 04), o nulo para el punto base G. Devuelve X || Y, o "" si el resultado
+/// es el punto del infinito. Falla si el punto no está en la curva.
+funcion ec_multiplicar(curva, escalar, punto = 0) {
+    sea C = ec_curva(dyn_texto_de(curva, "ec_multiplicar"))
+    sea e = dyn_texto_de(escalar, "ec_multiplicar")
+    si (str_largo(e) != ec_bytes(C)) { dyn_error("ec_multiplicar: el escalar debe tener el largo de la curva (32 bytes, o 48 en P-384)") }
+    sea P = 0
+    si (punto != 0) {
+        P = ec_de_bytes(C, dyn_texto_de(punto, "ec_multiplicar"))
+        si (P == 0) { dyn_error("ec_multiplicar: el punto no está en la curva") }
+    } sino { P = ec_base(C) }
+    sea R = ec_punto(C)
+    ec_por(C, R, e, P)
+    retornar dyn_texto(ec_a_bytes(C, R))
+}
+
+/// (a · b + c) mod n, con n el orden de la curva, en tiempo constante. Los
+/// tres son bytes del largo de la curva; devuelve bytes de ese largo.
+funcion ec_escalar_muladd(curva, a, b, c) {
+    sea C = ec_curva(dyn_texto_de(curva, "ec_escalar_muladd"))
+    sea N = ec_N(C)
+    sea k = fm_k(N)
+    sea x = ec_escalar_de(C, dyn_texto_de(a, "ec_escalar_muladd"), "ec_escalar_muladd")
+    sea y = ec_escalar_de(C, dyn_texto_de(b, "ec_escalar_muladd"), "ec_escalar_muladd")
+    sea z = ec_escalar_de(C, dyn_texto_de(c, "ec_escalar_muladd"), "ec_escalar_muladd")
+    fm_a_mont(x, x, N)
+    fm_mul(x, x, y, N)
+    fm_sumar(x, x, z, N)
+    sea r = fm_a_bytes(x, k, ec_bytes(C))
+    mem_borrar_seguro(x, k * 8)
+    mem_borrar_seguro(y, k * 8)
+    mem_borrar_seguro(z, k * 8)
+    retornar dyn_texto(r)
+}
+
+/// a^-1 mod n (n el orden de la curva), en tiempo constante. El inverso de
+/// cero es cero.
+funcion ec_escalar_inverso(curva, a) {
+    sea C = ec_curva(dyn_texto_de(curva, "ec_escalar_inverso"))
+    sea N = ec_N(C)
+    sea k = fm_k(N)
+    sea x = ec_escalar_de(C, dyn_texto_de(a, "ec_escalar_inverso"), "ec_escalar_inverso")
+    fm_a_mont(x, x, N)
+    fm_potencia(x, x, fm_menos_dos(__cargar64(C + 64)), N)
+    fm_de_mont(x, x, N)
+    sea r = fm_a_bytes(x, k, ec_bytes(C))
+    mem_borrar_seguro(x, k * 8)
+    retornar dyn_texto(r)
+}
+
+funcion ec_concatenar(a, b) {
+    sea r = str_nuevo(str_largo(a) + str_largo(b))
+    str_agregar(r, a)
+    str_agregar(r, b)
+    retornar r
+}
+funcion ec_repetir(byte, n) {
+    sea r = str_nuevo(n)
+    sea i = 0
+    mientras (i < n) {
+        str_agregar_byte(r, byte)
+        i = i + 1
+    }
+    retornar r
+}
+
+/// Firma ECDSA de un resumen ya calculado, en tiempo constante y con el
+/// número de un solo uso determinista (RFC 6979): la misma clave y el mismo
+/// resumen dan siempre la misma firma, y no depende del generador de
+/// números al azar. `hash` es el resumen del HMAC interno ("sha256",
+/// "sha384" o "sha512"; por defecto, según el largo del resumen). Devuelve
+/// r || s || v: r y s del largo de la curva y un byte v con la paridad de
+/// la coordenada y del punto R (bit 0) y si su x pasó del orden (bit 1).
+funcion ecdsa_firmar(curva, privada, resumen, hash = 0) {
+    sea C = ec_curva(dyn_texto_de(curva, "ecdsa_firmar"))
+    sea N = ec_N(C)
+    sea k = fm_k(N)
+    sea largo = ec_bytes(C)
+    sea x = dyn_texto_de(privada, "ecdsa_firmar")
+    sea h1 = dyn_texto_de(resumen, "ecdsa_firmar")
+    si (str_largo(x) != largo) { dyn_error("ecdsa_firmar: la clave privada debe tener el largo de la curva (32 bytes, o 48 en P-384)") }
+    sea alg = 256
+    si (str_largo(h1) == 48) { alg = 384 }
+    si (str_largo(h1) == 64) { alg = 512 }
+    si (str_largo(h1) == 20) { alg = 1 }
+    si (hash != 0) {
+        sea nombre = dyn_texto_de(hash, "ecdsa_firmar")
+        alg = 0
+        si (str_igual(nombre, "sha256")) { alg = 256 }
+        si (str_igual(nombre, "sha384")) { alg = 384 }
+        si (str_igual(nombre, "sha512")) { alg = 512 }
+        si (str_igual(nombre, "sha1")) { alg = 1 }
+        si (alg == 0) { dyn_error("ecdsa_firmar: hash debe ser \"sha256\", \"sha384\", \"sha512\" o \"sha1\"") }
+    }
+    sea d = fm_de_bytes(x, k)
+    si (fm_es_cero(d, k) == 1 o fm_menor(d, fm_n(N), k) == 0) { dyn_error("ecdsa_firmar: la clave privada no es válida para la curva") }
+    // z: los bytes de más a la izquierda del resumen, como número mod n
+    sea zb = h1
+    si (str_largo(zb) > largo) { zb = str_rebanar(zb, 0, largo) }
+    si (str_largo(zb) < largo) { zb = ec_concatenar(ec_repetir(0, largo - str_largo(zb)), zb) }
+    sea z = fm_de_bytes(zb, k)
+    fm_reducir_una(z, N)
+    sea h1o = fm_a_bytes(z, k, largo)
+    // RFC 6979 §3.2
+    sea hlen = str_largo(cr_resumen(alg, ""))
+    sea V = ec_repetir(1, hlen)
+    sea K = ec_repetir(0, hlen)
+    sea xh = ec_concatenar(x, h1o)
+    K = hmac_crudo(alg, K, ec_concatenar(ec_concatenar(V, ec_repetir(0, 1)), xh))
+    V = hmac_crudo(alg, K, V)
+    K = hmac_crudo(alg, K, ec_concatenar(ec_concatenar(V, ec_repetir(1, 1)), xh))
+    V = hmac_crudo(alg, K, V)
+    sea dm = fm_nuevo(k)
+    fm_a_mont(dm, d, N)
+    sea zm = fm_nuevo(k)
+    fm_a_mont(zm, z, N)
+    sea firma = 0
+    sea intentos = 0
+    mientras (firma == 0) {
+        si (intentos > 64) { dyn_error("ecdsa_firmar: no se pudo generar la firma") }
+        intentos = intentos + 1
+        sea T = str_nuevo(largo + hlen)
+        mientras (str_largo(T) < largo) {
+            V = hmac_crudo(alg, K, V)
+            str_agregar(T, V)
+        }
+        sea kb = str_rebanar(T, 0, largo)
+        sea kn = fm_de_bytes(kb, k)
+        si (fm_es_cero(kn, k) == 0 y fm_menor(kn, fm_n(N), k) == 1) {
+            sea R = ec_punto(C)
+            ec_por(C, R, kb, ec_base(C))
+            sea xy = ec_a_bytes(C, R)
+            sea rn = fm_de_bytes(str_rebanar(xy, 0, largo), k)
+            sea paso = 1 - fm_menor(rn, fm_n(N), k)
+            fm_reducir_una(rn, N)
+            si (fm_es_cero(rn, k) == 0) {
+                // s = k^-1 · (z + r · d) mod n
+                sea s = fm_nuevo(k)
+                fm_a_mont(s, rn, N)
+                fm_mul(s, s, dm, N)
+                fm_sumar(s, s, zm, N)
+                sea ki = fm_nuevo(k)
+                fm_a_mont(ki, kn, N)
+                fm_potencia(ki, ki, fm_menos_dos(__cargar64(C + 64)), N)
+                fm_mul(s, s, ki, N)
+                fm_de_mont(s, s, N)
+                mem_borrar_seguro(ki, k * 8)
+                si (fm_es_cero(s, k) == 0) {
+                    firma = fm_a_bytes(rn, k, largo)
+                    str_agregar(firma, fm_a_bytes(s, k, largo))
+                    str_agregar_byte(firma, __y_bits(str_byte(xy, 2 * largo - 1), 1) + 2 * paso)
+                }
+            }
+        }
+        mem_borrar_seguro(kn, k * 8)
+        si (firma == 0) {
+            K = hmac_crudo(alg, K, ec_concatenar(V, ec_repetir(0, 1)))
+            V = hmac_crudo(alg, K, V)
+        }
+    }
+    mem_borrar_seguro(d, k * 8)
+    mem_borrar_seguro(dm, k * 8)
+    retornar dyn_texto(firma)
+}
+
+/// base^exponente mod modulo con la clave privada de RSA, en tiempo
+/// constante. Los tres son bytes big endian; devuelve bytes del largo del
+/// módulo. Con `e_publico` (el exponente público) además ciega la base con
+/// un factor al azar y comprueba el resultado antes de devolverlo.
+funcion rsa_potencia_segura(base, exponente, modulo, e_publico = 0) {
+    sea nb = dyn_texto_de(modulo, "rsa_potencia_segura")
+    sea ini = 0
+    mientras (ini < str_largo(nb) - 1 y str_byte(nb, ini) == 0) { ini = ini + 1 }
+    nb = str_rebanar(nb, ini, str_largo(nb))
+    si (str_largo(nb) < 2 o __y_bits(str_byte(nb, str_largo(nb) - 1), 1) == 0) { dyn_error("rsa_potencia_segura: el módulo debe ser impar") }
+    sea F = fm_campo(nb)
+    sea k = fm_k(F)
+    sea bb = dyn_texto_de(base, "rsa_potencia_segura")
+    ini = 0
+    mientras (ini < str_largo(bb) - 1 y str_byte(bb, ini) == 0) { ini = ini + 1 }
+    bb = str_rebanar(bb, ini, str_largo(bb))
+    si (str_largo(bb) > str_largo(nb)) { dyn_error("rsa_potencia_segura: la base es mayor que el módulo") }
+    sea m = fm_de_bytes(bb, k)
+    si (fm_menor(m, fm_n(F), k) == 0) { dyn_error("rsa_potencia_segura: la base es mayor que el módulo") }
+    sea d = dyn_texto_de(exponente, "rsa_potencia_segura")
+    sea mm = fm_nuevo(k)
+    fm_a_mont(mm, m, F)
+    sea r = fm_nuevo(k)
+    si (e_publico == 0) {
+        fm_potencia(r, mm, d, F)
+        fm_de_mont(r, r, F)
+        retornar dyn_texto(fm_a_bytes(r, k, str_largo(nb)))
+    }
+    sea e = dyn_texto_de(e_publico, "rsa_potencia_segura")
+    // factor de cegado f (al azar, de un uso), su inverso y f^e
+    sea f = 0
+    sea fi = fm_nuevo(k)
+    sea listo = 0
+    mientras (listo == 0) {
+        sea azar = str_nuevo(str_largo(nb) - 1)
+        si (sys_aleatorio(str_datos(azar), str_largo(nb) - 1) != 0) { dyn_error("rsa_potencia_segura: el sistema no entregó bytes aleatorios") }
+        __guardar64(azar, str_largo(nb) - 1)
+        f = fm_de_bytes(azar, k)
+        si (fm_es_cero(f, k) == 0) { listo = fm_inverso_var(fi, f, F) }
+    }
+    sea fe = fm_nuevo(k)
+    fm_a_mont(fe, f, F)
+    fm_potencia(fe, fe, e, F)
+    fm_mul(fe, fe, mm, F)
+    fm_potencia(r, fe, d, F)
+    fm_a_mont(fi, fi, F)
+    fm_mul(r, r, fi, F)
+    // comprobación: r^e debe devolver la base
+    sea c = fm_nuevo(k)
+    fm_potencia(c, r, e, F)
+    fm_restar(c, c, mm, F)
+    si (fm_es_cero(c, k) == 0) { dyn_error("rsa_potencia_segura: el resultado no pasa la comprobación (clave inconsistente)") }
+    fm_de_mont(r, r, F)
+    mem_borrar_seguro(f, k * 8)
+    mem_borrar_seguro(fi, k * 8)
+    mem_borrar_seguro(fe, k * 8)
+    retornar dyn_texto(fm_a_bytes(r, k, str_largo(nb)))
+}
+
+/// Verifica una firma ECDSA sobre un resumen ya calculado. `publica` es
+/// X || Y (sin el byte 04) y `firma`, r || s, cada uno del largo de la
+/// curva. Devuelve verdadero o falso; nunca falla por una firma o una
+/// clave mal formada.
+funcion ecdsa_verificar(curva, publica, resumen, firma) {
+    sea C = ec_curva(dyn_texto_de(curva, "ecdsa_verificar"))
+    sea N = ec_N(C)
+    sea k = fm_k(N)
+    sea largo = ec_bytes(C)
+    sea f = dyn_texto_de(firma, "ecdsa_verificar")
+    sea h1 = dyn_texto_de(resumen, "ecdsa_verificar")
+    si (str_largo(f) != 2 * largo) { retornar dyn_bool(0) }
+    sea Q = ec_de_bytes(C, dyn_texto_de(publica, "ecdsa_verificar"))
+    si (Q == 0) { retornar dyn_bool(0) }
+    sea r = fm_de_bytes(str_rebanar(f, 0, largo), k)
+    sea s = fm_de_bytes(str_rebanar(f, largo, 2 * largo), k)
+    si (fm_es_cero(r, k) == 1 o fm_es_cero(s, k) == 1) { retornar dyn_bool(0) }
+    si (fm_menor(r, fm_n(N), k) == 0 o fm_menor(s, fm_n(N), k) == 0) { retornar dyn_bool(0) }
+    sea zb = h1
+    si (str_largo(zb) > largo) { zb = str_rebanar(zb, 0, largo) }
+    si (str_largo(zb) < largo) { zb = ec_concatenar(ec_repetir(0, largo - str_largo(zb)), zb) }
+    sea z = fm_de_bytes(zb, k)
+    fm_reducir_una(z, N)
+    // w = s^-1, u1 = z·w, u2 = r·w (mod n)
+    sea w = fm_nuevo(k)
+    fm_a_mont(w, s, N)
+    fm_potencia(w, w, fm_menos_dos(__cargar64(C + 64)), N)
+    sea u1 = fm_nuevo(k)
+    fm_mul(u1, z, w, N)
+    sea u2 = fm_nuevo(k)
+    fm_mul(u2, r, w, N)
+    sea A = ec_punto(C)
+    ec_por(C, A, fm_a_bytes(u1, k, largo), ec_base(C))
+    sea B = ec_punto(C)
+    ec_por(C, B, fm_a_bytes(u2, k, largo), Q)
+    ec_sumar(C, A, A, B)
+    sea xy = ec_a_bytes(C, A)
+    si (str_largo(xy) == 0) { retornar dyn_bool(0) }
+    sea x = fm_de_bytes(str_rebanar(xy, 0, largo), k)
+    fm_reducir_una(x, N)
+    fm_restar_crudo(x, x, r, k)
+    retornar dyn_bool(fm_es_cero(x, k))
 }
