@@ -405,7 +405,10 @@ funcion sys_tls_enviar(estado, p, n) {
 }
 
 // Todo lo que envíe el servidor hasta cerrar la sesión.
-funcion sys_tls_recibir_todo(estado) {
+funcion sys_tls_recibir_todo(estado) { retornar sys_tls_recibir_limite(estado, 0 - 1, 0) }
+// Como recibir todo, pero se detiene al pasar de `maximo` bytes (si no es
+// negativo) o al llegar la hora `limite_ms` del reloj (si no es 0).
+funcion sys_tls_recibir_limite(estado, maximo, limite_ms) {
     sea b = __cargar64(estado + 32)
     sea fd = __cargar64(estado + 16)
     sea entrada = __cargar64(b + 56)
@@ -414,7 +417,9 @@ funcion sys_tls_recibir_todo(estado) {
     sea desc = mem_reservar(16)
     sea seguir = 1
     mientras (seguir) {
-        si (str_largo(entrada) == 0) {
+        si (maximo >= 0 y str_largo(salida) > maximo) { seguir = 0 }
+        si (limite_ms != 0 y sys_reloj_ns() / 1000000 > limite_ms) { seguir = 0 }
+        si (seguir y str_largo(entrada) == 0) {
             si (sys_tls_leer_mas(fd, entrada) == 0) { seguir = 0 }
         }
         si (seguir) {

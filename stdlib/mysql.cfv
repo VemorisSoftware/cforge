@@ -85,7 +85,7 @@ funcion mysql_conectar(opciones = nulo) {
     si (tiene_clave(opciones, "usuario")) { usuario = opciones["usuario"] }
     si (tiene_clave(opciones, "clave")) { clave = opciones["clave"] }
     si (tiene_clave(opciones, "base")) { base = opciones["base"] }
-    sea conn = {"sock": net_conectar(host, puerto), "secuencia": 0, "abierta": verdadero}
+    sea conn = {"sock": net_conectar(host, puerto), "secuencia": 0, "abierta": verdadero, "sin_barra": falso}
     sea cero = char_de(0)
     // Saludo del servidor (protocolo 10).
     sea d = mysql_leer(conn)
@@ -123,7 +123,10 @@ funcion mysql_conectar(opciones = nulo) {
     mientras (listo == falso) {
         sea r = mysql_leer(conn)
         sea b = byte_en(r, 0)
-        si (b == 0) { listo = verdadero } sino {
+        si (b == 0) {
+            listo = verdadero
+            mysql_estado_ok(conn, r)
+        } sino {
             si (b == 255) {
                 net_cerrar(conn["sock"])
                 lanzar mysql_error(r)
@@ -159,8 +162,26 @@ funcion mysql_conectar(opciones = nulo) {
     retornar conn
 }
 
-// Valor SQL literal con escapes.
-funcion mysql_literal(v) {
+// El servidor dice en cada OK y en cada EOF en qué modo está. Con
+// NO_BACKSLASH_ESCAPES (bit 0x200) la barra invertida no escapa nada dentro
+// de un texto entre comillas: escapar con ella dejaría pasar una comilla.
+funcion mysql_estado(conn, estado) { conn["sin_barra"] = piso(estado / 512) % 2 == 1 }
+funcion mysql_estado_ok(conn, d) {
+    sea a = mysql_entero_lenenc(d, 1)
+    sea u = mysql_entero_lenenc(d, a[1])
+    si (u[1] + 2 <= longitud(d)) { mysql_estado(conn, bytes_leer_entero(d, u[1], 2, 1)) }
+}
+funcion mysql_estado_eof(conn, d) {
+    si (longitud(d) >= 5) { mysql_estado(conn, bytes_leer_entero(d, 3, 2, 1)) }
+}
+
+// Valor SQL literal. La comilla simple se duplica (vale en todos los modos).
+// La barra invertida y los caracteres de control se escapan con barra solo
+// si el servidor la toma como escape; con NO_BACKSLASH_ESCAPES van tal cual.
+// Las consultas con parámetros no pasan por aquí: usan sentencias preparadas
+// (mysql_consultar). Esto queda para armar SQL a mano y para las sentencias
+// que el servidor no deja preparar.
+funcion mysql_literal(v, sin_barra = falso) {
     si (v == nulo) { retornar "NULL" }
     si (v == verdadero) { retornar "1" }
     si (v == falso) { retornar "0" }
@@ -171,13 +192,14 @@ funcion mysql_literal(v) {
     para i en rango(longitud(s)) {
         sea b = byte_en(s, i)
         sea escape = nulo
-        si (b == 0) { escape = "\\0" }
-        si (b == 10) { escape = "\\n" }
-        si (b == 13) { escape = "\\r" }
-        si (b == 26) { escape = "\\Z" }
-        si (b == 39) { escape = "\\'" }
-        si (b == 34) { escape = "\\\"" }
-        si (b == 92) { escape = "\\\\" }
+        si (b == 39) { escape = "''" }
+        si (sin_barra == falso) {
+            si (b == 0) { escape = "\\0" }
+            si (b == 10) { escape = "\\n" }
+            si (b == 13) { escape = "\\r" }
+            si (b == 26) { escape = "\\Z" }
+            si (b == 92) { escape = "\\\\" }
+        }
         si (escape != nulo) {
             partes.agregar(subtexto(s, inicio, i))
             partes.agregar(escape)
@@ -188,27 +210,54 @@ funcion mysql_literal(v) {
     retornar "'" + unir(partes, "") + "'"
 }
 
-// Reemplaza cada "?" fuera de comillas por el parámetro siguiente.
-funcion mysql_sql(sql, parametros) {
-    si (longitud(parametros) == 0) { retornar sql }
-    sea partes = []
-    sea k = 0
-    sea comilla = 0
-    sea inicio = 0
-    para i en rango(longitud(sql)) {
+// Posiciones de cada "?" que es un parámetro: fuera de comillas, de nombres
+// entre acentos graves y de comentarios.
+funcion mysql_marcas(sql, sin_barra = falso) {
+    sea marcas = []
+    sea n = longitud(sql)
+    sea i = 0
+    mientras (i < n) {
         sea b = byte_en(sql, i)
-        si (comilla == 0 y (b == 39 o b == 34 o b == 96)) { comilla = b } sino {
-            si (comilla != 0 y b == comilla) { comilla = 0 }
-        }
-        si (comilla == 0 y b == 63) {
-            si (k >= longitud(parametros)) { lanzar "mysql: faltan parámetros para los '?' de la consulta" }
-            partes.agregar(subtexto(sql, inicio, i))
-            partes.agregar(mysql_literal(parametros[k]))
-            k = k + 1
-            inicio = i + 1
+        si (b == 39 o b == 34 o b == 96) {
+            // hasta la comilla que cierra; dentro, la comilla doblada y (si el
+            // servidor la usa) la barra invertida no cierran
+            sea j = i + 1
+            mientras (j < n) {
+                sea c = byte_en(sql, j)
+                si (c == 92 y b != 96 y sin_barra == falso) { j = j + 2 } sino {
+                    si (c == b) {
+                        si (j + 1 < n y byte_en(sql, j + 1) == b) { j = j + 2 } sino { romper }
+                    } sino { j = j + 1 }
+                }
+            }
+            i = j + 1
+        } sino si (b == 35 o (b == 45 y i + 2 < n y byte_en(sql, i + 1) == 45 y byte_en(sql, i + 2) <= 32)) {
+            mientras (i < n y byte_en(sql, i) != 10) { i = i + 1 }
+        } sino si (b == 47 y i + 1 < n y byte_en(sql, i + 1) == 42) {
+            i = i + 2
+            mientras (i + 1 < n y (byte_en(sql, i) != 42 o byte_en(sql, i + 1) != 47)) { i = i + 1 }
+            i = i + 2
+        } sino {
+            si (b == 63) { marcas.agregar(i) }
+            i = i + 1
         }
     }
-    si (k != longitud(parametros)) { lanzar "mysql: sobran parámetros para la consulta" }
+    retornar marcas
+}
+
+// Reemplaza cada "?" por el parámetro siguiente, como literal.
+funcion mysql_sql(sql, parametros, sin_barra = falso) {
+    si (longitud(parametros) == 0) { retornar sql }
+    sea marcas = mysql_marcas(sql, sin_barra)
+    si (longitud(marcas) > longitud(parametros)) { lanzar "mysql: faltan parámetros para los '?' de la consulta" }
+    si (longitud(marcas) < longitud(parametros)) { lanzar "mysql: sobran parámetros para la consulta" }
+    sea partes = []
+    sea inicio = 0
+    para k en rango(longitud(marcas)) {
+        partes.agregar(subtexto(sql, inicio, marcas[k]))
+        partes.agregar(mysql_literal(parametros[k], sin_barra))
+        inicio = marcas[k] + 1
+    }
     partes.agregar(subtexto(sql, inicio, longitud(sql)))
     retornar unir(partes, "")
 }
@@ -221,52 +270,276 @@ funcion mysql_valor(t, tipo_columna) {
     retornar t
 }
 
-funcion mysql_consultar(conn, sql, parametros = []) {
-    si (conn["abierta"] == falso) { lanzar "mysql: la conexión está cerrada" }
-    conn["secuencia"] = 0
-    mysql_enviar(conn, char_de(3) + mysql_sql(sql, parametros))
+// Definición de una columna: [nombre, tipo, sin signo].
+funcion mysql_columna(c) {
+    sea pos = 0
+    para k en rango(4) { pos = mysql_texto_lenenc(c, pos)[1] }
+    sea nombre = mysql_texto_lenenc(c, pos)
+    pos = mysql_texto_lenenc(c, nombre[1])[1]
+    sea tipo_columna = byte_en(c, pos + 1 + 2 + 4)
+    sea banderas = bytes_leer_entero(c, pos + 8, 2, 1)
+    // TINYINT(1) es el BOOLEAN de MySQL.
+    si (tipo_columna == 1 y bytes_leer_entero(c, pos + 3, 4, 1) == 1) { tipo_columna = 1001 }
+    retornar [nombre[0], tipo_columna, piso(banderas / 32) % 2 == 1]
+}
+
+funcion mysql_dos(n) {
+    si (n < 10) { retornar "0" + n }
+    retornar "" + n
+}
+
+// Entero de `ancho` bytes de una fila binaria.
+funcion mysql_entero_bin(f, pos, ancho, sin_signo) {
+    si (ancho == 8) {
+        // sin signo y mayor que 2^63: se arma con las dos mitades
+        si (sin_signo) { retornar bytes_leer_entero(f, pos + 4, 4, 1) * 4294967296 + bytes_leer_entero(f, pos, 4, 1) }
+        retornar bytes_leer_entero(f, pos, 8, 1)
+    }
+    sea v = bytes_leer_entero(f, pos, ancho, 1)
+    si (sin_signo == falso y v >= potencia(2, 8 * ancho - 1)) { v = v - potencia(2, 8 * ancho) }
+    retornar v
+}
+
+// Número de coma flotante IEEE 754 (4 u 8 bytes, little endian).
+funcion mysql_real_bin(f, pos, ancho) {
+    sea bits_exp = 11
+    sea bits_man = 52
+    sea alto = 0
+    sea bajo = 0
+    si (ancho == 4) {
+        bits_exp = 8
+        bits_man = 23
+        alto = bytes_leer_entero(f, pos, 4, 1)
+    } sino {
+        alto = bytes_leer_entero(f, pos + 4, 4, 1)
+        bajo = bytes_leer_entero(f, pos, 4, 1)
+    }
+    sea signo = 1.0
+    si (alto >= 2147483648) {
+        signo = 0.0 - 1.0
+        alto = alto - 2147483648
+    }
+    sea exp = 0
+    sea man = 0.0
+    si (ancho == 4) {
+        exp = piso(alto / 8388608)
+        man = (alto % 8388608) * 1.0
+    } sino {
+        exp = piso(alto / 1048576)
+        man = (alto % 1048576) * 4294967296.0 + bajo
+    }
+    sea sesgo = potencia(2, bits_exp - 1) - 1
+    si (exp == 0) { retornar signo * man * potencia(2.0, 1 - sesgo - bits_man) }
+    sea v = signo * (man + potencia(2.0, bits_man)) * potencia(2.0, exp - sesgo - bits_man)
+    // FLOAT guarda unas 7 cifras: se redondea como lo muestra el servidor
+    si (ancho == 4 y v != 0) {
+        sea a = absoluto(v)
+        sea e = 0
+        mientras (a >= 10) {
+            a = a / 10
+            e = e + 1
+        }
+        mientras (a < 1) {
+            a = a * 10
+            e = e - 1
+        }
+        sea escala = potencia(10.0, 6 - e)
+        v = redondear(v * escala) / escala
+    }
+    retornar v
+}
+
+// Un valor de una fila binaria: [valor, posición siguiente]. Da lo mismo que
+// el protocolo de texto: números como números, fechas como texto.
+funcion mysql_valor_bin(f, pos, tipo_columna, sin_signo) {
+    si (tipo_columna == 1001) { retornar [byte_en(f, pos) != 0, pos + 1] }
+    si (tipo_columna == 1) { retornar [mysql_entero_bin(f, pos, 1, sin_signo), pos + 1] }
+    si (tipo_columna == 2 o tipo_columna == 13) { retornar [mysql_entero_bin(f, pos, 2, sin_signo), pos + 2] }
+    si (tipo_columna == 3 o tipo_columna == 9) { retornar [mysql_entero_bin(f, pos, 4, sin_signo), pos + 4] }
+    si (tipo_columna == 8) { retornar [mysql_entero_bin(f, pos, 8, sin_signo), pos + 8] }
+    si (tipo_columna == 4) { retornar [mysql_real_bin(f, pos, 4), pos + 4] }
+    si (tipo_columna == 5) { retornar [mysql_real_bin(f, pos, 8), pos + 8] }
+    si (tipo_columna == 10 o tipo_columna == 12 o tipo_columna == 7) {
+        sea n = byte_en(f, pos)
+        sea t = "0000-00-00"
+        si (n >= 4) { t = "" + bytes_leer_entero(f, pos + 1, 2, 1) }
+        si (n >= 4) {
+            mientras (longitud(t) < 4) { t = "0" + t }
+            t = t + "-" + mysql_dos(byte_en(f, pos + 3)) + "-" + mysql_dos(byte_en(f, pos + 4))
+        }
+        si (tipo_columna != 10) {
+            si (n >= 7) { t = t + " " + mysql_dos(byte_en(f, pos + 5)) + ":" + mysql_dos(byte_en(f, pos + 6)) + ":" + mysql_dos(byte_en(f, pos + 7)) } sino { t = t + " 00:00:00" }
+            si (n >= 11) {
+                sea micro = "" + bytes_leer_entero(f, pos + 8, 4, 1)
+                mientras (longitud(micro) < 6) { micro = "0" + micro }
+                t = t + "." + micro
+            }
+        }
+        retornar [t, pos + 1 + n]
+    }
+    si (tipo_columna == 11) {
+        sea n = byte_en(f, pos)
+        si (n == 0) { retornar ["00:00:00", pos + 1] }
+        sea horas = bytes_leer_entero(f, pos + 2, 4, 1) * 24 + byte_en(f, pos + 6)
+        sea t = mysql_dos(horas) + ":" + mysql_dos(byte_en(f, pos + 7)) + ":" + mysql_dos(byte_en(f, pos + 8))
+        si (byte_en(f, pos + 1) == 1) { t = "-" + t }
+        si (n >= 12) {
+            sea micro = "" + bytes_leer_entero(f, pos + 9, 4, 1)
+            mientras (longitud(micro) < 6) { micro = "0" + micro }
+            t = t + "." + micro
+        }
+        retornar [t, pos + 1 + n]
+    }
+    // DECIMAL, textos, binarios, JSON, BIT…: texto con su largo
+    sea v = mysql_texto_lenenc(f, pos)
+    retornar [mysql_valor(v[0], tipo_columna), v[1]]
+}
+
+// Lee columnas y filas de un conjunto de resultados; `d` es su primer
+// paquete. binario: filas del protocolo de sentencias preparadas.
+funcion mysql_resultado(conn, d, binario) {
     sea r = {"filas": [], "columnas": [], "afectadas": 0, "ultimo_id": 0}
-    sea d = mysql_leer(conn)
     sea b = byte_en(d, 0)
     si (b == 255) { lanzar mysql_error(d) }
     si (b == 0) {
         sea a = mysql_entero_lenenc(d, 1)
         r["afectadas"] = a[0]
         r["ultimo_id"] = mysql_entero_lenenc(d, a[1])[0]
+        mysql_estado_ok(conn, d)
         retornar r
     }
     // Conjunto de resultados: columnas, EOF, filas, EOF.
     sea n = mysql_entero_lenenc(d, 0)[0]
     sea tipos = []
+    sea sin_signo = []
     para i en rango(n) {
-        sea c = mysql_leer(conn)
-        sea pos = 0
-        para k en rango(4) { pos = mysql_texto_lenenc(c, pos)[1] }
-        sea nombre = mysql_texto_lenenc(c, pos)
-        pos = mysql_texto_lenenc(c, nombre[1])[1]
-        r["columnas"].agregar(nombre[0])
-        sea tipo_columna = byte_en(c, pos + 1 + 2 + 4)
-        // TINYINT(1) es el BOOLEAN de MySQL.
-        si (tipo_columna == 1 y bytes_leer_entero(c, pos + 3, 4, 1) == 1) { tipo_columna = 1001 }
-        tipos.agregar(tipo_columna)
+        sea col = mysql_columna(mysql_leer(conn))
+        r["columnas"].agregar(col[0])
+        tipos.agregar(col[1])
+        sin_signo.agregar(col[2])
     }
     mysql_leer(conn)
     sea seguir = verdadero
     mientras (seguir) {
         sea f = mysql_leer(conn)
-        si (byte_en(f, 0) == 254 y longitud(f) < 9) { seguir = falso } sino {
+        si (byte_en(f, 0) == 254 y longitud(f) < 9) {
+            seguir = falso
+            mysql_estado_eof(conn, f)
+        } sino {
             si (byte_en(f, 0) == 255) { lanzar mysql_error(f) }
             sea fila = {}
-            sea pos = 0
-            para i en rango(n) {
-                sea v = mysql_texto_lenenc(f, pos)
-                fila[r["columnas"][i]] = mysql_valor(v[0], tipos[i])
-                pos = v[1]
+            si (binario) {
+                // [00][mapa de nulos, corrido 2 bits][valores]
+                sea pos = 1 + piso((n + 7 + 2) / 8)
+                para i en rango(n) {
+                    si (piso(byte_en(f, 1 + piso((i + 2) / 8)) / potencia(2, (i + 2) % 8)) % 2 == 1) { fila[r["columnas"][i]] = nulo } sino {
+                        sea v = mysql_valor_bin(f, pos, tipos[i], sin_signo[i])
+                        fila[r["columnas"][i]] = v[0]
+                        pos = v[1]
+                    }
+                }
+            } sino {
+                sea pos = 0
+                para i en rango(n) {
+                    sea v = mysql_texto_lenenc(f, pos)
+                    fila[r["columnas"][i]] = mysql_valor(v[0], tipos[i])
+                    pos = v[1]
+                }
             }
             r["filas"].agregar(fila)
         }
     }
     retornar r
+}
+
+// Un parámetro para COM_STMT_EXECUTE: [tipo (2 bytes), valor].
+funcion mysql_parametro(v) {
+    si (v == verdadero) { retornar [char_de(1) + char_de(0), char_de(1)] }
+    si (v == falso) { retornar [char_de(1) + char_de(0), char_de(0)] }
+    si (tipo(v) == "numero" y v == piso(v) y v > 0 - 9000000000000000000 y v < 9000000000000000000) { retornar [char_de(8) + char_de(0), bytes_entero(v, 8, 1)] }
+    // textos y números con decimales: como texto con su largo
+    sea t = "" + v
+    sea n = longitud(t)
+    sea largo = char_de(n)
+    si (n >= 251) { largo = char_de(252) + bytes_entero(n, 2, 1) }
+    si (n >= 65536) { largo = char_de(253) + bytes_entero(n, 3, 1) }
+    si (n >= 16777216) { lanzar "mysql: un parámetro no puede pasar de 16 MiB" }
+    retornar [char_de(253) + char_de(0), largo + t]
+}
+
+// Consulta con parámetros como sentencia preparada del protocolo
+// (COM_STMT_PREPARE, COM_STMT_EXECUTE, COM_STMT_CLOSE): los valores viajan
+// aparte del SQL y el servidor nunca los lee como SQL.
+funcion mysql_preparada(conn, sql, parametros) {
+    conn["secuencia"] = 0
+    mysql_enviar(conn, char_de(22) + sql)
+    sea d = mysql_leer(conn)
+    si (byte_en(d, 0) == 255) {
+        // 1295: el servidor no prepara esta clase de sentencia
+        si (bytes_leer_entero(d, 1, 2, 1) == 1295) { retornar nulo }
+        lanzar mysql_error(d)
+    }
+    sea id = subtexto(d, 1, 5)
+    sea n_columnas = bytes_leer_entero(d, 5, 2, 1)
+    sea n_parametros = bytes_leer_entero(d, 7, 2, 1)
+    si (n_parametros > 0) {
+        para i en rango(n_parametros) { mysql_leer(conn) }
+        mysql_leer(conn)
+    }
+    si (n_columnas > 0) {
+        para i en rango(n_columnas) { mysql_leer(conn) }
+        mysql_leer(conn)
+    }
+    sea error = nulo
+    sea r = nulo
+    si (n_parametros != longitud(parametros)) {
+        si (n_parametros > longitud(parametros)) { error = "mysql: faltan parámetros para los '?' de la consulta" } sino { error = "mysql: sobran parámetros para la consulta" }
+    } sino {
+        sea nulos = []
+        para i en rango(piso((n_parametros + 7) / 8)) { nulos.agregar(0) }
+        sea tipos = ""
+        sea valores = ""
+        para i en rango(n_parametros) {
+            si (parametros[i] == nulo) {
+                nulos[piso(i / 8)] = nulos[piso(i / 8)] + potencia(2, i % 8)
+                tipos = tipos + char_de(6) + char_de(0)
+            } sino {
+                sea p = mysql_parametro(parametros[i])
+                tipos = tipos + p[0]
+                valores = valores + p[1]
+            }
+        }
+        sea mapa = ""
+        para x en nulos { mapa = mapa + char_de(x) }
+        sea cuerpo = char_de(23) + id + char_de(0) + bytes_entero(1, 4, 1)
+        si (n_parametros > 0) { cuerpo = cuerpo + mapa + char_de(1) + tipos + valores }
+        si (longitud(cuerpo) >= 16777215) { error = "mysql: la consulta con sus parámetros no puede pasar de 16 MiB" } sino {
+            conn["secuencia"] = 0
+            mysql_enviar(conn, cuerpo)
+            intentar { r = mysql_resultado(conn, mysql_leer(conn), verdadero) } capturar (e) { error = e }
+        }
+    }
+    // siempre se cierra la sentencia en el servidor (no responde)
+    conn["secuencia"] = 0
+    mysql_enviar(conn, char_de(25) + id)
+    si (error != nulo) { lanzar error }
+    retornar r
+}
+
+/// Ejecuta una consulta. Con `parametros`, cada "?" se envía como parámetro
+/// de una sentencia preparada: el valor nunca se mezcla con el SQL.
+funcion mysql_consultar(conn, sql, parametros = []) {
+    si (conn["abierta"] == falso) { lanzar "mysql: la conexión está cerrada" }
+    si (longitud(parametros) > 0) {
+        sea r = mysql_preparada(conn, sql, parametros)
+        si (r != nulo) { retornar r }
+        // sentencias que el servidor no prepara: literales, según su modo
+    }
+    sea texto_sql = mysql_sql(sql, parametros, conn["sin_barra"])
+    si (longitud(texto_sql) + 1 >= 16777215) { lanzar "mysql: la consulta no puede pasar de 16 MiB" }
+    conn["secuencia"] = 0
+    mysql_enviar(conn, char_de(3) + texto_sql)
+    retornar mysql_resultado(conn, mysql_leer(conn), falso)
 }
 
 funcion mysql_ejecutar(conn, sql, parametros = []) { retornar mysql_consultar(conn, sql, parametros)["afectadas"] }

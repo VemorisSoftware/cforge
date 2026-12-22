@@ -20,7 +20,10 @@ funcion redis_conectar(host, puerto = nulo, password = nulo) {
     _redis_conexiones[a_texto(conn_id)] = {
         "socket": sock,
         "host": h,
-        "puerto": p
+        "puerto": p,
+        "buf": "",
+        "pos": 0,
+        "rota": falso
     }
     si (password != nulo) {
         redis_cmd(conn_id, ["AUTH", password])
@@ -31,6 +34,7 @@ funcion redis_conectar(host, puerto = nulo, password = nulo) {
 /// @doc Desconectar
 funcion redis_desconectar(conn_id) {
     si (tiene_clave(_redis_conexiones, a_texto(conn_id))) {
+        intentar { net_cerrar(_redis_conexiones[a_texto(conn_id)]["socket"]) } capturar (e) { }
         eliminar_clave(_redis_conexiones, a_texto(conn_id))
     }
 }
@@ -46,55 +50,143 @@ funcion _resp_serializar(args) {
     retornar resultado
 }
 
-funcion _resp_parsear(respuesta) {
-    si (longitud(respuesta) == 0) { retornar nulo }
-    sea tipo = respuesta[0]
-    sea resto = texto_dividir(texto_subcadena(respuesta, 1), "\r\n")[0]
-    si (tipo == "+") { retornar resto }
-    si (tipo == "-") { lanzar "Redis error: " + resto }
-    si (tipo == ":") { retornar texto_a_numero(resto) }
-    si (tipo == "$") {
-        sea lineas = texto_dividir(respuesta, "\r\n")
-        si (longitud(lineas) < 2) { retornar nulo }
-        sea len = texto_a_numero(texto_subcadena(lineas[0], 1))
-        si (len < 0) { retornar nulo }
-        retornar lineas[1]
-    }
-    si (tipo == "*") {
-        sea lineas = texto_dividir(respuesta, "\r\n")
-        sea count = texto_a_numero(texto_subcadena(lineas[0], 1))
-        sea resultado = []
-        sea i = 1
-        sea j = 0
-        mientras (j < count) {
-            si (i >= longitud(lineas)) { romper }
-            sea l = lineas[i]
-            si (longitud(l) > 0 y l[0] == "$") {
-                sea len2 = texto_a_numero(texto_subcadena(l, 1))
-                si (len2 < 0) { agregar(resultado, nulo) }
-                sino {
-                    i = i + 1
-                    si (i < longitud(lineas)) { agregar(resultado, lineas[i]) }
-                }
-            } sino si (longitud(l) > 0 y l[0] == ":") {
-                agregar(resultado, texto_a_numero(texto_recortar(texto_subcadena(l, 1))))
-            } sino si (l != "") {
-                agregar(resultado, l)
-            }
-            i = i + 1
-            j = j + 1
+// Lector RESP por estado. Cada conexión guarda lo que llegó del socket y
+// hasta dónde se leyó: un bulk string de N bytes son exactamente N bytes
+// (aunque traigan \r\n adentro), se sigue leyendo del socket hasta completar
+// cada valor y lo que no cumple el protocolo se rechaza y cierra la conexión
+// (después de una respuesta mal formada ya no se sabe dónde empieza la
+// siguiente).
+sea _REDIS_MAX_LINEA = 65536          // una línea de tipo, largo o estado
+sea _REDIS_MAX_BULK = 536870912       // 512 MiB: el máximo de Redis
+sea _REDIS_MAX_ELEMENTOS = 16777216
+sea _REDIS_MAX_NIVEL = 32
+
+funcion _resp_roto(conn, motivo) {
+    conn["rota"] = verdadero
+    intentar { net_cerrar(conn["socket"]) } capturar (e) { }
+    lanzar "redis: respuesta mal formada (" + motivo + "): se cerró la conexión"
+}
+
+// Trae más bytes del socket al búfer de la conexión.
+funcion _resp_llenar(conn) {
+    sea mas = ""
+    si (tiene_clave(conn, "fragmentos")) {
+        // redis_parsear: los trozos llegan de una lista, como llegarían del socket
+        si (conn["siguiente"] < longitud(conn["fragmentos"])) {
+            mas = conn["fragmentos"][conn["siguiente"]]
+            conn["siguiente"] = conn["siguiente"] + 1
         }
-        retornar resultado
+    } sino { mas = net_recibir(conn["socket"], 65536) }
+    si (longitud(mas) == 0) {
+        conn["rota"] = verdadero
+        lanzar "redis: la conexión se cerró o el servidor no respondió a tiempo"
     }
-    retornar respuesta
+    // lo ya leído se descarta al traer más
+    conn["buf"] = subtexto(conn["buf"], conn["pos"], longitud(conn["buf"])) + mas
+    conn["pos"] = 0
+}
+
+// Una línea terminada en \r\n (sin el final).
+funcion _resp_linea(conn) {
+    mientras (verdadero) {
+        sea resto = subtexto(conn["buf"], conn["pos"], longitud(conn["buf"]))
+        sea fin = texto_indice(resto, "\r\n")
+        si (fin >= 0) {
+            conn["pos"] = conn["pos"] + fin + 2
+            retornar subtexto(resto, 0, fin)
+        }
+        si (longitud(resto) > _REDIS_MAX_LINEA) { _resp_roto(conn, "línea demasiado larga") }
+        _resp_llenar(conn)
+    }
+}
+
+// Exactamente n bytes y el \r\n que los cierra.
+funcion _resp_exacto(conn, n) {
+    mientras (longitud(conn["buf"]) - conn["pos"] < n + 2) { _resp_llenar(conn) }
+    sea ini = conn["pos"]
+    si (subtexto(conn["buf"], ini + n, ini + n + 2) != "\r\n") { _resp_roto(conn, "el bulk string no termina en \\r\\n") }
+    conn["pos"] = ini + n + 2
+    retornar subtexto(conn["buf"], ini, ini + n)
+}
+
+// Un entero del protocolo: signo opcional y solo dígitos.
+funcion _resp_entero(conn, t) {
+    sea n = longitud(t)
+    sea i = 0
+    si (n > 0 y byte_en(t, 0) == 45) { i = 1 }
+    si (n == i o n > 20) { _resp_roto(conn, "número inválido") }
+    mientras (i < n) {
+        si (byte_en(t, i) < 48 o byte_en(t, i) > 57) { _resp_roto(conn, "número inválido") }
+        i = i + 1
+    }
+    retornar a_numero(t)
+}
+
+// El siguiente valor. Un error del servidor se devuelve como
+// {"_error_redis": texto}: quien llama decide si lo lanza.
+funcion _resp_leer(conn, nivel) {
+    si (nivel > _REDIS_MAX_NIVEL) { _resp_roto(conn, "demasiados niveles") }
+    sea linea = _resp_linea(conn)
+    si (longitud(linea) == 0) { _resp_roto(conn, "línea vacía") }
+    sea tipo = byte_en(linea, 0)
+    sea resto = subtexto(linea, 1, longitud(linea))
+    si (tipo == 43) { retornar resto }                                    // +
+    si (tipo == 45) { retornar {"_error_redis": resto} }                  // -
+    si (tipo == 58) { retornar _resp_entero(conn, resto) }           // :
+    si (tipo == 36) {                                                     // $
+        sea n = _resp_entero(conn, resto)
+        si (n == 0 - 1) { retornar nulo }
+        si (n < 0 o n > _REDIS_MAX_BULK) { _resp_roto(conn, "largo de bulk string fuera de rango") }
+        retornar _resp_exacto(conn, n)
+    }
+    si (tipo == 42) {                                                     // *
+        sea n = _resp_entero(conn, resto)
+        si (n == 0 - 1) { retornar nulo }
+        si (n < 0 o n > _REDIS_MAX_ELEMENTOS) { _resp_roto(conn, "cantidad de elementos fuera de rango") }
+        sea lista = []
+        sea i = 0
+        mientras (i < n) {
+            sea v = _resp_leer(conn, nivel + 1)
+            // dentro de una lista (EXEC, por ejemplo) un error es un valor más
+            si (tipo_de(v) == "mapa" y tiene_clave(v, "_error_redis")) { v = {"error": v["_error_redis"]} }
+            lista.agregar(v)
+            i = i + 1
+        }
+        retornar lista
+    }
+    _resp_roto(conn, "tipo desconocido")
+}
+
+/// @doc Lee respuestas RESP ya recibidas (para pruebas y herramientas).
+/// `respuesta` es un texto, o una lista de trozos tal como llegarían del
+/// socket. Devuelve la lista de valores completos. Falla si no cumple el
+/// protocolo o si queda un valor a medias.
+funcion redis_parsear(respuesta) {
+    sea trozos = respuesta
+    si (tipo_de(respuesta) != "lista") { trozos = [respuesta] }
+    sea conn = {"socket": 0 - 1, "buf": "", "pos": 0, "rota": falso, "fragmentos": trozos, "siguiente": 0}
+    sea valores = []
+    mientras (conn["pos"] < longitud(conn["buf"]) o conn["siguiente"] < longitud(trozos)) {
+        sea v = nulo
+        intentar { v = _resp_leer(conn, 0) } capturar (e) {
+            si (texto_contiene("" + e, "mal formada")) { lanzar e }
+            lanzar "redis: respuesta incompleta"
+        }
+        si (tipo_de(v) == "mapa" y tiene_clave(v, "_error_redis")) { v = {"error": v["_error_redis"]} }
+        valores.agregar(v)
+    }
+    retornar valores
 }
 
 /// @doc Ejecutar comando Redis raw
 funcion redis_cmd(conn_id, args) {
+    si (tiene_clave(_redis_conexiones, a_texto(conn_id)) == falso) { lanzar "redis: conexión desconocida o cerrada" }
     sea conn = _redis_conexiones[a_texto(conn_id)]
-    sea req = _resp_serializar(args)
-    sea resp = net_enviar_recibir(conn["socket"], req)
-    retornar _resp_parsear(resp)
+    si (conn["rota"]) { lanzar "redis: la conexión se cerró por una respuesta mal formada: vuelve a conectar" }
+    net_enviar(conn["socket"], _resp_serializar(args))
+    sea v = _resp_leer(conn, 0)
+    si (tipo_de(v) == "mapa" y tiene_clave(v, "_error_redis")) { lanzar "Redis error: " + v["_error_redis"] }
+    retornar v
 }
 
 // ── Comandos clave-valor ───────────────────────────────────────────────────────

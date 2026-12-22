@@ -3336,6 +3336,31 @@ funcion net_recibir_todo(sock) {
     retornar dyn_texto(r)
 }
 
+// Como net_recibir_todo, pero se detiene al pasar de `maximo` bytes o, si
+// plazo_ms no es 0, cuando pasan plazo_ms milisegundos en total. Quien llama
+// ve por el largo si se pasó del tope.
+funcion net_recibir_limite(sock, maximo, plazo_ms) {
+    sea fd = dyn_entero_arg(sock)
+    sea tope = dyn_entero_arg(maximo)
+    sea limite = 0
+    si (dyn_entero_arg(plazo_ms) > 0) { limite = sys_reloj_ns() / 1000000 + dyn_entero_arg(plazo_ms) }
+    sea r = str_nuevo(4096)
+    sea seguir = 1
+    mientras (seguir) {
+        si (str_largo(r) > tope) { seguir = 0 }
+        si (limite != 0) {
+            sea queda = limite - sys_reloj_ns() / 1000000
+            si (queda <= 0) { seguir = 0 } sino { si (queda < 15000) { sys_red_espera(fd, queda) } }
+        }
+        si (seguir) {
+            str_asegurar(r, str_largo(r) + 65536)
+            sea n = red_leer_esperando(fd, str_datos(r) + str_largo(r), 65536)
+            si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+        }
+    }
+    retornar dyn_texto(r)
+}
+
 // Envía y devuelve la respuesta: espera el primer bloque y sigue leyendo
 // mientras lleguen datos (pausa de 100 ms).
 funcion net_enviar_recibir(sock, datos) {
@@ -3539,6 +3564,31 @@ funcion tls_recibir_todo(t) {
         str_asegurar(r, str_largo(r) + 16384)
         sea n = tls_i32(__ccall(leer, __cargar64(estado), str_datos(r) + str_largo(r), 16384))
         si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+    }
+    retornar dyn_texto(r)
+}
+
+// Como tls_recibir_todo, con tope de bytes y plazo total (0: sin plazo).
+funcion tls_recibir_limite(t, maximo, plazo_ms) {
+    sea estado = tls_estado(t)
+    sea tope = dyn_entero_arg(maximo)
+    sea limite = 0
+    si (dyn_entero_arg(plazo_ms) > 0) { limite = sys_reloj_ns() / 1000000 + dyn_entero_arg(plazo_ms) }
+    si (__cargar64(estado + 24) == 2) { retornar dyn_texto(sys_tls_recibir_limite(estado, tope, limite)) }
+    sea r = str_nuevo(4096)
+    sea leer = tls_f("SSL_read")
+    sea seguir = 1
+    mientras (seguir) {
+        si (str_largo(r) > tope) { seguir = 0 }
+        si (limite != 0) {
+            sea queda = limite - sys_reloj_ns() / 1000000
+            si (queda <= 0) { seguir = 0 } sino { si (queda < 15000) { sys_red_espera(__cargar64(estado + 16), queda) } }
+        }
+        si (seguir) {
+            str_asegurar(r, str_largo(r) + 16384)
+            sea n = tls_i32(__ccall(leer, __cargar64(estado), str_datos(r) + str_largo(r), 16384))
+            si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+        }
     }
     retornar dyn_texto(r)
 }
@@ -4110,13 +4160,16 @@ funcion servidor_http_escuchar_en(host, puerto) {
     si (fd == 0 - 2) { dyn_error(str_concatenar("servidor_http_escuchar: no se pudo enlazar al puerto ", str_desde_entero(p))) }
     si (fd < 0) { dyn_error("servidor_http_escuchar: no se pudo escuchar") }
     // [socket][cliente][máx. cabeceras][máx. cuerpo][ms por lectura][ms cabeceras]
-    sea r = mem_reservar(48)
+    // [ms para la solicitud completa][bytes por segundo mínimos del cuerpo]
+    sea r = mem_reservar(64)
     __guardar64(r, fd)
     __guardar64(r + 8, 0 - 1)
     __guardar64(r + 16, 8192)
     __guardar64(r + 24, 16777216)
     __guardar64(r + 32, 10000)
     __guardar64(r + 40, 5000)
+    __guardar64(r + 48, 30000)
+    __guardar64(r + 56, 65536)
     retornar dyn_entero(http_servidor_anotar(r))
 }
 
@@ -4125,8 +4178,8 @@ funcion servidor_http_escuchar_en(host, puerto) {
 // Se llama antes de lanzar los hilos.
 funcion servidor_http_compartir(id) {
     sea srv = http_servidor(id)
-    sea r = mem_reservar(48)
-    mem_copiar(r, srv, 48)
+    sea r = mem_reservar(64)
+    mem_copiar(r, srv, 64)
     __guardar64(r + 8, 0 - 1)
     retornar dyn_entero(http_servidor_anotar(r))
 }
@@ -4150,13 +4203,21 @@ funcion http_minusculas(s) {
 }
 
 // Límites del servidor: bytes de cabeceras, bytes de cuerpo, ms de espera
-// por lectura y ms para recibir todas las cabeceras (anti Slowloris).
-funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras) {
+// por lectura, ms para recibir todas las cabeceras (anti Slowloris), ms para
+// la solicitud completa y velocidad mínima del cuerpo en bytes por segundo.
+// La solicitud completa tiene que llegar en ms_total más lo que tarda su
+// cuerpo a la velocidad mínima; si no, 408. nulo deja cada valor como está.
+funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras, ms_total = 0, bytes_por_segundo = 0) {
     sea srv = http_servidor(id)
     si (cabeceras != 0) { __guardar64(srv + 16, dyn_entero_arg(cabeceras)) }
     si (cuerpo != 0) { __guardar64(srv + 24, dyn_entero_arg(cuerpo)) }
     si (ms_lectura != 0) { __guardar64(srv + 32, dyn_entero_arg(ms_lectura)) }
     si (ms_cabeceras != 0) { __guardar64(srv + 40, dyn_entero_arg(ms_cabeceras)) }
+    si (ms_total != 0) { __guardar64(srv + 48, dyn_entero_arg(ms_total)) }
+    si (bytes_por_segundo != 0) {
+        si (dyn_entero_arg(bytes_por_segundo) < 1) { dyn_error("servidor_http_limites: la velocidad mínima debe ser de 1 byte por segundo o más") }
+        __guardar64(srv + 56, dyn_entero_arg(bytes_por_segundo))
+    }
     retornar 0
 }
 
@@ -4246,8 +4307,12 @@ funcion servidor_http_intentar(id) {
     mem_liberar(largo_dir)
     sea max_cab = __cargar64(srv + 16)
     sea max_cuerpo = __cargar64(srv + 24)
-    sys_red_espera(cliente, __cargar64(srv + 32))
-    sea limite_cab = sys_reloj_ns() / 1000000 + __cargar64(srv + 40)
+    sea inicio = sys_reloj_ns() / 1000000
+    sea limite_cab = inicio + __cargar64(srv + 40)
+    // Plazo de la solicitud completa: se alarga con el cuerpo anunciado, a la
+    // velocidad mínima. Un cliente que gotea el cuerpo recibe 408.
+    sea limite_total = inicio + __cargar64(srv + 48)
+    sea vencio = 0
     // Leer cabeceras y luego el cuerpo según Content-Length.
     sea crudo = str_nuevo(4096)
     sea buf = mem_reservar(4096)
@@ -4259,12 +4324,24 @@ funcion servidor_http_intentar(id) {
         sea pedir = 4096
         si (fin_cabeceras >= 0 y esperado - (str_largo(crudo) - fin_cabeceras - 4) < pedir) { pedir = esperado - (str_largo(crudo) - fin_cabeceras - 4) }
         sea n = 0
-        si (pedir > 0) { n = red_leer_esperando(cliente, buf, pedir) }
+        si (pedir > 0) {
+            // cada lectura espera, como mucho, lo que queda del plazo vigente
+            sea ahora = sys_reloj_ns() / 1000000
+            sea limite = limite_total
+            si (fin_cabeceras < 0 y limite_cab < limite) { limite = limite_cab }
+            sea espera = __cargar64(srv + 32)
+            si (limite - ahora < espera) { espera = limite - ahora }
+            si (espera <= 0) { vencio = 1 } sino {
+                sys_red_espera(cliente, espera)
+                n = red_leer_esperando(cliente, buf, pedir)
+                si (n <= 0 y sys_reloj_ns() / 1000000 >= limite) { vencio = 1 }
+            }
+        }
         si (n <= 0) {
             seguir = 0
             si (fin_cabeceras < 0) {
-                si (str_largo(crudo) > 0) { rechazo = 408 } sino { rechazo = 1 }
-            }
+                si (str_largo(crudo) > 0 o vencio) { rechazo = 408 } sino { rechazo = 1 }
+            } sino { si (vencio y str_largo(crudo) - fin_cabeceras - 4 < esperado) { rechazo = 408 } }
         } sino {
             sea i = 0
             mientras (i < n) {
@@ -4279,7 +4356,7 @@ funcion servidor_http_intentar(id) {
                 } sino {
                     si (fin_cabeceras > max_cab) { rechazo = 431 } sino {
                         esperado = http_largo_cuerpo(http_minusculas(str_rebanar(crudo, 0, fin_cabeceras)), max_cuerpo)
-                        si (esperado < 0) { rechazo = 0 - esperado }
+                        si (esperado < 0) { rechazo = 0 - esperado } sino { limite_total = limite_total + esperado * 1000 / __cargar64(srv + 56) }
                     }
                 }
                 si (rechazo != 0) { seguir = 0 }

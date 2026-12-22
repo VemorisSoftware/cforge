@@ -2,6 +2,91 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.27.3 — 2026-12-22
+
+<!-- web
+fix | Corrección de seguridad en redis, web, mysql, red y RSA-PSS | Correcciones de seguridad en el cliente de Redis, el servidor web, el cliente de MySQL, el cliente HTTP y la verificación RSA-PSS. Si usas alguno, actualiza. | Security fixes in redis, web, mysql, red and RSA-PSS | Security fixes in the Redis client, the web server, the MySQL client, the HTTP client and RSA-PSS verification. If you use any of them, update.
+change | regex avisa lo que no soporta | Un patrón con algo que el motor no soporta (\b, referencias, miradas, banderas) ahora da error al compilarlo; antes no coincidía con nada, en silencio. | regex reports what it does not support | A pattern using something the engine does not support (\b, backreferences, lookarounds, flags) is now an error when compiled; before, it silently matched nothing.
+-->
+
+### Correcciones de seguridad
+
+Versión de mantenimiento de la serie 6.27: las mismas correcciones que la
+6.28.3, para quien todavía no pasó a la 6.28. La versión actual es la 6.28.
+
+*Maintenance release for the 6.27 series: the same fixes as 6.28.3. The
+current version is 6.28.*
+
+Afectan, en todas las versiones anteriores, a los módulos `redis`, `web`
+(y `servidor_http_*`), `mysql`, `red` (y `http_solicitud`) y a la
+verificación RSA-PSS de `blindaje`. Los detalles están en los avisos de
+seguridad del repositorio. **Si usas alguno, actualiza.**
+
+*Security fixes, for all earlier versions, in the `redis`, `web`, `mysql`
+and `red` modules and in RSA-PSS verification in `blindaje`. Details are in
+the repository's security advisories. **If you use any of them, update.***
+
+- **`redis`:** lector del protocolo por estado. Un valor de N bytes son
+  exactamente N bytes (aunque traiga saltos de línea), se lee del socket
+  hasta completar cada respuesta y una respuesta mal formada es un error que
+  cierra la conexión. Nueva: `redis_parsear`.
+- **`web`:** plazo para la solicitud completa: 30 s más lo que tarda el
+  cuerpo anunciado a 64 KiB/s; al vencer, 408. Se cambia con los dos
+  argumentos nuevos de `servidor_http_limites`.
+- **`mysql`:** las consultas con parámetros van como sentencias preparadas
+  del protocolo (`COM_STMT_PREPARE`): los valores viajan aparte del SQL.
+  `mysql_literal` y `mysql_sql` duplican las comillas y respetan el modo
+  `NO_BACKSLASH_ESCAPES` del servidor.
+- **RSA-PSS:** se rechaza la firma si los bits de más arriba de `maskedDB`
+  no son cero (RFC 8017 §9.1.2).
+- **`red`:** el cliente HTTP tiene límites (cabeceras: 64 KiB; cuerpo:
+  256 MiB) y plazo total opcional, y lee `Content-Length` y `chunked` de
+  forma estricta. Todo lo que no cumple es un error capturable.
+
+### ⚠️ Qué puede cambiar en tu programa
+
+| Si tu programa… | Ahora |
+|---|---|
+| usa en `regex` algo no soportado (`\b`, `\1`, `(?=..)`, `(?i)`, `\x41`, `\p{L}`, `a*+`…) | error al compilar el patrón, con el motivo. Antes no coincidía con nada, en silencio |
+| descarga con `http_solicitud`, `get` o `post` más de 256 MiB | error. Sube el tope: `{"max_cuerpo": bytes}` |
+| recibe de un servidor una respuesta cortada, o con `Content-Length` inválido | error capturable. Antes devolvía lo que hubiera llegado |
+| recibe por `web` cuerpos a menos de 64 KiB/s durante más de 30 s | 408. Cambia el plazo: `servidor_http_limites(srv, nulo, nulo, nulo, nulo, ms_total, bytes_por_segundo)` |
+| pasa a `mysql_consultar` un número con decimales como parámetro de un `SELECT ?` | vuelve como texto (`"2.5"`); al insertarlo o compararlo con una columna no cambia nada |
+| lee con `redis_cmd` una lista con estados o errores adentro (por ejemplo `EXEC`) | el estado llega sin el `+` y el error como `{"error": texto}` |
+
+- **Nuevo:** opciones `"max_cabeceras"`, `"max_cuerpo"` y `"plazo_ms"` en
+  `http_solicitud`; `net_recibir_limite` y `tls_recibir_limite`.
+
+### `regex`
+
+- **Lo que no se soporta es un error**, con el motivo y la posición:
+  referencias (`\1`), límite de palabra (`\b`), miradas, banderas, grupos
+  con nombre, escapes numéricos y Unicode, clases POSIX, cuantificadores
+  posesivos, dos cuantificadores seguidos, un cuantificador sin nada que
+  repetir, rangos y cuantificadores al revés.
+- **Vueltas vacías:** dentro de una repetición, una vuelta que no consume
+  nada se descarta en vez de cortar la búsqueda: `(a*|b)*` sobre `baaac`
+  encuentra `baaa` (antes, nada en la primera posición). Con 27 patrones de
+  este tipo sobre 9 textos da lo mismo que JavaScript; la excepción conocida
+  es `(a*?)*`, que encuentra `a` donde JavaScript encuentra `aa`.
+- Nuevos: `{,n}`, `\f`, `\v` y `\0`.
+
+### PostgreSQL, MySQL y Redis: largos en bytes
+
+Revisado: los largos que viajan en los tres protocolos ya se contaban en
+bytes (dentro de la biblioteca estándar `longitud` cuenta bytes). No había
+falla; queda una prueba para que no cambie
+(`tests/bibliotecas/prueba_largos_protocolo.cfv`).
+
+### Pruebas
+
+- Redis (`prueba_redis.cfv`, y un Redis real en el CI), MySQL 8.4 y
+  MariaDB 11 con sentencias preparadas (`tests/sql/mysql_preparadas.cfv`),
+  el cliente HTTP contra un servidor hostil con 23 respuestas
+  (`tests/red/cliente_limites.py`), el cuerpo que gotea
+  (`tests/seguridad/ataques.py`), RSA-PSS (`prueba_pss.cfv`, más los 108
+  vectores de Wycheproof) y 283 casos de `regex` (`prueba_regex.cfv`).
+
 ## 6.27.2 — 2026-12-21
 
 <!-- web
