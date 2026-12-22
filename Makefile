@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.28.3
+VERSION  := 6.29.0
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
@@ -29,7 +29,7 @@ RUNTIME_NATIVO := runtime/sys_linux.cfv runtime/mem.cfv runtime/str.cfv \
 	runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
 RUNTIME_LENGUAJE := $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv
 PRUEBAS_LENGUAJE_NATIVAS := $(basename $(notdir $(wildcard tests/cfv/*.cfv)))
-FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
+FUENTES_COMPILADOR := $(RUNTIME_NATIVO) bootstrap/nativo/lexer.cfv bootstrap/nativo/terminal.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv
 FUENTES_CFORGE := $(FUENTES_COMPILADOR) bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 EMBEBIDO_ARGS := --nativo $(RUNTIME_NATIVO) runtime/sys_linux_ext.cfv runtime/sys_linux_arm64.cfv runtime/sys_linux_arm64_ext.cfv runtime/sys_windows.cfv runtime/sys_windows_ext.cfv runtime/sys_macos.cfv runtime/sys_macos_ext.cfv runtime/map.cfv --puente runtime/dyn.cfv runtime/biblioteca.cfv runtime/cripto.cfv runtime/medios.cfv runtime/puente_js.cfv --lenguaje runtime/lenguaje.cfv --opcional runtime/sdl.cfv runtime/gl3d.cfv runtime/propiedad.cfv --recurso runtime/wasm_cargador.js herramientas/gdb/cforge_gdb.py herramientas/gdb/cforge_lldb.py herramientas/pkg/pkg.cfv herramientas/ordenes/actualizar.cfv herramientas/ordenes/vigilar.cfv herramientas/ordenes/asm.cfv herramientas/ordenes/explicar.cfv herramientas/ordenes/auditar.cfv herramientas/ordenes/migrar.cfv
 SEMILLA := bootstrap/semilla/cforge-linux-x64
@@ -143,7 +143,7 @@ autoalojado-check: cforge-nativo
 
 ## ── Windows x86-64 (PE64), compilado de forma cruzada desde Linux ───────
 RUNTIME_WINDOWS := runtime/sys_windows.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
-FUENTES_CFORGE_WINDOWS := $(RUNTIME_WINDOWS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
+FUENTES_CFORGE_WINDOWS := $(RUNTIME_WINDOWS) bootstrap/nativo/lexer.cfv bootstrap/nativo/terminal.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 windows-cruzado: cforge-nativo
 	@set -e; rm -rf dist-windows; mkdir -p dist-windows/pruebas; \
 	./cforge-nativo -o dist-windows/cforge.exe --target windows --icono herramientas/iconos/cforge.ico $(FUENTES_CFORGE_WINDOWS) >/dev/null; \
@@ -165,7 +165,7 @@ windows-arm64-cruzado: cforge-nativo
 
 ## ── macOS x86-64 (Mach-O), compilado de forma cruzada ───────────────────
 RUNTIME_MACOS := runtime/sys_macos.cfv runtime/mem.cfv runtime/str.cfv runtime/vec.cfv runtime/io.cfv runtime/f64.cfv
-FUENTES_CFORGE_MACOS := $(RUNTIME_MACOS) bootstrap/nativo/lexer.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
+FUENTES_CFORGE_MACOS := $(RUNTIME_MACOS) bootstrap/nativo/lexer.cfv bootstrap/nativo/terminal.cfv bootstrap/nativo/cforge_self.cfv bootstrap/nativo/gen.cfv bootstrap/nativo/gen_x64.cfv bootstrap/nativo/gen_a64.cfv bootstrap/nativo/gen_rv64.cfv bootstrap/nativo/gen_wasm.cfv bootstrap/nativo/biblioteca_c.cfv bootstrap/nativo/embebido.cfv bootstrap/nativo/paquetes.cfv bootstrap/nativo/formato.cfv bootstrap/nativo/lsp.cfv bootstrap/nativo/xcode.cfv bootstrap/nativo/cforge_cli.cfv
 macos-cruzado: cforge-nativo
 	@set -e; rm -rf dist-macos; mkdir -p dist-macos/pruebas; \
 	./cforge-nativo -o dist-macos/cforge --target macos $(FUENTES_CFORGE_MACOS) >/dev/null; \
@@ -533,6 +533,8 @@ ordenes-check: build
 	@sh tests/auditar/prueba.sh ./$(TARGET)
 	@sh tests/migrar/prueba.sh ./$(TARGET)
 	@sh tests/obsoletas/prueba.sh ./$(TARGET)
+	@sh tests/terminal/prueba.sh ./$(TARGET)
+	@sh tests/proyecto/prueba.sh ./$(TARGET)
 	@sh tests/instalar/sigstore.sh
 
 revisar-check: build

@@ -48,7 +48,7 @@ vueltas (marcar un parámetro obliga a marcar las llamadas), y responde:
 
 - **automático:** el compilador sabe el arreglo. Con `--detalle` los ves
   uno por uno (archivo, línea, columna y qué insertar). `cforge migrar` los
-  aplicará por ti en la 6.29; hasta entonces puedes escribirlos a mano.
+  aplicará por ti en la 6.30; hasta entonces puedes escribirlos a mano.
 - **a mano:** no hay un arreglo que sirva siempre. El mensaje dice qué
   choca y qué puedes hacer.
 - **sin tipo:** valores que el revisor trata como dueños porque no sabe
@@ -139,7 +139,7 @@ No sale si el programa ya pasa el revisor. Para no verlo:
 |---|---|
 | 6.27 | Vista previa: `--propiedad` |
 | 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
-| 6.29 | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
+| 6.30 | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
 | 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
 
 ## Lo que todavía no hace la vista previa

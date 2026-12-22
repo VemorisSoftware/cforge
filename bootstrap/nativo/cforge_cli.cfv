@@ -41,7 +41,7 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge migrar --revisar [carpeta] [--json] [--detalle]      Qué cambiar para la 7.0 (propiedad): no toca archivos")
     mostrar("  cforge check --propiedad [--todos] [--tolerante] archivo.cfv Revisor de préstamos: todos los errores; sin seguir lo de tipo desconocido")
     mostrar("  cforge build -g archivo.cfv      Ejecutable con información de depuración (DWARF)")
-    mostrar("  cforge doc archivo|carpeta [-o x.md|x.html]  Documentación desde los comentarios ///")
+    mostrar("  cforge doc archivo|carpeta [-o x.md|x.html] [--open]  Documentación desde los comentarios ///; --open la abre en el navegador")
     mostrar("  cforge bindgen cabecera.h [--lib nombre] [-o m.cfv]  Módulo C-Forge desde una cabecera C")
     mostrar("  cforge bindgen geo.hpp --lib geo [--fuentes a.cpp]    Librería C++ → importar \"cpp:geo\"")
     mostrar("  cforge bindgen rust:crate[@versión]                    Crate de Rust → importar \"rust:crate\"")
@@ -51,16 +51,22 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge bindgen wasm:lib.wasm                           WebAssembly (+WASI) → importar \"wasm:lib\" [experimental]")
     mostrar("")
     mostrar("Proyectos y paquetes (cforge.toml):")
-    mostrar("  cforge nuevo nombre              Crear un proyecto (también: cforge new / cforge init)")
+    mostrar("  cforge nuevo nombre [--lib]      Crear un proyecto (también: cforge new / cforge init); --lib: una biblioteca")
     mostrar("  cforge add usuario/repo[@ref] [--como alias]")
     mostrar("                                   Agregar una dependencia de GitHub")
+    mostrar("  cforge add ruta:../carpeta       Agregar un paquete de esta máquina (path:)")
     mostrar("  cforge remove alias              Quitar una dependencia")
     mostrar("  cforge install                   Descargar las dependencias (cforge.lock)")
+    mostrar("    --locked | --offline | --frozen  No cambiar cforge.lock · no usar la red · las dos (también en build, run, check y test)")
     mostrar("  cforge install nombre[@versión]  Agregar un paquete del registro (CFORGE_REGISTRO)")
     mostrar("  cforge publish                   Registrar este paquete (versiones = tags de GitHub)")
     mostrar("  cforge pkg keygen | build | sign  Paquetes firmados (Ed25519) del registro formato 2")
     mostrar("  cforge pkg verify | install nombre[@versión]")
     mostrar("  cforge run | build | check       Sin archivo: el principal del proyecto")
+    mostrar("  cforge run --example nombre      Ejecutar ejemplos/nombre.cfv (--ejemplo; sin nombre, los lista)")
+    mostrar("  cforge arbol                     Árbol de dependencias (tree)")
+    mostrar("  cforge metadatos                 El proyecto y sus dependencias en JSON (metadata)")
+    mostrar("  cforge limpiar [--simular]       Borrar lo que dejó cforge build en el proyecto (clean [--dry-run])")
     mostrar("")
     mostrar("Herramientas:")
     mostrar("  cforge fmt [--check] [rutas]     Formatear el código (.cfv)")
@@ -76,6 +82,11 @@ funcion cli_ayuda_cuerpo() {
     mostrar("  cforge doctor                    Revisar la instalación")
     mostrar("  cforge --version                 Mostrar versión")
     mostrar("  cforge --help                    Mostrar esta ayuda")
+    mostrar("")
+    mostrar("En la terminal (docs/TERMINAL.md):")
+    mostrar("  --color=auto|always|never        Colores (también NO_COLOR y CLICOLOR_FORCE)")
+    mostrar("  --quiet | --verbose              Sin estados ni barra · una línea por módulo")
+    mostrar("  --lang en|es                     Idioma de los mensajes")
     mostrar("")
     mostrar("Mantener cforge (cada orden también en inglés):")
     mostrar("  cforge actualizar [--version X.Y.Z]  Bajar e instalar la última versión, con la firma comprobada (update)")
@@ -176,9 +187,31 @@ funcion mensaje_construido(salida, bytes, tipo) {
     retornar m
 }
 
-// Mensaje de cforge build: una línea de texto.
+// Mensaje de cforge build: una línea de texto. En una terminal, con estilo:
+// "   Terminado salida · 44,5 KB · nativo · 57 módulos en 0,03 s" (stderr).
+funcion cli_listo(mensaje) {
+    sea cuerpo = mensaje
+    si (empieza_con(cuerpo, "✓ ")) { cuerpo = str_rebanar(cuerpo, 4, str_largo(cuerpo)) }
+    si (term_modulos() > 0) {
+        cuerpo = str_concatenar(cuerpo, " · ")
+        str_agregar(cuerpo, str_desde_entero(term_modulos()))
+        str_agregar(cuerpo, term_t(" módulos", " modules"))
+    }
+    si (term_terminado(cuerpo) == 0) { mostrar(mensaje) }
+    retornar 0
+}
+
+// "   Compilando hola (ruta/hola.cfv)": solo con estilo.
+funcion cli_compilando(ruta) {
+    sea t = str_concatenar(nombre_programa(ruta), " (")
+    str_agregar(t, ruta)
+    str_agregar(t, ")")
+    term_estado(1, term_t("Compilando", "Compiling"), t)
+    retornar 0
+}
+
 funcion mostrar_construido(mensaje, ejecutar) {
-    mostrar(mensaje)
+    cli_listo(mensaje)
     retornar 0
 }
 
@@ -274,7 +307,7 @@ funcion contiene_prefijo(s, prefijo) {
 funcion compilar_archivo(ruta) {
     // global 38: contenido alternativo (el texto sin guardar del editor).
     sea contenido = mem_global(38)
-    si (contenido == 0 y existe_ruta(ruta) == 0) { rt_panico(str_concatenar("no existe el archivo: ", ruta)) }
+    si (contenido == 0 y existe_ruta(ruta) == 0) { term_panico(str_concatenar("no existe el archivo: ", ruta)) }
     mem_fijar_global(30, 1)
     preparar_paquetes(ruta)
     sea fuente = str_nuevo(262144)
@@ -329,7 +362,7 @@ funcion ejecutar(ruta, desde) {
     }
     sea codigo = sys_ejecutar_programa(temporal, argumentos)
     sys_borrar(str_c(temporal))
-    si (codigo < 0) { rt_panico(str_concatenar("no se pudo ejecutar ", temporal)) }
+    si (codigo < 0) { term_panico(str_concatenar("no se pudo ejecutar ", temporal)) }
     sys_salir(codigo)
     retornar 0
 }
@@ -381,7 +414,7 @@ funcion orden_depurar(ruta) {
         vec_agregar(argumentos, "--args")
     } sino {
         depurador = buscar_en_path("lldb")
-        si (depurador == 0) { rt_panico("cforge depurar: instala gdb o lldb") }
+        si (depurador == 0) { term_panico("cforge depurar: instala gdb o lldb") }
         sea script = str_concatenar(base, "/cforge_lldb.py")
         archivo_escribir(script, recurso_embebido("herramientas/gdb/cforge_lldb.py"))
         vec_agregar(argumentos, "-o")
@@ -398,7 +431,7 @@ funcion orden_depurar(ruta) {
     sys_borrar(str_c(programa))
     sys_borrar(str_c(str_concatenar(base, "/cforge_lldb.py")))
     sys_borrar(str_c(base))
-    si (codigo < 0) { rt_panico(str_concatenar("no se pudo ejecutar ", depurador)) }
+    si (codigo < 0) { term_panico(str_concatenar("no se pudo ejecutar ", depurador)) }
     sys_salir(codigo)
     retornar 0
 }
@@ -481,7 +514,7 @@ funcion orden_puente() {
 
 funcion orden_bindgen(cabecera) {
     si (es_puente(cabecera)) { retornar orden_puente() }
-    si (existe_ruta(cabecera) == 0) { rt_panico(str_concatenar("cforge bindgen: no existe ", cabecera)) }
+    si (existe_ruta(cabecera) == 0) { term_panico(str_concatenar("cforge bindgen: no existe ", cabecera)) }
     sea base = nombre_de(cabecera)
     si (termina_en(base, ".h")) { base = str_rebanar(base, 0, str_largo(base) - 2) }
     sea lib = valor_de_opcion("--lib")
@@ -634,7 +667,7 @@ funcion orden_herramienta_si_es(orden) {
         sea destino_previo = mem_global(33)
         sea objetivo = valor_de_opcion("--target")
         si (objetivo != 0) { fijar_destino(objetivo) }
-        si (mem_global(33) == 7) { rt_panico("cforge asm: no disponible para WebAssembly") }
+        si (mem_global(33) == 7) { term_panico("cforge asm: no disponible para WebAssembly") }
         sea volcado = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-asm-", str_concatenar(str_desde_entero(sys_proceso_id()), ".txt")))
         __guardar64(cf_estado() + 48, volcado)
         compilar_archivo(archivo)
@@ -674,10 +707,13 @@ funcion orden_herramienta_si_es(orden) {
         si (tiene_argumento("--release")) { mem_fijar_global(19, 1) }
         sea objetivo = valor_de_opcion("--target")
         si (objetivo != 0) { fijar_destino(objetivo) }
-        si (mem_global(33) == 7) { rt_panico("cforge peso: no disponible para WebAssembly") }
+        si (mem_global(33) == 7) { term_panico("cforge peso: no disponible para WebAssembly") }
         compilar_archivo(archivo)
         sys_salir(0)
     }
+    si (str_igual(orden, "arbol") o str_igual(orden, "árbol") o str_igual(orden, "tree")) { sys_salir(orden_arbol(str_igual(orden, "tree"))) }
+    si (str_igual(orden, "metadatos") o str_igual(orden, "metadata")) { sys_salir(orden_metadatos()) }
+    si (str_igual(orden, "limpiar") o str_igual(orden, "clean")) { sys_salir(orden_limpiar(str_igual(orden, "clean"))) }
     si (str_igual(orden, "cache")) {
         sea sub = 0
         sea que = 0
@@ -861,7 +897,7 @@ funcion orden_doc(entrada, salida) {
             i = i + 1
         }
     } sino {
-        si (existe_ruta(entrada) == 0) { rt_panico(str_concatenar("cforge doc: no existe ", entrada)) }
+        si (existe_ruta(entrada) == 0) { term_panico(str_concatenar("cforge doc: no existe ", entrada)) }
         vec_agregar(archivos, entrada)
     }
     sea md = str_nuevo(4096)
@@ -911,7 +947,7 @@ funcion ejecutar_con_cobertura(ruta) {
     }
     sea codigo = sys_ejecutar_programa(temporal, argumentos)
     sys_borrar(str_c(temporal))
-    si (codigo < 0) { rt_panico(str_concatenar("no se pudo ejecutar ", temporal)) }
+    si (codigo < 0) { term_panico(str_concatenar("no se pudo ejecutar ", temporal)) }
     // Líneas instrumentadas (sin repetir) y conteos.
     sea maximo = 0
     i = 0
@@ -1100,7 +1136,7 @@ funcion repl_revisar(exe, ruta, diag, encabezado, historia, entrada) {
 
 funcion orden_repl() {
     sea exe = sys_ruta_ejecutable()
-    si (exe == 0) { rt_panico("repl: no se encontró el ejecutable de cforge") }
+    si (exe == 0) { term_panico("repl: no se encontró el ejecutable de cforge") }
     sea base = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-repl-", str_desde_entero(sys_proceso_id())))
     sea ruta = str_concatenar(base, ".cfv")
     sea diag = str_concatenar(base, ".diag")
@@ -1195,6 +1231,7 @@ funcion construir(ruta, salida) {
         si (termina_en(ruta, ".cfv")) { salida = str_rebanar(ruta, 0, str_largo(ruta) - 4) }
         si (destino_windows()) { salida = str_concatenar(salida, ".exe") }
     }
+    cli_compilando(ruta)
     si (mem_global(33) == 7) { retornar construir_wasm(ruta, salida) }
     sea ejecutable = compilar_archivo(ruta)
     escribir_ejecutable(salida, ejecutable)
@@ -1216,7 +1253,7 @@ funcion recurso_embebido(nombre) {
         si (runtime_modo(i) == 5 y str_igual(runtime_nombre(i), nombre)) { retornar runtime_fuente(i) }
         i = i + 1
     }
-    rt_panico(str_concatenar("falta el recurso incrustado ", nombre))
+    term_panico(str_concatenar("falta el recurso incrustado ", nombre))
     retornar 0
 }
 
@@ -1230,7 +1267,7 @@ funcion clase_js(tipo, nombre) {
     si (str_igual(tipo, "booleano") o str_igual(tipo, "bool") o str_igual(tipo, "boolean")) { retornar 3 }
     si (str_igual(tipo, "nulo") o str_igual(tipo, "vacio") o str_igual(tipo, "void")) { retornar 4 }
     si (str_igual(tipo, "bytes")) { retornar 6 }
-    rt_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": tipo sin equivalente en JavaScript: "), tipo))
+    term_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": tipo sin equivalente en JavaScript: "), tipo))
     retornar 0
 }
 
@@ -1253,7 +1290,7 @@ funcion exportaciones_js(texto) {
             si (j + 2 < n y (str_igual(lexema_en(tokens, j), "funcion") o str_igual(lexema_en(tokens, j), "function") o str_igual(lexema_en(tokens, j), "fn"))) {
                 sea nombre = lexema_en(tokens, j + 1)
                 si (str_igual(nombre, "codigo") o str_igual(nombre, "memoria") o str_igual(nombre, "funciones") o str_igual(nombre, "llamar")) {
-                    rt_panico(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": nombre reservado en JavaScript (codigo, memoria, funciones, llamar)"))
+                    term_panico(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": nombre reservado en JavaScript (codigo, memoria, funciones, llamar)"))
                 }
                 sea clases = vec_nuevo()
                 sea nombres = vec_nuevo()
@@ -1262,7 +1299,7 @@ funcion exportaciones_js(texto) {
                     sea p = lexema_en(tokens, j)
                     vec_agregar(nombres, p)
                     si (es_simbolo(vec_obtener(tokens, j + 1), ":") == 0) {
-                        rt_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": falta el tipo del parámetro "), p))
+                        term_panico(str_concatenar(str_concatenar(str_concatenar("#[Exportar] ", nombre), ": falta el tipo del parámetro "), p))
                     }
                     vec_agregar(clases, clase_js(lexema_en(tokens, j + 2), nombre))
                     j = j + 3
@@ -1494,7 +1531,7 @@ funcion construir_wasm(ruta, salida) {
     str_agregar(m, ruta_js)
     str_agregar(m, " + ")
     str_agregar(m, str_concatenar(salida, ".d.ts"))
-    mostrar(m)
+    cli_listo(m)
     retornar 0
 }
 
@@ -1502,6 +1539,7 @@ funcion construir_wasm(ruta, salida) {
 // biblioteca compartida (Linux x86-64), estática o un objeto, y su cabecera C
 // nombre.h junto a la salida.
 funcion construir_biblioteca(ruta, salida) {
+    cli_compilando(ruta)
     sea base = nombre_de(ruta)
     si (termina_en(base, ".cfv")) { base = str_rebanar(base, 0, str_largo(base) - 4) }
     // Linux x86-64: biblioteca compartida .so (Python, Node, C, Rust, Go…).
@@ -1513,11 +1551,11 @@ funcion construir_biblioteca(ruta, salida) {
     // macOS ARM64
     si (dll) {
         si (mem_global(33) != 1 y mem_global(33) != 9) { mem_fijar_global(33, 1) }
-        si (mem_global(33) != 1 y mem_global(33) != 9) { rt_panico("--lib -o x.dll: con --target windows (x64) o windows-arm64") }
+        si (mem_global(33) != 1 y mem_global(33) != 9) { term_panico("--lib -o x.dll: con --target windows (x64) o windows-arm64") }
     }
     si (dylib) {
         si (mem_global(33) != 2 y mem_global(33) != 3) { mem_fijar_global(33, 3) }
-        si (mem_global(33) != 3 y mem_global(33) != 2) { rt_panico("--lib -o libx.dylib: con --target macos-arm64 o macos (Intel)") }
+        si (mem_global(33) != 3 y mem_global(33) != 2) { term_panico("--lib -o libx.dylib: con --target macos-arm64 o macos (Intel)") }
     }
     si (dll o dylib) {
         mem_fijar_global(40, 3)
@@ -1531,7 +1569,7 @@ funcion construir_biblioteca(ruta, salida) {
         mem_fijar_global(41, info2)
     }
     si (compartida) {
-        si (mem_global(33) != 0) { rt_panico("--lib -o lib.so: solo con --target linux-x64") }
+        si (mem_global(33) != 0) { term_panico("--lib -o lib.so: solo con --target linux-x64") }
         si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".so") }
         mem_fijar_global(40, 3)
         sea info = mem_reservar(16)
@@ -1545,7 +1583,7 @@ funcion construir_biblioteca(ruta, salida) {
     si (salida == 0) { salida = str_concatenar(str_concatenar("lib", base), ".a") }
     si (termina_en(salida, ".o")) { mem_fijar_global(40, 2) }
     si (compartida == 0 y dll == 0 y dylib == 0 y (mem_global(33) == 0 o mem_global(33) == 1 o mem_global(33) == 2 o mem_global(33) == 4)) {
-        si (str_igual(sys_nombre_plataforma(), "macOS ARM64")) { mem_fijar_global(33, 3) } sino { rt_panico("--lib necesita --target macos-arm64, ios-arm64 o ios-sim-arm64") }
+        si (str_igual(sys_nombre_plataforma(), "macOS ARM64")) { mem_fijar_global(33, 3) } sino { term_panico("--lib necesita --target macos-arm64, ios-arm64 o ios-sim-arm64") }
     }
     sea binario = compilar_archivo(ruta)
     archivo_escribir(salida, binario)
@@ -1582,7 +1620,7 @@ funcion construir_biblioteca(ruta, salida) {
         str_agregar(m, " + ")
         str_agregar(m, def)
     }
-    mostrar(m)
+    cli_listo(m)
     retornar 0
 }
 
@@ -1643,21 +1681,35 @@ si (str_igual(orden, "-o")) {
                 orden_depurar(requerir_archivo(2))
             } sino {
             si (str_igual(orden, "init") o str_igual(orden, "new") o str_igual(orden, "nuevo")) {
-                si (rt_argc() > 2) { orden_init(rt_argumento(2)) } sino { orden_init(0) }
+                // cforge nuevo [nombre] [--lib | --bin]
+                sea nombre_nuevo = 0
+                sea kn = 2
+                mientras (kn < rt_argc()) {
+                    si (nombre_nuevo == 0 y empieza_con(rt_argumento(kn), "-") == 0) { nombre_nuevo = rt_argumento(kn) }
+                    kn = kn + 1
+                }
+                orden_nuevo(nombre_nuevo, tiene_argumento("--lib") o tiene_argumento("--biblioteca"))
             } sino {
             si (str_igual(orden, "add")) {
-                si (rt_argc() < 3) { rt_panico("uso: cforge add usuario/repo[@ref] [--como alias]") }
+                si (rt_argc() < 3) { term_panico("uso: cforge add usuario/repo[@ref] [--como alias]") }
                 sea alias = 0
                 si (rt_argc() > 4 y (str_igual(rt_argumento(3), "--como") o str_igual(rt_argumento(3), "--as"))) { alias = rt_argumento(4) }
                 orden_add(rt_argumento(2), alias)
             } sino {
             si (str_igual(orden, "remove") o str_igual(orden, "rm")) {
-                si (rt_argc() < 3) { rt_panico("uso: cforge remove alias") }
+                si (rt_argc() < 3) { term_panico("uso: cforge remove alias") }
                 orden_remove(rt_argumento(2))
             } sino {
             si (str_igual(orden, "install") o str_igual(orden, "i")) {
                 // cforge install nombre[@versión]: del registro (como add)
-                si (rt_argc() > 2) { orden_add(rt_argumento(2), 0) } sino { orden_install() }
+                // (--locked, --offline y --frozen son opciones, no paquetes)
+                sea que_instalar = 0
+                sea ki = 2
+                mientras (ki < rt_argc()) {
+                    si (que_instalar == 0 y empieza_con(rt_argumento(ki), "-") == 0) { que_instalar = rt_argumento(ki) }
+                    ki = ki + 1
+                }
+                si (que_instalar != 0) { orden_add(que_instalar, 0) } sino { orden_install() }
             } sino {
             si (str_igual(orden, "pkg")) {
                 sea args_pkg = vec_nuevo()
@@ -1690,7 +1742,7 @@ si (str_igual(orden, "-o")) {
             } sino {
             si (str_igual(orden, "bindgen")) {
                 // cforge bindgen cabecera.h [--lib nombre] [-o modulo.cfv]
-                si (rt_argc() < 3) { rt_panico("uso: cforge bindgen cabecera.h [--lib nombre] [-o modulo.cfv]") }
+                si (rt_argc() < 3) { term_panico("uso: cforge bindgen cabecera.h [--lib nombre] [-o modulo.cfv]") }
                 orden_bindgen(rt_argumento(2))
             } sino {
             si (str_igual(orden, "revisar") o str_igual(orden, "lint")) {
@@ -1698,10 +1750,16 @@ si (str_igual(orden, "-o")) {
             } sino {
             si (str_igual(orden, "doc")) {
                 // cforge doc archivo.cfv|carpeta [-o salida.md|salida.html]
-                si (rt_argc() < 3) { rt_panico("uso: cforge doc archivo.cfv|carpeta [-o salida.md|salida.html]") }
-                sea salida = 0
-                si (rt_argc() > 4 y str_igual(rt_argumento(3), "-o")) { salida = rt_argumento(4) }
+                si (rt_argc() < 3) { term_panico("uso: cforge doc archivo.cfv|carpeta [-o salida.md|salida.html]") }
+                sea salida = valor_de_opcion("-o")
+                sea abrir = tiene_argumento("--open") o tiene_argumento("--abrir")
+                // --open sin -o: una página en la carpeta temporal
+                si (abrir y salida == 0) { salida = str_concatenar(sys_ruta_temporal(), str_concatenar("cforge-doc-", str_concatenar(nombre_programa(rt_argumento(2)), ".html"))) }
+                si (abrir y termina_en(salida, ".html") == 0) { term_panico("cforge doc --open: la salida tiene que ser .html") }
                 orden_doc(rt_argumento(2), salida)
+                si (abrir) {
+                    si (pq_abrir(salida) != 0) { term_panico(str_concatenar("no se pudo abrir el navegador; la página quedó en ", salida)) }
+                }
             } sino {
             si (str_igual(orden, "test")) {
                 // cforge test archivo.cfv [--coverage]: ejecuta las pruebas
@@ -1715,7 +1773,12 @@ si (str_igual(orden, "-o")) {
             } sino {
             si (str_igual(orden, "run") o str_igual(orden, "perfilar") o str_igual(orden, "profile")) {
                 // (perfilar: el compilador mira la orden y agrega el muestreo)
-                ejecutar(requerir_archivo(2), 3)
+                si (rt_argc() > 2 y (str_igual(rt_argumento(2), "--example") o str_igual(rt_argumento(2), "--ejemplo"))) {
+                    // cforge run --example nombre [args]
+                    si (rt_argc() > 3) { ejecutar(pq_ejemplo(rt_argumento(3)), 4) } sino { pq_ejemplo(0) }
+                } sino {
+                    ejecutar(requerir_archivo(2), 3)
+                }
             } sino {
                 si (str_igual(orden, "build")) {
                     // cforge build archivo.cfv [-o salida] [--target linux|windows]
@@ -1724,6 +1787,13 @@ si (str_igual(orden, "-o")) {
                     sea k = 2
                     mientras (k < rt_argc()) {
                         si (archivo_build == 0 y empieza_con(rt_argumento(k), "-") == 0) { archivo_build = rt_argumento(k) }
+                        // --example nombre: ejemplos/nombre.cfv del proyecto
+                        si ((str_igual(rt_argumento(k), "--example") o str_igual(rt_argumento(k), "--ejemplo")) y archivo_build == 0) {
+                            si (k + 1 < rt_argc()) { archivo_build = pq_ejemplo(rt_argumento(k + 1)) } sino { pq_ejemplo(0) }
+                            k = k + 1
+                        }
+                        // opciones con valor que no son el archivo
+                        si ((str_igual(rt_argumento(k), "--color") o str_igual(rt_argumento(k), "--lang") o str_igual(rt_argumento(k), "--idioma")) y k + 1 < rt_argc()) { k = k + 1 }
                         si (str_igual(rt_argumento(k), "-o") y k + 1 < rt_argc()) {
                             salida = rt_argumento(k + 1)
                             k = k + 1
@@ -1772,8 +1842,11 @@ si (str_igual(orden, "-o")) {
                             si (str_igual(rt_argumento(q), "--silencioso")) { silencioso = 1 }
                             q = q + 1
                         }
+                        si (silencioso == 0) { term_estado(1, term_t("Verificando", "Checking"), revisado) }
                         compilar_archivo(revisado)
-                        si (silencioso == 0) { mostrar(str_concatenar("✓ sin errores: ", revisado)) }
+                        si (silencioso == 0) {
+                            si (term_terminado(str_concatenar(term_t("sin errores: ", "no errors: "), revisado)) == 0) { mostrar(str_concatenar("✓ sin errores: ", revisado)) }
+                        }
                     } sino {
                         si (termina_en(orden, ".cfv") o existe_ruta(orden)) {
                             ejecutar(orden, 2)
@@ -1781,7 +1854,7 @@ si (str_igual(orden, "-o")) {
                             // cforge --propiedad archivo.cfv [argumentos]
                             ejecutar(rt_argumento(2), 3)
                         } sino {
-                            rt_panico(str_concatenar("orden desconocida: ", str_concatenar(orden, " (usa cforge --help)")))
+                            term_panico(str_concatenar("orden desconocida: ", str_concatenar(orden, " (usa cforge --help)")))
                         }
                         }
                     }

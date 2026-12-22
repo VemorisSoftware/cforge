@@ -1,0 +1,741 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// bootstrap/nativo/terminal.cfv — lo que cforge escribe en la terminal.
+//
+// Dos modos:
+//   · llano: la salida de siempre, línea por línea, sin colores ni "\r".
+//     Es el que se usa cuando stderr no es una terminal (CI, tuberías,
+//     "> archivo"): ahí la salida es byte por byte la de antes.
+//   · con estilo: verbos de estado alineados a la derecha en 12 columnas,
+//     colores, barra de progreso y resumen final. Todo eso va a stderr; la
+//     salida estándar queda para el programa.
+//
+// Reglas (docs/TERMINAL.md):
+//   --color=auto|always|never · NO_COLOR · CLICOLOR_FORCE · TERM=dumb
+//   --quiet / -q / --silencioso: sin estados ni barra
+//   --verbose / --detallado: una línea por módulo
+//   --lang en|es / --idioma, CFORGE_IDIOMA y, solo para estas líneas, LANG
+//
+// Estado (un bloque en la casilla +264 de cf_estado):
+//   +0 estilo   +8 color   +16 barra    +24 callado   +32 detallado
+//   +40 inglés  +48 inicio (ms)   +56 hay una barra dibujada
+//   +64 último dibujo (ms)  +72 fase del giro  +80 inicio de la barra (ms)
+//   +88 UTF-8   +96 pasadas previstas  +104 pasada actual
+//   +112 archivo actual (índice)  +120 módulos de la última compilación
+//   +128 la barra de compilación está activa  +136 verbo de la barra
+//   +144 ancho forzado (pruebas)  +152 bytes descargados (cforge install)
+
+funcion term_env(nombre) {
+    sea v = sys_variable_entorno(nombre)
+    si (v == 0) { retornar 0 }
+    si (str_largo(v) == 0) { retornar 0 }
+    retornar v
+}
+
+funcion term_empieza(s, p) {
+    si (str_largo(s) < str_largo(p)) { retornar 0 }
+    retornar str_igual(str_rebanar(s, 0, str_largo(p)), p)
+}
+
+funcion term_contiene(s, aguja) {
+    sea n = str_largo(aguja)
+    sea i = 0
+    mientras (i + n <= str_largo(s)) {
+        si (str_igual(str_rebanar(s, i, i + n), aguja)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Hasta dónde se miran las opciones: en "cforge run x.cfv ..." y parecidas,
+// lo que sigue al archivo es del programa, no de cforge.
+funcion term_fin_opciones() {
+    sea n = rt_argc()
+    si (n < 2) { retornar n }
+    sea o = rt_argumento(1)
+    sea corre = str_igual(o, "run") o str_igual(o, "test") o str_igual(o, "perfilar") o str_igual(o, "profile") o str_igual(o, "script") o str_igual(o, "depurar") o str_igual(o, "debug")
+    si (corre == 0) {
+        si (str_largo(o) > 4) {
+            si (str_igual(str_rebanar(o, str_largo(o) - 4, str_largo(o)), ".cfv")) { retornar 1 }
+        }
+        retornar n
+    }
+    sea i = 2
+    mientras (i < n) {
+        si (term_empieza(rt_argumento(i), "-") == 0) { retornar i }
+        i = i + 1
+    }
+    retornar n
+}
+
+funcion term_opcion(a, b, c) {
+    sea fin = term_fin_opciones()
+    sea i = 1
+    mientras (i < fin) {
+        sea x = rt_argumento(i)
+        si (str_igual(x, a)) { retornar 1 }
+        si (b != 0) { si (str_igual(x, b)) { retornar 1 } }
+        si (c != 0) { si (str_igual(x, c)) { retornar 1 } }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Valor de --nombre=valor o de "--nombre valor" (0 si no está).
+funcion term_valor(nombre) {
+    sea fin = term_fin_opciones()
+    sea con_igual = str_concatenar(nombre, "=")
+    sea i = 1
+    mientras (i < fin) {
+        sea x = rt_argumento(i)
+        si (term_empieza(x, con_igual)) { retornar str_rebanar(x, str_largo(con_igual), str_largo(x)) }
+        si (str_igual(x, nombre) y i + 1 < rt_argc()) { retornar rt_argumento(i + 1) }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion term_e() {
+    sea cf = cf_estado()
+    sea e = __cargar64(cf + 264)
+    si (e != 0) { retornar e }
+    e = mem_reservar(160)
+    sea k = 0
+    mientras (k < 160) {
+        __guardar64(e + k, 0)
+        k = k + 8
+    }
+    __guardar64(cf + 264, e)
+    __guardar64(e + 48, sys_term_reloj_ms())
+    // ¿stderr es una terminal que entiende las secuencias de control?
+    sea tty = sys_term_vt(2)
+    sea termino = term_env("TERM")
+    si (termino != 0) { si (str_igual(termino, "dumb")) { tty = 0 } }
+    // color: la opción manda; después NO_COLOR, después CLICOLOR_FORCE
+    sea modo = term_valor("--color")
+    sea color = tty
+    sea forzado = 0
+    si (term_env("NO_COLOR") != 0) { color = 0 } sino {
+        sea f = term_env("CLICOLOR_FORCE")
+        si (f != 0) { si (str_igual(f, "0") == 0) { color = 1  forzado = 1 } }
+    }
+    si (modo != 0) {
+        si (str_igual(modo, "always") o str_igual(modo, "siempre")) { color = 1  forzado = 1 }
+        si (str_igual(modo, "never") o str_igual(modo, "nunca")) { color = 0  forzado = 0 }
+        si (str_igual(modo, "auto")) { color = tty  forzado = 0  si (term_env("NO_COLOR") != 0) { color = 0 } }
+    }
+    sea callado = term_opcion("--quiet", "-q", "--silencioso")
+    sea detallado = term_opcion("--verbose", "--detallado", 0)
+    // quien pide JSON o diagnósticos para un editor recibe solo eso
+    sea maquina = term_opcion("--json", "--diagnosticos", "--contenido")
+    si (mem_global(37) != 0) { maquina = 1 }
+    sea estilo = tty o forzado
+    si (maquina) { estilo = 0  color = 0  tty = 0 }
+    __guardar64(e, estilo)
+    __guardar64(e + 8, color y estilo)
+    __guardar64(e + 16, tty y estilo y callado == 0)
+    __guardar64(e + 24, callado)
+    __guardar64(e + 32, detallado)
+    // idioma de estas líneas
+    sea ingles = 0
+    sea lang = term_env("LC_ALL")
+    si (lang == 0) { lang = term_env("LC_MESSAGES") }
+    si (lang == 0) { lang = term_env("LANG") }
+    si (lang != 0) { si (term_empieza(lang, "en")) { ingles = 1 } }
+    sea idioma = term_env("CFORGE_IDIOMA")
+    si (idioma != 0) {
+        si (str_igual(idioma, "en")) { ingles = 1 }
+        si (str_igual(idioma, "es")) { ingles = 0 }
+    }
+    sea pedido = term_valor("--lang")
+    si (pedido == 0) { pedido = term_valor("--idioma") }
+    si (pedido != 0) {
+        si (str_igual(pedido, "en")) { ingles = 1 }
+        si (str_igual(pedido, "es")) { ingles = 0 }
+    }
+    __guardar64(e + 40, ingles)
+    // dibujos: braille y puntos medios solo si la terminal está en UTF-8
+    __guardar64(e + 88, sys_term_utf8())
+    sea ancho = term_env("CFORGE_ANCHO")
+    si (ancho != 0) {
+        sea v = 0
+        sea j = 0
+        mientras (j < str_largo(ancho)) {
+            sea b = str_byte(ancho, j)
+            si (b >= 48 y b <= 57) { v = v * 10 + b - 48 }
+            j = j + 1
+        }
+        __guardar64(e + 144, v)
+    }
+    retornar e
+}
+
+funcion term_estilo() { retornar __cargar64(term_e()) }
+funcion term_color() { retornar __cargar64(term_e() + 8) }
+funcion term_barra() { retornar __cargar64(term_e() + 16) }
+funcion term_callado() { retornar __cargar64(term_e() + 24) }
+funcion term_detallado() { retornar __cargar64(term_e() + 32) }
+funcion term_ingles() { retornar __cargar64(term_e() + 40) }
+funcion term_t(es, en) {
+    si (term_ingles()) { retornar en }
+    retornar es
+}
+
+funcion term_ancho() {
+    sea e = term_e()
+    sea a = __cargar64(e + 144)
+    si (a == 0) { a = sys_term_ancho(2) }
+    si (a <= 0) { a = 80 }
+    si (a < 20) { a = 20 }
+    retornar a
+}
+
+funcion term_ms() { retornar sys_term_reloj_ms() - __cargar64(term_e() + 48) }
+
+// ── Colores ────────────────────────────────────────────────────────────────
+// 1 verde · 2 rojo · 3 amarillo · 4 cian (todos en negrita) · 5 tenue
+
+funcion term_pintar(destino, tono, texto) {
+    si (term_color() == 0 o tono == 0) {
+        str_agregar(destino, texto)
+        retornar 0
+    }
+    str_agregar_byte(destino, 27)
+    si (tono == 1) { str_agregar(destino, "[1;32m") }
+    si (tono == 2) { str_agregar(destino, "[1;31m") }
+    si (tono == 3) { str_agregar(destino, "[1;33m") }
+    si (tono == 4) { str_agregar(destino, "[1;36m") }
+    si (tono == 5) { str_agregar(destino, "[2m") }
+    str_agregar(destino, texto)
+    str_agregar_byte(destino, 27)
+    str_agregar(destino, "[0m")
+    retornar 0
+}
+
+// Columnas que ocupa un texto UTF-8 (un carácter = una columna).
+funcion term_columnas(s) {
+    sea n = 0
+    sea i = 0
+    mientras (i < str_largo(s)) {
+        sea b = str_byte(s, i)
+        si (b < 128 o b >= 192) { n = n + 1 }
+        i = i + 1
+    }
+    retornar n
+}
+
+// Los primeros "columnas" caracteres de s, sin partir uno por la mitad.
+funcion term_recortar(s, columnas) {
+    si (term_columnas(s) <= columnas) { retornar s }
+    sea n = 0
+    sea i = 0
+    mientras (i < str_largo(s)) {
+        sea b = str_byte(s, i)
+        si (b < 128 o b >= 192) {
+            si (n == columnas) { retornar str_rebanar(s, 0, i) }
+            n = n + 1
+        }
+        i = i + 1
+    }
+    retornar s
+}
+
+// El verbo, alineado a la derecha en 12 columnas, y un espacio.
+funcion term_verbo(destino, tono, verbo) {
+    sea k = term_columnas(verbo)
+    mientras (k < 12) {
+        str_agregar_byte(destino, 32)
+        k = k + 1
+    }
+    term_pintar(destino, tono, verbo)
+    str_agregar_byte(destino, 32)
+    retornar 0
+}
+
+// ── Números para personas ──────────────────────────────────────────────────
+
+// "0,03 s" · "2,4 s" · "1 min 05 s"; en inglés, con punto.
+funcion term_duracion(ms) {
+    sea r = str_nuevo(24)
+    sea coma = term_t(",", ".")
+    si (ms < 0) { ms = 0 }
+    si (ms < 10000) {
+        sea c = (ms + 5) / 10
+        str_agregar(r, str_desde_entero(c / 100))
+        str_agregar(r, coma)
+        si (c % 100 < 10) { str_agregar(r, "0") }
+        str_agregar(r, str_desde_entero(c % 100))
+        str_agregar(r, " s")
+        retornar r
+    }
+    si (ms < 60000) {
+        sea d = (ms + 50) / 100
+        str_agregar(r, str_desde_entero(d / 10))
+        str_agregar(r, coma)
+        str_agregar(r, str_desde_entero(d % 10))
+        str_agregar(r, " s")
+        retornar r
+    }
+    sea s = (ms + 500) / 1000
+    str_agregar(r, str_desde_entero(s / 60))
+    str_agregar(r, " min ")
+    si (s % 60 < 10) { str_agregar(r, "0") }
+    str_agregar(r, str_desde_entero(s % 60))
+    str_agregar(r, " s")
+    retornar r
+}
+
+// Segundos que faltan, enteros: "3 s" · "1 min 20 s".
+funcion term_espera(ms) {
+    sea s = (ms + 999) / 1000
+    sea r = str_nuevo(16)
+    si (s >= 60) {
+        str_agregar(r, str_desde_entero(s / 60))
+        str_agregar(r, " min ")
+        s = s % 60
+    }
+    str_agregar(r, str_desde_entero(s))
+    str_agregar(r, " s")
+    retornar r
+}
+
+// "812 B" · "33,8 KiB" · "1,4 MiB" (unidades binarias, una décima).
+funcion term_tamano(n) {
+    sea r = str_nuevo(24)
+    si (n < 1024) {
+        str_agregar(r, str_desde_entero(n))
+        str_agregar(r, " B")
+        retornar r
+    }
+    sea base = 1024
+    sea unidad = " KiB"
+    si (n >= 1048576) { base = 1048576  unidad = " MiB" }
+    si (n >= 1073741824) { base = 1073741824  unidad = " GiB" }
+    sea d = (n * 10 + base / 2) / base
+    str_agregar(r, str_desde_entero(d / 10))
+    str_agregar(r, term_t(",", "."))
+    str_agregar(r, str_desde_entero(d % 10))
+    str_agregar(r, unidad)
+    retornar r
+}
+
+// "77,37 %"
+funcion term_porcentaje(hecho, total) {
+    sea r = str_nuevo(12)
+    sea p = 0
+    si (total > 0) { p = hecho * 10000 / total }
+    si (p > 10000) { p = 10000 }
+    si (p < 1000) { str_agregar_byte(r, 32) }
+    si (p < 10000) { str_agregar_byte(r, 32) }
+    str_agregar(r, str_desde_entero(p / 100))
+    str_agregar(r, term_t(",", "."))
+    si (p % 100 < 10) { str_agregar(r, "0") }
+    str_agregar(r, str_desde_entero(p % 100))
+    str_agregar(r, " %")
+    retornar r
+}
+
+// ── Barra ──────────────────────────────────────────────────────────────────
+
+// Borra la barra (si hay una dibujada) para que lo que venga después quede
+// en una línea limpia.
+funcion term_limpiar() {
+    sea cf = cf_estado()
+    sea e = __cargar64(cf + 264)
+    si (e == 0) { retornar 0 }
+    si (__cargar64(e + 56) == 0) { retornar 0 }
+    __guardar64(e + 56, 0)
+    sea s = str_nuevo(8)
+    str_agregar_byte(s, 13)
+    str_agregar_byte(s, 27)
+    str_agregar(s, "[K")
+    rt_escribir_texto(2, s)
+    retornar 0
+}
+
+// Una línea de estado con estilo: "   Compilando hola (hola.cfv)". Devuelve 1
+// si la escribió; 0 en modo llano (quien llama escribe ahí su línea de
+// siempre) y 2 si no hay que escribir nada (--quiet).
+funcion term_estado(tono, verbo, texto) {
+    si (term_callado()) { retornar 2 }
+    si (term_estilo() == 0) { retornar 0 }
+    term_limpiar()
+    sea s = str_nuevo(128)
+    term_verbo(s, tono, verbo)
+    str_agregar(s, texto)
+    str_agregar_byte(s, 10)
+    rt_escribir_texto(2, s)
+    retornar 1
+}
+
+funcion term_dibujar(linea) {
+    sea e = term_e()
+    sea s = str_nuevo(str_largo(linea) + 8)
+    str_agregar_byte(s, 13)
+    str_agregar(s, linea)
+    str_agregar_byte(s, 27)
+    str_agregar(s, "[K")
+    rt_escribir_texto(2, s)
+    __guardar64(e + 56, 1)
+    __guardar64(e + 64, sys_term_reloj_ms())
+    retornar 0
+}
+
+// ¿Toca redibujar? No más de una vez cada 40 ms (salvo "siempre").
+funcion term_toca(siempre) {
+    sea e = term_e()
+    si (__cargar64(e + 16) == 0) { retornar 0 }
+    si (siempre) { retornar 1 }
+    si (__cargar64(e + 56) == 0) { retornar 1 }
+    retornar sys_term_reloj_ms() - __cargar64(e + 64) >= 40
+}
+
+funcion term_barra_iniciar() {
+    sea e = term_e()
+    __guardar64(e + 80, sys_term_reloj_ms())
+    __guardar64(e + 72, 0)
+    retornar 0
+}
+
+// Barra con total conocido:
+//   Compilando [==================>          ]  77,37 %  412/533 módulos · cripto · quedan 3 s
+// Se ajusta al ancho de la terminal: primero se acorta el dibujo, después se
+// quitan las partes de la derecha y al final se recorta el texto.
+funcion term_progreso(verbo, hecho, total, unidad, actual, siempre) {
+    retornar term_progreso2(verbo, hecho, total, hecho, total, unidad, actual, siempre)
+}
+
+// Igual, con la cuenta que se muestra (n_hecho/n_total) aparte del avance.
+funcion term_progreso2(verbo, hecho, total, n_hecho, n_total, unidad, actual, siempre) {
+    si (term_toca(siempre) == 0) { retornar 0 }
+    sea e = term_e()
+    sea ancho = term_ancho() - 1
+    sea cuenta = str_nuevo(48)
+    str_agregar(cuenta, term_porcentaje(hecho, total))
+    str_agregar(cuenta, "  ")
+    sea relleno = str_largo(str_desde_entero(n_total)) - str_largo(str_desde_entero(n_hecho))
+    mientras (relleno > 0) {
+        str_agregar_byte(cuenta, 32)
+        relleno = relleno - 1
+    }
+    str_agregar(cuenta, str_desde_entero(n_hecho))
+    str_agregar(cuenta, "/")
+    str_agregar(cuenta, str_desde_entero(n_total))
+    si (unidad != 0) {
+        str_agregar_byte(cuenta, 32)
+        str_agregar(cuenta, unidad)
+    }
+    sea punto = " - "
+    si (__cargar64(e + 88)) { punto = " · " }
+    sea cola = str_nuevo(64)
+    si (actual != 0) {
+        str_agregar(cola, punto)
+        str_agregar(cola, actual)
+    }
+    sea falta = str_nuevo(32)
+    sea pasado = sys_term_reloj_ms() - __cargar64(e + 80)
+    si (pasado >= 1000 y hecho > 0 y hecho < total) {
+        str_agregar(falta, punto)
+        str_agregar(falta, term_t("quedan ", "ETA "))
+        str_agregar(falta, term_espera(pasado * (total - hecho) / hecho))
+    }
+    // 13 del verbo + 2 corchetes + 1 espacio + la cuenta; el dibujo no
+    // cambia de tamaño con el nombre del módulo: se le guardan 22 columnas
+    sea libre = ancho - 13 - 3 - term_columnas(cuenta)
+    sea dibujo = libre - 22
+    si (dibujo > 30) { dibujo = 30 }
+    si (dibujo < 10) {
+        dibujo = libre
+        si (dibujo > 30) { dibujo = 30 }
+    }
+    sea s = str_nuevo(160)
+    term_verbo(s, 1, verbo)
+    si (dibujo >= 4) {
+        sea llenos = 0
+        si (total > 0) { llenos = hecho * dibujo / total }
+        si (llenos > dibujo) { llenos = dibujo }
+        str_agregar_byte(s, 91)
+        sea k = 0
+        mientras (k < dibujo) {
+            si (k < llenos - 1 o (k < llenos y hecho >= total)) { str_agregar_byte(s, 61) } sino {
+                si (k == llenos - 1 o (llenos == 0 y k == 0)) { str_agregar_byte(s, 62) } sino { str_agregar_byte(s, 32) }
+            }
+            k = k + 1
+        }
+        str_agregar_byte(s, 93)
+        str_agregar_byte(s, 32)
+    }
+    sea usado = 13
+    si (dibujo >= 4) { usado = usado + dibujo + 3 }
+    sea resto = str_concatenar(cuenta, "")
+    // el nombre entra entero o recortado a no menos de 8 columnas; si no, se va
+    sea queda = ancho - usado - term_columnas(cuenta)
+    si (term_columnas(cola) > 0 y queda >= 8 + 3) {
+        str_agregar(resto, term_recortar(cola, queda))
+        queda = queda - term_columnas(term_recortar(cola, queda))
+    }
+    si (term_columnas(falta) > 0 y queda >= term_columnas(falta)) { str_agregar(resto, falta) }
+    str_agregar(s, term_recortar(resto, ancho - usado))
+    term_dibujar(s)
+    retornar 0
+}
+
+// Sin total conocido: un giro, el texto y el tiempo.
+//   Descargando ⠹ paquete 3 · 1,4 MiB · 2,1 s
+funcion term_giro(verbo, texto, siempre) {
+    si (term_toca(siempre) == 0) { retornar 0 }
+    sea e = term_e()
+    sea fase = __cargar64(e + 72)
+    __guardar64(e + 72, fase + 1)
+    sea s = str_nuevo(128)
+    term_verbo(s, 1, verbo)
+    si (__cargar64(e + 88)) {
+        // ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏  (U+280B…): E2 A0 xx
+        sea g = fase % 10
+        sea tercero = 139
+        si (g == 1) { tercero = 153 }
+        si (g == 2) { tercero = 185 }
+        si (g == 3) { tercero = 184 }
+        si (g == 4) { tercero = 188 }
+        si (g == 5) { tercero = 180 }
+        si (g == 6) { tercero = 166 }
+        si (g == 7) { tercero = 167 }
+        si (g == 8) { tercero = 135 }
+        si (g == 9) { tercero = 143 }
+        str_agregar_byte(s, 226)
+        str_agregar_byte(s, 160)
+        str_agregar_byte(s, tercero)
+    } sino {
+        sea g = fase % 4
+        sea signo = 124
+        si (g == 1) { signo = 47 }
+        si (g == 2) { signo = 45 }
+        si (g == 3) { signo = 92 }
+        str_agregar_byte(s, signo)
+    }
+    str_agregar_byte(s, 32)
+    sea resto = str_nuevo(96)
+    str_agregar(resto, texto)
+    si (__cargar64(e + 88)) { str_agregar(resto, " · ") } sino { str_agregar(resto, " - ") }
+    str_agregar(resto, term_duracion(sys_term_reloj_ms() - __cargar64(e + 80)))
+    str_agregar(s, term_recortar(resto, term_ancho() - 1 - 15))
+    term_dibujar(s)
+    retornar 0
+}
+
+// ── La barra de una compilación ────────────────────────────────────────────
+// compilar_programa avisa cuántas pasadas hará; compilar() avisa al empezar
+// cada una y, en su bucle, al pasar de un archivo al siguiente.
+
+funcion term_nombre_modulo(ruta) {
+    sea i = str_largo(ruta)
+    mientras (i > 0 y str_byte(ruta, i - 1) != 47 y str_byte(ruta, i - 1) != 92) { i = i - 1 }
+    sea n = str_rebanar(ruta, i, str_largo(ruta))
+    si (str_largo(n) > 4) {
+        si (str_igual(str_rebanar(n, str_largo(n) - 4, str_largo(n)), ".cfv")) { retornar str_rebanar(n, 0, str_largo(n) - 4) }
+    }
+    retornar n
+}
+
+funcion term_compilar_iniciar(pasadas, archivos) {
+    sea e = term_e()
+    __guardar64(e + 120, vec_largo(archivos))
+    __guardar64(e + 128, 0)
+    si (__cargar64(e + 16) == 0 y __cargar64(e + 32) == 0) { retornar 0 }
+    si (__cargar64(e) == 0) { retornar 0 }
+    __guardar64(e + 96, pasadas)
+    __guardar64(e + 104, 0)
+    __guardar64(e + 112, 0 - 1)
+    __guardar64(e + 128, 1)
+    term_barra_iniciar()
+    retornar 0
+}
+
+funcion term_compilar_pasada() {
+    sea e = term_e()
+    si (__cargar64(e + 128) == 0) { retornar 0 }
+    __guardar64(e + 104, __cargar64(e + 104) + 1)
+    __guardar64(e + 112, 0 - 1)
+    retornar 0
+}
+
+// "linea" es la línea global del token que se está compilando.
+funcion term_compilar_avance(archivos, linea) {
+    sea e = term_e()
+    si (__cargar64(e + 128) == 0) { retornar 0 }
+    sea n = vec_largo(archivos)
+    sea i = __cargar64(e + 112)
+    sea cambio = 0
+    sea sigue = 1
+    mientras (sigue y i + 1 < n) {
+        si (__cargar64(vec_obtener(archivos, i + 1)) > linea) { sigue = 0 } sino {
+            i = i + 1
+            cambio = 1
+        }
+    }
+    si (cambio == 0) { retornar 0 }
+    __guardar64(e + 112, i)
+    sea pasadas = __cargar64(e + 96)
+    sea pasada = __cargar64(e + 104)
+    si (pasada < 1) { pasada = 1 }
+    si (pasada > pasadas) { pasada = pasadas }
+    sea nombre = term_nombre_modulo(__cargar64(vec_obtener(archivos, i) + 8))
+    // --verbose: una línea por módulo, en la última pasada
+    si (__cargar64(e + 32) y pasada == pasadas) {
+        term_estado(1, term_t("Compilando", "Compiling"), __cargar64(vec_obtener(archivos, i) + 8))
+    }
+    sea hecho = (pasada - 1) * n + i + 1
+    si (pasadas > 1) {
+        // con dos pasadas (--release) la cuenta es de la pasada; el
+        // porcentaje, del total
+        term_progreso2(term_t("Compilando", "Compiling"), hecho, pasadas * n, i + 1, n, term_t("módulos", "modules"), nombre, 0)
+    } sino {
+        term_progreso(term_t("Compilando", "Compiling"), i + 1, n, term_t("módulos", "modules"), nombre, 0)
+    }
+    retornar 0
+}
+
+funcion term_compilar_fin() {
+    sea e = term_e()
+    __guardar64(e + 128, 0)
+    term_limpiar()
+    retornar 0
+}
+
+funcion term_modulos() { retornar __cargar64(term_e() + 120) }
+
+// ── Errores, avisos y notas ────────────────────────────────────────────────
+
+// Escribe en stderr un mensaje del compilador con colores: la primera línea
+// lleva "error:" (rojo) o "aviso:" (amarillo); los ^ van del mismo color y
+// las líneas "= ..." (más información) en cian.
+funcion term_mensaje(tono, etiqueta, m) {
+    term_limpiar()
+    sea s = str_nuevo(str_largo(m) + 64)
+    term_pintar(s, tono, etiqueta)
+    str_agregar(s, ": ")
+    sea desde = 0
+    sea primera = 1
+    sea i = 0
+    mientras (i <= str_largo(m)) {
+        si (i == str_largo(m) o str_byte(m, i) == 10) {
+            sea l = str_rebanar(m, desde, i)
+            si (primera) { str_agregar(s, l) } sino {
+                // "      = más información…" · "      |    ^^^ ayuda"
+                sea j = 0
+                mientras (j < str_largo(l) y str_byte(l, j) == 32) { j = j + 1 }
+                si (j < str_largo(l) y str_byte(l, j) == 61) {
+                    str_agregar(s, str_rebanar(l, 0, j))
+                    term_pintar(s, 4, str_rebanar(l, j, str_largo(l)))
+                } sino {
+                    sea p = 0
+                    sea q = 0
+                    si (j < str_largo(l) y str_byte(l, j) == 124) {
+                        p = j + 1
+                        mientras (p < str_largo(l) y (str_byte(l, p) == 32 o str_byte(l, p) == 9)) { p = p + 1 }
+                        q = p
+                        mientras (q < str_largo(l) y str_byte(l, q) == 94) { q = q + 1 }
+                    }
+                    si (q > p) {
+                        term_pintar(s, 5, str_rebanar(l, 0, j + 1))
+                        str_agregar(s, str_rebanar(l, j + 1, p))
+                        term_pintar(s, tono, str_rebanar(l, p, q))
+                        term_pintar(s, tono, str_rebanar(l, q, str_largo(l)))
+                    } sino {
+                        // "    2 | código": el margen, tenue
+                        sea barra = 0
+                        sea k = j
+                        mientras (k < str_largo(l) y str_byte(l, k) >= 48 y str_byte(l, k) <= 57) { k = k + 1 }
+                        si (k > j y k + 1 < str_largo(l) y str_byte(l, k) == 32 y str_byte(l, k + 1) == 124) { barra = k + 2 }
+                        si (barra > 0) {
+                            term_pintar(s, 5, str_rebanar(l, 0, barra))
+                            str_agregar(s, str_rebanar(l, barra, str_largo(l)))
+                        } sino { str_agregar(s, l) }
+                    }
+                }
+            }
+            str_agregar_byte(s, 10)
+            primera = 0
+            desde = i + 1
+        }
+        i = i + 1
+    }
+    rt_escribir_texto(2, s)
+    retornar 0
+}
+
+// Error fatal de cforge. En modo llano es rt_panico, tal cual.
+funcion term_panico(m) {
+    term_limpiar()
+    si (mem_global(37) != 0) { retornar rt_panico(m) }
+    si (term_estilo() == 0) { retornar rt_panico(m) }
+    term_mensaje(2, "error", m)
+    rt_salir_con_error()
+    retornar 0
+}
+
+// Aviso que hoy empieza con "[C-Forge] aviso: " o "[C-Forge] warning: " y
+// termina en salto de línea. En modo llano se escribe sin tocar.
+funcion term_aviso(m) {
+    term_limpiar()
+    si (term_estilo() == 0) {
+        rt_escribir_texto(2, m)
+        retornar 0
+    }
+    sea cuerpo = m
+    sea etiqueta = term_t("aviso", "warning")
+    si (term_empieza(cuerpo, "[C-Forge] ")) { cuerpo = str_rebanar(cuerpo, 10, str_largo(cuerpo)) }
+    si (term_empieza(cuerpo, "aviso: ")) { cuerpo = str_rebanar(cuerpo, 7, str_largo(cuerpo))  etiqueta = "aviso" }
+    si (term_empieza(cuerpo, "warning: ")) { cuerpo = str_rebanar(cuerpo, 9, str_largo(cuerpo))  etiqueta = "warning" }
+    mientras (str_largo(cuerpo) > 0 y str_byte(cuerpo, str_largo(cuerpo) - 1) == 10) { cuerpo = str_rebanar(cuerpo, 0, str_largo(cuerpo) - 1) }
+    term_mensaje(3, etiqueta, cuerpo)
+    retornar 0
+}
+
+// Nota (cian): "        nota: texto". En modo llano no escribe nada y
+// devuelve 0, para que quien llama escriba su línea de siempre.
+funcion term_nota(texto) {
+    si (term_callado()) { retornar 2 }
+    si (term_estilo() == 0) { retornar 0 }
+    term_limpiar()
+    sea s = str_nuevo(96)
+    term_verbo(s, 4, term_t("nota", "note"))
+    str_agregar(s, texto)
+    str_agregar_byte(s, 10)
+    rt_escribir_texto(2, s)
+    retornar 1
+}
+
+// Resumen final: "   Terminado texto en 0,03 s".
+funcion term_terminado(texto) {
+    sea s = str_nuevo(96)
+    str_agregar(s, texto)
+    si (str_largo(texto) > 0) { str_agregar_byte(s, 32) }
+    str_agregar(s, term_t("en ", "in "))
+    str_agregar(s, term_duracion(term_ms()))
+    retornar term_estado(1, term_t("Terminado", "Finished"), s)
+}
+
+// Varios avisos seguidos, uno por línea.
+funcion term_avisos(texto) {
+    term_limpiar()
+    si (term_estilo() == 0) {
+        rt_escribir_texto(2, texto)
+        retornar 0
+    }
+    sea desde = 0
+    sea i = 0
+    mientras (i <= str_largo(texto)) {
+        si (i == str_largo(texto) o str_byte(texto, i) == 10) {
+            si (i > desde) { term_aviso(str_rebanar(texto, desde, i)) }
+            desde = i + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// Las órdenes con nombre en inglés (clean, tree…) responden en inglés.
+funcion term_fijar_ingles() {
+    __guardar64(term_e() + 40, 1)
+    retornar 0
+}

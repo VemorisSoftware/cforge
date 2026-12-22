@@ -97,6 +97,55 @@ C-Forge no tiene una carpeta de compilación por proyecto (como `target/` de
 Rust): compila el programa completo en alrededor de un segundo, así que lo
 único que se comparte es lo descargado.
 
+## Proyecto: plantillas, ejemplos y limpieza (6.29)
+
+```sh
+cforge nuevo saludo --lib        # biblioteca: saludo.cfv, tests/prueba.cfv y ejemplos/uso.cfv
+cforge run --example uso         # ejecuta ejemplos/uso.cfv (o examples/); sin nombre, los lista
+cforge build --example uso       # lo compila
+cforge limpiar [--simular]       # borra lo que dejó cforge build (clean [--dry-run])
+cforge doc saludo.cfv --open     # documentación HTML, abierta en el navegador (--abrir)
+```
+
+`limpiar` borra, junto a cada `.cfv` del proyecto, de `ejemplos/`,
+`examples/` y `tests/`, los archivos `nombre`, `nombre.exe`, `nombre.wasm`,
+`nombre.mjs` y `nombre.d.ts`. Nunca carpetas, fuentes ni `cforge.lock`.
+La caché de paquetes es aparte: `cforge cache limpiar`.
+
+## Dependencias por ruta, `--locked` y `--offline` (6.29)
+
+```sh
+cforge add ruta:../saludo              # un paquete de esta máquina (también path:)
+cforge add ruta:../saludo --como s     # con otro nombre
+```
+
+En `cforge.toml` queda `saludo = "ruta:../saludo"`, relativa al proyecto.
+No se copia ni se descarga nada: se lee de su carpeta cada vez. Un paquete
+descargado no puede declarar dependencias por ruta.
+
+| Opción | Qué hace |
+|---|---|
+| `--locked` (`--bloqueado`) | `cforge.lock` no se toca. Si falta una dependencia o habría que cambiarlo, es un error. |
+| `--offline` (`--sin-red`) | No se usa la red. Si un paquete no está en la caché, o un rango no está resuelto en el lock, es un error. |
+| `--frozen` | Las dos. |
+
+Valen en `install`, `build`, `run`, `check` y `test` (antes del archivo).
+
+## `cforge arbol` (`tree`) y `cforge metadatos` (`metadata`)
+
+```sh
+cforge arbol            # árbol de dependencias (--ascii: sin dibujos Unicode)
+cforge metadatos        # el proyecto y sus dependencias en JSON
+```
+
+Ninguna descarga nada. En el árbol, `(*)` marca una dependencia que ya
+salió más arriba. El JSON de `metadatos` (`"formato": 1`) trae `paquete`
+(nombre, versión, tipo, raíz, manifiesto, principal, candado y
+dependencias), `ejemplos` y `paquetes`: por cada dependencia, directa o no,
+su alias, especificación, origen (`git`, `registro` o `ruta`), directorio,
+archivo principal, commit, SHA-256, versión elegida, si está descargada y
+sus propias dependencias.
+
 ## `cforge peso` (`bloat`)
 
 ```sh
@@ -187,6 +236,6 @@ compilador sabe el arreglo: `&mut`, `mover` o `copiar`) de lo que hay que
 ver **a mano**, y cuenta los valores que trata como dueños por no saber
 su tipo. Sale con 0 si no hay nada que cambiar, 1 si solo hay cambios
 automáticos y 2 si hay algo a mano o un archivo no compila. Escribir los
-cambios (`cforge migrar`) llega en la 6.29. Guía:
+cambios (`cforge migrar`) llega en la 6.30. Guía:
 [`migrar-a-7.md`](migrar-a-7.md).
 

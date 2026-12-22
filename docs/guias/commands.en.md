@@ -96,6 +96,50 @@ They work inside a project (with `cforge.toml`):
 C-Forge has no per-project build folder (like Rust's `target/`): it compiles
 the whole program in about a second, so only downloads are shared.
 
+## Project: templates, examples and cleaning (6.29)
+
+```sh
+cforge new greet --lib           # library: greet.cfv, tests/prueba.cfv and ejemplos/uso.cfv
+cforge run --example uso         # runs ejemplos/uso.cfv (or examples/); without a name, lists them
+cforge build --example uso
+cforge clean [--dry-run]         # removes what cforge build left behind
+cforge doc greet.cfv --open      # HTML documentation, opened in the browser
+```
+
+`clean` removes, next to each `.cfv` in the project, `ejemplos/`,
+`examples/` and `tests/`, the files `name`, `name.exe`, `name.wasm`,
+`name.mjs` and `name.d.ts`. Never folders, sources or `cforge.lock`. The
+package cache is separate: `cforge cache clean`.
+
+## Path dependencies, `--locked` and `--offline` (6.29)
+
+```sh
+cforge add path:../greet               # a package on this machine (also ruta:)
+```
+
+`cforge.toml` gets `greet = "path:../greet"`, relative to the project.
+Nothing is copied or downloaded. A downloaded package cannot declare path
+dependencies.
+
+| Option | What it does |
+|---|---|
+| `--locked` | `cforge.lock` is not touched. A missing dependency, or any needed change, is an error. |
+| `--offline` | No network. A package missing from the cache, or a range not resolved in the lock, is an error. |
+| `--frozen` | Both. |
+
+They work with `install`, `build`, `run`, `check` and `test` (before the file).
+
+## `cforge tree` and `cforge metadata`
+
+```sh
+cforge tree             # dependency tree (--ascii for plain characters)
+cforge metadata         # the project and its dependencies as JSON
+```
+
+Neither downloads anything. `(*)` marks a dependency already shown above.
+The JSON (`"formato": 1`) has `paquete`, `ejemplos` and `paquetes`; field
+names are in Spanish, as in `cforge.toml`.
+
 ## `cforge bloat` (`peso`)
 
 ```sh
@@ -185,6 +229,6 @@ knows the fix: `&mut`, `mover` or `copiar`) from what needs a look **by
 hand**, and counts the values it treats as owners because their type is
 unknown. Exit code: 0 if there is nothing to change, 1 if there are only
 automatic changes, 2 if something needs you or a file doesn't build.
-Writing the changes (`cforge migrate`) arrives in 6.29. Guide:
+Writing the changes (`cforge migrate`) arrives in 6.30. Guide:
 [`migrar-a-7.en.md`](migrar-a-7.en.md).
 

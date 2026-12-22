@@ -2,6 +2,91 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.29.0 — 2026-12-22
+
+<!-- web
+feature | La terminal, con barra de progreso y colores | En una terminal, cforge muestra verbos de estado alineados, una barra de progreso con el módulo que compila y un resumen con el tiempo. Sin terminal (CI, tuberías) la salida es la de siempre. | The terminal, with a progress bar and colors | On a terminal, cforge shows aligned status verbs, a progress bar with the module being compiled and a summary with the time. Without a terminal (CI, pipes) the output is unchanged.
+feature | Proyecto: bibliotecas, ejemplos, árbol y limpieza | cforge nuevo --lib, run --example, arbol, metadatos, limpiar y doc --open. | Project: libraries, examples, tree and clean | cforge new --lib, run --example, tree, metadata, clean and doc --open.
+feature | Dependencias por ruta, --locked y --offline | Paquetes de la misma máquina con ruta:../carpeta, y compilar sin tocar cforge.lock o sin red. | Path dependencies, --locked and --offline | Packages on the same machine with path:../dir, and building without touching cforge.lock or without the network.
+-->
+
+> **Cambio de plan.** Quitar el recolector, que estaba anunciado para la
+> 6.29, pasa a la **6.30**, y con él `cforge migrar` escribiendo los
+> cambios. La 7.0 sigue para el 16 de junio de 2027.
+>
+> *Change of plan: removing the garbage collector, announced for 6.29, moves
+> to **6.30**, along with `cforge migrate` writing the changes. 7.0 is still
+> due on June 16, 2027.*
+
+### La terminal
+
+En una terminal, `cforge` escribe con estilo; sin terminal (CI, una tubería,
+`> archivo`) la salida es, byte por byte, la de la 6.28. Todo en
+[`docs/TERMINAL.md`](docs/TERMINAL.md).
+
+```
+  Compilando hola (hola.cfv)
+  Compilando [==================>           ]  60,00 %   9/15 módulos · cripto
+   Terminado hola · 44,5 KB · nativo · 15 módulos en 0,26 s
+```
+
+- Verbos de estado alineados a la derecha en 12 columnas, en verde;
+  `error` en rojo, `aviso` en amarillo, notas en cian.
+- Barra de progreso en una línea: porcentaje, cuenta, el módulo que se
+  compila y, pasado un segundo, cuánto queda. Se adapta al ancho.
+- Resumen final con el tiempo total; `cforge install` dice cuánto bajó y
+  `cforge limpiar` cuánto liberó.
+- Todo eso va a stderr: la salida estándar es solo del programa.
+- `--color=auto|always|never`, `NO_COLOR`, `CLICOLOR_FORCE`, `--quiet`,
+  `--verbose` y `--lang en|es` (en una terminal, también `LANG`).
+- macOS, Linux y Windows (Windows Terminal y conhost desde Windows 10).
+
+### Proyecto y dependencias
+
+- **`cforge nuevo nombre --lib`:** plantilla de biblioteca (el módulo, una
+  prueba y un ejemplo).
+- **`cforge run --example nombre`** (`--ejemplo`) y `build --example`:
+  `ejemplos/nombre.cfv` o `examples/nombre.cfv`. Sin nombre, los lista.
+- **`cforge add ruta:../carpeta`** (`path:`): dependencias por ruta, sin
+  copiar ni descargar.
+- **`--locked`, `--offline` y `--frozen`** en `install`, `build`, `run`,
+  `check` y `test`: no tocar `cforge.lock`, no usar la red, o las dos.
+- **`cforge arbol`** (`tree`): árbol de dependencias.
+- **`cforge metadatos`** (`metadata`): el proyecto y su grafo de
+  dependencias en JSON, para editores y herramientas.
+- **`cforge limpiar`** (`clean`, `--simular` / `--dry-run`): borra lo que
+  dejó `cforge build` junto a los fuentes.
+- **`cforge doc … --open`** (`--abrir`): genera la página y la abre.
+- `cforge install --locked` (o cualquier opción) ya no toma la opción por
+  el nombre de un paquete.
+
+*English: on a terminal, `cforge` now shows right-aligned status verbs, a
+one-line progress bar with the module being compiled, colors and a final
+summary; without a terminal the output is byte-for-byte that of 6.28
+([`docs/TERMINAL.md`](docs/TERMINAL.md)). New: `cforge new name --lib`,
+`run --example`, path dependencies (`cforge add path:../dir`), `--locked` /
+`--offline` / `--frozen`, `cforge tree`, `cforge metadata`, `cforge clean`
+and `cforge doc --open`.*
+
+### Biblioteca estándar
+
+- **`cronometro`:** nueva `cronometro_comparar_resultados(ra, rb)`, que
+  compara dos mediciones ya hechas. `cronometro_comparar` devolvía
+  `veces = 0` cuando las dos medianas eran 0; ahora devuelve 1.
+- **`web`:** `web_responder(req, estado, cuerpo)` funciona con tres
+  argumentos, como decía su documentación: el tipo es
+  `text/plain; charset=utf-8` si no se indica.
+
+### Lo que hay que saber
+
+- Los mensajes con estilo van a **stderr**. Un script que lea de una
+  terminal el `✓ salida · …` de `cforge build` por stdout ya no lo
+  encuentra ahí; con una tubería o en CI sigue igual.
+- La barra del compilador se alcanza a ver poco: un programa chico compila
+  en centésimas de segundo.
+- Mientras `git` descarga un paquete, el giro no se mueve.
+- En Windows no hay prueba automática con una consola de verdad.
+
 ## 6.28.3 — 2026-12-21
 
 <!-- web
