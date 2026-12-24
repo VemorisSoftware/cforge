@@ -55,7 +55,7 @@ language feature.
 |---|---|---|---|---|
 | Crypto | Measured constant time | RustCrypto + `subtle` | `cforge-cripto` harness null test: max \|t\| 2.90 over 9 runs (6.28.3); HMAC 1.10 and secp256k1 1.48 (6.28.2). Re-run everything with the main chat's corrected harness | 🟡 |
 | | Constant time by type | `subtle` | None | ⏳ #236 |
-| | Secret wiping | `zeroize` | None | ⏳ 6.30 / #236 |
+| | Secret wiping | `zeroize` | Manual: `borrar_texto(t)` wipes an owned text in place and the runtime wipes its temporaries on release; GC copies are not wiped, and `cforge-cripto` does not call `borrar_texto` yet | 🔴 ⏳ 6.30 / #236 |
 | | Misuse-resistant API | ring, RustCrypto | Unauthenticated CBC in the normal API; reusable nonces | 🔴 public API change: Javier decides |
 | | SHA-256 / ChaCha20-Poly1305 | `sha2`, `chacha20poly1305` | 125× / 143× (6.28.1) | 🔴 |
 | | ML-KEM vectors / speed | `ml-kem` 0.2.3 | 34,624 of 34,624 / 116–172× | 🟡 / 🔴 |

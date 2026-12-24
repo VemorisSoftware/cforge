@@ -57,7 +57,7 @@ función del lenguaje.
 |---|---|---|---|---|---|
 | Tiempo constante medido | RustCrypto + `subtle` | Prueba nula del arnés de `cforge-cripto`: \|t\| máx. 2,90 en 9 corridas (6.28.3). Con ese arnés, HMAC dio 1,10 y secp256k1 1,48 (6.28.2). Falta repetir todo con el arnés corregido del chat principal | \|t\| < 4,5 en todas las primitivas, con su prueba nula en cada máquina | Medido en el CI, además del tipo | 🟡 |
 | Tiempo constante por tipo | `subtle`, a disciplina de quien escribe | No existe | Tipo `Secreto`: ramas, índices y comparaciones que dependen del valor no compilan | Lo comprueba el compilador | ⏳ #236 |
-| Borrado de secretos | `zeroize`, hay que derivarlo | No existe | Borrado automático al soltar el valor | No hay que acordarse | ⏳ 6.30 / #236 |
+| Borrado de secretos | `zeroize`, hay que derivarlo | Manual: `borrar_texto(t)` borra un texto propio en su lugar, y el runtime borra sus temporales al liberarlos (`cr_liberar`). Las copias que deja el recolector no se borran, y `cforge-cripto` todavía no llama a `borrar_texto` | Borrado automático al soltar el valor | No hay que acordarse | 🔴 ⏳ 6.30 / #236 |
 | API contra el mal uso | ring, RustCrypto | CBC sin autenticar en la API normal; nonces reutilizables | Nonce que se consume al usarse; claves con tipo según su uso; CBC solo en el módulo heredado | Los errores típicos no compilan | 🔴 cambia la API pública: lo decide Javier |
 | SHA-256, 16 KiB | `sha2` | 125× (6.28.1) | ≤ 1,0× | — | 🔴 ⏳ #235, #246 |
 | ChaCha20-Poly1305, 16 KiB | `chacha20poly1305` | 143× (6.28.1) | ≤ 1,0× | — | 🔴 ⏳ #235, #246 |
