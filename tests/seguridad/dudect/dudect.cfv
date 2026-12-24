@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// Medición al estilo dudect (Reparaz, Balasch y Verbauwhede, 2017): ¿el
+// tiempo de una operación depende del secreto o de los datos?
+//
+//   cforge tests/seguridad/dudect/dudect.cfv <qué> [muestras por clase] [corridas]
+//   qué: aes · gcm · cbc · p256 · p384 · secp256k1 · rsa · x25519 · ed25519 · hmac · hkdf
+//
+// Cómo mide (arnés de la 6.30; el anterior marcaba fuga por ruido):
+//
+// 1. Tres clases, no dos. A y A' son LA MISMA entrada, preparada con el
+//    mismo código; B es la entrada distinta. La comparación A contra A' es
+//    la prueba nula: no puede haber fuga, así que su |t| mide el ruido del
+//    equipo en esta misma corrida. La comparación A contra B es la medida.
+// 2. Las clases van alternadas por bloques de tres mediciones (una de cada
+//    clase), en orden al azar dentro del bloque: una deriva lenta del equipo
+//    (temperatura, memoria que crece) pega igual en las tres.
+// 3. La entrada que se mide ocupa siempre la memoria de la misma forma: en
+//    cada medición se preparan la entrada fija y la distinta, en el mismo
+//    orden, y la elegida se copia a un objeto nuevo. Así la dirección del
+//    objeto medido no depende de la clase (el arnés anterior fallaba aquí).
+// 4. No se guardan las mediciones: las medias y varianzas se actualizan al
+//    vuelo, para que la memoria no crezca mientras se mide.
+// 5. Recorte como dudect: con un lote inicial (que se descarta) se fijan
+//    umbrales en los percentiles 50, 75, 90, 95 y 99, más "sin recorte"; se
+//    calcula la t de Welch con cada umbral y vale la mayor.
+// 6. Operaciones muy cortas (AES de un bloque) se miden de a varias por
+//    medición, porque el reloj no distingue menos de 0,24 µs.
+// 7. Varias corridas (3 por defecto). Veredicto:
+//      [OK]    todas las nulas y todas las medidas bajo 4,5;
+//      [FUGA]  todas las nulas bajo 4,5 y al menos dos medidas sobre 4,5;
+//      [RUIDO] cualquier otro caso: la medición no vale y hay que repetirla
+//              (sale con código 2, distinto del 1 de una fuga).
+//
+// Es una medición, no una demostración: hay que repetirla en cada máquina.
+// Referencias: dudect (Reparaz et al.), dudect-bencher (Rust).
+//
+// aes: un bloque de AES, bloque fijo contra bloques al azar. gcm: AES-GCM
+// de 256 bytes. cbc: el relleno de AES-CBC; las dos entradas son cifrados
+// alterados que no descifran: en una el relleno falla en su último byte y
+// en la otra, en el primero (si el tiempo las distingue hay un oráculo de
+// relleno). Las demás: el secreto fijo (el número 1) contra secretos al azar.
+importar "crypto"
+importar "blindaje"
+importar "curva"
+importar "correo"
+
+sea args = argumentos()
+sea QUE = "aes"
+sea N = 0
+sea CORRIDAS = 3
+sea vistos = 0
+para a en args {
+    si (byte_en(a, 0) >= 48 y byte_en(a, 0) <= 57) {
+        si (vistos == 0) { N = a_numero(a) } sino { CORRIDAS = a_numero(a) }
+        vistos = vistos + 1
+    } sino { QUE = a }
+}
+si (N == 0) {
+    N = 700
+    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc") { N = 20000 }
+    si (QUE == "gcm") { N = 4000 }
+}
+// operaciones por medición
+sea POR = 1
+si (QUE == "aes") { POR = 16 }
+
+// Módulo RSA de 1024 bits, solo para esta medición (no protege nada).
+sea RSA_N = bytes_de_hex("aa4538dffd7f7907a1c2cc8c1ce93501027d3b143aae9d671f0a669a72368a1e06d0082de8446cfa774b1a65576c1fac1a8e26ebbcbec402523ebf7a8dff129b21f49e7c41c4350e1493b876a5f4abfa174b4408a75c949ee507aade166f73ae34b258795c6a05f312bf8178a777dc2ea148f134316c95f37d897614b41c307f")
+sea RSA_BASE = sha512_bytes("dudect") + sha512_bytes("base")
+sea G256 = bytes_de_hex("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
+sea G384 = bytes_de_hex("04aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f")
+sea LARGO = 32
+si (QUE == "p384") { LARGO = 48 }
+si (QUE == "rsa") { LARGO = 128 }
+si (QUE == "aes") { LARGO = 16 }
+si (QUE == "gcm") { LARGO = 256 }
+sea CLAVE_AES = bytes_aleatorios(32)
+sea NONCE = bytes_aleatorios(12)
+sea CBC = aes_cifrar("clave dudect", "0123456789abcdef0123456789abcdef")
+// iv (32 hex) ":" bloque 1, bloque 2 y el bloque de relleno, en hexadecimal
+funcion cbc_alterado(pos_hex) {
+    sea ch = subtexto(CBC, pos_hex, pos_hex + 1)
+    sea otro = "5"
+    si (ch == "5") { otro = "a" }
+    retornar subtexto(CBC, 0, pos_hex) + otro + subtexto(CBC, pos_hex + 1, longitud(CBC))
+}
+sea DATOS = QUE == "aes" o QUE == "gcm"
+// La entrada fija (clases A y A').
+funcion fija() {
+    si (QUE == "cbc") { retornar cbc_alterado(33 + 32 + 31) }
+    sea h = ""
+    si (DATOS) {
+        para i en rango(0, LARGO) { h = h + "00" }
+        retornar bytes_de_hex(h)
+    }
+    para i en rango(0, LARGO - 1) { h = h + "00" }
+    retornar bytes_de_hex(h + "01")
+}
+// La entrada distinta (clase B).
+funcion distinta() {
+    si (QUE == "cbc") { retornar cbc_alterado(33 + 32 + 1) }
+    si (DATOS) { retornar bytes_aleatorios(LARGO) }
+    // dentro del rango de todas las curvas: el primer byte, menor que 0x80
+    retornar bytes_de_hex("7f" + subtexto(hex_de_bytes(bytes_aleatorios(LARGO)), 2, 2 * LARGO))
+}
+funcion operar(s) {
+    si (QUE == "aes") { retornar aes_bloque(CLAVE_AES, s) }
+    si (QUE == "gcm") { retornar aes_gcm_cifrar(CLAVE_AES, NONCE, s, nulo) }
+    si (QUE == "hmac") { retornar hmac_sha256_bytes(s, "un mensaje de prueba para dudect") }
+    si (QUE == "hkdf") { retornar hkdf_sha256(s, "sal de dudect", "info de dudect", 32) }
+    si (QUE == "cbc") {
+        intentar { aes_descifrar("clave dudect", s) } capturar (e) { }
+        retornar nulo
+    }
+    si (QUE == "p256") { retornar _bl_ecdh(_bl_curva("P-256"), s, G256) }
+    si (QUE == "p384") { retornar _bl_ecdh(_bl_curva("P-384"), s, G384) }
+    si (QUE == "secp256k1") { retornar curva_publica(s) }
+    si (QUE == "rsa") { retornar correo_rsa_potencia(RSA_BASE, s, RSA_N) }
+    si (QUE == "x25519") { retornar x25519_base(s) }
+    si (QUE == "ed25519") { retornar ed25519_firmar(s, "mensaje") }
+    mostrar("dudect: no conozco «" + QUE + "»")
+    salir(64)
+}
+// Una medición de la clase c (0 = A, 1 = A', 2 = B), en segundos.
+funcion medir(c) {
+    sea xa = fija()
+    sea xb = distinta()
+    sea elegida = xa
+    si (c == 2) { elegida = xb }
+    sea e = bytes_de_hex(hex_de_bytes(elegida))
+    sea t0 = tiempo_actual()
+    si (POR == 1) { operar(e) } sino { para k en rango(0, POR) { operar(e) } }
+    retornar tiempo_actual() - t0
+}
+si (bytes_de_hex(hex_de_bytes(fija())) != fija()) {
+    mostrar("dudect: la copia de la entrada no es idéntica")
+    salir(64)
+}
+// Las seis formas de ordenar tres clases.
+sea ORDENES = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+sea azar = bytes_aleatorios(4096)
+sea pos_azar = 0
+funcion orden_al_azar() {
+    // se descartan 252..255 para que los seis órdenes salgan igual de seguido
+    sea b = 255
+    mientras (b >= 252) {
+        si (pos_azar == 4096) {
+            azar = bytes_aleatorios(4096)
+            pos_azar = 0
+        }
+        b = byte_en(azar, pos_azar)
+        pos_azar = pos_azar + 1
+    }
+    retornar ORDENES[b % 6]
+}
+sea UMBRALES = 6
+// t de Welch entre las clases x e y con el umbral u. est[c][u] = [n, media, m2]
+funcion welch(est, x, y, u) {
+    sea a = est[x][u]
+    sea b = est[y][u]
+    si (a[0] < 2 o b[0] < 2) { retornar 0.0 }
+    sea va = a[2] / (a[0] - 1)
+    sea vb = b[2] / (b[0] - 1)
+    sea den = raiz(va / a[0] + vb / b[0])
+    si (den == 0) { retornar 0.0 }
+    sea t = (a[1] - b[1]) / den
+    si (t < 0) { t = 0 - t }
+    retornar t
+}
+funcion mayor_t(est, x, y) {
+    sea m = 0.0
+    para u en rango(0, UMBRALES) {
+        sea t = welch(est, x, y, u)
+        si (t > m) { m = t }
+    }
+    retornar m
+}
+// Una corrida: [|t| nula, |t| medida, media A, media A', media B] (medias en µs, sin recorte)
+funcion corrida() {
+    // lote inicial: calienta y fija los umbrales; no entra en la cuenta
+    sea lote = []
+    sea inicial = 300
+    si (N < 3000) { inicial = cociente(N, 10) + 10 }
+    para i en rango(0, inicial) {
+        para c en orden_al_azar() { lote.agregar(medir(c)) }
+    }
+    sea ord = ordenar(lote)
+    sea total = longitud(ord)
+    sea topes = [ord[cociente(total * 50, 100)], ord[cociente(total * 75, 100)], ord[cociente(total * 90, 100)], ord[cociente(total * 95, 100)], ord[cociente(total * 99, 100)], 1000000.0]
+    sea est = []
+    para c en rango(0, 3) {
+        sea fila = []
+        para u en rango(0, UMBRALES) { fila.agregar([0, 0.0, 0.0]) }
+        est.agregar(fila)
+    }
+    para i en rango(0, N) {
+        para c en orden_al_azar() {
+            sea t = medir(c)
+            sea us = t * 1000000.0
+            para u en rango(0, UMBRALES) {
+                si (t <= topes[u]) {
+                    sea e = est[c][u]
+                    e[0] = e[0] + 1
+                    sea d = us - e[1]
+                    e[1] = e[1] + d / e[0]
+                    e[2] = e[2] + d * (us - e[1])
+                }
+            }
+        }
+    }
+    sea ult = UMBRALES - 1
+    retornar [mayor_t(est, 0, 1), mayor_t(est, 0, 2), est[0][ult][1] / POR, est[1][ult][1] / POR, est[2][ult][1] / POR]
+}
+funcion dos(x) { retornar redondear(x * 100) / 100 }
+sea nulas_mal = 0
+sea medidas_mal = 0
+sea peor_nula = 0.0
+sea peor_medida = 0.0
+para r en rango(0, CORRIDAS) {
+    sea v = corrida()
+    si (v[0] >= 4.5) { nulas_mal = nulas_mal + 1 }
+    si (v[1] >= 4.5) { medidas_mal = medidas_mal + 1 }
+    si (v[0] > peor_nula) { peor_nula = v[0] }
+    si (v[1] > peor_medida) { peor_medida = v[1] }
+    mostrar(QUE + " · corrida " + (r + 1) + " de " + CORRIDAS + " · " + N + " por clase · nula |t| = " + dos(v[0]) + " · medida |t| = " + dos(v[1]) + " · medias en µs: " + dos(v[2]) + " / " + dos(v[3]) + " / " + dos(v[4]))
+}
+sea resumen = QUE + ": peor nula |t| = " + dos(peor_nula) + " · peor medida |t| = " + dos(peor_medida)
+si (nulas_mal == 0 y medidas_mal == 0) {
+    mostrar("[OK] " + resumen + " · sin evidencia de que el tiempo dependa del secreto (|t| < 4,5)")
+    salir(0)
+}
+si (nulas_mal == 0 y medidas_mal >= 2) {
+    mostrar("[FUGA] " + resumen + " · el tiempo depende del secreto (|t| >= 4,5 en " + medidas_mal + " de " + CORRIDAS + " corridas, con la prueba nula limpia)")
+    salir(1)
+}
+mostrar("[RUIDO] " + resumen + " · la medición no vale (nulas sobre 4,5: " + nulas_mal + "; medidas sobre 4,5: " + medidas_mal + "): hay que repetirla")
+salir(2)
