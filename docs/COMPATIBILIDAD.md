@@ -128,6 +128,7 @@ mientras el revisor tenga un hueco conocido
 | Globales que se modifican (24-12-2026) | Cualquier `sea` global | Tienen que ser `celda` o `protegido`. Aviso desde antes |
 | `c_reservar`, `c_liberar`, `c_leer*`, `c_escribir*` y `*p` (24-12-2026) | En cualquier parte | Solo dentro de `inseguro`; la forma normal es el tipo `MemoriaC`. Aviso con `--propiedad` |
 | Visibilidad por defecto (24-12-2026) | Todo es público | Privado por defecto, con `publico` y `paquete`; entra con la edición 7.0 y `cforge migrar` marca lo que se usa desde fuera |
+| API de criptografía segura por tipos (24-12-2026) | Nonce como bytes cualesquiera; CBC y los modos sin autenticar en la API normal | El nonce es un tipo que se consume al usarse (reusarlo es error al compilar), y CBC y los modos sin autenticar pasan a un módulo heredado (`cripto_heredado`, en inglés `legacy`). La API nueva sale en la 6.30 junto a la vieja; la vieja da aviso con `--propiedad` y `cforge revisar`, `cforge migrar` la cambia donde se pueda, y en la 7.0 se quita de la API normal |
 | `sqlite`, `lua`, `java`, `dotnet`, `puente` (24-12-2026) | Módulos de la stdlib | Paquetes aparte (`cforge install sqlite`), después de la 6.30; el módulo de la stdlib avisa antes de irse |
 
 **Funciones nuevas del lenguaje en la 6.30** (estables desde que se
@@ -193,7 +194,12 @@ alguno de esos nombres, se usa la suya.
   `protegido`, C memory and `*p` only inside `inseguro` (with the owning
   type `MemoriaC`), private-by-default visibility with the 7.0 edition, and
   `sqlite`, `lua`, `java`, `dotnet` and `puente` moving to separate packages
-  after 6.30. Each is a warning first and `cforge migrar` fixes what it can.
+  after 6.30, and a type-safe cryptography API: the nonce is a type consumed
+  on use (reusing it is a compile error), and CBC and unauthenticated modes
+  move to a legacy module (`cripto_heredado` / `legacy`); the new API ships
+  in 6.30 alongside the old one, the old one warns with `--propiedad` and
+  `cforge revisar`, `cforge migrar` rewrites it where possible, and 7.0
+  removes it from the normal API. Each is a warning first and `cforge migrar` fixes what it can.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

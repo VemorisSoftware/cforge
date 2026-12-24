@@ -7133,9 +7133,14 @@ funcion salir_nivel() {
 
 // a ?? b: a si no es nulo; si no, b (b solo se evalúa si hace falta).
 funcion expresion(c) {
+    sea reg = __cargar64(cf_estado() + 272)
+    sea ini = __cargar64(c + 8)
     entrar_nivel(c)
     expresion_sin_nivel(c)
-    retornar salir_nivel()
+    sea r = salir_nivel()
+    // CFORGE_ARBOL=1: de dónde a dónde llegó esta expresión (arbol.cfv compara con su árbol)
+    si (reg != 0) { ar_registrar(c, reg, 2, ini) }
+    retornar r
 }
 
 funcion expresion_sin_nivel(c) {
@@ -7860,6 +7865,7 @@ funcion instrumentar_linea(c) {
 }
 
 funcion sentencia(c) {
+    si (__cargar64(cf_estado() + 272) != 0) { ar_registrar(c, __cargar64(cf_estado() + 272), 1, __cargar64(c + 8)) }
     si (mem_global(55) != 0) { instrumentar_linea(c) }
     si (dbg_activo(c)) { dbg_linea(c) }
     si (__cargar64(c + 720) != 0) { tr_linea(c) }
@@ -9582,6 +9588,7 @@ funcion compilar(c) {
         term_avisos(__cargar64(cf_estado() + 256))
         __guardar64(cf_estado() + 256, 0)
     }
+    si (__cargar64(cf_estado() + 272) != 0) { ar_comparar(c) }
     retornar 0
 }
 
@@ -11486,6 +11493,9 @@ funcion alias_de_modulos(tokens, archivos) {
 // Compila la fuente concatenada y devuelve el ejecutable ELF.
 funcion compilar_programa(fuente, archivos, puntaje) {
     sea tokens = expandir_comptime(alias_de_modulos(prop_quitar_marcas(traducir_ingles(tokenizar(fuente))), archivos), archivos)
+    // CFORGE_ARBOL=1: arma el árbol del programa y comprueba la ida y vuelta (arbol.cfv)
+    sea e_arbol = sys_variable_entorno("CFORGE_ARBOL")
+    si (e_arbol != 0) { si (str_igual(e_arbol, "1")) { ar_comprobar(tokens) } }
     // cforge expandir: basta con los tokens ya expandidos (los imprime la CLI)
     si (__cargar64(cf_estado() + 56) == 1) {
         __guardar64(cf_estado() + 56, tokens)
@@ -11838,7 +11848,10 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(272)
+        e = mem_reservar(296)
+        __guardar64(e + 288, 0)                                //   CFORGE_PROPIEDAD_SUPONER (0 sin mirar · 1 sí · 2 no)
+        __guardar64(e + 280, 0)                                //   arbol.cfv: el árbol del programa (CFORGE_ARBOL=1)
+        __guardar64(e + 272, 0)                                //   arbol.cfv: lo que analiza el generador (0: sin registrar)
         __guardar64(e + 264, 0)                                //   terminal.cfv: estado de la barra y los colores
         __guardar64(e + 256, 0)                                //   el aviso de la 7.0, que sale si el programa compila
         __guardar64(e + 248, 0)                                //   CFORGE_PROPIEDAD_DEDUCIR=0: sin deducir tipos (como la 6.27; para medir)
@@ -26386,9 +26399,15 @@ funcion p_sentencias(S, i, fin) {
 // comparación "es un número"): lo que no se sabe queda como lista u objeto.
 // Sirve para medir cuánto depende el revisor de esas suposiciones.
 funcion p_supone() {
-    sea e = sys_variable_entorno("CFORGE_PROPIEDAD_SUPONER")
-    si (e != 0) { si (str_igual(e, "0")) { retornar 0 } }
-    retornar 1
+    // se consulta muchas veces por función: el entorno se lee una sola vez
+    sea m = __cargar64(cf_estado() + 288)
+    si (m == 0) {
+        m = 1
+        sea e = sys_variable_entorno("CFORGE_PROPIEDAD_SUPONER")
+        si (e != 0) { si (str_igual(e, "0")) { m = 2 } }
+        __guardar64(cf_estado() + 288, m)
+    }
+    retornar m == 1
 }
 funcion p_param_escalar(S, nombre) {
     si (p_supone() == 0) { retornar 0 }

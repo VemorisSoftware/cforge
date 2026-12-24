@@ -238,6 +238,82 @@ cierran ningún caso por sí solas; los casos empiezan a cerrarse en la 4.
    revisor sobre la stdlib (meta: no más de 31,8 s), los errores de la
    stdlib y la tabla de la auditoría.
 
+## 10. Etapa 1 cerrada: el analizador y el árbol (24 de diciembre de 2026)
+
+`bootstrap/nativo/arbol.cfv` (unas 1.500 líneas, bastante menos de las 3.500
+estimadas: la gramática del generador resultó más regular de lo previsto).
+Reproduce la gramática del generador de código sobre las palabras originales
+del programa, con las marcas de propiedad. No cambia qué programas compilan:
+solo corre con `CFORGE_ARBOL=1`.
+
+**Prueba de cierre** (`python3 herramientas/propiedad/arbol_corpus.py --check`,
+parte de `make propiedad-check`, y un paso en el CI de Linux ARM64, macOS
+Intel, macOS Apple Silicon y Windows x64):
+
+1. **Aceptación.** De los 1.539 archivos `.cfv` del repositorio, 1.523 arman
+   su árbol. 7 se rechazan y el compilador también los rechaza (son pruebas
+   de errores de sintaxis). 9 no llegan al árbol porque no son programas
+   sueltos: importan un módulo que no existe en el repositorio o hay que
+   generarles un enlace antes. Las fuentes del compilador y del runtime, que
+   tampoco son programas sueltos, se analizan compilando el compilador para
+   Linux, Windows y macOS.
+2. **Ida y vuelta.** Cada nodo vuelve a escribir sus palabras a partir de su
+   estructura (no de su tramo), y el resultado se compara palabra por
+   palabra con el original. Idéntico en los 1.523 y en las tres listas de
+   fuentes del compilador.
+3. **Comparación con el generador.** La ida y vuelta prueba que el árbol no
+   pierde palabras, no que las agrupe como el generador. Por eso el
+   generador anota dónde empieza cada sentencia que compila y de dónde a
+   dónde llega cada expresión, y se comprueba que el árbol tiene lo mismo.
+   En todo el repositorio: 4,9 millones de sentencias y 12,4 millones de
+   expresiones, todas iguales (los números son altos porque cada programa
+   incluye el runtime).
+
+**Lo que esta prueba no cubre:**
+
+- El generador solo compila las funciones que el programa usa, así que la
+  comparación del punto 3 cubre el código alcanzable de cada programa.
+- Las funciones que compila el modo turbo (casi todo el compilador y el
+  runtime) no pasan por el generador general: en ellas solo valen los
+  puntos 1 y 2.
+- Quedan como tramos sin analizar por dentro (se guardan tal cual): los
+  tipos anotados, los `enum`, las interfaces, los `extern`, los atributos
+  `#[…]` y los patrones de `coincidir` que empiezan con un nombre. La etapa
+  2 los necesita y los abre.
+- Los textos con `{expresión}` dentro son una hoja: lo interpolado todavía
+  no se analiza.
+
+### Lo que la gramática de hoy acepta y sorprende
+
+Encontrado al reproducir el generador. **No se cambió nada:** cambiarlo
+cambia qué programas compilan, y eso lo decide Vemoris. `tests/arbol/` fija
+lo que hacen hoy.
+
+| Programa | Qué hace hoy | Por qué |
+|---|---|---|
+| `sea x = l` y en la línea siguiente `[1]` | `x` vale `l[1]` | Un `[` después de una expresión siempre es un índice, aunque esté en otra línea |
+| `sea h = g` y en la línea siguiente `(3)` | `h` vale `g(3)` | Un nombre seguido de `(` siempre es una llamada, aunque esté en otra línea. (Después de cualquier otra expresión, la llamada sí exige la misma línea) |
+| `retornar` y en la línea siguiente `5` | retorna 5 | `retornar` solo queda vacío ante `}` o `;` |
+| `sea b = a` y en la línea siguiente `-2` | `b` vale `a - 2` | Un operador binario al principio de una línea continúa la expresión anterior |
+
+Además, dos decisiones del generador dependen de qué nombres existen y no
+solo de la forma: `Nombre<T>(…)` se lee como genérico solo si `Nombre` no es
+una variable, y un patrón de `coincidir` que empieza con un nombre es una
+variante o un valor según si ese nombre es una variable. El árbol guarda las
+dos formas sin decidir; se resuelven en la etapa 2, que conoce los nombres.
+
+### Tiempo
+
+El árbol y sus dos comprobaciones solo corren con `CFORGE_ARBOL=1`.
+`cforge check` sobre los 486 módulos de la stdlib: 110 s sin el árbol y 164 s
+con el árbol, la ida y vuelta y la comparación.
+
+**Corrección del método:** el «31,8 s» de los reportes anteriores no lo pude
+reproducir. Medido ahora de la misma forma en los dos puntos
+(`python3 herramientas/propiedad/portar_stdlib.py`, tiempo total, dos
+corridas alternadas): 46,1 y 46,8 s en el commit del reporte anterior
+(`4d107fd`), y 47,5 y 49,0 s ahora. Esa es la medida que se sigue usando.
+
 ---
 
 # Design: the borrow checker over a tree ("Flujo")
@@ -475,3 +551,76 @@ themselves; cases start closing at stage 4.
 3. **A report at the end of each stage**, with its closing test, the
    checker's time over the stdlib (goal: no more than 31.8 s), the stdlib
    errors and the audit table.
+
+## 10. Stage 1 closed: the parser and the tree (December 24, 2026)
+
+`bootstrap/nativo/arbol.cfv` (about 1,500 lines, well under the 3,500
+estimated: the generator's grammar turned out more regular than expected).
+It reproduces the code generator's grammar over the program's original
+tokens, ownership marks included. It does not change which programs compile:
+it only runs with `CFORGE_ARBOL=1`.
+
+**Closing test** (`python3 herramientas/propiedad/arbol_corpus.py --check`,
+part of `make propiedad-check`, and a CI step on Linux ARM64, macOS Intel,
+macOS Apple Silicon and Windows x64):
+
+1. **Acceptance.** Of the repository's 1,539 `.cfv` files, 1,523 build their
+   tree. 7 are rejected and the compiler rejects them too (syntax-error
+   tests). 9 never reach the tree because they are not standalone programs:
+   they import a module that is not in the repository or need a binding
+   generated first. The compiler and runtime sources, not standalone
+   programs either, are parsed by compiling the compiler for Linux, Windows
+   and macOS.
+2. **Round trip.** Each node writes its tokens back from its structure (not
+   its span), and the result is compared token by token with the original.
+   Identical on the 1,523 and on the three compiler source lists.
+3. **Comparison with the generator.** The round trip proves the tree loses
+   no tokens, not that it groups them like the generator. So the generator
+   records where each statement it compiles starts and where each
+   expression starts and ends, and the tree is checked to have the same.
+   Across the repository: 4.9 million statements and 12.4 million
+   expressions, all equal (the numbers are high because every program
+   includes the runtime).
+
+**What this test does not cover:**
+
+- The generator only compiles the functions a program uses, so point 3
+  covers each program's reachable code.
+- Functions compiled by turbo mode (most of the compiler and the runtime)
+  do not go through the general generator: only points 1 and 2 hold there.
+- Kept as unparsed spans (stored verbatim): annotated types, `enum`s,
+  interfaces, `extern`s, `#[…]` attributes and `coincidir` patterns starting
+  with a name. Stage 2 needs them and opens them.
+- Texts with `{expression}` inside are a leaf: the interpolated part is not
+  parsed yet.
+
+### What today's grammar accepts and surprises
+
+Found while reproducing the generator. **Nothing was changed:** changing it
+changes which programs compile, which is Vemoris's call. `tests/arbol/` pins
+today's behaviour.
+
+| Program | What it does today | Why |
+|---|---|---|
+| `sea x = l` and on the next line `[1]` | `x` is `l[1]` | A `[` after an expression is always an index, even on another line |
+| `sea h = g` and on the next line `(3)` | `h` is `g(3)` | A name followed by `(` is always a call, even on another line. (After any other expression, a call does require the same line) |
+| `retornar` and on the next line `5` | returns 5 | `retornar` is only empty before `}` or `;` |
+| `sea b = a` and on the next line `-2` | `b` is `a - 2` | A binary operator at the start of a line continues the previous expression |
+
+Also, two generator decisions depend on which names exist and not only on
+shape: `Nombre<T>(…)` is read as a generic only if `Nombre` is not a
+variable, and a `coincidir` pattern starting with a name is a variant or a
+value depending on whether that name is a variable. The tree keeps both
+forms undecided; stage 2, which knows the names, resolves them.
+
+### Time
+
+The tree and its two checks only run with `CFORGE_ARBOL=1`. `cforge check`
+over the 486 stdlib modules: 110 s without the tree and 164 s with the tree,
+the round trip and the comparison.
+
+**Method correction:** I could not reproduce the "31.8 s" of earlier
+reports. Measured now the same way at both points
+(`python3 herramientas/propiedad/portar_stdlib.py`, total time, two
+alternating runs): 46.1 and 46.8 s at the previous report's commit
+(`4d107fd`), and 47.5 and 49.0 s now. That is the measure used from here on.

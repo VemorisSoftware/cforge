@@ -26,10 +26,10 @@ tiene que pasar a ganar. **Una fila cuenta como ganada solo con evidencia:**
 una prueba en el repositorio y un número medido contra Rust (`--release`) en
 las 6 plataformas del CI. La columna «Prueba» lleva el archivo de prueba o
 el benchmark, y nunca queda vacía en una fila marcada como ganada; sin
-prueba no se anuncia. Si una meta no se puede cumplir, se dice
+prueba no se anuncia. Ningún empate se anuncia sin decir qué mide. Si una meta no se puede cumplir, se dice
 con números y se propone la alternativa.
 
-**Hoy: 41 filas — 4 ganadas, 4 empatadas y 33 perdidas.** Las ganadas
+**Hoy: 43 filas — 4 ganadas, 5 empatadas y 34 perdidas.** Las ganadas
 vienen del marcador de la 6.25 y se vuelven a medir al cerrar la 6.30 (sin
 recolector cambian todos los números). Se actualiza con cada versión.
 
@@ -56,6 +56,8 @@ recolector cambian todos los números). Se actualiza con cada versión.
 | Lenguaje | Ediciones y estabilidad | Pierde | Ediciones desde la 7.0, promesa de estabilidad y prueba sobre todo el código público antes de cada versión | 7.0 | — |
 | Lenguaje | Especificación | Pierde: informal | Formal, con cada regla enlazada a sus pruebas | 7.0 | — |
 | Lenguaje | Bilingüe, enteros sin desborde, dos modelos de errores, valores por defecto, textos por caracteres, `comptime` | Gana | Mantener | — | — |
+| Rendimiento | Armar JSON (mapas y JSON dentro del lenguaje) | Empata: 408 ms contra 375–451 de serde | Menos de 1,0× | 6.35 | `benchmarks/comparativa/json` (empate, no ganada) |
+| Rendimiento | Leer archivos JSON (twitter, citm, canada) | Pierde: entre 2,6× y 212× más lento que `serde_json` (medido por el equipo de bibliotecas; falta traer el benchmark a este repositorio) | Menos de 1,0× de `serde_json` | 6.35 | — |
 | Rendimiento | Cierres | Pierde: 1,6× de Rust | Menos de 1,0× | 6.35 | — |
 | Rendimiento | Vistas de texto | Pierde: 2,5× (3,8× con español) | Menos de 1,0×, también con texto en español | 6.35 | — |
 | Rendimiento | Objetos | Pierde: 2,7× de C++ | Menos de 1,0× de Rust | 6.35 | — |
@@ -85,7 +87,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 |---|---:|---:|---:|---:|---|
 | 1. Lenguaje | 6 | 5 | 7 | 2 | Textos por caracteres y matemática a ≤ 0,84 ulp (🟰). Faltan sobrecarga de operadores y macros. |
 | 2. Memoria y seguridad | 0 | 3 | 2 | 2 | Sin carreras de datos, 87 % al compilar. Pausas del recolector medidas (hasta 53 ms con 1 M de objetos vivos); sin modo sin GC ni atómicos. |
-| 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
+| 3. Rendimiento | 2 | 2 | 4 | 0 | Armar JSON dentro del lenguaje empata con Rust (408 ms contra 375–451); **leer archivos JSON estándar, no: entre 2,6× y 212× más lento que `serde_json`** (corrección del 24-12-2026). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
 | 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
 | 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
@@ -152,7 +154,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Código entero y numérico (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primos 107 (105), adler 52 (64), bucle_suma 329 (392), ordenar 13 (16). `docs/fuzz/6.23.0.md`: ordenar_200k 3 ms (Rust 2). | — | — |
-| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **JSON** 408 ms (Rust con serde 375–451: empate; antes 708). **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
+| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **Armar JSON** (mapas y JSON armados dentro del lenguaje, `benchmarks/comparativa/json`) 408 ms (Rust con serde 375–451: empate; antes 708). **Leer archivos JSON** estándar (twitter, citm, canada): entre 2,6× y 212× más lento que `serde_json`, medido por el equipo de bibliotecas el 24-12-2026 y todavía sin benchmark en este repositorio; el empate de arriba no dice nada de esto. **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
 | Optimizador general | 🟡 | Registros solo en funciones turbo; inlining solo de funciones de un `retornar` (SPEC §3.2). No hay asignación de registros global, auto-vectorización ni pasadas tipo LLVM. | grande | alto |
 | SIMD | 🟡 | Tipo `simd` explícito, solo de decimales, con SSE2/NEON (SPEC §3.6). No hay SIMD de enteros ni AVX, y en WASM es un bucle. | mediano | medio |
 | LTO | 🟰 | Programa completo por diseño, y `--release` elimina el código que no se usa. | — | — |
@@ -242,7 +244,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 1 | ~~Errores en ejecución con archivo, línea y traza.~~ ✅ 6.24 | — | — |
 | 2 | ~~Política de compatibilidad escrita y `SECURITY.md` al día.~~ ✅ 6.25 | chico | alto |
 | 3 | ~~Firmar los binarios publicados (atestación de Sigstore + SBOM)~~ 🟡 6.25; después, Authenticode y notarización. | chico | alto |
-| 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: JSON empata; objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
+| 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: armar JSON empata (leer archivos JSON, no: ver §3); objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
 | 5 | ~~Errores de compilación con columna, marcador `^` y "¿quisiste decir…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Exigir `interfaz` y `privado`.~~ ✅ 6.24 | — | — |
 | 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; faltan nombres privados por módulo) | mediano | alto |
@@ -296,7 +298,7 @@ platforms. The "Evidence" column stays empty until that exists; nothing is
 announced without it. If a goal cannot be met, that is said with numbers and
 an alternative is proposed.
 
-**Today: 41 rows — 4 won, 4 tied and 33 lost.** The won rows come from the
+**Today: 43 rows — 4 won, 5 tied and 34 lost.** The won rows come from the
 6.25 scoreboard and are measured again when 6.30 closes (without a collector
 every number changes). Updated with every release.
 
@@ -323,6 +325,8 @@ every number changes). Updated with every release.
 | Language | Editions and stability | Loses | Editions from 7.0, stability promise and a test over all public code before each release | 7.0 | — |
 | Language | Specification | Loses: informal | Formal, every rule linked to its tests | 7.0 | — |
 | Language | Bilingual, overflow-free integers, two error models, default values, texts by character, `comptime` | Wins | Keep | — | — |
+| Performance | Building JSON (maps and JSON inside the language) | Ties: 408 ms vs 375–451 for serde | Below 1.0× | 6.35 | `benchmarks/comparativa/json` (a tie, not a win) |
+| Performance | Reading JSON files (twitter, citm, canada) | Loses: between 2.6× and 212× slower than `serde_json` (measured by the libraries team; the benchmark is not in this repository yet) | Below 1.0× of `serde_json` | 6.35 | — |
 | Performance | Closures | Loses: 1.6× Rust | Below 1.0× | 6.35 | — |
 | Performance | Text views | Loses: 2.5× (3.8× with Spanish) | Below 1.0×, also with Spanish text | 6.35 | — |
 | Performance | Objects | Loses: 2.7× C++ | Below 1.0× Rust | 6.35 | — |
@@ -386,7 +390,7 @@ every number changes). Updated with every release.
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | Integer and numeric code (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primes 107 (105), adler 52 (64), loop_sum 329 (392), sort 13 (16). `docs/fuzz/6.23.0.md`: sort_200k 3 ms (Rust 2). | — | — |
-| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **JSON** 408 ms (Rust with serde 375–451: tie; was 708). **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
+| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **Building JSON** (maps and JSON built inside the language, `benchmarks/comparativa/json`) 408 ms (Rust with serde 375–451: tie; was 708). **Reading standard JSON files** (twitter, citm, canada): between 2.6× and 212× slower than `serde_json`, measured by the libraries team on 2026-12-24 and not yet a benchmark in this repository; the tie above says nothing about this. **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
 | General optimizer | 🟡 | Registers only in turbo functions; inlining only of single-`return` functions. No global register allocation, auto-vectorization or LLVM-style passes. | large | high |
 | SIMD | 🟡 | Explicit `simd` type, floats only, with SSE2/NEON. No integer SIMD or AVX, and in WASM it is a plain loop. | medium | medium |
 | LTO | 🟰 | Whole-program by design, and `--release` removes unused code. | — | — |
@@ -476,7 +480,7 @@ every number changes). Updated with every release.
 | 1 | ~~Runtime errors with file, line and trace.~~ ✅ 6.24 | — | — |
 | 2 | ~~A written compatibility policy and an up-to-date `SECURITY.md`.~~ ✅ 6.25 | small | high |
 | 3 | ~~Sign the release binaries (Sigstore attestation + SBOM)~~ 🟡 6.25; later, Authenticode and notarization. | small | high |
-| 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: JSON ties; objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
+| 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: building JSON ties (reading JSON files does not: see §3); objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
 | 5 | ~~Compile errors with a column, a `^` marker and "did you mean…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Enforce `interfaz` and `privado`.~~ ✅ 6.24 | — | — |
 | 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; per-module private names missing) | medium | high |
