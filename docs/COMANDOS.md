@@ -96,14 +96,14 @@ que en Cargo es `update` (dependencias) aquí sería `renovar`/`refresh`.
 | Comando | Qué hace | `cforge` hoy | Estado | Propuesta (es / en) | Esfuerzo | Impacto |
 |---|---|---|---|---|---|---|
 | `cargo new` / `cargo init` | Crea un proyecto | `cforge nuevo` / `new` / `init` | ✅ | — | — | — |
-| `cargo new --lib` | Proyecto de biblioteca | Solo proyecto de programa | 🟡 | `nuevo --lib` | chico | medio |
+| `cargo new --lib` | Proyecto de biblioteca | `cforge nuevo nombre --lib` (6.29) | ✅ | — | — | — |
 | `cargo build` (`-r`) | Compila (release) | `cforge build` (`--release`) | ✅ | falta el nombre en español: `construir` | chico | bajo |
 | `cargo run` (`-- args`) | Compila y ejecuta | `cforge run` y `cforge archivo.cfv` | ✅ | falta el nombre en español: `ejecutar` | chico | bajo |
 | `cargo check` | Solo verifica, sin ejecutable | `cforge check` | ✅ | falta el nombre en español: `comprobar` | chico | bajo |
 | `cargo test` | Pruebas | `cforge test` | ✅ | falta el nombre en español: `probar` | chico | bajo |
 | doc-tests | Ejemplos de la documentación como pruebas | — | ❌ | `probar --doc` | mediano | medio |
 | `cargo bench` | Benchmarks | Biblioteca `stdlib/bench.cfv`, sin comando | 🟡 | `medir` / `bench` | mediano | medio |
-| `cargo clean` | Borra lo compilado | No hay carpeta de compilación por proyecto | 🟡 | `limpiar` / `clean` (caché de paquetes y temporales) | chico | bajo |
+| `cargo clean` | Borra lo compilado | `cforge limpiar` / `clean` (6.29): los ejecutables junto a los fuentes; la caché, con `cache limpiar` | ✅ | — | — | — |
 | `cargo fix` | Aplica arreglos del compilador | `cforge revisar --arreglar` | ✅ | — | — | — |
 
 ## 3. Rust: `cargo` (dependencias)
@@ -113,11 +113,11 @@ que en Cargo es `update` (dependencias) aquí sería `renovar`/`refresh`.
 | `cargo add` | Agrega una dependencia | `cforge add usuario/repo[@ref]` | ✅ | falta el nombre en español: `agregar` | chico | bajo |
 | `cargo remove` | Quita una dependencia | `cforge remove` / `rm` | ✅ | falta el nombre en español: `quitar` | chico | bajo |
 | `cargo update` | Sube versiones dentro de los rangos | Hay rangos `^`/`~` y `cforge.lock`, pero no un comando para refrescarlos | ❌ | `renovar` / `refresh` | chico | alto |
-| `cargo tree` | Árbol de dependencias | — | ❌ | `arbol` / `tree` | chico | medio |
+| `cargo tree` | Árbol de dependencias | `cforge arbol` / `tree` (6.29) | ✅ | — | — | — |
 | `cargo vendor` | Copia las dependencias al proyecto | — | ❌ | `copiar-deps` / `vendor` | chico | medio |
 | `cargo fetch` | Descarga sin compilar | `cforge install` | ✅ | falta el nombre en español: `instalar` | — | — |
 | `cargo search` | Busca en el registro | — | ❌ | `buscar` / `search` | chico | medio |
-| `cargo metadata` | Proyecto y dependencias en JSON | Solo `build --json` (resultado de compilar) | 🟡 | `metadatos` / `metadata` | chico | medio |
+| `cargo metadata` | Proyecto y dependencias en JSON | `cforge metadatos` / `metadata` (6.29) | ✅ | — | — | — |
 
 ## 4. Rust: `cargo` (calidad y publicación)
 
@@ -125,7 +125,7 @@ que en Cargo es `update` (dependencias) aquí sería `renovar`/`refresh`.
 |---|---|---|---|---|---|---|
 | `cargo fmt` (`--check`) | Formatea | `cforge fmt` (`--check`) | ✅ | falta el nombre en español: `formatear` | chico | bajo |
 | `cargo clippy` (`--fix`) | Linter | `cforge revisar` / `lint` (`--arreglar`) | ✅ | — | — | — |
-| `cargo doc --open` | Documentación HTML | `cforge doc archivo\|carpeta -o x.html`; no la abre | 🟡 | `documentar` / `doc` + `--abrir` | chico | bajo |
+| `cargo doc --open` | Documentación HTML | `cforge doc archivo\|carpeta [-o x.html] --open` / `--abrir` (6.29) | ✅ | — | — | — |
 | `cargo package` | Empaqueta para distribuir | `cforge pkg build` | ✅ | `empaquetar` / `package` como nombre directo | chico | bajo |
 | `cargo publish` (`--dry-run`) | Publica en el registro | `cforge publicar` / `publish`; sin ensayo | 🟡 | `publicar --ensayo` / `--dry-run` | chico | medio |
 | `cargo login` | Guarda el token para publicar | Firma Ed25519: `cforge pkg keygen` (no usa token) | ✅ | — | — | — |
@@ -227,9 +227,9 @@ una tabla, como `asm` o `buscar`):
 
 | Estado | Filas |
 |---|---|
-| ✅ ya existe | 39 |
-| 🟡 a medias | 26 |
-| ❌ falta | 29 |
+| ✅ ya existe | 44 |
+| 🟡 a medias | 22 |
+| ❌ falta | 28 |
 | ➖ no aplica | 5 |
 
 Lo que más pesa de lo que falta: `auditar`, `explicar`, `script`, `vigilar`,

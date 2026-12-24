@@ -532,7 +532,7 @@ language behaves as in 6.26.
    changes the function's variable, not the caller's.
 10. **Dotted calls** (`x.f(y)` to a function `f(&mut x, y)`) and methods do
     not check the call-site `&mut` marks.
-11. **`cforge migrate` does not write yet** (6.29); `--check` does not run
+11. **`cforge migrate` does not write yet** (6.30); `--check` does not run
     the program before and after.
 
 **6.27 measurements** (December 18, 2026, median of 3 batches of the median

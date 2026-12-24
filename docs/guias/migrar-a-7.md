@@ -47,7 +47,7 @@ vueltas (marcar un parámetro obliga a marcar las llamadas), y responde:
 ```
 
 - **automático:** el compilador sabe el arreglo. Con `--detalle` los ves
-  uno por uno (archivo, línea, columna y qué insertar). Desde la 6.29,
+  uno por uno (archivo, línea, columna y qué insertar). Desde la 6.30,
   `cforge migrar` los escribe por ti (ver el paso 2).
 - **a mano:** no hay un arreglo que sirva siempre. El mensaje dice qué
   choca y qué puedes hacer.
@@ -58,7 +58,7 @@ Con `--json` sale el mismo informe para tu CI. Código de salida: 0 si no
 hay nada que cambiar, 1 si solo hay cambios automáticos y 2 si hay algo a
 mano o un archivo no compila.
 
-### 2. Deja que `cforge migrar` escriba lo automático (6.29)
+### 2. Deja que `cforge migrar` escriba lo automático (6.30)
 
 ```sh
 cforge migrar --diff     # muestra las líneas que cambian, sin escribir
@@ -156,7 +156,7 @@ No sale si el programa ya pasa el revisor. Para no verlo:
 |---|---|
 | 6.27 | Vista previa: `--propiedad` |
 | 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
-| 6.29 (en curso) | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida); el revisor sigue `l[i]` y `o.campo` |
+| 6.30 (en curso) | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida); el revisor sigue `l[i]` y `o.campo` |
 | 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
 
 ## Lo que todavía no hace la vista previa

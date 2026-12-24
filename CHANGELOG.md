@@ -2,6 +2,332 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.29.0 — 2026-12-22
+
+<!-- web
+feature | La terminal, con barra de progreso y colores | En una terminal, cforge muestra verbos de estado alineados, una barra de progreso con el módulo que compila y un resumen con el tiempo. Sin terminal (CI, tuberías) la salida es la de siempre. | The terminal, with a progress bar and colors | On a terminal, cforge shows aligned status verbs, a progress bar with the module being compiled and a summary with the time. Without a terminal (CI, pipes) the output is unchanged.
+feature | Proyecto: bibliotecas, ejemplos, árbol y limpieza | cforge nuevo --lib, run --example, arbol, metadatos, limpiar y doc --open. | Project: libraries, examples, tree and clean | cforge new --lib, run --example, tree, metadata, clean and doc --open.
+feature | Dependencias por ruta, --locked y --offline | Paquetes de la misma máquina con ruta:../carpeta, y compilar sin tocar cforge.lock o sin red. | Path dependencies, --locked and --offline | Packages on the same machine with path:../dir, and building without touching cforge.lock or without the network.
+-->
+
+> **Cambio de plan.** Quitar el recolector, que estaba anunciado para la
+> 6.29, pasa a la **6.30**, y con él `cforge migrar` escribiendo los
+> cambios. La 7.0 sigue para el 16 de junio de 2027.
+>
+> *Change of plan: removing the garbage collector, announced for 6.29, moves
+> to **6.30**, along with `cforge migrate` writing the changes. 7.0 is still
+> due on June 16, 2027.*
+
+### La terminal
+
+En una terminal, `cforge` escribe con estilo; sin terminal (CI, una tubería,
+`> archivo`) la salida es, byte por byte, la de la 6.28. Todo en
+[`docs/TERMINAL.md`](docs/TERMINAL.md).
+
+```
+  Compilando hola (hola.cfv)
+  Compilando [==================>           ]  60,00 %   9/15 módulos · cripto
+   Terminado hola · 44,5 KB · nativo · 15 módulos en 0,26 s
+```
+
+- Verbos de estado alineados a la derecha en 12 columnas, en verde;
+  `error` en rojo, `aviso` en amarillo, notas en cian.
+- Barra de progreso en una línea: porcentaje, cuenta, el módulo que se
+  compila y, pasado un segundo, cuánto queda. Se adapta al ancho.
+- Resumen final con el tiempo total; `cforge install` dice cuánto bajó y
+  `cforge limpiar` cuánto liberó.
+- Todo eso va a stderr: la salida estándar es solo del programa.
+- `--color=auto|always|never`, `NO_COLOR`, `CLICOLOR_FORCE`, `--quiet`,
+  `--verbose` y `--lang en|es` (en una terminal, también `LANG`).
+- macOS, Linux y Windows (Windows Terminal y conhost desde Windows 10).
+
+### Proyecto y dependencias
+
+- **`cforge nuevo nombre --lib`:** plantilla de biblioteca (el módulo, una
+  prueba y un ejemplo).
+- **`cforge run --example nombre`** (`--ejemplo`) y `build --example`:
+  `ejemplos/nombre.cfv` o `examples/nombre.cfv`. Sin nombre, los lista.
+- **`cforge add ruta:../carpeta`** (`path:`): dependencias por ruta, sin
+  copiar ni descargar.
+- **`--locked`, `--offline` y `--frozen`** en `install`, `build`, `run`,
+  `check` y `test`: no tocar `cforge.lock`, no usar la red, o las dos.
+- **`cforge arbol`** (`tree`): árbol de dependencias.
+- **`cforge metadatos`** (`metadata`): el proyecto y su grafo de
+  dependencias en JSON, para editores y herramientas.
+- **`cforge limpiar`** (`clean`, `--simular` / `--dry-run`): borra lo que
+  dejó `cforge build` junto a los fuentes.
+- **`cforge doc … --open`** (`--abrir`): genera la página y la abre.
+- `cforge install --locked` (o cualquier opción) ya no toma la opción por
+  el nombre de un paquete.
+
+*English: on a terminal, `cforge` now shows right-aligned status verbs, a
+one-line progress bar with the module being compiled, colors and a final
+summary; without a terminal the output is byte-for-byte that of 6.28
+([`docs/TERMINAL.md`](docs/TERMINAL.md)). New: `cforge new name --lib`,
+`run --example`, path dependencies (`cforge add path:../dir`), `--locked` /
+`--offline` / `--frozen`, `cforge tree`, `cforge metadata`, `cforge clean`
+and `cforge doc --open`.*
+
+### Biblioteca estándar
+
+- **`cronometro`:** nueva `cronometro_comparar_resultados(ra, rb)`, que
+  compara dos mediciones ya hechas. `cronometro_comparar` devolvía
+  `veces = 0` cuando las dos medianas eran 0; ahora devuelve 1.
+- **`web`:** `web_responder(req, estado, cuerpo)` funciona con tres
+  argumentos, como decía su documentación: el tipo es
+  `text/plain; charset=utf-8` si no se indica.
+
+### Lo que hay que saber
+
+- Los mensajes con estilo van a **stderr**. Un script que lea de una
+  terminal el `✓ salida · …` de `cforge build` por stdout ya no lo
+  encuentra ahí; con una tubería o en CI sigue igual.
+- La barra del compilador se alcanza a ver poco: un programa chico compila
+  en centésimas de segundo.
+- Mientras `git` descarga un paquete, el giro no se mueve. Queda para la
+  6.30.
+- **La consola de Windows no se probó en una consola real.** El código
+  para Windows Terminal y conhost está, pero en Windows solo se prueba
+  automáticamente que sin terminal la salida sea la de siempre.
+- Los tamaños van en unidades decimales (1 KB = 1000 bytes) en compilar,
+  descargar y limpiar.
+- `docs/COMPATIBILIDAD.md`: los 12 meses de arreglos de seguridad después
+  de la 7.0 son para **la última 6.x** (antes decía «la 6.29»).
+
+## 6.28.3 — 2026-12-21
+
+<!-- web
+fix | Corrección de seguridad en redis, web, mysql, red y RSA-PSS | Correcciones de seguridad en el cliente de Redis, el servidor web, el cliente de MySQL, el cliente HTTP y la verificación RSA-PSS. Si usas alguno, actualiza. | Security fixes in redis, web, mysql, red and RSA-PSS | Security fixes in the Redis client, the web server, the MySQL client, the HTTP client and RSA-PSS verification. If you use any of them, update.
+change | regex avisa lo que no soporta | Un patrón con algo que el motor no soporta (\b, referencias, miradas, banderas) ahora da error al compilarlo; antes no coincidía con nada, en silencio. | regex reports what it does not support | A pattern using something the engine does not support (\b, backreferences, lookarounds, flags) is now an error when compiled; before, it silently matched nothing.
+-->
+
+### Correcciones de seguridad
+
+Afectan, en todas las versiones anteriores, a los módulos `redis`, `web`
+(y `servidor_http_*`), `mysql`, `red` (y `http_solicitud`) y a la
+verificación RSA-PSS de `blindaje`. Los detalles están en los avisos de
+seguridad del repositorio. **Si usas alguno, actualiza.**
+
+*Security fixes, for all earlier versions, in the `redis`, `web`, `mysql`
+and `red` modules and in RSA-PSS verification in `blindaje`. Details are in
+the repository's security advisories. **If you use any of them, update.***
+
+- **`redis`:** lector del protocolo por estado. Un valor de N bytes son
+  exactamente N bytes (aunque traiga saltos de línea), se lee del socket
+  hasta completar cada respuesta y una respuesta mal formada es un error que
+  cierra la conexión. Nueva: `redis_parsear`.
+- **`web`:** plazo para la solicitud completa: 30 s más lo que tarda el
+  cuerpo anunciado a 64 KiB/s; al vencer, 408. Se cambia con los dos
+  argumentos nuevos de `servidor_http_limites`.
+- **`mysql`:** las consultas con parámetros van como sentencias preparadas
+  del protocolo (`COM_STMT_PREPARE`): los valores viajan aparte del SQL.
+  `mysql_literal` y `mysql_sql` duplican las comillas y respetan el modo
+  `NO_BACKSLASH_ESCAPES` del servidor.
+- **RSA-PSS:** se rechaza la firma si los bits de más arriba de `maskedDB`
+  no son cero (RFC 8017 §9.1.2).
+- **`red`:** el cliente HTTP tiene límites (cabeceras: 64 KiB; cuerpo:
+  256 MiB) y plazo total opcional, y lee `Content-Length` y `chunked` de
+  forma estricta. Todo lo que no cumple es un error capturable.
+
+### ⚠️ Qué puede cambiar en tu programa
+
+| Si tu programa… | Ahora |
+|---|---|
+| usa en `regex` algo no soportado (`\b`, `\1`, `(?=..)`, `(?i)`, `\x41`, `\p{L}`, `a*+`…) | error al compilar el patrón, con el motivo. Antes no coincidía con nada, en silencio |
+| descarga con `http_solicitud`, `get` o `post` más de 256 MiB | error. Sube el tope: `{"max_cuerpo": bytes}` |
+| recibe de un servidor una respuesta cortada, o con `Content-Length` inválido | error capturable. Antes devolvía lo que hubiera llegado |
+| recibe por `web` cuerpos a menos de 64 KiB/s durante más de 30 s | 408. Cambia el plazo: `servidor_http_limites(srv, nulo, nulo, nulo, nulo, ms_total, bytes_por_segundo)` |
+| pasa a `mysql_consultar` un número con decimales como parámetro de un `SELECT ?` | vuelve como texto (`"2.5"`); al insertarlo o compararlo con una columna no cambia nada |
+| lee con `redis_cmd` una lista con estados o errores adentro (por ejemplo `EXEC`) | el estado llega sin el `+` y el error como `{"error": texto}` |
+
+- **Nuevo:** opciones `"max_cabeceras"`, `"max_cuerpo"` y `"plazo_ms"` en
+  `http_solicitud`; `net_recibir_limite` y `tls_recibir_limite`.
+
+### `regex`
+
+- **Lo que no se soporta es un error**, con el motivo y la posición:
+  referencias (`\1`), límite de palabra (`\b`), miradas, banderas, grupos
+  con nombre, escapes numéricos y Unicode, clases POSIX, cuantificadores
+  posesivos, dos cuantificadores seguidos, un cuantificador sin nada que
+  repetir, rangos y cuantificadores al revés.
+- **Vueltas vacías:** dentro de una repetición, una vuelta que no consume
+  nada se descarta en vez de cortar la búsqueda: `(a*|b)*` sobre `baaac`
+  encuentra `baaa` (antes, nada en la primera posición). Con 27 patrones de
+  este tipo sobre 9 textos da lo mismo que JavaScript; la excepción conocida
+  es `(a*?)*`, que encuentra `a` donde JavaScript encuentra `aa`.
+- Nuevos: `{,n}`, `\f`, `\v` y `\0`.
+
+### PostgreSQL, MySQL y Redis: largos en bytes
+
+Revisado: los largos que viajan en los tres protocolos ya se contaban en
+bytes (dentro de la biblioteca estándar `longitud` cuenta bytes). No había
+falla; queda una prueba para que no cambie
+(`tests/bibliotecas/prueba_largos_protocolo.cfv`).
+
+### Pruebas
+
+- Redis (`prueba_redis.cfv`, y un Redis real en el CI), MySQL 8.4 y
+  MariaDB 11 con sentencias preparadas (`tests/sql/mysql_preparadas.cfv`),
+  el cliente HTTP contra un servidor hostil con 23 respuestas
+  (`tests/red/cliente_limites.py`), el cuerpo que gotea
+  (`tests/seguridad/ataques.py`), RSA-PSS (`prueba_pss.cfv`, más los 108
+  vectores de Wycheproof) y 283 casos de `regex` (`prueba_regex.cfv`).
+
+## 6.28.2 — 2026-12-20
+
+<!-- web
+fix | Corrección de seguridad en curvas elípticas y RSA | Corrección de seguridad para los programas que firman con ECDSA o acuerdan claves con P-256, P-384 o secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) y para la firma DKIM con RSA. Los programas siguen funcionando igual. Si los usas, actualiza. | Security fix in elliptic curves and RSA | Security fix for programs that sign with ECDSA or agree on keys with P-256, P-384 or secp256k1 (`blindaje`, `certifica`, `curva`, `cadena`) and for DKIM signing with RSA. Programs keep working the same. If you use them, update.
+fix | crypto_descifrar solo acepta cf2: | Corrección de seguridad: crypto_descifrar ya no descifra el formato anterior (AES-CBC sin autenticar). Para migrar datos guardados: crypto_descifrar_heredado y volver a cifrar con crypto_cifrar. | crypto_descifrar only accepts cf2: | Security fix: crypto_descifrar no longer decrypts the old format (unauthenticated AES-CBC). To migrate stored data: crypto_descifrar_heredado, then encrypt again with crypto_cifrar.
+change | aes_cifrar y aes_descifrar, obsoletas | El compilador avisa al usarlas y se quitan en la 7.0. El reemplazo, con los mismos argumentos, es aes_cifrar_autenticado. | aes_cifrar and aes_descifrar are deprecated | The compiler warns when they are used and they are removed in 7.0. The replacement, with the same arguments, is aes_cifrar_autenticado.
+-->
+
+### Corrección de seguridad (curvas elípticas y RSA)
+
+Afecta, en todas las versiones anteriores, a los programas que usan una
+clave privada de P-256, P-384 o secp256k1 (firmar con ECDSA o Schnorr,
+ECDH, derivar claves): el TLS de `blindaje` y `directo`, `certifica` y
+`acme`, `curva`, `secp256k1`, `cadena`, `evm` y `semilla`; y a la firma DKIM
+con RSA de `correo`. Los detalles están en el aviso de seguridad del
+repositorio. **Si usas alguno, actualiza.** Ed25519 y X25519 no están
+afectados.
+
+*Security fix, for all earlier versions, for programs that use a P-256,
+P-384 or secp256k1 private key (ECDSA or Schnorr signing, ECDH, key
+derivation) — the TLS in `blindaje` and `directo`, `certifica` and `acme`,
+`curva`, `secp256k1`, `cadena`, `evm` and `semilla` — and for RSA DKIM
+signing in `correo`. Details are in the repository's security advisory.
+**If you use any of them, update.** Ed25519 and X25519 are not affected.*
+
+- **Los programas no cambian.** Las claves, los secretos compartidos y las
+  firmas de secp256k1 y Schnorr salen idénticos. Las firmas ECDSA de
+  P-256 y P-384 ahora son deterministas (RFC 6979): la misma clave y el
+  mismo mensaje dan siempre la misma firma, igual de válida.
+- **Es más rápido, medido** (Linux x86-64, el mejor de varias corridas):
+  k·P en P-256, de 56,3 a 3,3 ms; en P-384, de 163,4 a 8,5 ms; firmar con
+  ECDSA P-256, de 55,4 a 3,4 ms, y verificar, de 98,7 a 6,4 ms; RSA-2048
+  con la clave privada, de 444 a 38 ms.
+- **Funciones nuevas del runtime**, que usan esos módulos por dentro:
+  `ec_multiplicar`, `ecdsa_firmar`, `ecdsa_verificar`, `ec_escalar_muladd`,
+  `ec_escalar_inverso` y `rsa_potencia_segura`. Guía:
+  `docs/guias/criptografia.md` (ES/EN).
+- **Verificaciones más estrictas**, encontradas con los vectores de
+  Wycheproof: una firma ECDSA en DER mal codificada se rechaza (`blindaje`);
+  `federa_rsa_verificar` rechaza una firma que no es menor que el módulo y
+  acepta el módulo con ceros a la izquierda; `hkdf_sha256` y `hkdf_sha512`
+  dan error si se piden más de 255 bloques.
+
+### ⚠️ Corrección de seguridad: `crypto_descifrar` solo acepta `cf2:`
+
+**Es el único cambio de esta versión que puede detener un programa.**
+`crypto_descifrar` descifraba dos formatos: el actual (`cf2:…`, autenticado)
+y el anterior (`iv:datos`, AES-CBC sin autenticar). Ahora solo el actual; con
+el anterior da un error que dice cómo migrar. Los detalles están en el aviso
+de seguridad del repositorio. Lo permite `docs/COMPATIBILIDAD.md` por ser
+una corrección de seguridad.
+
+*This is the only change in this version that can stop a program.
+`crypto_descifrar` now only decrypts the current format (`cf2:…`); the old
+one (`iv:datos`, unauthenticated AES-CBC) gives an error that says how to
+migrate.*
+
+| Tenías | Haz ahora |
+|---|---|
+| Datos cifrados con `crypto_cifrar` (empiezan con `cf2:`) | Nada: `crypto_descifrar` los descifra igual |
+| Datos guardados en el formato anterior (`iv:datos`) | Una vez: `sea claro = crypto_descifrar_heredado(clave, viejo)` y `guardar(crypto_cifrar(clave, claro))` |
+| Un programa que recibe los dos formatos | `si (texto_empieza_con(c, "cf2:")) { crypto_descifrar(clave, c) } sino { crypto_descifrar_heredado(clave, c) }`, solo mientras migras y solo con datos tuyos |
+
+- `crypto_descifrar_heredado` nace obsoleta: el compilador avisa al usarla
+  y se quita en la 7.0. No la uses con datos que llegan de fuera: lo
+  alterado no se detecta.
+
+### `aes_cifrar` y `aes_descifrar`, obsoletas
+
+Cifran con AES-CBC sin autenticar: si alguien altera lo cifrado, no se
+nota. El formato no cambia y lo ya cifrado se descifra igual.
+
+| Escribías | Escribe ahora |
+|---|---|
+| `aes_cifrar(clave, texto)` | `aes_cifrar_autenticado(clave, texto)` |
+| `aes_descifrar(clave, cifrado)` | `aes_descifrar_autenticado(clave, cifrado)` |
+
+- El compilador avisa al usarlas, con archivo y línea, en `cforge build` y
+  `cforge check`. `CFORGE_AVISOS_OBSOLETAS=0` apaga el aviso. Se quitan en
+  la 7.0 (`docs/COMPATIBILIDAD.md`).
+- `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (AES-256-GCM) son
+  nuevas. Con una clave de 16 o 32 bytes y tu propio nonce, `aes_gcm_cifrar`.
+- `aes_descifrar` comprueba el relleno en tiempo constante y da un solo
+  error para todo lo que no descifra.
+
+### HMAC-SHA256 y SHA-256 (gravedad baja)
+
+- `hmac_sha256`, `hmac_sha256_bytes` y `sha256_bytes` calculan en bytes, sin
+  pasar por hexadecimal, y el estado de SHA-256 ya no pasa por el
+  recolector. De ahí cuelgan HKDF, PBKDF2, el TLS 1.3 de `blindaje`, JWT
+  HS256 (`auth`, `federa`) y SCRAM (`postgres`), que no cambian de
+  resultado. HMAC-SHA256 es además un 27 % más rápido (22 → 16 µs).
+- Pasar a hexadecimal y de vuelta (`hex_de_bytes`, `bytes_de_hex`) ya no
+  tiene ramas que dependan del contenido.
+- Nuevas: `sha384_bytes` y `hmac_sha384_bytes`.
+
+### Instalador
+
+- `install.sh` e `install.ps1` ya no se detienen si Sigstore no responde
+  (sin red, límite de la API, caída del servicio) cuando hay `gh` instalado:
+  el SHA-256 y la firma RSA ya están verificados, así que avisan y siguen.
+  Siguen deteniéndose si Sigstore responde que el archivo no corresponde.
+
+### Pruebas
+
+- **5 740 vectores de Wycheproof** en el gate (`tests/wycheproof`): ECDSA
+  (los 988 de P-256 y P-384 en DER incluidos), ECDH, X25519, Ed25519,
+  AES-GCM, ChaCha20-Poly1305, RSA, HMAC, HKDF y PBKDF2.
+- `tests/cfv/33_curvas_tiempo_constante.cfv`, en las 6 plataformas: los
+  vectores de la RFC 6979 y 58 comparaciones con OpenSSL.
+- `make dudect` mide también las curvas, RSA, X25519, Ed25519, HMAC-SHA256
+  y el relleno de AES-CBC. Hay evidencia de fuga desde |t| = 4,5. Curvas y
+  RSA, con 2 000 muestras: de 0,09 a 1,5 (en la 6.28.1, P-256 daba 378).
+  HMAC-SHA256, con 60 000: de 0,06 a 1,2 (antes, 125). El relleno de
+  AES-CBC no se distinguía ni antes (1,0 y 2,2) ni ahora (0,4 y 2,1): el
+  cambio ahí es por construcción, no medido.
+- `SECURITY.md`: tabla de la criptografía y versiones con soporte (6.28.x y
+  6.27.x).
+
+## 6.28.1 — 2026-12-20
+
+<!-- web
+fix | Corrección de seguridad en AES | Corrección de seguridad para los programas que cifran con AES (AES-GCM, `aes_cifrar` y el TLS de `blindaje`). Los programas siguen funcionando igual y los datos cifrados no cambian. Si usas AES, actualiza. | Security fix in AES | Security fix for programs that encrypt with AES (AES-GCM, `aes_cifrar` and the TLS in `blindaje`). Programs keep working the same and encrypted data does not change. If you use AES, update.
+-->
+
+### Corrección de seguridad (AES)
+
+Afecta a los programas que cifran o descifran con AES: `aes_gcm_cifrar`,
+`aes_gcm_descifrar`, `aes_bloque`, `aes_cifrar`, `aes_descifrar` y el TLS de
+`blindaje` con las suites AES-GCM, en todas las versiones anteriores. Los
+detalles están en el aviso de seguridad del repositorio. **Si usas AES,
+actualiza.** ChaCha20-Poly1305 no está afectado.
+
+*Security fix for programs that encrypt or decrypt with AES (AES-GCM,
+`aes_bloque`, `aes_cifrar`/`aes_descifrar` and the TLS in `blindaje` with the
+AES-GCM suites), in all earlier versions. Details are in the repository's
+security advisory. **If you use AES, update.** ChaCha20-Poly1305 is not
+affected.*
+
+- **Los programas no cambian** y lo cifrado es idéntico byte por byte: lo
+  que cifró una versión anterior se descifra igual, y al revés.
+- **Qué se pierde, medido** (Linux x86-64, 2 núcleos, el mejor de 9):
+  AES-256-GCM sobre 64 KiB pasa de 4 539 a 3 147 KiB/s (un 31 % más lento),
+  y un bloque suelto, de 2,8 a 10,2 µs. Como referencia,
+  ChaCha20-Poly1305 hace 6 219 KiB/s en la misma máquina.
+- **Todavía no usa las instrucciones de AES del procesador** (AES-NI en
+  x86-64, las extensiones de criptografía de ARMv8): el compilador no tiene
+  aún cómo emitirlas. Con ellas el AES volverá a ser más rápido que antes;
+  está en la hoja de ruta.
+- **Pruebas nuevas:** `tests/cfv/32_aes_vectores.cfv`, 164 vectores (los
+  casos de la especificación de GCM con nonce de 96 bits para AES-128 y
+  AES-256, 96 vectores de AES-GCM y 40 bloques comparados con OpenSSL, y
+  AES-CBC de ida y vuelta), que corren en las 6 plataformas, y
+  `make dudect`, una medición estadística del tiempo de cifrado.
+
 ## 6.28.0 — 2026-12-20
 
 <!-- web

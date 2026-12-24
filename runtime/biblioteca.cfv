@@ -1562,16 +1562,18 @@ funcion cfv_base64_decodificar(t) {
     retornar dyn_texto(r)
 }
 
+// Sin ramas: lo que se pasa a hexadecimal puede ser secreto (claves,
+// resúmenes de claves).
 funcion hex_digito(n) {
-    si (n < 10) { retornar 48 + n }
-    retornar 55 + n
+    retornar 48 + n + __y_bits(7, 0 - __y_bits(__desplazar_der(9 - n, 63), 1))
 }
 
+// Sin ramas, por lo mismo. -1 si no es un dígito hexadecimal.
 funcion valor_hex(b) {
-    si (b >= 48 y b <= 57) { retornar b - 48 }
-    si (b >= 65 y b <= 70) { retornar b - 55 }
-    si (b >= 97 y b <= 102) { retornar b - 87 }
-    retornar 0 - 1
+    sea digito = 0 - __y_bits(__desplazar_der(__y_bits(47 - b, b - 58), 63), 1)
+    sea mayus = 0 - __y_bits(__desplazar_der(__y_bits(64 - b, b - 71), 63), 1)
+    sea minus = 0 - __y_bits(__desplazar_der(__y_bits(96 - b, b - 103), 63), 1)
+    retornar __y_bits(digito, b - 47) + __y_bits(mayus, b - 54) + __y_bits(minus, b - 86) - 1
 }
 
 funcion url_reservado(b) {
@@ -1673,53 +1675,53 @@ funcion sha256_k() {
     retornar k
 }
 
-funcion cfv_sha256(t) {
-    sea m = hash_relleno(dyn_a_str(t), 0)
+// SHA-256 de un texto nativo, en bytes: sin pasar por hexadecimal.
+funcion sha256_nativo(s) {
+    sea m = hash_relleno(s, 0)
     sea k = sha256_k()
-    sea h = vec_nuevo()
-    vec_agregar(h, 1779033703)
-    vec_agregar(h, 3144134277)
-    vec_agregar(h, 1013904242)
-    vec_agregar(h, 2773480762)
-    vec_agregar(h, 1359893119)
-    vec_agregar(h, 2600822924)
-    vec_agregar(h, 528734635)
-    vec_agregar(h, 1541459225)
-    sea w = vec_nuevo()
+    // El estado y las palabras del mensaje van en memoria cruda: guardarlos
+    // en una lista pasaría cada valor (que depende de los datos) por la
+    // barrera del recolector, que decide con ramas según el valor.
+    sea h = mem_reservar(64)
+    __guardar64(h, 1779033703)
+    __guardar64(h + 8, 3144134277)
+    __guardar64(h + 16, 1013904242)
+    __guardar64(h + 24, 2773480762)
+    __guardar64(h + 32, 1359893119)
+    __guardar64(h + 40, 2600822924)
+    __guardar64(h + 48, 528734635)
+    __guardar64(h + 56, 1541459225)
+    sea w = mem_reservar(512)
     sea i = 0
-    mientras (i < 64) {
-        vec_agregar(w, 0)
-        i = i + 1
-    }
     sea bloque = 0
     mientras (bloque < str_largo(m)) {
         i = 0
         mientras (i < 16) {
             sea p = bloque + i * 4
-            vec_fijar(w, i, str_byte(m, p) * 16777216 + str_byte(m, p + 1) * 65536 + str_byte(m, p + 2) * 256 + str_byte(m, p + 3))
+            __guardar64(w + (i) * 8, str_byte(m, p) * 16777216 + str_byte(m, p + 1) * 65536 + str_byte(m, p + 2) * 256 + str_byte(m, p + 3))
             i = i + 1
         }
         mientras (i < 64) {
-            sea w15 = vec_obtener(w, i - 15)
-            sea w2 = vec_obtener(w, i - 2)
+            sea w15 = __cargar64(w + (i - 15) * 8)
+            sea w2 = __cargar64(w + (i - 2) * 8)
             sea s0 = __xo_bits(__xo_bits(rotd32(w15, 7), rotd32(w15, 18)), __desplazar_der(w15, 3))
             sea s1 = __xo_bits(__xo_bits(rotd32(w2, 17), rotd32(w2, 19)), __desplazar_der(w2, 10))
-            vec_fijar(w, i, u32(vec_obtener(w, i - 16) + s0 + vec_obtener(w, i - 7) + s1))
+            __guardar64(w + (i) * 8, u32(__cargar64(w + (i - 16) * 8) + s0 + __cargar64(w + (i - 7) * 8) + s1))
             i = i + 1
         }
-        sea a = vec_obtener(h, 0)
-        sea b = vec_obtener(h, 1)
-        sea c = vec_obtener(h, 2)
-        sea d = vec_obtener(h, 3)
-        sea e = vec_obtener(h, 4)
-        sea f = vec_obtener(h, 5)
-        sea g = vec_obtener(h, 6)
-        sea hh = vec_obtener(h, 7)
+        sea a = __cargar64(h + (0) * 8)
+        sea b = __cargar64(h + (1) * 8)
+        sea c = __cargar64(h + (2) * 8)
+        sea d = __cargar64(h + (3) * 8)
+        sea e = __cargar64(h + (4) * 8)
+        sea f = __cargar64(h + (5) * 8)
+        sea g = __cargar64(h + (6) * 8)
+        sea hh = __cargar64(h + (7) * 8)
         i = 0
         mientras (i < 64) {
             sea S1 = __xo_bits(__xo_bits(rotd32(e, 6), rotd32(e, 11)), rotd32(e, 25))
             sea ch = __xo_bits(__y_bits(e, f), __y_bits(__xo_bits(e, 4294967295), g))
-            sea t1 = u32(hh + S1 + ch + vec_obtener(k, i) + vec_obtener(w, i))
+            sea t1 = u32(hh + S1 + ch + vec_obtener(k, i) + __cargar64(w + (i) * 8))
             sea S0 = __xo_bits(__xo_bits(rotd32(a, 2), rotd32(a, 13)), rotd32(a, 22))
             sea mayoria = __xo_bits(__xo_bits(__y_bits(a, b), __y_bits(a, c)), __y_bits(b, c))
             sea t2 = u32(S0 + mayoria)
@@ -1733,22 +1735,36 @@ funcion cfv_sha256(t) {
             a = u32(t1 + t2)
             i = i + 1
         }
-        vec_fijar(h, 0, u32(vec_obtener(h, 0) + a))
-        vec_fijar(h, 1, u32(vec_obtener(h, 1) + b))
-        vec_fijar(h, 2, u32(vec_obtener(h, 2) + c))
-        vec_fijar(h, 3, u32(vec_obtener(h, 3) + d))
-        vec_fijar(h, 4, u32(vec_obtener(h, 4) + e))
-        vec_fijar(h, 5, u32(vec_obtener(h, 5) + f))
-        vec_fijar(h, 6, u32(vec_obtener(h, 6) + g))
-        vec_fijar(h, 7, u32(vec_obtener(h, 7) + hh))
+        __guardar64(h + (0) * 8, u32(__cargar64(h + (0) * 8) + a))
+        __guardar64(h + (1) * 8, u32(__cargar64(h + (1) * 8) + b))
+        __guardar64(h + (2) * 8, u32(__cargar64(h + (2) * 8) + c))
+        __guardar64(h + (3) * 8, u32(__cargar64(h + (3) * 8) + d))
+        __guardar64(h + (4) * 8, u32(__cargar64(h + (4) * 8) + e))
+        __guardar64(h + (5) * 8, u32(__cargar64(h + (5) * 8) + f))
+        __guardar64(h + (6) * 8, u32(__cargar64(h + (6) * 8) + g))
+        __guardar64(h + (7) * 8, u32(__cargar64(h + (7) * 8) + hh))
         bloque = bloque + 64
     }
-    sea r = str_nuevo(64)
+    sea r = str_nuevo(32)
     i = 0
     mientras (i < 8) {
-        hex_agregar(r, vec_obtener(h, i), 4, 0)
+        sea v = __cargar64(h + (i) * 8)
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 24), 255))
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 16), 255))
+        str_agregar_byte(r, __y_bits(__desplazar_der(v, 8), 255))
+        str_agregar_byte(r, __y_bits(v, 255))
         i = i + 1
     }
+    mem_borrar_seguro(w, 512)
+    mem_borrar_seguro(h, 64)
+    mem_liberar(w)
+    mem_liberar(h)
+    retornar r
+}
+funcion cfv_sha256(t) {
+    sea b = sha256_nativo(dyn_a_str(t))
+    sea r = str_nuevo(64)
+    hex_de_memoria(r, str_datos(b), 32)
     retornar dyn_texto(r)
 }
 
@@ -2024,6 +2040,34 @@ funcion eliminar(lista, posicion) {
         i = i + 1
     }
     vec_quitar_ultimo(l)
+    retornar v
+}
+
+// Cambia de lugar dos elementos de una lista, sin copiarlos ni sacarlos.
+// (Con propiedad, es la forma de permutar una lista de dueños.)
+funcion intercambiar(lista, i, j) {
+    si (dyn_tipo(lista) != 2) { dyn_error_tipo("intercambiar", lista) }
+    sea l = dyn_dato(lista)
+    sea a = dyn_entero_arg(i)
+    sea b = dyn_entero_arg(j)
+    si (a < 0 o a >= vec_largo(l) o b < 0 o b >= vec_largo(l)) { dyn_error("intercambiar: posición inválida") }
+    si (a != b) {
+        sea va = vec_obtener(l, a)
+        vec_fijar(l, a, vec_obtener(l, b))
+        vec_fijar(l, b, va)
+    }
+    retornar 0
+}
+
+// Saca del mapa el valor de una clave y lo devuelve; nulo si no está.
+// (quitar_clave lo descarta; con propiedad, sacar_clave entrega el dueño.)
+funcion sacar_clave(m, k) {
+    si (dyn_tipo(m) != 3) { dyn_error_tipo("sacar_clave", m) }
+    sea d = dyn_dato(m)
+    sea c = dyn_clave(k)
+    si (map_tiene(d, c) == 0) { retornar 0 }
+    sea v = map_obtener_o(d, c, 0)
+    map_quitar(d, c)
     retornar v
 }
 
@@ -2642,21 +2686,10 @@ funcion hex_a_bytes(h) {
 
 // HMAC-SHA256 (RFC 2104) en hexadecimal, igual que en 3.x.
 funcion hmac_sha256(clave, mensaje) {
-    sea k = dyn_a_str(clave)
-    si (str_largo(k) > 64) { k = hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(k)), "hmac_sha256")) }
-    sea interno = str_nuevo(64 + str_largo(dyn_a_str(mensaje)))
-    sea externo = str_nuevo(96)
-    sea i = 0
-    mientras (i < 64) {
-        sea b = 0
-        si (i < str_largo(k)) { b = str_byte(k, i) }
-        str_agregar_byte(interno, __xo_bits(b, 54))
-        str_agregar_byte(externo, __xo_bits(b, 92))
-        i = i + 1
-    }
-    str_agregar(interno, dyn_a_str(mensaje))
-    str_agregar(externo, hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(interno)), "hmac_sha256")))
-    retornar cfv_sha256(dyn_texto(externo))
+    sea b = hmac_crudo(256, dyn_a_str(clave), dyn_a_str(mensaje))
+    sea r = str_nuevo(64)
+    hex_de_memoria(r, str_datos(b), 32)
+    retornar dyn_texto(r)
 }
 
 // n bytes aleatorios criptográficos del sistema, en hexadecimal.
@@ -2681,12 +2714,15 @@ funcion crypto_rand_bytes(n) {
 // Formato compatible con 3.x: hex(iv) + ":" + hex(cifrado); la clave es el
 // SHA-256 del texto que pasa el programa.
 
+// Todo el AES es de tiempo constante: ni tablas indexadas por datos ni
+// ramas que dependan de ellos. La caja S se calcula (inverso en GF(2^8) y
+// transformación afín) sobre 8 bytes a la vez, empaquetados en una palabra
+// de 64 bits.
 funcion aes_xtime(b) {
-    sea r = b * 2
-    si (r >= 256) { r = __xo_bits(r, 283) }
-    retornar r
+    retornar __y_bits(__xo_bits(b * 2, __y_bits(0 - __y_bits(__desplazar_der(b, 7), 1), 27)), 255)
 }
 
+// a · b en GF(2^8); b es una constante pública (9, 11, 13 o 14).
 funcion aes_mul(a, b) {
     sea r = 0
     mientras (b > 0) {
@@ -2697,47 +2733,88 @@ funcion aes_mul(a, b) {
     retornar r
 }
 
-// S-box (0..255) y su inversa (256..511), una sola vez (global 15; ver docs/GLOBALES.md
-// para el mapa de casillas).
-funcion aes_tablas() {
-    sea t = mem_global(15)
-    si (t != 0) { retornar t }
-    t = mem_reservar(512)
-    sea p = 1
-    sea q = 1
-    __guardar8(t, 99)
-    __guardar8(t + 256 + 99, 0)
-    sea vuelta = 0
-    sea x = 0
-    sea k = 0
-    mientras (vuelta < 255) {
-        // p · 3, q / 3 en GF(2^8)
-        p = __xo_bits(p, aes_xtime(p))
-        q = __xo_bits(q, q * 2)
-        q = __xo_bits(q, q * 4)
-        q = __xo_bits(q, q * 16)
-        q = __y_bits(q, 255)
-        si (__y_bits(q, 128)) { q = __xo_bits(q, 9) }
-        x = __xo_bits(q, 99)
-        k = 1
-        mientras (k <= 4) {
-            x = __xo_bits(x, __y_bits(__o_bits(__desplazar_izq(q, k), __desplazar_der(q, 8 - k)), 255))
-            k = k + 1
-        }
-        __guardar8(t + p, x)
-        __guardar8(t + 256 + x, p)
-        vuelta = vuelta + 1
-    }
-    mem_fijar_global(15, t)
-    retornar t
+// 0x0101010101010101 y 0x7f7f7f7f7f7f7f7f
+funcion aes_unos() { retornar 72340172838076673 }
+funcion aes_m7f() { retornar 9187201950435737471 }
+
+// Cada byte de la palabra, por 2 en GF(2^8).
+funcion aes_xtime8(a) {
+    sea alto = __y_bits(__desplazar_der(a, 7), aes_unos())
+    retornar __xo_bits(__desplazar_izq(__y_bits(a, aes_m7f()), 1), alto * 27)
 }
+
+// Producto byte a byte en GF(2^8) de dos palabras de 8 bytes. Siempre las
+// mismas 8 vueltas, sin ramas (desenrolladas: es el lazo más caliente).
+funcion aes_mul8(a, b) {
+    sea u = 72340172838076673
+    sea m7 = 9187201950435737471
+    sea r = __y_bits(a, __y_bits(b, u) * 255)
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 1), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 2), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 3), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 4), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 5), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    r = __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 6), u) * 255))
+    a = __xo_bits(__desplazar_izq(__y_bits(a, m7), 1), __y_bits(__desplazar_der(a, 7), u) * 27)
+    retornar __xo_bits(r, __y_bits(a, __y_bits(__desplazar_der(b, 7), u) * 255))
+}
+
+// El cuadrado byte a byte: en GF(2^8) elevar al cuadrado es lineal (cada bit
+// i pasa a x^(2i)), así que son 8 máscaras en vez de un producto.
+funcion aes_cuad8(a) {
+    sea u = 72340172838076673
+    sea r = __y_bits(a, u)                                             // x^0  = 0x01
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 1), u) * 4)           // x^2  = 0x04
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 2), u) * 16)          // x^4  = 0x10
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 3), u) * 64)          // x^6  = 0x40
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 4), u) * 27)          // x^8  = 0x1b
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 5), u) * 108)         // x^10 = 0x6c
+    r = __xo_bits(r, __y_bits(__desplazar_der(a, 6), u) * 171)         // x^12 = 0xab
+    retornar __xo_bits(r, __y_bits(__desplazar_der(a, 7), u) * 154)    // x^14 = 0x9a
+}
+
+// Inverso byte a byte: x^254 (el inverso de 0 es 0).
+funcion aes_inv8(x) {
+    sea x2 = aes_cuad8(x)
+    sea x3 = aes_mul8(x2, x)
+    sea x12 = aes_cuad8(aes_cuad8(x3))
+    sea x15 = aes_mul8(x12, x3)
+    sea x240 = aes_cuad8(aes_cuad8(aes_cuad8(aes_cuad8(x15))))
+    retornar aes_mul8(aes_mul8(x240, x12), x2)
+}
+
+// Cada byte rotado k bits a la izquierda (1 <= k <= 7).
+funcion aes_rot8(b, k) {
+    sea ma = aes_unos() * __y_bits(__desplazar_izq(255, k), 255)
+    sea mb = aes_unos() * __desplazar_der(255, 8 - k)
+    retornar __o_bits(__y_bits(__desplazar_izq(b, k), ma), __y_bits(__desplazar_der(b, 8 - k), mb))
+}
+
+// La caja S de 8 bytes a la vez, y su inversa.
+funcion aes_caja8(x) {
+    sea y = aes_inv8(x)
+    sea r = __xo_bits(y, __xo_bits(aes_rot8(y, 1), aes_rot8(y, 2)))
+    r = __xo_bits(r, __xo_bits(aes_rot8(y, 3), aes_rot8(y, 4)))
+    retornar __xo_bits(r, aes_unos() * 99)
+}
+funcion aes_caja8_inversa(x) {
+    sea t = __xo_bits(__xo_bits(aes_rot8(x, 1), aes_rot8(x, 3)), __xo_bits(aes_rot8(x, 6), aes_unos() * 5))
+    retornar aes_inv8(t)
+}
+// La caja S de un byte.
+funcion aes_caja(b) { retornar __y_bits(aes_caja8(b), 255) }
 
 // Expansión de la clave de 32 bytes → 240 bytes (15 claves de ronda).
 funcion aes_expandir(clave) { retornar aes_expandir_n(clave, 32) }
 
 // Expansión para claves de 16 (AES-128, 11 claves de ronda) o 32 bytes (AES-256).
 funcion aes_expandir_n(clave, nbytes) {
-    sea s = aes_tablas()
     sea total = 240
     si (nbytes == 16) { total = 176 }
     sea w = mem_reservar(total)
@@ -2754,17 +2831,17 @@ funcion aes_expandir_n(clave, nbytes) {
         sea d = __cargar8(w + i - 1)
         si (i % nbytes == 0) {
             sea tmp = a
-            a = __xo_bits(__cargar8(s + b), rcon)
-            b = __cargar8(s + c)
-            c = __cargar8(s + d)
-            d = __cargar8(s + tmp)
+            a = __xo_bits(aes_caja(b), rcon)
+            b = aes_caja(c)
+            c = aes_caja(d)
+            d = aes_caja(tmp)
             rcon = aes_xtime(rcon)
         } sino {
             si (nbytes == 32 y i % 32 == 16) {
-                a = __cargar8(s + a)
-                b = __cargar8(s + b)
-                c = __cargar8(s + c)
-                d = __cargar8(s + d)
+                a = aes_caja(a)
+                b = aes_caja(b)
+                c = aes_caja(c)
+                d = aes_caja(d)
             }
         }
         __guardar8(w + i, __xo_bits(__cargar8(w + i - nbytes), a))
@@ -2786,7 +2863,16 @@ funcion aes_sumar_clave(e, w, ronda) {
 }
 
 // SubBytes + ShiftRows (directo o inverso) sobre el estado e (16 bytes).
-funcion aes_sustituir_desplazar(e, tabla, inverso) {
+// La caja S se aplica a los 16 bytes en dos palabras; el desplazamiento de
+// filas es una permutación fija.
+funcion aes_sustituir_desplazar(e, inverso) {
+    si (inverso) {
+        __guardar64(e, aes_caja8_inversa(__cargar64(e)))
+        __guardar64(e + 8, aes_caja8_inversa(__cargar64(e + 8)))
+    } sino {
+        __guardar64(e, aes_caja8(__cargar64(e)))
+        __guardar64(e + 8, aes_caja8(__cargar64(e + 8)))
+    }
     sea tmp = mem_reservar(16)
     sea i = 0
     mientras (i < 16) {
@@ -2794,7 +2880,7 @@ funcion aes_sustituir_desplazar(e, tabla, inverso) {
         sea col = i / 4
         sea origen = ((col + fila) % 4) * 4 + fila
         si (inverso) { origen = ((col + 4 - fila) % 4) * 4 + fila }
-        __guardar8(tmp + i, __cargar8(tabla + __cargar8(e + origen)))
+        __guardar8(tmp + i, __cargar8(e + origen))
         i = i + 1
     }
     i = 0
@@ -2834,37 +2920,35 @@ funcion aes_bloque_cifrar(e, w) { retornar aes_bloque_cifrar_r(e, w, 14) }
 
 // Cifra un bloque con nr rondas (10 para AES-128, 14 para AES-256).
 funcion aes_bloque_cifrar_r(e, w, nr) {
-    sea s = aes_tablas()
     aes_sumar_clave(e, w, 0)
     sea r = 1
     mientras (r < nr) {
-        aes_sustituir_desplazar(e, s, 0)
+        aes_sustituir_desplazar(e, 0)
         aes_mezclar(e, 0)
         aes_sumar_clave(e, w, r)
         r = r + 1
     }
-    aes_sustituir_desplazar(e, s, 0)
+    aes_sustituir_desplazar(e, 0)
     aes_sumar_clave(e, w, nr)
     retornar 0
 }
 
 funcion aes_bloque_descifrar(e, w) {
-    sea s = aes_tablas() + 256
     aes_sumar_clave(e, w, 14)
     sea r = 13
     mientras (r > 0) {
-        aes_sustituir_desplazar(e, s, 1)
+        aes_sustituir_desplazar(e, 1)
         aes_sumar_clave(e, w, r)
         aes_mezclar(e, 1)
         r = r - 1
     }
-    aes_sustituir_desplazar(e, s, 1)
+    aes_sustituir_desplazar(e, 1)
     aes_sumar_clave(e, w, 0)
     retornar 0
 }
 
 funcion aes_clave_de(clave) {
-    sea k = hex_a_bytes(dyn_texto_de(cfv_sha256(dyn_texto(dyn_a_str(clave))), "aes"))
+    sea k = sha256_nativo(dyn_a_str(clave))
     retornar aes_expandir(str_datos(k))
 }
 
@@ -2945,13 +3029,17 @@ funcion aes_descifrar(clave, cifrado) {
         }
         b = b - 16
     }
+    // El relleno se comprueba sin ramas ni salidas tempranas: siempre los
+    // 16 últimos bytes, y un solo error para todo lo que no descifra.
     sea relleno = __cargar8(datos + total - 1)
-    sea valido = relleno >= 1 y relleno <= 16
+    sea malo = __o_bits(__desplazar_der(relleno - 1, 63), __desplazar_der(16 - relleno, 63))
     i = 0
-    mientras (valido y i < relleno) {
-        si (__cargar8(datos + total - 1 - i) != relleno) { valido = 0 }
+    mientras (i < 16) {
+        sea dentro = 0 - __y_bits(__desplazar_der(i - relleno, 63), 1)
+        malo = __o_bits(malo, __y_bits(dentro, __xo_bits(__cargar8(datos + total - 1 - i), relleno)))
         i = i + 1
     }
+    sea valido = malo == 0
     mem_liberar(w)
     si (valido == 0) {
         mem_liberar(datos)
@@ -2964,6 +3052,41 @@ funcion aes_descifrar(clave, cifrado) {
         i = i + 1
     }
     mem_liberar(datos)
+    retornar dyn_texto(r)
+}
+
+// Clave de AES-256-GCM a partir de la clave de texto, separada de la de
+// aes_cifrar (HKDF-SHA256 con una etiqueta propia).
+funcion aes_clave_autenticada(clave) {
+    retornar hkdf_crudo(256, dyn_a_str(clave), "", "C-Forge aes_cifrar_autenticado v1", 32)
+}
+
+/// Cifra un texto con una clave, con AES-256-GCM: además de ocultarlo,
+/// detecta cualquier cambio en lo cifrado. Devuelve "gcm1:" y el nonce, el
+/// cifrado y la etiqueta en hexadecimal. Reemplaza a aes_cifrar.
+funcion aes_cifrar_autenticado(clave, texto) {
+    sea k = aes_clave_autenticada(clave)
+    sea nonce = str_nuevo(12)
+    si (sys_aleatorio(str_datos(nonce), 12) != 0) { dyn_error("aes_cifrar_autenticado: el sistema no entregó bytes aleatorios") }
+    __guardar64(nonce, 12)
+    sea c = gcm_crudo(k, nonce, dyn_a_str(texto), "", 1)
+    sea r = str_nuevo(5 + 24 + str_largo(c) * 2)
+    str_agregar(r, "gcm1:")
+    hex_de_memoria(r, str_datos(nonce), 12)
+    hex_de_memoria(r, str_datos(c), str_largo(c))
+    retornar dyn_texto(r)
+}
+
+/// Descifra lo que devolvió aes_cifrar_autenticado. Falla, con un solo
+/// error, si la clave no es la misma o si alteraron lo cifrado.
+funcion aes_descifrar_autenticado(clave, cifrado) {
+    sea c = dyn_texto_de(cifrado, "aes_descifrar_autenticado")
+    si (str_largo(c) < 5 + 24 + 32 o str_buscar(c, "gcm1:", 0) != 0 o (str_largo(c) - 5) % 2 != 0) { dyn_error("aes_descifrar_autenticado: formato inválido (usa la salida de aes_cifrar_autenticado)") }
+    sea crudo = hex_a_bytes(str_rebanar(c, 5, str_largo(c)))
+    si (str_largo(crudo) * 2 != str_largo(c) - 5) { dyn_error("aes_descifrar_autenticado: formato inválido (usa la salida de aes_cifrar_autenticado)") }
+    sea k = aes_clave_autenticada(clave)
+    sea r = gcm_crudo(k, str_rebanar(crudo, 0, 12), str_rebanar(crudo, 12, str_largo(crudo)), "", 0)
+    si (r == 0 - 1) { dyn_error("aes_descifrar_autenticado: clave incorrecta o datos alterados") }
     retornar dyn_texto(r)
 }
 
@@ -3236,6 +3359,31 @@ funcion net_recibir_todo(sock) {
     retornar dyn_texto(r)
 }
 
+// Como net_recibir_todo, pero se detiene al pasar de `maximo` bytes o, si
+// plazo_ms no es 0, cuando pasan plazo_ms milisegundos en total. Quien llama
+// ve por el largo si se pasó del tope.
+funcion net_recibir_limite(sock, maximo, plazo_ms) {
+    sea fd = dyn_entero_arg(sock)
+    sea tope = dyn_entero_arg(maximo)
+    sea limite = 0
+    si (dyn_entero_arg(plazo_ms) > 0) { limite = sys_reloj_ns() / 1000000 + dyn_entero_arg(plazo_ms) }
+    sea r = str_nuevo(4096)
+    sea seguir = 1
+    mientras (seguir) {
+        si (str_largo(r) > tope) { seguir = 0 }
+        si (limite != 0) {
+            sea queda = limite - sys_reloj_ns() / 1000000
+            si (queda <= 0) { seguir = 0 } sino { si (queda < 15000) { sys_red_espera(fd, queda) } }
+        }
+        si (seguir) {
+            str_asegurar(r, str_largo(r) + 65536)
+            sea n = red_leer_esperando(fd, str_datos(r) + str_largo(r), 65536)
+            si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+        }
+    }
+    retornar dyn_texto(r)
+}
+
 // Envía y devuelve la respuesta: espera el primer bloque y sigue leyendo
 // mientras lleguen datos (pausa de 100 ms).
 funcion net_enviar_recibir(sock, datos) {
@@ -3439,6 +3587,31 @@ funcion tls_recibir_todo(t) {
         str_asegurar(r, str_largo(r) + 16384)
         sea n = tls_i32(__ccall(leer, __cargar64(estado), str_datos(r) + str_largo(r), 16384))
         si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+    }
+    retornar dyn_texto(r)
+}
+
+// Como tls_recibir_todo, con tope de bytes y plazo total (0: sin plazo).
+funcion tls_recibir_limite(t, maximo, plazo_ms) {
+    sea estado = tls_estado(t)
+    sea tope = dyn_entero_arg(maximo)
+    sea limite = 0
+    si (dyn_entero_arg(plazo_ms) > 0) { limite = sys_reloj_ns() / 1000000 + dyn_entero_arg(plazo_ms) }
+    si (__cargar64(estado + 24) == 2) { retornar dyn_texto(sys_tls_recibir_limite(estado, tope, limite)) }
+    sea r = str_nuevo(4096)
+    sea leer = tls_f("SSL_read")
+    sea seguir = 1
+    mientras (seguir) {
+        si (str_largo(r) > tope) { seguir = 0 }
+        si (limite != 0) {
+            sea queda = limite - sys_reloj_ns() / 1000000
+            si (queda <= 0) { seguir = 0 } sino { si (queda < 15000) { sys_red_espera(__cargar64(estado + 16), queda) } }
+        }
+        si (seguir) {
+            str_asegurar(r, str_largo(r) + 16384)
+            sea n = tls_i32(__ccall(leer, __cargar64(estado), str_datos(r) + str_largo(r), 16384))
+            si (n <= 0) { seguir = 0 } sino { __guardar64(r, str_largo(r) + n) }
+        }
     }
     retornar dyn_texto(r)
 }
@@ -4010,13 +4183,16 @@ funcion servidor_http_escuchar_en(host, puerto) {
     si (fd == 0 - 2) { dyn_error(str_concatenar("servidor_http_escuchar: no se pudo enlazar al puerto ", str_desde_entero(p))) }
     si (fd < 0) { dyn_error("servidor_http_escuchar: no se pudo escuchar") }
     // [socket][cliente][máx. cabeceras][máx. cuerpo][ms por lectura][ms cabeceras]
-    sea r = mem_reservar(48)
+    // [ms para la solicitud completa][bytes por segundo mínimos del cuerpo]
+    sea r = mem_reservar(64)
     __guardar64(r, fd)
     __guardar64(r + 8, 0 - 1)
     __guardar64(r + 16, 8192)
     __guardar64(r + 24, 16777216)
     __guardar64(r + 32, 10000)
     __guardar64(r + 40, 5000)
+    __guardar64(r + 48, 30000)
+    __guardar64(r + 56, 65536)
     retornar dyn_entero(http_servidor_anotar(r))
 }
 
@@ -4025,8 +4201,8 @@ funcion servidor_http_escuchar_en(host, puerto) {
 // Se llama antes de lanzar los hilos.
 funcion servidor_http_compartir(id) {
     sea srv = http_servidor(id)
-    sea r = mem_reservar(48)
-    mem_copiar(r, srv, 48)
+    sea r = mem_reservar(64)
+    mem_copiar(r, srv, 64)
     __guardar64(r + 8, 0 - 1)
     retornar dyn_entero(http_servidor_anotar(r))
 }
@@ -4050,13 +4226,21 @@ funcion http_minusculas(s) {
 }
 
 // Límites del servidor: bytes de cabeceras, bytes de cuerpo, ms de espera
-// por lectura y ms para recibir todas las cabeceras (anti Slowloris).
-funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras) {
+// por lectura, ms para recibir todas las cabeceras (anti Slowloris), ms para
+// la solicitud completa y velocidad mínima del cuerpo en bytes por segundo.
+// La solicitud completa tiene que llegar en ms_total más lo que tarda su
+// cuerpo a la velocidad mínima; si no, 408. nulo deja cada valor como está.
+funcion servidor_http_limites(id, cabeceras, cuerpo, ms_lectura, ms_cabeceras, ms_total = 0, bytes_por_segundo = 0) {
     sea srv = http_servidor(id)
     si (cabeceras != 0) { __guardar64(srv + 16, dyn_entero_arg(cabeceras)) }
     si (cuerpo != 0) { __guardar64(srv + 24, dyn_entero_arg(cuerpo)) }
     si (ms_lectura != 0) { __guardar64(srv + 32, dyn_entero_arg(ms_lectura)) }
     si (ms_cabeceras != 0) { __guardar64(srv + 40, dyn_entero_arg(ms_cabeceras)) }
+    si (ms_total != 0) { __guardar64(srv + 48, dyn_entero_arg(ms_total)) }
+    si (bytes_por_segundo != 0) {
+        si (dyn_entero_arg(bytes_por_segundo) < 1) { dyn_error("servidor_http_limites: la velocidad mínima debe ser de 1 byte por segundo o más") }
+        __guardar64(srv + 56, dyn_entero_arg(bytes_por_segundo))
+    }
     retornar 0
 }
 
@@ -4146,8 +4330,12 @@ funcion servidor_http_intentar(id) {
     mem_liberar(largo_dir)
     sea max_cab = __cargar64(srv + 16)
     sea max_cuerpo = __cargar64(srv + 24)
-    sys_red_espera(cliente, __cargar64(srv + 32))
-    sea limite_cab = sys_reloj_ns() / 1000000 + __cargar64(srv + 40)
+    sea inicio = sys_reloj_ns() / 1000000
+    sea limite_cab = inicio + __cargar64(srv + 40)
+    // Plazo de la solicitud completa: se alarga con el cuerpo anunciado, a la
+    // velocidad mínima. Un cliente que gotea el cuerpo recibe 408.
+    sea limite_total = inicio + __cargar64(srv + 48)
+    sea vencio = 0
     // Leer cabeceras y luego el cuerpo según Content-Length.
     sea crudo = str_nuevo(4096)
     sea buf = mem_reservar(4096)
@@ -4159,12 +4347,24 @@ funcion servidor_http_intentar(id) {
         sea pedir = 4096
         si (fin_cabeceras >= 0 y esperado - (str_largo(crudo) - fin_cabeceras - 4) < pedir) { pedir = esperado - (str_largo(crudo) - fin_cabeceras - 4) }
         sea n = 0
-        si (pedir > 0) { n = red_leer_esperando(cliente, buf, pedir) }
+        si (pedir > 0) {
+            // cada lectura espera, como mucho, lo que queda del plazo vigente
+            sea ahora = sys_reloj_ns() / 1000000
+            sea limite = limite_total
+            si (fin_cabeceras < 0 y limite_cab < limite) { limite = limite_cab }
+            sea espera = __cargar64(srv + 32)
+            si (limite - ahora < espera) { espera = limite - ahora }
+            si (espera <= 0) { vencio = 1 } sino {
+                sys_red_espera(cliente, espera)
+                n = red_leer_esperando(cliente, buf, pedir)
+                si (n <= 0 y sys_reloj_ns() / 1000000 >= limite) { vencio = 1 }
+            }
+        }
         si (n <= 0) {
             seguir = 0
             si (fin_cabeceras < 0) {
-                si (str_largo(crudo) > 0) { rechazo = 408 } sino { rechazo = 1 }
-            }
+                si (str_largo(crudo) > 0 o vencio) { rechazo = 408 } sino { rechazo = 1 }
+            } sino { si (vencio y str_largo(crudo) - fin_cabeceras - 4 < esperado) { rechazo = 408 } }
         } sino {
             sea i = 0
             mientras (i < n) {
@@ -4179,7 +4379,7 @@ funcion servidor_http_intentar(id) {
                 } sino {
                     si (fin_cabeceras > max_cab) { rechazo = 431 } sino {
                         esperado = http_largo_cuerpo(http_minusculas(str_rebanar(crudo, 0, fin_cabeceras)), max_cuerpo)
-                        si (esperado < 0) { rechazo = 0 - esperado }
+                        si (esperado < 0) { rechazo = 0 - esperado } sino { limite_total = limite_total + esperado * 1000 / __cargar64(srv + 56) }
                     }
                 }
                 si (rechazo != 0) { seguir = 0 }
@@ -4761,8 +4961,8 @@ funcion sha1_crudo(s) {
 // SHA-1 en hexadecimal (WebSocket, mysql_native_password).
 funcion cfv_sha1(t) { retornar dyn_texto(sha1_crudo(dyn_a_str(t))) }
 funcion sha1_bytes(t) { retornar dyn_texto(hex_a_bytes(sha1_crudo(dyn_a_str(t)))) }
-funcion sha256_bytes(t) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(cfv_sha256(t), "sha256_bytes"))) }
-funcion hmac_sha256_bytes(clave, mensaje) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(hmac_sha256(clave, mensaje), "hmac_sha256_bytes"))) }
+funcion sha256_bytes(t) { retornar dyn_texto(sha256_nativo(dyn_a_str(t))) }
+funcion hmac_sha256_bytes(clave, mensaje) { retornar dyn_texto(hmac_crudo(256, dyn_a_str(clave), dyn_a_str(mensaje))) }
 
 // PBKDF2-HMAC-SHA256 (RFC 8018): "largo" bytes (SCRAM-SHA-256 usa 32).
 funcion pbkdf2_sha256(clave, sal, iteraciones, largo) {

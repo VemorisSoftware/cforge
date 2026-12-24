@@ -112,9 +112,36 @@ funcion json_texto(v) { retornar dyn_json_serializar(v) }
 funcion cfv_json_bonito(v) { retornar dyn_json_bonito(v) }
 funcion cfv_json_parsear(texto) { retornar dyn_json_parsear(texto) }
 
-// ── Expresiones regulares (retroceso) ─────────────────────────────────────
-// Soporta: literales, ., [..], [^..], rangos, \d \w \s \D \W \S, ^, $,
-// grupos (..), alternativas |, y cuantificadores * + ? {m}, {m,}, {m,n}.
+// ── Expresiones regulares ─────────────────────────────────────────────────
+// Soporta: literales, ., [..], [^..], rangos, \d \w \s \D \W \S, \n \t \r
+// \f \v \0, ^, $, grupos (..) y (?:..), alternativas |, y cuantificadores
+// * + ? {m}, {m,}, {m,n}, {,n} (y perezosos con ? detrás).
+// Lo que no se soporta (referencias \1, \b, miradas (?=..), banderas (?i),
+// grupos con nombre, \x, \u, \p{..}, clases POSIX, cuantificadores
+// posesivos) es un error al compilar el patrón: nunca "no coincide" en
+// silencio.
+
+funcion re_error(estado, mensaje) {
+    lanzar "regex: " + mensaje + " (posición " + estado["i"] + " de «" + estado["p"] + "»)"
+}
+
+// El carácter que sigue a una barra invertida: o es una clase, o un control
+// conocido, o un signo que se toma literal. Una letra o un dígito sin
+// significado aquí es algo que este motor no soporta.
+funcion re_escape_valido(estado, e) {
+    si (contiene("ntrfv0", e)) { retornar verdadero }
+    sea b = byte_en(e, 0)
+    si ((b >= 48 y b <= 57) o (b >= 65 y b <= 90) o (b >= 97 y b <= 122)) {
+        estado["i"] -= 1
+        si (b >= 49 y b <= 57) { re_error(estado, "no se soportan referencias a grupos (\\" + e + ")") }
+        si (e == "b" o e == "B") { re_error(estado, "no se soporta el límite de palabra (\\" + e + ")") }
+        si (e == "A" o e == "Z" o e == "z") { re_error(estado, "no se soporta \\" + e + " (usa ^ o $)") }
+        si (e == "x" o e == "u" o e == "U") { re_error(estado, "no se soportan escapes numéricos (\\" + e + "): escribe el carácter") }
+        si (e == "p" o e == "P") { re_error(estado, "no se soportan clases Unicode (\\" + e + "{..})") }
+        re_error(estado, "escape desconocido (\\" + e + ")")
+    }
+    retornar verdadero
+}
 
 funcion re_clase_escape(e) {
     si (e == "d") { retornar {"t": "set", "neg": falso, "rangos": [[48, 57]]} }
@@ -130,6 +157,9 @@ funcion re_codigo_escape(e) {
     si (e == "n") { retornar 10 }
     si (e == "t") { retornar 9 }
     si (e == "r") { retornar 13 }
+    si (e == "f") { retornar 12 }
+    si (e == "v") { retornar 11 }
+    si (e == "0") { retornar 0 }
     retornar byte_en(e, 0)
 }
 
@@ -158,14 +188,21 @@ funcion re_conjunto(estado) {
     mientras (estado["i"] < longitud(p) y (p[estado["i"]] != "]" o primero)) {
         primero = falso
         sea desde = byte_en(p, estado["i"])
+        si (p[estado["i"]] == "[" y estado["i"] + 1 < longitud(p) y contiene(":.=", p[estado["i"] + 1])) { re_error(estado, "no se soportan clases POSIX ([[:alpha:]])") }
         si (p[estado["i"]] == "\\") {
+            si (estado["i"] + 1 >= longitud(p)) { re_error(estado, "barra invertida al final") }
             sea e = p[estado["i"] + 1]
             estado["i"] += 2
             sea clase = re_clase_escape(e)
-            si (clase != nulo y no clase["neg"]) {
+            si (clase != nulo) {
+                si (clase["neg"]) {
+                    estado["i"] -= 2
+                    re_error(estado, "no se soporta \\" + e + " dentro de [ ]")
+                }
                 para r en clase["rangos"] { nodo["rangos"].agregar(r) }
                 continuar
             }
+            re_escape_valido(estado, e)
             desde = re_codigo_escape(e)
         } sino {
             estado["i"] += 1
@@ -174,10 +211,19 @@ funcion re_conjunto(estado) {
         si (estado["i"] + 1 < longitud(p) y p[estado["i"]] == "-" y p[estado["i"] + 1] != "]") {
             hasta = byte_en(p, estado["i"] + 1)
             estado["i"] += 2
+            si (p[estado["i"] - 1] == "\\") {
+                si (estado["i"] >= longitud(p)) { re_error(estado, "barra invertida al final") }
+                sea e2 = p[estado["i"]]
+                si (re_clase_escape(e2) != nulo) { re_error(estado, "una clase (\\" + e2 + ") no puede cerrar un rango") }
+                re_escape_valido(estado, e2)
+                hasta = re_codigo_escape(e2)
+                estado["i"] += 1
+            }
+            si (hasta < desde) { re_error(estado, "rango al revés dentro de [ ]") }
         }
         nodo["rangos"].agregar([desde, hasta])
     }
-    si (estado["i"] >= longitud(p)) { lanzar "regex: falta ']'" }
+    si (estado["i"] >= longitud(p)) { re_error(estado, "falta ']'") }
     estado["i"] += 1
     retornar nodo
 }
@@ -187,22 +233,34 @@ funcion re_atomo(estado) {
     sea c = p[estado["i"]]
     si (c == "(") {
         estado["i"] += 1
-        si (subtexto(p, estado["i"], estado["i"] + 2) == "?:") { estado["i"] += 2 }
+        si (subtexto(p, estado["i"], estado["i"] + 2) == "?:") { estado["i"] += 2 } sino si (estado["i"] < longitud(p) y p[estado["i"]] == "?") {
+            sea sig = subtexto(p, estado["i"] + 1, estado["i"] + 2)
+            si (sig == "=" o sig == "!") { re_error(estado, "no se soportan las miradas hacia adelante ((?=..) y (?!..))") }
+            si (sig == "<" o sig == "P" o sig == "'") {
+                sea sig2 = subtexto(p, estado["i"] + 2, estado["i"] + 3)
+                si (sig == "<" y (sig2 == "=" o sig2 == "!")) { re_error(estado, "no se soportan las miradas hacia atrás ((?<=..) y (?<!..))") }
+                re_error(estado, "no se soportan los grupos con nombre")
+            }
+            re_error(estado, "no se soportan las banderas ni los grupos especiales ((?..)): solo (?:..)")
+        }
         sea alt = re_alternativas(estado)
-        si (estado["i"] >= longitud(p) o p[estado["i"]] != ")") { lanzar "regex: falta ')'" }
+        si (estado["i"] >= longitud(p) o p[estado["i"]] != ")") { re_error(estado, "falta ')'") }
         estado["i"] += 1
         retornar {"t": "grupo", "alt": alt}
     }
     si (c == "[") { retornar re_conjunto(estado) }
+    si (c == "*" o c == "+" o c == "?") { re_error(estado, "'" + c + "' sin nada que repetir") }
     estado["i"] += 1
     si (c == ".") { retornar {"t": "any"} }
     si (c == "^") { retornar {"t": "bol"} }
     si (c == "$") { retornar {"t": "eol"} }
     si (c == "\\") {
+        si (estado["i"] >= longitud(p)) { re_error(estado, "barra invertida al final") }
         sea e = p[estado["i"]]
         estado["i"] += 1
         sea clase = re_clase_escape(e)
         si (clase != nulo) { retornar clase }
+        re_escape_valido(estado, e)
         retornar {"t": "char", "c": re_codigo_escape(e)}
     }
     retornar {"t": "char", "c": byte_en(c, 0)}
@@ -224,20 +282,30 @@ funcion re_secuencia(estado) {
             sino si (q == "\{") {
                 estado["i"] += 1
                 sea m = re_numero(estado)
+                sea con_coma = estado["i"] < longitud(p) y p[estado["i"]] == ","
+                si (m == nulo y no con_coma) { re_error(estado, "cuantificador inválido: se esperaba \{m\}, \{m,\}, \{m,n\} o \{,n\} (para una llave literal, escríbela con una barra invertida delante)") }
+                si (m == nulo) { m = 0 }
                 nodo["min"] = m
                 nodo["max"] = m
-                si (p[estado["i"]] == ",") {
+                si (con_coma) {
                     estado["i"] += 1
                     sea n = re_numero(estado)
                     si (n == nulo) { nodo["max"] = -1 } sino { nodo["max"] = n }
                 }
-                si (p[estado["i"]] != "\}") { lanzar "regex: cuantificador inválido" }
+                si (estado["i"] >= longitud(p) o p[estado["i"]] != "\}") { re_error(estado, "cuantificador inválido: falta la llave de cierre") }
+                si (nodo["max"] >= 0 y nodo["max"] < nodo["min"]) { re_error(estado, "cuantificador al revés: el máximo es menor que el mínimo") }
                 estado["i"] += 1
             }
             si (estado["i"] < longitud(p) y p[estado["i"]] == "?") {
+                si (nodo["min"] == 1 y nodo["max"] == 1) { re_error(estado, "'?' sin nada que repetir") }
                 nodo["perezoso"] = verdadero
                 estado["i"] += 1
             }
+            si (estado["i"] < longitud(p) y contiene("*+?", p[estado["i"]])) {
+                si (p[estado["i"]] == "+") { re_error(estado, "no se soportan los cuantificadores posesivos (*+, ++, ?+)") }
+                re_error(estado, "dos cuantificadores seguidos")
+            }
+            si (estado["i"] < longitud(p) y p[estado["i"]] == "\{" y (nodo["min"] != 1 o nodo["max"] != 1)) { re_error(estado, "dos cuantificadores seguidos") }
         }
         items.agregar(nodo)
     }
@@ -256,7 +324,7 @@ funcion re_alternativas(estado) {
 funcion re_compilar(patron) {
     sea estado = {"p": patron, "i": 0}
     sea alt = re_alternativas(estado)
-    si (estado["i"] != longitud(patron)) { lanzar "regex: ')' sin abrir" }
+    si (estado["i"] != longitud(patron)) { re_error(estado, "')' sin abrir") }
     retornar re_programa(alt)
 }
 
@@ -415,11 +483,20 @@ funcion re_agregar_hilo(op, arg_a, arg_b, marca, pila, pcs, inicios, cuenta, pc,
             pila[tope + 1] = arg_a[p]
             tope += 2
         } sino si (o == 8) {
-            si (marca[arg_a[p]] == gen) { pila[tope] = arg_b[p] } sino { pila[tope] = arg_a[p] }
-            tope += 1
+            // Fin de una vuelta de x*. Si la división de esta repetición ya
+            // se visitó en esta posición, la vuelta no consumió nada: se
+            // descarta (no cuenta como repetición ni sale por delante de las
+            // otras alternativas del cuerpo). La salida de la repetición ya
+            // está en la lista, con su prioridad, desde la división.
+            si (marca[arg_a[p]] != gen) {
+                pila[tope] = arg_a[p]
+                tope += 1
+            }
         } sino si (o == 9) {
-            si (marca[arg_a[p]] == gen) { pila[tope] = arg_b[p] } sino { pila[tope] = p + 1 }
-            tope += 1
+            si (marca[arg_a[p]] != gen) {
+                pila[tope] = p + 1
+                tope += 1
+            }
         } sino si (o == 3) {
             si (pos == 0) {
                 pila[tope] = p + 1
@@ -747,28 +824,55 @@ funcion http_hex_a_numero(t) {
     retornar n
 }
 
-funcion http_quitar_chunked(cuerpo) {
+// Cuerpo "chunked", estricto: cada tamaño en hexadecimal (con extensiones
+// opcionales tras ";"), cada trozo cerrado por \r\n, un trozo final de
+// tamaño 0 y la línea vacía que cierra. Lo que no cumple es un error.
+funcion http_quitar_chunked(cuerpo, maximo = nulo) {
     sea r = []
+    sea total = 0
     sea i = 0
-    mientras (i < longitud(cuerpo)) {
-        sea fin = texto_indice(subtexto(cuerpo, i, longitud(cuerpo)), "\r\n")
-        si (fin < 0) { romper }
-        sea n = http_hex_a_numero(subtexto(cuerpo, i, i + fin))
-        si (n == 0) { romper }
+    sea n_total = longitud(cuerpo)
+    mientras (verdadero) {
+        sea fin = texto_indice(subtexto(cuerpo, i, minimo(i + 1024, n_total)), "\r\n")
+        si (fin < 0) { lanzar "http_solicitud: respuesta incompleta o inválida (chunked sin tamaño)" }
+        sea linea = subtexto(cuerpo, i, i + fin)
+        sea pc = texto_indice(linea, ";")
+        si (pc >= 0) { linea = subtexto(linea, 0, pc) }
+        si (longitud(linea) == 0 o longitud(linea) > 15) { lanzar "http_solicitud: respuesta inválida (tamaño de chunk)" }
+        sea k = 0
+        mientras (k < longitud(linea)) {
+            sea c = byte_en(linea, k)
+            si (no ((c >= 48 y c <= 57) o (c >= 65 y c <= 70) o (c >= 97 y c <= 102))) { lanzar "http_solicitud: respuesta inválida (tamaño de chunk)" }
+            k += 1
+        }
+        sea n = http_hex_a_numero(linea)
         sea inicio = i + fin + 2
-        r.agregar(subtexto(cuerpo, inicio, minimo(inicio + n, longitud(cuerpo))))
+        si (n == 0) {
+            // líneas finales (trailers) hasta la línea vacía
+            sea j = inicio
+            mientras (verdadero) {
+                sea f2 = texto_indice(subtexto(cuerpo, j, minimo(j + 8192, n_total)), "\r\n")
+                si (f2 < 0) { lanzar "http_solicitud: respuesta incompleta (chunked sin final)" }
+                si (f2 == 0) { retornar texto_unir(r, "") }
+                j = j + f2 + 2
+            }
+        }
+        total = total + n
+        si (maximo != nulo y total > maximo) { lanzar "http_solicitud: el cuerpo de la respuesta pasa del límite de " + maximo + " bytes (opción \"max_cuerpo\")" }
+        si (inicio + n + 2 > n_total) { lanzar "http_solicitud: respuesta incompleta (chunk cortado)" }
+        si (subtexto(cuerpo, inicio + n, inicio + n + 2) != "\r\n") { lanzar "http_solicitud: respuesta inválida (chunk sin cierre)" }
+        r.agregar(subtexto(cuerpo, inicio, inicio + n))
         i = inicio + n + 2
     }
-    retornar texto_unir(r, "")
 }
 
 funcion http_conexion(partes) {
     sea sock = net_conectar(partes["anfitrion"], partes["puerto"])
     si (partes["seguro"]) {
         sea t = tls_abrir(sock, partes["anfitrion"])
-        retornar {"enviar": funcion(d) { retornar tls_enviar(t, d) }, "todo": funcion() { retornar tls_recibir_todo(t) }, "cerrar": funcion() { retornar tls_cerrar(t) }}
+        retornar {"enviar": funcion(d) { retornar tls_enviar(t, d) }, "todo": funcion() { retornar tls_recibir_todo(t) }, "hasta": funcion(maximo, plazo) { retornar tls_recibir_limite(t, maximo, plazo) }, "cerrar": funcion() { retornar tls_cerrar(t) }}
     }
-    retornar {"enviar": funcion(d) { retornar net_enviar(sock, d) }, "todo": funcion() { retornar net_recibir_todo(sock) }, "cerrar": funcion() { retornar net_cerrar(sock) }}
+    retornar {"enviar": funcion(d) { retornar net_enviar(sock, d) }, "todo": funcion() { retornar net_recibir_todo(sock) }, "hasta": funcion(maximo, plazo) { retornar net_recibir_limite(sock, maximo, plazo) }, "cerrar": funcion() { retornar net_cerrar(sock) }}
 }
 
 // Un salto de línea en el método, la ruta o una cabecera inyectaría
@@ -779,8 +883,12 @@ funcion http_sin_saltos(t, que) {
     retornar s
 }
 
-// opciones: {"cuerpo", "tipo", "cabeceras": mapa, "redirecciones": n}
+// opciones: {"cuerpo", "tipo", "cabeceras": mapa, "redirecciones": n,
+//   "max_cabeceras": bytes (65536), "max_cuerpo": bytes (268435456),
+//   "plazo_ms": plazo total de cada respuesta (sin plazo por defecto)}
 // → {"estado", "cuerpo", "cabeceras" (mapa en minúsculas), "cabeceras_texto"}
+// Una respuesta que pasa de un límite, llega cortada o no cumple HTTP/1.1
+// es un error que se puede capturar ("http_solicitud: …").
 funcion http_solicitud(metodo, url, opciones = nulo) {
     si (opciones == nulo) { opciones = {} }
     sea saltos = 5
@@ -811,33 +919,81 @@ funcion http_solicitud(metodo, url, opciones = nulo) {
             }
         }
         pedido = pedido + "\r\n" + cuerpo
+        sea max_cab = 65536
+        sea max_cuerpo = 268435456
+        sea plazo = 0
+        si (tiene_clave(opciones, "max_cabeceras") y opciones["max_cabeceras"] != nulo) { max_cab = opciones["max_cabeceras"] }
+        si (tiene_clave(opciones, "max_cuerpo") y opciones["max_cuerpo"] != nulo) { max_cuerpo = opciones["max_cuerpo"] }
+        si (tiene_clave(opciones, "plazo_ms") y opciones["plazo_ms"] != nulo) { plazo = opciones["plazo_ms"] }
+        si (max_cab < 256 o max_cuerpo < 0 o plazo < 0) { lanzar "http_solicitud: límites inválidos (max_cabeceras, max_cuerpo o plazo_ms)" }
+        sea inicio_ms = tiempo_ms()
         sea con = http_conexion(partes)
-        con["enviar"](pedido)
-        sea crudo = con["todo"]()
-        con["cerrar"]()
-        sea fin = texto_indice(crudo, "\r\n\r\n")
-        sea texto_cab = crudo
-        sea resto = ""
-        si (fin >= 0) {
-            texto_cab = subtexto(crudo, 0, fin)
-            resto = subtexto(crudo, fin + 4, longitud(crudo))
+        sea crudo = ""
+        // lo más que se lee: cabeceras, cuerpo y el marco de chunked
+        sea tope = max_cab + max_cuerpo + piso(max_cuerpo / 8) + 65536
+        intentar {
+            con["enviar"](pedido)
+            crudo = con["hasta"](tope, plazo)
+        } capturar (e) {
+            intentar { con["cerrar"]() } capturar (e2) { }
+            lanzar e
         }
+        con["cerrar"]()
+        si (plazo > 0 y tiempo_ms() - inicio_ms >= plazo) { lanzar "http_solicitud: se agotó el plazo de " + plazo + " ms (opción \"plazo_ms\")" }
+        sea fin = texto_indice(subtexto(crudo, 0, minimo(longitud(crudo), max_cab + 4)), "\r\n\r\n")
+        si (fin < 0) {
+            si (longitud(crudo) > max_cab) { lanzar "http_solicitud: las cabeceras de la respuesta pasan del límite de " + max_cab + " bytes (opción \"max_cabeceras\")" }
+            si (longitud(crudo) == 0) { lanzar "http_solicitud: el servidor cerró la conexión sin responder" }
+            lanzar "http_solicitud: respuesta incompleta (cabeceras sin terminar)"
+        }
+        sea texto_cab = subtexto(crudo, 0, fin)
+        sea resto = subtexto(crudo, fin + 4, longitud(crudo))
         sea lineas = texto_dividir(texto_cab, "\r\n")
-        sea estado = 0
         sea primera = texto_dividir(lineas[0], " ")
-        si (longitud(primera) >= 2) { estado = a_numero(primera[1]) }
+        si (longitud(primera) < 2 o no texto_empieza_con(primera[0], "HTTP/1.") o longitud(primera[1]) != 3) { lanzar "http_solicitud: respuesta inválida (línea de estado)" }
+        sea k3 = 0
+        mientras (k3 < 3) {
+            si (byte_en(primera[1], k3) < 48 o byte_en(primera[1], k3) > 57) { lanzar "http_solicitud: respuesta inválida (línea de estado)" }
+            k3 += 1
+        }
+        sea estado = a_numero(primera[1])
         sea cab = {}
+        sea largo = nulo
+        sea troceado = falso
         sea i = 1
         mientras (i < longitud(lineas)) {
             sea p = texto_indice(lineas[i], ":")
-            si (p > 0) { cab[texto_minusculas(texto_recortar(subtexto(lineas[i], 0, p)))] = texto_recortar(subtexto(lineas[i], p + 1, longitud(lineas[i]))) }
+            si (p <= 0 o byte_en(lineas[i], 0) == 32 o byte_en(lineas[i], 0) == 9) { lanzar "http_solicitud: respuesta inválida (cabecera mal formada)" }
+            sea nombre = texto_minusculas(texto_recortar(subtexto(lineas[i], 0, p)))
+            sea valor = texto_recortar(subtexto(lineas[i], p + 1, longitud(lineas[i])))
+            si (nombre == "content-length") {
+                // solo dígitos, y si se repite tiene que decir lo mismo
+                si (longitud(valor) == 0 o longitud(valor) > 15) { lanzar "http_solicitud: respuesta inválida (Content-Length)" }
+                sea kd = 0
+                mientras (kd < longitud(valor)) {
+                    si (byte_en(valor, kd) < 48 o byte_en(valor, kd) > 57) { lanzar "http_solicitud: respuesta inválida (Content-Length)" }
+                    kd += 1
+                }
+                si (largo != nulo y largo != a_numero(valor)) { lanzar "http_solicitud: respuesta inválida (Content-Length repetido y distinto)" }
+                largo = a_numero(valor)
+            }
+            si (nombre == "transfer-encoding") {
+                si (texto_minusculas(valor) != "chunked" o troceado) { lanzar "http_solicitud: respuesta inválida (Transfer-Encoding no soportado: " + valor + ")" }
+                troceado = verdadero
+            }
+            cab[nombre] = valor
             i += 1
         }
-        si (tiene_clave(cab, "transfer-encoding") y texto_contiene(texto_minusculas(cab["transfer-encoding"]), "chunked")) {
-            resto = http_quitar_chunked(resto)
-        } sino si (tiene_clave(cab, "content-length")) {
-            sea largo = a_numero(cab["content-length"])
-            si (largo < longitud(resto)) { resto = subtexto(resto, 0, largo) }
+        si (troceado y largo != nulo) { lanzar "http_solicitud: respuesta inválida (Content-Length y Transfer-Encoding a la vez)" }
+        sea sin_cuerpo = metodo == "HEAD" o estado == 204 o estado == 304 o (estado >= 100 y estado < 200)
+        si (sin_cuerpo) { resto = "" } sino si (troceado) {
+            resto = http_quitar_chunked(resto, max_cuerpo)
+        } sino si (largo != nulo) {
+            si (largo > max_cuerpo) { lanzar "http_solicitud: el cuerpo de la respuesta pasa del límite de " + max_cuerpo + " bytes (opción \"max_cuerpo\")" }
+            si (largo > longitud(resto)) { lanzar "http_solicitud: respuesta incompleta (llegaron " + longitud(resto) + " de " + largo + " bytes)" }
+            resto = subtexto(resto, 0, largo)
+        } sino si (longitud(resto) > max_cuerpo) {
+            lanzar "http_solicitud: el cuerpo de la respuesta pasa del límite de " + max_cuerpo + " bytes (opción \"max_cuerpo\")"
         }
         si (estado >= 300 y estado < 400 y tiene_clave(cab, "location") y saltos > 0) {
             sea destino = cab["location"]

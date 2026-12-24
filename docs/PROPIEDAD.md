@@ -543,7 +543,7 @@ lenguaje sigue igual que en la 6.26.
    la variable de la función, no la de quien llamó.
 10. **Las llamadas con punto** (`x.f(y)` a una función `f(&mut x, y)`) y
     los métodos no comprueban las marcas `&mut` de la llamada.
-11. **`cforge migrar` todavía no escribe** (6.29); `--revisar` no corre el
+11. **`cforge migrar` todavía no escribe** (6.30); `--revisar` no corre el
     programa antes y después.
 
 **Mediciones de la 6.27** (18 de diciembre de 2026, mediana de 3 tandas de

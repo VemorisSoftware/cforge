@@ -46,7 +46,7 @@ It touches no file. It tries the changes on a temporary copy, in rounds
 ```
 
 - **automatic:** the compiler knows the fix. `--details` lists them one by
-  one (file, line, column and what to insert). Since 6.29, `cforge migrate`
+  one (file, line, column and what to insert). Since 6.30, `cforge migrate`
   writes them for you (see step 2).
 - **by hand:** no fix works every time. The message says what clashes and
   what you can do.
@@ -57,7 +57,7 @@ It touches no file. It tries the changes on a temporary copy, in rounds
 nothing to change, 1 if there are only automatic changes, 2 if something
 needs you or a file doesn't build.
 
-### 2. Let `cforge migrate` write the automatic part (6.29)
+### 2. Let `cforge migrate` write the automatic part (6.30)
 
 ```sh
 cforge migrate --diff     # shows the lines that change, writes nothing
@@ -158,7 +158,7 @@ it: `CFORGE_AVISOS_7=0`.
 |---|---|
 | 6.27 | Preview: `--propiedad` |
 | 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, inferred types |
-| 6.29 (in progress) | `cforge migrate` writes the changes (after checking the program prints the same output); the checker tracks `l[i]` and `o.campo` |
+| 6.30 (in progress) | `cforge migrate` writes the changes (after checking the program prints the same output); the checker tracks `l[i]` and `o.campo` |
 | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector |
 
 ## What the preview doesn't do yet

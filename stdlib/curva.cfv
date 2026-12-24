@@ -38,7 +38,7 @@ funcion _cv_de_bytes(b) {
     retornar r
 }
 
-funcion _cv_a_bytes(a, largo): texto {
+funcion _cv_a_bytes(a, largo) {
     sea r = []
     sea j = 0
     mientras (j < largo) {
@@ -54,11 +54,11 @@ funcion _cv_a_bytes(a, largo): texto {
     retornar unir(s, "")
 }
 
-funcion _cv_byte(v): texto { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
+funcion _cv_byte(v) { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
 
 funcion _cv_hex(h) { retornar _cv_de_bytes(bytes_de_hex(h)) }
 
-funcion _cv_cmp(a, b): numero {
+funcion _cv_cmp(a, b) {
     sea i = _CV_K - 1
     mientras (i >= 0) {
         si (a[i] > b[i]) { retornar 1 }
@@ -68,7 +68,7 @@ funcion _cv_cmp(a, b): numero {
     retornar 0
 }
 
-funcion _cv_cero(a): booleano {
+funcion _cv_cero(a) {
     para x en a { si (x != 0) { retornar falso } }
     retornar verdadero
 }
@@ -109,7 +109,7 @@ funcion _cv_mod_restar(m, a, b) {
 }
 
 // (x · y) mod 2^24 sin pasar 2^53.
-funcion _cv_mul24(x, y): numero { retornar ((x % 4096) * y % _CV_B + (piso(x / 4096) * y % 4096) * 4096) % _CV_B }
+funcion _cv_mul24(x, y) { retornar ((x % 4096) * y % _CV_B + (piso(x / 4096) * y % 4096) * 4096) % _CV_B }
 
 funcion _cv_mont(m, a, b) {
     sea n = m["n"]
@@ -281,6 +281,8 @@ funcion _cv_sumar_p(P, Q) {
     retornar [X3, Y3, Z3]
 }
 
+// Solo con escalares públicos (verificar y recuperar): no es de tiempo
+// constante. Con claves privadas y números de un solo uso, _cv_por_secreto.
 funcion _cv_por(k, P) {
     sea R = nulo
     sea i = _CV_K - 1
@@ -312,7 +314,21 @@ funcion _cv_desde_afin(xy) {
     retornar [_cv_a_m(f, xy[0]), _cv_a_m(f, xy[1]), f["uno_m"]]
 }
 
-funcion _cv_par(a): booleano { retornar a[0] % 2 == 0 }
+funcion _cv_par(a) { retornar a[0] % 2 == 0 }
+
+// k·P con un escalar secreto de 32 bytes: lo hace el runtime en tiempo
+// constante. P es [x, y] afín (nulo: el punto base). Devuelve [x, y].
+funcion _cv_por_secreto(kb, P) {
+    sea xy = nulo
+    si (P != nulo) { xy = _cv_a_bytes(P[0], 32) + _cv_a_bytes(P[1], 32) }
+    sea r = ec_multiplicar("secp256k1", kb, xy)
+    si (r == "") { lanzar "curva: resultado en el infinito" }
+    retornar [_cv_de_bytes(subcadena(r, 0, 32)), _cv_de_bytes(subcadena(r, 32, 64))]
+}
+
+sea _CV_N_MENOS_1 = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140"
+sea _CV_UNO = "0000000000000000000000000000000000000000000000000000000000000001"
+sea _CV_CERO = "0000000000000000000000000000000000000000000000000000000000000000"
 
 // ── Claves ────────────────────────────────────────────────────────────────
 
@@ -324,7 +340,7 @@ funcion _cv_escalar(b) {
 }
 
 /// ¿Son 32 bytes válidos como clave privada?
-funcion curva_privada_valida(b): booleano {
+funcion curva_privada_valida(b) {
     sea ok = verdadero
     intentar { _cv_escalar(b) } capturar (e) { ok = falso }
     retornar ok
@@ -336,7 +352,7 @@ funcion curva_privada_aleatoria() {
     retornar b
 }
 
-funcion _cv_pub_bytes(xy, comprimida): texto {
+funcion _cv_pub_bytes(xy, comprimida) {
     si (comprimida == falso) { retornar bytes_de_hex("04") + _cv_a_bytes(xy[0], 32) + _cv_a_bytes(xy[1], 32) }
     sea pref = "03"
     si (_cv_par(xy[1])) { pref = "02" }
@@ -344,9 +360,9 @@ funcion _cv_pub_bytes(xy, comprimida): texto {
 }
 
 /// Clave pública: 33 bytes (comprimida, por defecto) o 65 (comprimida = falso).
-funcion curva_publica(priv, comprimida = nulo): texto {
-    sea k = _cv_escalar(priv)
-    retornar _cv_pub_bytes(_cv_afin(_cv_por(k, _cv()["g"])), comprimida != falso)
+funcion curva_publica(priv, comprimida = nulo) {
+    _cv_escalar(priv)
+    retornar _cv_pub_bytes(_cv_por_secreto(priv, nulo), comprimida != falso)
 }
 
 funcion _cv_punto(pub) {
@@ -383,27 +399,28 @@ funcion _cv_levantar(x, impar) {
 }
 
 /// Convierte una clave pública entre comprimida (33) y no comprimida (65).
-funcion curva_convertir(pub, comprimida): texto { retornar _cv_pub_bytes(_cv_punto(pub), comprimida != falso) }
+funcion curva_convertir(pub, comprimida) { retornar _cv_pub_bytes(_cv_punto(pub), comprimida != falso) }
 
 /// Suma de claves (BIP-32): (a + b) mod n.
-funcion curva_sumar_privadas(a, b): texto {
-    sea n = _cv()["n"]
-    retornar _cv_a_bytes(_cv_mod_sumar(n, _cv_de_bytes(a), _cv_de_bytes(b)), 32)
+funcion curva_sumar_privadas(a, b) {
+    si (longitud(a) != 32 o longitud(b) != 32) { lanzar "curva: las claves privadas deben tener 32 bytes" }
+    retornar ec_escalar_muladd("secp256k1", a, bytes_de_hex(_CV_UNO), b)
 }
 
 /// Punto P + t·G (BIP-32 con claves públicas).
-funcion curva_sumar_publica(pub, t, comprimida = nulo): texto {
+funcion curva_sumar_publica(pub, t, comprimida = nulo) {
     sea P = _cv_desde_afin(_cv_punto(pub))
-    sea T = _cv_por(_cv_escalar(t), _cv()["g"])
+    _cv_escalar(t)
+    sea T = _cv_desde_afin(_cv_por_secreto(t, nulo))
     sea R = _cv_sumar_p(P, T)
     si (R == nulo) { lanzar "curva: resultado en el infinito" }
     retornar _cv_pub_bytes(_cv_afin(R), comprimida != falso)
 }
 
 /// ECDH: x del punto priv·pub (32 bytes).
-funcion curva_compartido(priv, pub): texto {
-    sea R = _cv_por(_cv_escalar(priv), _cv_desde_afin(_cv_punto(pub)))
-    retornar _cv_a_bytes(_cv_afin(R)[0], 32)
+funcion curva_compartido(priv, pub) {
+    _cv_escalar(priv)
+    retornar _cv_a_bytes(_cv_por_secreto(priv, _cv_punto(pub))[0], 32)
 }
 
 // ── ECDSA ─────────────────────────────────────────────────────────────────
@@ -418,50 +435,26 @@ funcion _cv_z(h) {
     retornar z
 }
 
-funcion _cv_rfc6979(priv, z) {
-    sea x = _cv_a_bytes(_cv_de_bytes(priv), 32)
-    sea h = _cv_a_bytes(z, 32)
-    sea V = bytes_de_hex("0101010101010101010101010101010101010101010101010101010101010101")
-    sea K = bytes_de_hex("0000000000000000000000000000000000000000000000000000000000000000")
-    K = hmac_sha256_bytes(K, V + bytes_de_hex("00") + x + h)
-    V = hmac_sha256_bytes(K, V)
-    K = hmac_sha256_bytes(K, V + bytes_de_hex("01") + x + h)
-    V = hmac_sha256_bytes(K, V)
-    mientras (verdadero) {
-        V = hmac_sha256_bytes(K, V)
-        sea k = _cv_de_bytes(V)
-        si (_cv_cero(k) == falso y _cv_cmp(k, _cv()["n"]["n"]) < 0) { retornar k }
-        K = hmac_sha256_bytes(K, V + bytes_de_hex("00"))
-        V = hmac_sha256_bytes(K, V)
-    }
-}
-
 /// Firma ECDSA de un resumen de 32 bytes: 64 bytes r ‖ s (s bajo, como
 /// Bitcoin y Ethereum). Determinista (RFC 6979).
-funcion curva_firmar(priv, resumen): texto { retornar subcadena(curva_firmar_recuperable(priv, resumen), 0, 64) }
+funcion curva_firmar(priv, resumen) { retornar subcadena(curva_firmar_recuperable(priv, resumen), 0, 64) }
 
 /// Como curva_firmar pero con un byte más: el id de recuperación (0–3).
-funcion curva_firmar_recuperable(priv, resumen): texto {
+funcion curva_firmar_recuperable(priv, resumen) {
     sea c = _cv()
     sea n = c["n"]
-    sea d = _cv_escalar(priv)
-    sea z = _cv_z(resumen)
-    sea k = _cv_rfc6979(priv, z)
-    sea R = _cv_afin(_cv_por(k, c["g"]))
-    sea r = R[0]
-    sea recid = 0
-    si (_cv_par(R[1]) == falso) { recid = 1 }
-    si (_cv_cmp(r, n["n"]) >= 0) { r = _cv_restar(r, n["n"])  recid = recid + 2 }
-    // s = k⁻¹ (z + r·d) mod n
-    sea km = _cv_a_m(n, k)
-    sea rd = _cv_mont(n, _cv_a_m(n, r), _cv_a_m(n, d))
-    sea s = _cv_mont(n, _cv_inv(n, km), _cv_mod_sumar(n, _cv_a_m(n, z), rd))
-    s = _cv_de_m(n, s)
+    _cv_escalar(priv)
+    // En el runtime, en tiempo constante: k (RFC 6979 con HMAC-SHA256),
+    // R = k·G y s = k⁻¹ (z + r·d) mod n.
+    sea f = ecdsa_firmar("secp256k1", priv, resumen, "sha256")
+    sea s = _cv_de_bytes(subcadena(f, 32, 64))
+    sea recid = byte_en(f, 64)
+    // s bajo: s y el id de recuperación ya son públicos.
     si (_cv_cmp(s, c["medio_n"]) > 0) {
         s = _cv_restar(n["n"], s)
         recid = bits_xo(recid, 1)
     }
-    retornar _cv_a_bytes(r, 32) + _cv_a_bytes(s, 32) + _cv_byte(recid)
+    retornar subcadena(f, 0, 32) + _cv_a_bytes(s, 32) + _cv_byte(recid)
 }
 
 funcion _cv_rs(firma) {
@@ -470,30 +463,17 @@ funcion _cv_rs(firma) {
 }
 
 /// Verifica una firma ECDSA (64 bytes, o DER con curva_de_der).
-funcion curva_verificar(pub, resumen, firma): booleano {
-    sea c = _cv()
-    sea n = c["n"]
-    sea rs = nulo
+funcion curva_verificar(pub, resumen, firma) {
     sea Q = nulo
     intentar {
-        rs = _cv_rs(firma)
-        Q = _cv_desde_afin(_cv_punto(pub))
+        _cv_rs(firma)
+        Q = _cv_punto(pub)
     } capturar (e) { retornar falso }
-    sea r = rs[0]
-    sea s = rs[1]
-    si (_cv_cero(r) o _cv_cero(s) o _cv_cmp(r, n["n"]) >= 0 o _cv_cmp(s, n["n"]) >= 0) { retornar falso }
-    sea w = _cv_inv(n, _cv_a_m(n, s))
-    sea u1 = _cv_de_m(n, _cv_mont(n, _cv_a_m(n, _cv_z(resumen)), w))
-    sea u2 = _cv_de_m(n, _cv_mont(n, _cv_a_m(n, r), w))
-    sea P = _cv_sumar_p(_cv_por(u1, c["g"]), _cv_por(u2, Q))
-    si (P == nulo) { retornar falso }
-    sea x = _cv_afin(P)[0]
-    si (_cv_cmp(x, n["n"]) >= 0) { x = _cv_restar(x, n["n"]) }
-    retornar _cv_cmp(x, r) == 0
+    retornar ecdsa_verificar("secp256k1", _cv_a_bytes(Q[0], 32) + _cv_a_bytes(Q[1], 32), resumen, subcadena(firma, 0, 64))
 }
 
 /// Recupera la clave pública (33 bytes) desde una firma de 65 bytes.
-funcion curva_recuperar(resumen, firma, comprimida = nulo): texto {
+funcion curva_recuperar(resumen, firma, comprimida = nulo) {
     si (longitud(firma) != 65) { lanzar "curva: la firma recuperable tiene 65 bytes" }
     sea c = _cv()
     sea n = c["n"]
@@ -515,7 +495,7 @@ funcion curva_recuperar(resumen, firma, comprimida = nulo): texto {
     retornar _cv_pub_bytes(_cv_afin(Q), comprimida != falso)
 }
 
-funcion _cv_der_entero(b): texto {
+funcion _cv_der_entero(b) {
     sea t = b
     mientras (longitud(t) > 1 y byte_en(t, 0) == 0 y byte_en(t, 1) < 128) { t = subcadena(t, 1, longitud(t)) }
     si (byte_en(t, 0) >= 128) { t = bytes_de_hex("00") + t }
@@ -523,7 +503,7 @@ funcion _cv_der_entero(b): texto {
 }
 
 /// Firma de 64 bytes → DER (formato de Bitcoin y X.509).
-funcion curva_a_der(firma): texto {
+funcion curva_a_der(firma) {
     sea cuerpo = _cv_der_entero(subcadena(firma, 0, 32)) + _cv_der_entero(subcadena(firma, 32, 64))
     retornar bytes_de_hex("30") + _cv_byte(longitud(cuerpo)) + cuerpo
 }
@@ -551,39 +531,40 @@ funcion curva_de_der(der) {
 
 // ── Schnorr BIP-340 ───────────────────────────────────────────────────────
 
-funcion curva_hash_etiquetado(etiqueta, datos): texto {
+funcion curva_hash_etiquetado(etiqueta, datos) {
     sea t = sha256_bytes(etiqueta)
     retornar sha256_bytes(t + t + datos)
 }
 
 /// Clave pública x-only de 32 bytes (Taproot).
-funcion curva_publica_x(priv): texto { retornar subcadena(curva_publica(priv), 1, 33) }
+funcion curva_publica_x(priv) { retornar subcadena(curva_publica(priv), 1, 33) }
 
 /// Firma Schnorr de 64 bytes. aux: 32 bytes aleatorios (opcional; ceros si falta).
-funcion curva_schnorr_firmar(priv, mensaje, aux = nulo): texto {
-    sea c = _cv()
-    sea n = c["n"]
-    sea d0 = _cv_escalar(priv)
-    sea P = _cv_afin(_cv_por(d0, c["g"]))
-    sea d = d0
-    si (_cv_par(P[1]) == falso) { d = _cv_restar(n["n"], d0) }
-    sea a = aux ?? bytes_de_hex("0000000000000000000000000000000000000000000000000000000000000000")
-    sea t = bytes_xor(_cv_a_bytes(d, 32), curva_hash_etiquetado("BIP0340/aux", a))
+funcion curva_schnorr_firmar(priv, mensaje, aux = nulo) {
+    _cv_escalar(priv)
+    // Todo lo que toca la clave o el número de un solo uso va en el runtime,
+    // en tiempo constante. La paridad de P y de R es pública.
+    sea nm1 = bytes_de_hex(_CV_N_MENOS_1)
+    sea cero = bytes_de_hex(_CV_CERO)
+    sea P = _cv_por_secreto(priv, nulo)
+    sea d = priv
+    sea d_neg = ec_escalar_muladd("secp256k1", priv, nm1, cero)
+    si (_cv_par(P[1]) == falso) { d = d_neg }
+    sea a = aux ?? cero
+    sea t = bytes_xor(d, curva_hash_etiquetado("BIP0340/aux", a))
     sea px = _cv_a_bytes(P[0], 32)
-    sea k0 = _cv_de_bytes(curva_hash_etiquetado("BIP0340/nonce", t + px + mensaje))
-    si (_cv_cmp(k0, n["n"]) >= 0) { k0 = _cv_restar(k0, n["n"]) }
-    si (_cv_cero(k0)) { lanzar "curva: nonce nulo (probabilidad despreciable)" }
-    sea R = _cv_afin(_cv_por(k0, c["g"]))
-    sea k = k0
-    si (_cv_par(R[1]) == falso) { k = _cv_restar(n["n"], k0) }
+    sea k0 = curva_hash_etiquetado("BIP0340/nonce", t + px + mensaje)
+    sea R = nulo
+    intentar { R = _cv_por_secreto(k0, nulo) } capturar (e) { lanzar "curva: nonce nulo (probabilidad despreciable)" }
+    sea k = ec_escalar_muladd("secp256k1", k0, bytes_de_hex(_CV_UNO), cero)
+    sea k_neg = ec_escalar_muladd("secp256k1", k0, nm1, cero)
+    si (_cv_par(R[1]) == falso) { k = k_neg }
     sea rx = _cv_a_bytes(R[0], 32)
-    sea e = _cv_de_bytes(curva_hash_etiquetado("BIP0340/challenge", rx + px + mensaje))
-    si (_cv_cmp(e, n["n"]) >= 0) { e = _cv_restar(e, n["n"]) }
-    sea s = _cv_mod_sumar(n, k, _cv_de_m(n, _cv_mont(n, _cv_a_m(n, e), _cv_a_m(n, d))))
-    retornar rx + _cv_a_bytes(s, 32)
+    sea e = curva_hash_etiquetado("BIP0340/challenge", rx + px + mensaje)
+    retornar rx + ec_escalar_muladd("secp256k1", e, d, k)
 }
 
-funcion curva_schnorr_verificar(pubx, mensaje, firma): booleano {
+funcion curva_schnorr_verificar(pubx, mensaje, firma) {
     si (longitud(pubx) != 32 o longitud(firma) != 64) { retornar falso }
     sea c = _cv()
     sea n = c["n"]

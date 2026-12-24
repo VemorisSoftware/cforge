@@ -31,40 +31,27 @@ funcion __blindaje_declaraciones() {
 
 // ---------- resúmenes, HMAC y HKDF ----------
 
-funcion _bl_hash(alg, datos): texto {
+funcion _bl_hash(alg, datos) {
     si (alg == 256) { retornar sha256_bytes(datos) }
-    si (alg == 384) { retornar bytes_de_hex(sha384(datos)) }
+    si (alg == 384) { retornar sha384_bytes(datos) }
     retornar sha512_bytes(datos)
 }
 
-funcion _bl_hlen(alg): numero { retornar alg / 8 }
+funcion _bl_hlen(alg) { retornar alg / 8 }
 
-funcion _bl_hmac(alg, clave, msj): texto {
+funcion _bl_hmac(alg, clave, msj) {
     si (alg == 256) { retornar hmac_sha256_bytes(clave, msj) }
     si (alg == 512) { retornar hmac_sha512_bytes(clave, msj) }
-    sea b = 128
-    sea k = clave
-    si (longitud(k) > b) { k = _bl_hash(alg, k) }
-    sea ip = ""
-    sea op = ""
-    sea i = 0
-    mientras (i < b) {
-        sea x = 0
-        si (i < longitud(k)) { x = byte_en(k, i) }
-        ip = ip + char_de(bits_xo(x, 54))
-        op = op + char_de(bits_xo(x, 92))
-        i = i + 1
-    }
-    retornar _bl_hash(alg, op + _bl_hash(alg, ip + msj))
+    retornar hmac_sha384_bytes(clave, msj)
 }
 
-funcion _bl_extraer(alg, sal, ikm): texto {
+funcion _bl_extraer(alg, sal, ikm) {
     sea s = sal
     si (s == "") { s = _bl_ceros(_bl_hlen(alg)) }
     retornar _bl_hmac(alg, s, ikm)
 }
 
-funcion _bl_expandir(alg, prk, info, largo): texto {
+funcion _bl_expandir(alg, prk, info, largo) {
     sea r = ""
     sea t = ""
     sea n = 1
@@ -77,29 +64,29 @@ funcion _bl_expandir(alg, prk, info, largo): texto {
 }
 
 /// HKDF-Expand-Label de TLS 1.3 (etiqueta sin el prefijo "tls13 ").
-funcion blindaje_expandir_etiqueta(alg, secreto, etiqueta, contexto, largo): texto {
+funcion blindaje_expandir_etiqueta(alg, secreto, etiqueta, contexto, largo) {
     sea l = "tls13 " + etiqueta
     sea info = _bl_u16(largo) + char_de(longitud(l)) + l + char_de(longitud(contexto)) + contexto
     retornar _bl_expandir(alg, secreto, info, largo)
 }
 
-funcion _bl_derivar(alg, secreto, etiqueta, mensajes): texto { retornar blindaje_expandir_etiqueta(alg, secreto, etiqueta, _bl_hash(alg, mensajes), _bl_hlen(alg)) }
+funcion _bl_derivar(alg, secreto, etiqueta, mensajes) { retornar blindaje_expandir_etiqueta(alg, secreto, etiqueta, _bl_hash(alg, mensajes), _bl_hlen(alg)) }
 
-funcion _bl_ceros(n): texto {
+funcion _bl_ceros(n) {
     sea r = ""
     mientras (longitud(r) < n) { r = r + char_de(0) }
     retornar r
 }
 
-funcion _bl_u16(n): texto { retornar char_de(piso(n / 256) % 256) + char_de(n % 256) }
-funcion _bl_u24(n): texto { retornar char_de(piso(n / 65536) % 256) + char_de(piso(n / 256) % 256) + char_de(n % 256) }
-funcion _bl_l16(d, i): numero { retornar byte_en(d, i) * 256 + byte_en(d, i + 1) }
-funcion _bl_l24(d, i): numero { retornar byte_en(d, i) * 65536 + byte_en(d, i + 1) * 256 + byte_en(d, i + 2) }
-funcion _bl_v8(t): texto { retornar char_de(longitud(t)) + t }
-funcion _bl_v16(t): texto { retornar _bl_u16(longitud(t)) + t }
-funcion _bl_v24(t): texto { retornar _bl_u24(longitud(t)) + t }
+funcion _bl_u16(n) { retornar char_de(piso(n / 256) % 256) + char_de(n % 256) }
+funcion _bl_u24(n) { retornar char_de(piso(n / 65536) % 256) + char_de(piso(n / 256) % 256) + char_de(n % 256) }
+funcion _bl_l16(d, i) { retornar byte_en(d, i) * 256 + byte_en(d, i + 1) }
+funcion _bl_l24(d, i) { retornar byte_en(d, i) * 65536 + byte_en(d, i + 1) * 256 + byte_en(d, i + 2) }
+funcion _bl_v8(t) { retornar char_de(longitud(t)) + t }
+funcion _bl_v16(t) { retornar _bl_u16(longitud(t)) + t }
+funcion _bl_v24(t) { retornar _bl_u24(longitud(t)) + t }
 
-funcion _bl_xor(a, b): texto {
+funcion _bl_xor(a, b) {
     sea r = ""
     sea i = 0
     mientras (i < longitud(a)) {
@@ -132,7 +119,7 @@ funcion _bl_bn(b, k) {
 
 sea _BL_P256 = [1, 256, 65536]
 
-funcion _bl_bn_bytes(a, largo): texto {
+funcion _bl_bn_bytes(a, largo) {
     sea r = ""
     sea j = largo - 1
     mientras (j >= 0) {
@@ -145,7 +132,7 @@ funcion _bl_bn_bytes(a, largo): texto {
     retornar r
 }
 
-funcion _bl_cmp(a, b): numero {
+funcion _bl_cmp(a, b) {
     sea i = longitud(a) - 1
     mientras (i >= 0) {
         si (a[i] > b[i]) { retornar 1 }
@@ -155,7 +142,7 @@ funcion _bl_cmp(a, b): numero {
     retornar 0
 }
 
-funcion _bl_es_cero(a): booleano {
+funcion _bl_es_cero(a) {
     para x en a { si (x != 0) { retornar falso } }
     retornar verdadero
 }
@@ -196,7 +183,7 @@ funcion _bl_restar(a, b) {
     retornar r
 }
 
-funcion _bl_mul24(x, y): numero { retornar ((x % 4096) * y % _BL_B + (piso(x / 4096) * y % 4096) * 4096) % _BL_B }
+funcion _bl_mul24(x, y) { retornar ((x % 4096) * y % _BL_B + (piso(x / 4096) * y % 4096) * 4096) % _BL_B }
 
 // Módulo para Montgomery a partir de bytes big endian.
 funcion _bl_modulo(nb) {
@@ -343,7 +330,7 @@ funcion _bl_rsa_pub(n, e, firma) {
 
 sea _BL_DIGEST_INFO = {"256": "3031300d060960864801650304020105000420", "384": "3041300d060960864801650304020205000430", "512": "3051300d060960864801650304020305000440", "1": "3021300906052b0e03021a05000414"}
 
-funcion _bl_rsa_pkcs1(clave, alg, msj, firma): booleano {
+funcion _bl_rsa_pkcs1(clave, alg, msj, firma) {
     sea em = _bl_rsa_pub(clave["n"], clave["e"], firma)
     si (em == nulo) { retornar falso }
     sea h = ""
@@ -357,7 +344,7 @@ funcion _bl_rsa_pkcs1(clave, alg, msj, firma): booleano {
     retornar comparar_seguro(em, esperado)
 }
 
-funcion _bl_mgf1(alg, semilla, largo): texto {
+funcion _bl_mgf1(alg, semilla, largo) {
     sea r = ""
     sea c = 0
     mientras (longitud(r) < largo) {
@@ -367,7 +354,7 @@ funcion _bl_mgf1(alg, semilla, largo): texto {
     retornar subtexto(r, 0, largo)
 }
 
-funcion _bl_rsa_pss(clave, alg, msj, firma): booleano {
+funcion _bl_rsa_pss(clave, alg, msj, firma) {
     sea em = _bl_rsa_pub(clave["n"], clave["e"], firma)
     si (em == nulo) { retornar falso }
     sea hl = _bl_hlen(alg)
@@ -389,8 +376,12 @@ funcion _bl_rsa_pss(clave, alg, msj, firma): booleano {
         em = subtexto(em, longitud(em) - emlen, longitud(em))
     }
     si (byte_en(em, emlen - 1) != 188) { retornar falso }
+    si (emlen < hl + hl + 2) { retornar falso }
     sea mascara_db = subtexto(em, 0, emlen - hl - 1)
     sea h = subtexto(em, emlen - hl - 1, emlen - 1)
+    // RFC 8017 §9.1.2, paso 6: los bits de más arriba de maskedDB (los que
+    // sobran del módulo) tienen que venir en cero; si no, la firma se rechaza.
+    si (piso(byte_en(mascara_db, 0) / _BL_P8_SUP[8 - (8 * emlen - embits)]) != 0) { retornar falso }
     sea db = _bl_xor(mascara_db, _bl_mgf1(alg, h, emlen - hl - 1))
     // Los bits de más arriba en 0.
     sea sobran = 8 * emlen - embits
@@ -485,22 +476,16 @@ funcion _bl_sumar_p(c, P, Q) {
 }
 
 // k (bytes big endian) · P.
-funcion _bl_por(c, kb, P) {
-    sea R = nulo
-    sea i = 0
-    mientras (i < longitud(kb)) {
-        sea b = byte_en(kb, i)
-        sea bit = 7
-        mientras (bit >= 0) {
-            R = _bl_doblar(c, R)
-            si (piso(b / _BL_P8[bit]) % 2 == 1) { R = _bl_sumar_p(c, R, P) }
-            bit = bit - 1
-        }
-        i = i + 1
-    }
-    retornar R
+// k·P con un escalar secreto (claves privadas, números de un solo uso): lo
+// hace el runtime en tiempo constante. kb son los bytes del escalar y xy,
+// X ‖ Y del punto (nulo: el punto base). Devuelve X ‖ Y.
+funcion _bl_por_secreto(c, kb, xy) {
+    sea r = ec_multiplicar(c["nombre"], kb, xy)
+    si (r == "") { lanzar "blindaje: el resultado es el punto del infinito" }
+    retornar r
 }
 
+// Solo para verificar firmas: los dos escalares son públicos.
 // u1·G + u2·Q a la vez (truco de Shamir).
 funcion _bl_por2(c, ub1, P1, ub2, P2) {
     sea P12 = _bl_sumar_p(c, P1, P2)
@@ -551,70 +536,49 @@ funcion _bl_punto(c, pub) {
 }
 
 // ECDSA: resumen ya calculado, firma DER.
-funcion _bl_ecdsa(c, pub, resumen, firma_der): booleano {
-    sea Q = _bl_punto(c, pub)
-    si (Q == nulo) { retornar falso }
+funcion _bl_ecdsa(c, pub, resumen, firma_der) {
+    sea nb = c["bytes"]
+    si (longitud(pub) != 1 + 2 * nb o byte_en(pub, 0) != 4) { retornar falso }
     sea rs = _bl_der_rs(firma_der)
     si (rs == nulo) { retornar falso }
-    sea N = c["n"]
-    sea nb = c["bytes"]
-    sea r = _bl_bn(rs[0], N["k"])
-    sea s = _bl_bn(rs[1], N["k"])
-    si (_bl_es_cero(r) o _bl_es_cero(s) o _bl_cmp(r, N["n"]) >= 0 o _bl_cmp(s, N["n"]) >= 0) { retornar falso }
-    // z = los nb bytes de más a la izquierda del resumen.
-    sea zb = resumen
-    si (longitud(zb) > nb) { zb = subtexto(zb, 0, nb) }
-    sea z = _bl_reducir(_bl_bn(zb, N["k"]), N)
-    sea w = _bl_inv(N, _bl_a_m(N, s))
-    sea u1 = _bl_de_m(N, _bl_mont(N, _bl_a_m(N, z), w))
-    sea u2 = _bl_de_m(N, _bl_mont(N, _bl_a_m(N, r), w))
-    sea X = _bl_afin(c, _bl_por2(c, _bl_bn_bytes(u1, nb), c["g"], _bl_bn_bytes(u2, nb), Q))
-    si (X == nulo) { retornar falso }
-    retornar _bl_cmp(_bl_reducir(X[0], N), r) == 0
+    sea f = ""
+    para v en rs {
+        sea b = v
+        mientras (longitud(b) > 0 y byte_en(b, 0) == 0) { b = subtexto(b, 1, longitud(b)) }
+        si (longitud(b) > nb) { retornar falso }
+        f = f + _bl_ceros(nb - longitud(b)) + b
+    }
+    retornar ecdsa_verificar(c["nombre"], subtexto(pub, 1, longitud(pub)), resumen, f)
 }
 
 // ECDH: x de priv·pub.
-funcion _bl_ecdh(c, priv, pub): texto {
+funcion _bl_ecdh(c, priv, pub) {
     sea Q = _bl_punto(c, pub)
     si (Q == nulo) { lanzar "blindaje: punto público inválido" }
-    sea X = _bl_afin(c, _bl_por(c, priv, Q))
-    si (X == nulo) { lanzar "blindaje: secreto compartido inválido" }
-    retornar _bl_bn_bytes(X[0], c["bytes"])
+    sea xy = ""
+    intentar { xy = _bl_por_secreto(c, priv, subtexto(pub, 1, longitud(pub))) } capturar (e) { lanzar "blindaje: secreto compartido inválido" }
+    retornar subtexto(xy, 0, c["bytes"])
 }
 
 funcion _bl_ec_par(c) {
     sea N = c["n"]
     sea d = bytes_aleatorios(c["bytes"])
     mientras (_bl_es_cero(_bl_bn(d, N["k"])) o _bl_cmp(_bl_bn(d, N["k"]), N["n"]) >= 0) { d = bytes_aleatorios(c["bytes"]) }
-    sea P = _bl_afin(c, _bl_por(c, d, c["g"]))
-    retornar {"privada": d, "publica": char_de(4) + _bl_bn_bytes(P[0], c["bytes"]) + _bl_bn_bytes(P[1], c["bytes"])}
+    retornar {"privada": d, "publica": char_de(4) + _bl_por_secreto(c, d, nulo)}
 }
 
 // Firma ECDSA (para el servidor) con resumen calculado; devuelve DER.
-funcion _bl_ecdsa_firmar(c, priv, resumen): texto {
-    sea N = c["n"]
+funcion _bl_ecdsa_firmar(c, priv, resumen) {
+    // En el runtime: tiempo constante y número de un solo uso determinista
+    // (RFC 6979).
     sea nb = c["bytes"]
-    sea zb = resumen
-    si (longitud(zb) > nb) { zb = subtexto(zb, 0, nb) }
-    sea z = _bl_reducir(_bl_bn(zb, N["k"]), N)
-    sea d = _bl_bn(priv, N["k"])
-    mientras (verdadero) {
-        sea kb = bytes_aleatorios(nb)
-        sea k = _bl_bn(kb, N["k"])
-        si (_bl_es_cero(k) == falso y _bl_cmp(k, N["n"]) < 0) {
-            sea R = _bl_afin(c, _bl_por(c, kb, c["g"]))
-            sea r = _bl_reducir(R[0], N)
-            si (_bl_es_cero(r) == falso) {
-                sea s = _bl_de_m(N, _bl_mont(N, _bl_inv(N, _bl_a_m(N, k)), _bl_mod_sumar(N, _bl_a_m(N, z), _bl_mont(N, _bl_a_m(N, r), _bl_a_m(N, d)))))
-                si (_bl_es_cero(s) == falso) { retornar _bl_der_seq([_bl_der_entero(_bl_bn_bytes(r, nb)), _bl_der_entero(_bl_bn_bytes(s, nb))]) }
-            }
-        }
-    }
+    sea rs = ecdsa_firmar(c["nombre"], priv, resumen)
+    retornar _bl_der_seq([_bl_der_entero(subtexto(rs, 0, nb)), _bl_der_entero(subtexto(rs, nb, 2 * nb))])
 }
 
 // ---------- DER ----------
 
-funcion _bl_der_largo(n): texto {
+funcion _bl_der_largo(n) {
     si (n < 128) { retornar char_de(n) }
     sea b = ""
     sea x = n
@@ -625,17 +589,17 @@ funcion _bl_der_largo(n): texto {
     retornar char_de(128 + longitud(b)) + b
 }
 
-funcion _bl_tlv(etiqueta, contenido): texto { retornar char_de(etiqueta) + _bl_der_largo(longitud(contenido)) + contenido }
-funcion _bl_der_seq(partes): texto { retornar _bl_tlv(48, unir(partes, "")) }
+funcion _bl_tlv(etiqueta, contenido) { retornar char_de(etiqueta) + _bl_der_largo(longitud(contenido)) + contenido }
+funcion _bl_der_seq(partes) { retornar _bl_tlv(48, unir(partes, "")) }
 
-funcion _bl_der_entero(b): texto {
+funcion _bl_der_entero(b) {
     sea x = b
     mientras (longitud(x) > 1 y byte_en(x, 0) == 0) { x = subtexto(x, 1, longitud(x)) }
     si (byte_en(x, 0) >= 128) { x = char_de(0) + x }
     retornar _bl_tlv(2, x)
 }
 
-funcion _bl_der_oid(texto): texto {
+funcion _bl_der_oid(texto) {
     sea p = texto_dividir(texto, ".")
     sea r = char_de(a_numero(p[0]) * 40 + a_numero(p[1]))
     sea i = 2
@@ -686,10 +650,10 @@ funcion _bl_hijos(d, t) {
     retornar r
 }
 
-funcion _bl_cont(d, t): texto { retornar subtexto(d, t[1], t[3]) }
+funcion _bl_cont(d, t) { retornar subtexto(d, t[1], t[3]) }
 funcion _bl_crudo(d, t, pos) { retornar subtexto(d, pos, t[3]) }
 
-funcion _bl_oid_texto(b): texto {
+funcion _bl_oid_texto(b) {
     si (longitud(b) == 0) { retornar "" }
     sea r = "" + piso(byte_en(b, 0) / 40) + "." + (byte_en(b, 0) % 40)
     sea v = 0
@@ -706,12 +670,34 @@ funcion _bl_oid_texto(b): texto {
     retornar r
 }
 
+// Firma ECDSA en DER: SEQUENCE de dos INTEGER, estricto (largos mínimos,
+// enteros positivos sin ceros de sobra y nada después). Devuelve [r, s] o
+// nulo; nunca lanza.
+funcion _bl_der_entero_estricto(der, i, fin) {
+    si (i + 2 > fin o byte_en(der, i) != 2) { retornar nulo }
+    sea l = byte_en(der, i + 1)
+    si (l == 0 o l >= 128 o i + 2 + l > fin) { retornar nulo }
+    sea b0 = byte_en(der, i + 2)
+    si (b0 >= 128) { retornar nulo }
+    si (l > 1 y b0 == 0 y byte_en(der, i + 3) < 128) { retornar nulo }
+    retornar [subtexto(der, i + 2, i + 2 + l), i + 2 + l]
+}
 funcion _bl_der_rs(der) {
-    sea t = _bl_leer(der, 0)
-    si (t == nulo o t[0] != 48) { retornar nulo }
-    sea h = _bl_hijos(der, t)
-    si (longitud(h) != 2) { retornar nulo }
-    retornar [_bl_cont(der, h[0]), _bl_cont(der, h[1])]
+    sea n = longitud(der)
+    si (n < 8 o byte_en(der, 0) != 48) { retornar nulo }
+    sea i = 2
+    sea l = byte_en(der, 1)
+    si (l == 129) {
+        l = byte_en(der, 2)
+        si (l < 128) { retornar nulo }
+        i = 3
+    } sino si (l >= 128) { retornar nulo }
+    si (i + l != n) { retornar nulo }
+    sea r = _bl_der_entero_estricto(der, i, n)
+    si (r == nulo) { retornar nulo }
+    sea s = _bl_der_entero_estricto(der, r[1], n)
+    si (s == nulo o s[1] != n) { retornar nulo }
+    retornar [r[0], s[0]]
 }
 
 // ---------- PEM ----------
@@ -734,7 +720,7 @@ funcion blindaje_pem(texto, tipo_bloque = nulo) {
     retornar r
 }
 
-funcion _bl_a_pem(tipo_bloque, der): texto {
+funcion _bl_a_pem(tipo_bloque, der) {
     sea b = base64_codificar(der)
     sea l = []
     sea i = 0
@@ -774,7 +760,7 @@ funcion _bl_nombre(d, t) {
 }
 
 // Fecha UTCTime o GeneralizedTime → segundos Unix.
-funcion _bl_fecha(d, t): numero {
+funcion _bl_fecha(d, t) {
     sea s = _bl_cont(d, t)
     sea anio = 0
     sea resto = ""
@@ -795,7 +781,7 @@ funcion _bl_fecha(d, t): numero {
 }
 
 // Días desde 1970-01-01 (algoritmo de Howard Hinnant).
-funcion _bl_dias(y0, m, d): numero {
+funcion _bl_dias(y0, m, d) {
     sea y = y0
     si (m <= 2) { y = y - 1 }
     sea era = piso(y / 400)
@@ -883,14 +869,14 @@ funcion _bl_clave_publica(d, spki_t) {
     retornar {"tipo": tipo_c}
 }
 
-funcion _bl_sin_ceros(b): texto {
+funcion _bl_sin_ceros(b) {
     sea x = b
     mientras (longitud(x) > 1 y byte_en(x, 0) == 0) { x = subtexto(x, 1, longitud(x)) }
     retornar x
 }
 
 // Verifica una firma con una clave pública según el algoritmo (nombres de X.509 o de TLS).
-funcion _bl_verificar(clave, alg, msj, firma): booleano {
+funcion _bl_verificar(clave, alg, msj, firma) {
     intentar {
         si (alg == "ed25519") { retornar clave["tipo"] == "ed25519" y ed25519_verificar(clave["punto"], msj, firma) }
         si (texto_empieza_con(alg, "ecdsa_")) {
@@ -942,7 +928,7 @@ funcion blindaje_raices(pem) {
     retornar r
 }
 
-funcion _bl_coincide_nombre(patron, nombre): booleano {
+funcion _bl_coincide_nombre(patron, nombre) {
     sea p = texto_minusculas(patron)
     sea n = texto_minusculas(nombre)
     si (p == n) { retornar verdadero }
@@ -955,7 +941,7 @@ funcion _bl_coincide_nombre(patron, nombre): booleano {
 }
 
 /// ¿El certificado vale para ese nombre (SAN, o CN si no hay SAN)?
-funcion blindaje_nombre_valido(cert, nombre): booleano {
+funcion blindaje_nombre_valido(cert, nombre) {
     // IP literal.
     sea partes = texto_dividir(nombre, ".")
     si (longitud(partes) == 4 y longitud(cert["ips"]) > 0) {
@@ -976,7 +962,7 @@ funcion blindaje_nombre_valido(cert, nombre): booleano {
 /// Verifica la cadena (hoja primero) hasta una raíz de confianza, las
 /// fechas (ahora: segundos Unix; nulo = hora actual) y el nombre. Devuelve
 /// nulo si está bien o el motivo del rechazo.
-funcion blindaje_verificar_cadena(cadena, raices, nombre = nulo, ahora = nulo): texto? {
+funcion blindaje_verificar_cadena(cadena, raices, nombre = nulo, ahora = nulo) {
     si (longitud(cadena) == 0) { retornar "el servidor no mandó certificados" }
     sea t = ahora ?? piso(tiempo_ms() / 1000)
     sea hoja = cadena[0]
@@ -1034,19 +1020,19 @@ funcion _bl_fallar(&mut c, alerta, msj) {
 
 // ---------- registros ----------
 
-funcion _bl_nonce(k): texto {
+funcion _bl_nonce(k) {
     sea s = bytes_entero(k["sec"], 8, 0)
     retornar _bl_xor(k["iv"], _bl_ceros(4) + s)
 }
 
-funcion _bl_sellar(&mut k, aad, texto): texto {
+funcion _bl_sellar(&mut k, aad, texto) {
     sea n = _bl_nonce(k)
     k["sec"] = k["sec"] + 1
     si (k["aead"] == "aes") { retornar aes_gcm_cifrar(k["clave"], n, texto, aad) }
     retornar chacha20_poly1305_cifrar(k["clave"], n, texto, aad)
 }
 
-funcion _bl_abrir(&mut k, aad, cifrado): texto {
+funcion _bl_abrir(&mut k, aad, cifrado) {
     sea n = _bl_nonce(k)
     k["sec"] = k["sec"] + 1
     si (k["aead"] == "aes") { retornar aes_gcm_descifrar(k["clave"], n, cifrado, aad) }
@@ -1077,7 +1063,7 @@ funcion _bl_registro(&mut c, tipo_r, datos) {
     }
 }
 
-funcion _bl_mensaje(tipo_m, cuerpo): texto { retornar char_de(tipo_m) + _bl_v24(cuerpo) }
+funcion _bl_mensaje(tipo_m, cuerpo) { retornar char_de(tipo_m) + _bl_v24(cuerpo) }
 
 // Envía un mensaje de handshake y lo agrega a la transcripción.
 funcion _bl_enviar_hs(&mut c, msj, nivel) {
@@ -1087,20 +1073,20 @@ funcion _bl_enviar_hs(&mut c, msj, nivel) {
 
 /// Bytes pendientes de enviar (y los quita).
 funcion blindaje_salida(&mut c) {
-    sea s: texto = c["salida"]
+    sea s = c["salida"]
     c["salida"] = ""
     retornar s
 }
 
 /// Datos de la aplicación recibidos (y los quita).
 funcion blindaje_leer(&mut c) {
-    sea s: texto = c["app"]
+    sea s = c["app"]
     c["app"] = ""
     retornar s
 }
 
 /// ¿Terminó el handshake?
-funcion blindaje_listo(c): booleano { retornar c["estado"] == "conectado" }
+funcion blindaje_listo(c) { retornar c["estado"] == "conectado" }
 
 /// Cifra datos de la aplicación para enviarlos.
 funcion blindaje_escribir(&mut c, datos) {
@@ -1135,7 +1121,7 @@ funcion _bl_actualizar(&mut c, lado) {
 funcion blindaje_entrada(&mut c, datos) {
     c["entrada"] = c["entrada"] + datos
     mientras (longitud(c["entrada"]) >= 5) {
-        sea d: texto = c["entrada"]
+        sea d = c["entrada"]
         sea tipo_r = byte_en(d, 0)
         sea largo = _bl_l16(d, 3)
         si (largo > 16384 + 256) { _bl_fallar(&mut c, 22, "registro demasiado largo") }
@@ -1193,7 +1179,7 @@ funcion blindaje_quic_recibir(&mut c, nivel, datos) {
 
 /// Modo QUIC: mensajes de handshake para enviar en un nivel (y los quita).
 funcion blindaje_quic_salida(&mut c, nivel) {
-    sea s: texto = c["quic_salida"][nivel]
+    sea s = c["quic_salida"][nivel]
     c["quic_salida"][nivel] = ""
     retornar s
 }
@@ -1203,7 +1189,7 @@ funcion blindaje_quic_secretos(c) { retornar c["secretos"] }
 
 funcion _bl_mensajes_quic(&mut c, nivel) {
     mientras (longitud(c["quic_hs"][nivel]) >= 4) {
-        sea d: texto = c["quic_hs"][nivel]
+        sea d = c["quic_hs"][nivel]
         sea largo = _bl_l24(d, 1)
         si (longitud(d) < 4 + largo) { romper }
         sea msj = subtexto(d, 0, 4 + largo)
@@ -1214,7 +1200,7 @@ funcion _bl_mensajes_quic(&mut c, nivel) {
 
 funcion _bl_mensajes(&mut c, campo) {
     mientras (longitud(c[campo]) >= 4) {
-        sea d: texto = c[campo]
+        sea d = c[campo]
         sea largo = _bl_l24(d, 1)
         si (longitud(d) < 4 + largo) { romper }
         sea msj = subtexto(d, 0, 4 + largo)
@@ -1236,7 +1222,7 @@ funcion _bl_extensiones(d) {
     retornar r
 }
 
-funcion _bl_ext(t, cuerpo): texto { retornar _bl_u16(t) + _bl_v16(cuerpo) }
+funcion _bl_ext(t, cuerpo) { retornar _bl_u16(t) + _bl_v16(cuerpo) }
 
 funcion _bl_procesar(&mut c, tipo_m, cuerpo, msj) {
     si (c["rol"] == "cliente") { _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) } sino { _bl_servidor_msj(&mut c, tipo_m, cuerpo, msj) }
@@ -1258,7 +1244,7 @@ funcion _bl_par_grupo(g) {
     retornar p
 }
 
-funcion _bl_compartido(par, pub): texto {
+funcion _bl_compartido(par, pub) {
     si (par["grupo"] == "x25519") {
         si (longitud(pub) != 32) { lanzar "blindaje: clave X25519 inválida" }
         sea s = x25519(par["privada"], pub)
@@ -1313,14 +1299,14 @@ funcion _bl_enviar_ch(&mut c, cookie) {
     _bl_enviar_hs(&mut c, _bl_mensaje(1, cuerpo), "inicial")
 }
 
-funcion _bl_es_ip(n): booleano {
+funcion _bl_es_ip(n) {
     sea p = texto_dividir(n, ".")
     si (longitud(p) != 4) { retornar contiene(n, ":") }
     para x en p { si (_bl_digitos(x) == falso) { retornar falso } }
     retornar verdadero
 }
 
-funcion _bl_digitos(t): booleano {
+funcion _bl_digitos(t) {
     si (longitud(t) == 0 o longitud(t) > 3) { retornar falso }
     sea i = 0
     mientras (i < longitud(t)) {
@@ -1343,7 +1329,7 @@ funcion _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) {
         si ((exts["43"] ?? "") != (char_de(3) + char_de(4))) { _bl_fallar(&mut c, 70, "el servidor no habla TLS 1.3") }
         c["suite"] = _BL_SUITES["" + suite]
         c["suite_id"] = suite
-        sea alg: numero = c["suite"]["hash"]
+        sea alg = c["suite"]["hash"]
         si (hex_de_bytes(aleatorio) == _BL_HRR) {
             // HelloRetryRequest: otro grupo y quizás una cookie.
             si (c["hrr"]) { _bl_fallar(&mut c, 10, "segundo HelloRetryRequest") }
@@ -1418,7 +1404,7 @@ funcion _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) {
     si (tipo_m == 15 y st == "esperando_cv") {
         sea esquema = _bl_l16(cuerpo, 0)
         sea firma = subtexto(cuerpo, 4, 4 + _bl_l16(cuerpo, 2))
-        sea alg: numero = c["suite"]["hash"]
+        sea alg = c["suite"]["hash"]
         sea contenido = _bl_repetir(" ", 64) + "TLS 1.3, server CertificateVerify" + char_de(0) + _bl_hash(alg, c["transcripcion"])
         sea nombre = _BL_ESQUEMAS["" + esquema] ?? nulo
         si (nombre == nulo o texto_empieza_con(nombre, "rsa_sha")) { _bl_fallar(&mut c, 47, "esquema de firma no permitido: " + esquema) }
@@ -1429,7 +1415,7 @@ funcion _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) {
         retornar nulo
     }
     si (tipo_m == 20 y (st == "esperando_fin" o (st == "esperando_cert" y c["op"]["psk"] != nulo))) {
-        sea alg: numero = c["suite"]["hash"]
+        sea alg = c["suite"]["hash"]
         sea esperado = _bl_finished(alg, c["secretos"]["handshake"]["servidor"], c["transcripcion"])
         si (comparar_seguro(cuerpo, esperado) == falso) { _bl_fallar(&mut c, 51, "Finished del servidor inválido") }
         c["transcripcion"] = c["transcripcion"] + msj
@@ -1456,7 +1442,7 @@ funcion _bl_cliente_msj(&mut c, tipo_m, cuerpo, msj) {
     _bl_fallar(&mut c, 10, "mensaje de handshake inesperado " + tipo_m + " en " + st)
 }
 
-funcion _bl_repetir(t, n): texto {
+funcion _bl_repetir(t, n) {
     sea r = ""
     sea i = 0
     mientras (i < n) {
@@ -1466,13 +1452,13 @@ funcion _bl_repetir(t, n): texto {
     retornar r
 }
 
-funcion _bl_finished(alg, base, transcripcion): texto {
+funcion _bl_finished(alg, base, transcripcion) {
     sea clave = blindaje_expandir_etiqueta(alg, base, "finished", "", _bl_hlen(alg))
     retornar _bl_hmac(alg, clave, _bl_hash(alg, transcripcion))
 }
 
 funcion _bl_secretos_hs(&mut c, compartido) {
-    sea alg: numero = c["suite"]["hash"]
+    sea alg = c["suite"]["hash"]
     sea hl = _bl_hlen(alg)
     sea temprano = _bl_extraer(alg, "", _bl_ceros(hl))
     sea derivado = _bl_derivar(alg, temprano, "derived", "")
@@ -1493,7 +1479,7 @@ funcion _bl_secretos_app(&mut c) {
 }
 
 /// Exportador de claves (RFC 8446 7.5).
-funcion blindaje_exportar(c, etiqueta, contexto, largo): texto {
+funcion blindaje_exportar(c, etiqueta, contexto, largo) {
     sea alg = c["suite"]["hash"]
     sea s = _bl_derivar(alg, c["secretos"]["exportador"], etiqueta, "")
     retornar blindaje_expandir_etiqueta(alg, s, "exporter", _bl_hash(alg, contexto ?? ""), largo)
@@ -1547,7 +1533,7 @@ funcion _bl_servidor_msj(&mut c, tipo_m, cuerpo, msj) {
         si (st == "esperando_ch2" y suite != c["suite_id"]) { _bl_fallar(&mut c, 47, "cambió la suite tras HelloRetryRequest") }
         c["suite"] = _BL_SUITES["" + suite]
         c["suite_id"] = suite
-        sea alg: numero = c["suite"]["hash"]
+        sea alg = c["suite"]["hash"]
         // SNI y ALPN.
         si (tiene_clave(exts, "0")) {
             sea sn = exts["0"]
@@ -1683,9 +1669,9 @@ funcion blindaje_info(c) {
 
 // ---------- certificados autofirmados y claves ----------
 
-funcion _bl_nombre_der(cn): texto { retornar _bl_der_seq([_bl_tlv(49, _bl_der_seq([_bl_der_oid("2.5.4.3"), _bl_tlv(12, cn)]))]) }
+funcion _bl_nombre_der(cn) { retornar _bl_der_seq([_bl_tlv(49, _bl_der_seq([_bl_der_oid("2.5.4.3"), _bl_tlv(12, cn)]))]) }
 
-funcion _bl_fecha_der(seg): texto {
+funcion _bl_fecha_der(seg) {
     // GeneralizedTime AAAAMMDDhhmmssZ.
     sea dias = piso(seg / 86400)
     sea resto = seg - dias * 86400
@@ -1704,7 +1690,7 @@ funcion _bl_fecha_der(seg): texto {
     retornar _bl_tlv(24, "" + y + _bl_dos(m) + _bl_dos(d) + _bl_dos(piso(resto / 3600)) + _bl_dos(piso(resto / 60) % 60) + _bl_dos(resto % 60) + "Z")
 }
 
-funcion _bl_dos(n): texto {
+funcion _bl_dos(n) {
     si (n < 10) { retornar "0" + n }
     retornar "" + n
 }
@@ -1719,7 +1705,7 @@ funcion blindaje_clave_nueva(tipo_clave) {
     retornar {"tipo": "ec", "curva": tipo_clave, "privada": par["privada"], "publica": par["publica"]}
 }
 
-funcion _bl_spki(clave): texto {
+funcion _bl_spki(clave) {
     si (clave["tipo"] == "ed25519") { retornar _bl_der_seq([_bl_der_seq([_bl_der_oid("1.3.101.112")]), _bl_tlv(3, char_de(0) + clave["publica"])]) }
     sea oid_curva = "1.2.840.10045.3.1.7"
     si (clave["curva"] == "P-384") { oid_curva = "1.3.132.0.34" }
@@ -1780,7 +1766,7 @@ funcion blindaje_emitir(nombres, opciones = nulo) {
 }
 
 /// Clave privada en PEM PKCS#8 (Ed25519 o EC).
-funcion blindaje_clave_pem(clave): texto {
+funcion blindaje_clave_pem(clave) {
     si (clave["tipo"] == "ed25519") { retornar _bl_a_pem("PRIVATE KEY", _bl_der_seq([_bl_der_entero(char_de(0)), _bl_der_seq([_bl_der_oid("1.3.101.112")]), _bl_tlv(4, _bl_tlv(4, clave["semilla"]))])) }
     sea oid_curva = "1.2.840.10045.3.1.7"
     si (clave["curva"] == "P-384") { oid_curva = "1.3.132.0.34" }
@@ -1828,8 +1814,7 @@ funcion _bl_clave_ec(d, curva) {
     }
     si (pub == nulo) {
         sea c = _bl_curva(cv)
-        sea P = _bl_afin(c, _bl_por(c, priv, c["g"]))
-        pub = char_de(4) + _bl_bn_bytes(P[0], c["bytes"]) + _bl_bn_bytes(P[1], c["bytes"])
+        pub = char_de(4) + _bl_por_secreto(c, priv, nulo)
     }
     retornar {"tipo": "ec", "curva": cv, "privada": priv, "publica": pub}
 }

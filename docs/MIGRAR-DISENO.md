@@ -5,7 +5,7 @@
 **Estado:** `cforge migrar --revisar` y `--json` existen desde la 6.28
 (`herramientas/ordenes/migrar.cfv`, guía en
 [`guias/migrar-a-7.md`](guias/migrar-a-7.md)); escribir los cambios y
-`--diff` llegan en la 6.29. Depende de [`PROPIEDAD.md`](PROPIEDAD.md), con
+`--diff` llegan en la 6.30. Depende de [`PROPIEDAD.md`](PROPIEDAD.md), con
 las decisiones de §14 aprobadas el 17 de diciembre de 2026 (2A, 3A, 4A, 5B
 y E0043).
 
@@ -18,7 +18,7 @@ y E0043).
 - `--revisar` ya hace las vueltas (hasta 8) sobre una copia temporal del
   proyecto y devuelve las posiciones del archivo original.
 - Códigos de salida: 0, 1 y 2, como en §2.
-- Falta para la 6.29: escribir, `--diff`, comparar la salida antes y
+- Falta para la 6.30: escribir, `--diff`, comparar la salida antes y
   después, los comentarios `// migrar:` junto a cada `copiar`, y pasar
   `cforge revisar --arreglar` a este formato.
 
@@ -39,8 +39,8 @@ y E0043).
 | Orden | Desde | Qué hace |
 |---|---|---|
 | `cforge migrar --revisar [carpeta]` | 6.28 | Solo avisa: lista lo que cambiaría y lo que hay que hacer a mano. No toca archivos. |
-| `cforge migrar --diff [carpeta]` | 6.29 | Muestra el parche completo, sin escribirlo. |
-| `cforge migrar [carpeta]` | 6.29 | Migra, prueba (§1.1) y escribe. |
+| `cforge migrar --diff [carpeta]` | 6.30 | Muestra el parche completo, sin escribirlo. |
+| `cforge migrar [carpeta]` | 6.30 | Migra, prueba (§1.1) y escribe. |
 | `--json` | 6.28 | El informe en JSON, para el CI. |
 
 Sin carpeta, migra el proyecto de la carpeta actual (`cforge.toml`). Los
@@ -147,7 +147,7 @@ los demás mensajes.
 |---|---|
 | 6.27 | `--propiedad` (vista previa opcional) con los errores y sus arreglos en `--diagnosticos` |
 | 6.28 | `cforge migrar --revisar` y `--json` |
-| 6.29 | `cforge migrar` y `--diff`, completos |
+| 6.30 | `cforge migrar` y `--diff`, completos |
 | 7.0 | `docs/MIGRAR-A-7.md` (español e inglés) |
 
 ## English
@@ -170,5 +170,5 @@ Manual, with a proposal:
 - globals mutated from tasks;
 - storing borrows in fields or tasks (3A).
 
-`--revisar` ships in 6.28 and the full tool in 6.29. Exit codes: 0 nothing
+`--revisar` ships in 6.28 and the full tool in 6.30. Exit codes: 0 nothing
 to do, 1 automatic changes, 2 manual work.

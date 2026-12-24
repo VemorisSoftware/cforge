@@ -333,7 +333,7 @@ funcion especificacion_cruda_segura(texto) {
 // "usuario/repo@ref" → [usuario][repo][ref o 0]
 funcion especificacion(texto) {
     si (especificacion_cruda_segura(texto) == 0) {
-        rt_panico(str_concatenar("paquete inválido (solo letras, números, '.', '_', '-', '/' y una '@'; sin secuencias codificadas ni bytes nulos): ", texto))
+        term_panico(str_concatenar("paquete inválido (solo letras, números, '.', '_', '-', '/' y una '@'; sin secuencias codificadas ni bytes nulos): ", texto))
     }
     sea e = mem_reservar(32)
     sea arroba = posicion_de(texto, 64)
@@ -346,19 +346,19 @@ funcion especificacion(texto) {
     }
     sea barra = posicion_de(fuente, 47)
     si (barra <= 0 o barra == str_largo(fuente) - 1) {
-        rt_panico(str_concatenar("paquete inválido (se espera usuario/repo[@ref]): ", texto))
+        term_panico(str_concatenar("paquete inválido (se espera usuario/repo[@ref]): ", texto))
     }
     __guardar64(e, str_rebanar(fuente, 0, barra))
     __guardar64(e + 8, str_rebanar(fuente, barra + 1, str_largo(fuente)))
     si (componente_seguro(__cargar64(e), 0) == 0 o componente_seguro(__cargar64(e + 8), 0) == 0) {
-        rt_panico(str_concatenar("paquete inválido (usuario y repo solo admiten letras, números, '-', '_' y '.'): ", texto))
+        term_panico(str_concatenar("paquete inválido (usuario y repo solo admiten letras, números, '-', '_' y '.'): ", texto))
     }
     si (__cargar64(e + 16) != 0) {
         sea ref = __cargar64(e + 16)
         si (es_rango(ref)) {
-            si (semver_partes(str_rebanar(ref, 1, str_largo(ref))) == 0) { rt_panico(str_concatenar("rango de versión inválido (se espera ^X.Y.Z o ~X.Y.Z): ", texto)) }
+            si (semver_partes(str_rebanar(ref, 1, str_largo(ref))) == 0) { term_panico(str_concatenar("rango de versión inválido (se espera ^X.Y.Z o ~X.Y.Z): ", texto)) }
         } sino {
-            si (componente_seguro(ref, 1) == 0) { rt_panico(str_concatenar("versión (@ref) inválida: ", texto)) }
+            si (componente_seguro(ref, 1) == 0) { term_panico(str_concatenar("versión (@ref) inválida: ", texto)) }
         }
     }
     retornar e
@@ -442,7 +442,7 @@ funcion etiquetas_de(e, url) {
         vec_agregar(args, url)
         vec_agregar(args, dir)
     }
-    si (git(args) != 0) { rt_panico(str_concatenar("no se pudieron leer las versiones de ", url)) }
+    si (git(args) != 0) { term_panico(str_concatenar("no se pudieron leer las versiones de ", url)) }
     sea tags = vec_nuevo()
     sea empaquetadas = unir_ruta(dir, "packed-refs")
     si (existe_ruta(empaquetadas)) {
@@ -488,7 +488,7 @@ funcion resolver_rango(e, url, bloqueado) {
         }
         i = i + 1
     }
-    si (mejor == 0) { rt_panico(str_concatenar(str_concatenar("ninguna versión de ", url), str_concatenar(" cumple ", ref))) }
+    si (mejor == 0) { term_panico(str_concatenar(str_concatenar("ninguna versión de ", url), str_concatenar(" cumple ", ref))) }
     __guardar64(e + 24, mejor)
     retornar 0
 }
@@ -711,7 +711,7 @@ funcion principal_paquete(dir, repo) {
     sea p = toml_valor(toml, "paquete", "principal")
     si (p == 0) { p = toml_valor(toml, "package", "main") }
     si (p != 0) {
-        si (ruta_interna_segura(p) == 0) { rt_panico(str_concatenar("el paquete declara un archivo principal fuera de su carpeta: ", p)) }
+        si (ruta_interna_segura(p) == 0) { term_panico(str_concatenar("el paquete declara un archivo principal fuera de su carpeta: ", p)) }
         retornar p
     }
     sea candidatos = vec_nuevo()
@@ -755,7 +755,7 @@ funcion buscar_programa(nombre) {
 
 funcion git(argumentos) {
     sea programa = buscar_programa("git")
-    si (programa == 0) { rt_panico("cforge necesita git en el PATH para descargar paquetes") }
+    si (programa == 0) { term_panico("cforge necesita git en el PATH para descargar paquetes") }
     retornar sys_ejecutar_programa(programa, argumentos)
 }
 
@@ -799,18 +799,26 @@ funcion descargar(e) { retornar descargar_bloqueado(e, 0) }
 // bloqueado: tag del cforge.lock para un rango (o 0 para resolverlo).
 funcion descargar_bloqueado(e, bloqueado) {
     sea url = url_paquete(e)
+    si (pq_sin_red() y bloqueado == 0 y __cargar64(e + 16) != 0) {
+        si (es_rango(__cargar64(e + 16))) { term_panico(str_concatenar(str_concatenar("sin red (--offline): el rango de ", __cargar64(e + 8)), " no está resuelto en cforge.lock; ejecuta cforge install con red")) }
+    }
     resolver_rango(e, url, bloqueado)
     sea dir = directorio_paquete(e)
     si (existe_ruta(unir_ruta(dir, ".git/HEAD"))) { retornar dir }
+    si (pq_sin_red()) { term_panico(str_concatenar(str_concatenar(str_concatenar(str_concatenar("sin red (--offline): ", __cargar64(e)), "/"), __cargar64(e + 8)), " no está en la caché; ejecuta cforge install con red")) }
     crear_directorios(directorio_de(dir))
-    sea m = str_concatenar("⬇ ", __cargar64(e))
-    str_agregar(m, "/")
-    str_agregar(m, __cargar64(e + 8))
+    sea quien = str_concatenar(__cargar64(e), "/")
+    str_agregar(quien, __cargar64(e + 8))
     si (ref_efectiva(e) != 0) {
-        str_agregar(m, "@")
-        str_agregar(m, ref_efectiva(e))
+        str_agregar(quien, "@")
+        str_agregar(quien, ref_efectiva(e))
     }
-    pq_mostrar(m)
+    // en una terminal: un giro mientras git trabaja y, al terminar, la línea
+    // "Descargando usuario/repo@ref (1,2 MiB)"; si no, la línea de siempre
+    si (term_estilo() == 0) { pq_mostrar(str_concatenar("⬇ ", quien)) } sino {
+        term_barra_iniciar()
+        term_giro(term_t("Descargando", "Downloading"), quien, 1)
+    }
     sea args = vec_nuevo()
     vec_agregar(args, "-c")
     vec_agregar(args, "advice.detachedHead=false")
@@ -824,7 +832,15 @@ funcion descargar_bloqueado(e, bloqueado) {
     }
     vec_agregar(args, url)
     vec_agregar(args, dir)
-    si (git(args) != 0) { rt_panico(str_concatenar("no se pudo descargar ", url)) }
+    si (git(args) != 0) { term_panico(str_concatenar("no se pudo descargar ", url)) }
+    sea bajado = pq_bytes_de(dir)
+    pq_sumar_descarga(bajado)
+    si (term_estilo()) {
+        str_agregar(quien, " (")
+        str_agregar(quien, term_tamano(bajado))
+        str_agregar(quien, ")")
+        term_estado(1, term_t("Descargado", "Downloaded"), quien)
+    }
     retornar dir
 }
 
@@ -838,7 +854,11 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
     mientras (i < vec_largo(deps)) {
         sea d = vec_obtener(deps, i)
         sea alias = __cargar64(d + 8)
+        si (paquete_registrado(paquetes, alias) == 0 y pq_es_ruta(__cargar64(d + 16))) {
+            registrar_local(dir_proyecto, alias, __cargar64(d + 16), paquetes, lock)
+        } sino {
         si (paquete_registrado(paquetes, alias) == 0 y empieza_con(__cargar64(d + 16), "pkg:")) {
+            pq_exigir_lock(alias, __cargar64(d + 16))
             registrar_firmado(alias, __cargar64(d + 16), paquetes, lock)
         } sino {
         si (paquete_registrado(paquetes, alias) == 0) {
@@ -850,6 +870,7 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
                 previo = toml_valor(mem_global(54), "paquetes", alias)
                 si (previo != 0 y str_igual(parte_lock(previo, 0), spec) == 0) { previo = 0 }
             }
+            si (previo == 0) { pq_exigir_lock(alias, spec) }
             sea bloqueado = 0
             si (previo != 0) { bloqueado = parte_lock(previo, 3) }
             sea dir = descargar_bloqueado(e, bloqueado)
@@ -857,7 +878,7 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
             si (previo != 0) {
                 sea esperado = parte_lock(previo, 2)
                 si (esperado != 0 y str_largo(esperado) == 71 y str_igual(esperado, str_concatenar("sha256:", hash)) == 0) {
-                    rt_panico(str_concatenar(str_concatenar("integridad: el paquete ", alias), " no coincide con el SHA-256 de cforge.lock (borra la caché o el lock si el cambio es esperado)"))
+                    term_panico(str_concatenar(str_concatenar("integridad: el paquete ", alias), " no coincide con el SHA-256 de cforge.lock (borra la caché o el lock si el cambio es esperado)"))
                 }
             }
             sea r = mem_reservar(24)
@@ -879,6 +900,7 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
             registrar_dependencias(dir, paquetes, lock)
         }
         }
+        }
         i = i + 1
     }
     retornar 0
@@ -891,11 +913,11 @@ funcion registrar_dependencias(dir_proyecto, paquetes, lock) {
 funcion pkg_partes(spec) {
     sea resto = str_rebanar(spec, 4, str_largo(spec))
     sea a = posicion_de(resto, 64)
-    si (a <= 0) { rt_panico(str_concatenar("dependencia inválida (pkg:nombre@versión): ", spec)) }
+    si (a <= 0) { term_panico(str_concatenar("dependencia inválida (pkg:nombre@versión): ", spec)) }
     sea r = vec_nuevo()
     vec_agregar(r, str_rebanar(resto, 0, a))
     vec_agregar(r, str_rebanar(resto, a + 1, str_largo(resto)))
-    si (nombre_registro_valido(vec_obtener(r, 0)) == 0 o componente_seguro(vec_obtener(r, 1), 0) == 0) { rt_panico(str_concatenar("dependencia inválida: ", spec)) }
+    si (nombre_registro_valido(vec_obtener(r, 0)) == 0 o componente_seguro(vec_obtener(r, 1), 0) == 0) { term_panico(str_concatenar("dependencia inválida: ", spec)) }
     retornar r
 }
 
@@ -927,10 +949,11 @@ funcion registrar_firmado(alias, spec, paquetes, lock) {
     sea version = vec_obtener(p, 1)
     sea dir = directorio_firmado(nombre, version)
     si (existe_ruta(unir_ruta(dir, ".cforge-registro")) == 0) {
+        si (pq_sin_red()) { term_panico(str_concatenar(str_concatenar("sin red (--offline): ", spec), " no está en la caché; ejecuta cforge install con red")) }
         sea args = vec_nuevo()
         vec_agregar(args, "install")
         vec_agregar(args, str_concatenar(str_concatenar(nombre, "@"), version))
-        si (ejecutar_pkg(args) != 0) { rt_panico(str_concatenar("no se pudo instalar ", spec)) }
+        si (ejecutar_pkg(args) != 0) { term_panico(str_concatenar("no se pudo instalar ", spec)) }
     }
     sea hash = hash_arbol(dir)
     si (mem_global(54) != 0) {
@@ -938,7 +961,7 @@ funcion registrar_firmado(alias, spec, paquetes, lock) {
         si (previo != 0 y str_igual(parte_lock(previo, 0), spec)) {
             sea esperado = parte_lock(previo, 2)
             si (esperado != 0 y str_igual(esperado, str_concatenar("sha256:", hash)) == 0) {
-                rt_panico(str_concatenar(str_concatenar("integridad: el paquete ", alias), " no coincide con el SHA-256 de cforge.lock"))
+                term_panico(str_concatenar(str_concatenar("integridad: el paquete ", alias), " no coincide con el SHA-256 de cforge.lock"))
             }
         }
     }
@@ -970,7 +993,7 @@ funcion agregar_firmado(texto, alias) {
     sys_borrar(str_c(tmp))
     sea p = pkg_partes(spec)
     si (alias == 0) { alias = vec_obtener(p, 0) }
-    si (componente_seguro(alias, 0) == 0) { rt_panico(str_concatenar("alias inválido (--como): ", alias)) }
+    si (componente_seguro(alias, 0) == 0) { term_panico(str_concatenar("alias inválido (--como): ", alias)) }
     toml_fijar(unir_ruta(proyecto, "cforge.toml"), "dependencias", alias, spec)
     mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", alias), " = "), spec))
     retornar orden_install()
@@ -1010,7 +1033,11 @@ funcion principal_proyecto() {
 
 // ── Órdenes ───────────────────────────────────────────────────────────────
 
-funcion orden_init(nombre) {
+funcion orden_init(nombre) { retornar orden_nuevo(nombre, 0) }
+
+// cforge nuevo [nombre] [--lib | --bin]: plantilla de programa (por defecto)
+// o de biblioteca (un módulo, su prueba y un ejemplo).
+funcion orden_nuevo(nombre, biblioteca) {
     sea dir = "."
     si (nombre != 0) {
         dir = nombre
@@ -1019,10 +1046,57 @@ funcion orden_init(nombre) {
         nombre = nombre_de(absoluta("."))
     }
     sea toml = unir_ruta(dir, "cforge.toml")
-    si (existe_ruta(toml)) { rt_panico(str_concatenar("ya existe ", toml)) }
+    si (existe_ruta(toml)) { term_panico(str_concatenar("ya existe ", toml)) }
+    sea base = nombre_de(nombre)
     sea t = str_nuevo(256)
     str_agregar(t, "[paquete]\n")
-    str_agregar(t, linea_toml("nombre", nombre))
+    str_agregar(t, linea_toml("nombre", base))
+    si (biblioteca) {
+        si (componente_seguro(base, 0) == 0) { term_panico(str_concatenar("nombre de biblioteca inválido (letras, números, '-', '_' y '.'): ", base)) }
+        sea modulo = str_concatenar(base, ".cfv")
+        str_agregar(t, "\nversion = \"0.1.0\"\ntipo = \"biblioteca\"\n")
+        str_agregar(t, linea_toml("principal", modulo))
+        str_agregar(t, "\n\n[dependencias]\n")
+        archivo_escribir(toml, t)
+        sea id = str_nuevo(str_largo(base))
+        sea k = 0
+        mientras (k < str_largo(base)) {
+            sea b = str_byte(base, k)
+            si (b == 45 o b == 46) { b = 95 }
+            str_agregar_byte(id, b)
+            k = k + 1
+        }
+        si (existe_ruta(unir_ruta(dir, modulo)) == 0) {
+            sea m = str_concatenar("// ", base)
+            str_agregar(m, ": biblioteca.\n\n// Saluda a alguien por su nombre.\nfuncion ")
+            str_agregar(m, id)
+            str_agregar(m, "_saludar(nombre) {\n    retornar \"¡Hola, \" + nombre + \"!\"\n}\n")
+            archivo_escribir(unir_ruta(dir, modulo), m)
+        }
+        crear_directorios(unir_ruta(dir, "tests"))
+        crear_directorios(unir_ruta(dir, "ejemplos"))
+        sea importar = str_concatenar("importar \"../", modulo)
+        str_agregar(importar, "\"\n\n")
+        si (existe_ruta(unir_ruta(dir, "tests/prueba.cfv")) == 0) {
+            sea p = str_concatenar(importar, "afirmar(")
+            str_agregar(p, id)
+            str_agregar(p, "_saludar(\"mundo\") == \"¡Hola, mundo!\", \"saluda por el nombre\")\nmostrar(\"[OK] ")
+            str_agregar(p, base)
+            str_agregar(p, "\")\n")
+            archivo_escribir(unir_ruta(dir, "tests/prueba.cfv"), p)
+        }
+        si (existe_ruta(unir_ruta(dir, "ejemplos/uso.cfv")) == 0) {
+            sea u = str_concatenar(importar, "mostrar(")
+            str_agregar(u, id)
+            str_agregar(u, "_saludar(\"mundo\"))\n")
+            archivo_escribir(unir_ruta(dir, "ejemplos/uso.cfv"), u)
+        }
+        mostrar(str_concatenar("✓ biblioteca creada: ", toml))
+        mostrar("  cforge test tests/prueba.cfv   probar")
+        mostrar("  cforge run --example uso       ejecutar el ejemplo")
+        mostrar("  cforge publish                 publicar")
+        retornar 0
+    }
     str_agregar(t, "\nversion = \"0.1.0\"\nprincipal = \"principal.cfv\"\n\n[dependencias]\n")
     archivo_escribir(toml, t)
     sea principal = unir_ruta(dir, "principal.cfv")
@@ -1043,7 +1117,7 @@ funcion orden_init(nombre) {
 
 funcion proyecto_requerido() {
     sea proyecto = buscar_proyecto(".")
-    si (proyecto == 0) { rt_panico("no hay cforge.toml aquí ni en los directorios superiores (usa cforge init)") }
+    si (proyecto == 0) { term_panico("no hay cforge.toml aquí ni en los directorios superiores (usa cforge init)") }
     retornar proyecto
 }
 
@@ -1057,13 +1131,39 @@ funcion instalar_en(proyecto) {
     vec_agregar(lock, "[paquetes]")
     mem_fijar_global(54, toml_leer(unir_ruta(proyecto, "cforge.lock")))
     registrar_dependencias(proyecto, paquetes, lock)
-    archivo_escribir(unir_ruta(proyecto, "cforge.lock"), unir_lineas(lock))
+    sea ruta_lock = unir_ruta(proyecto, "cforge.lock")
+    si (pq_bloqueado()) {
+        // --locked: el lock no se toca; si hubiera que cambiarlo, es un error
+        sea actual = ""
+        si (existe_ruta(ruta_lock)) { actual = archivo_leer(ruta_lock) }
+        si (str_igual(recortar(actual), recortar(unir_lineas(lock))) == 0) { term_panico("cforge.lock no está al día (--locked): ejecuta cforge install sin --locked y guarda el cambio") }
+    } sino { archivo_escribir(ruta_lock, unir_lineas(lock)) }
+    si (term_estilo() o term_callado()) {
+        sea resumen = term_cuantos(vec_largo(paquetes), term_t("paquete listo", "package ready"), term_t("paquetes listos", "packages ready"))
+        si (pq_descargado() > 0) {
+            str_agregar(resumen, " · ")
+            str_agregar(resumen, term_tamano(pq_descargado()))
+            str_agregar(resumen, term_t(" descargados", " downloaded"))
+        }
+        term_terminado(resumen)
+        retornar 0
+    }
     pq_mostrar(str_concatenar(str_concatenar("✓ ", str_desde_entero(vec_largo(paquetes))), " paquete(s) listos"))
     retornar 0
 }
 
 funcion orden_add(texto, alias) {
     sea proyecto = proyecto_requerido()
+    // ruta:../otro (o path:): un paquete de esta máquina, sin descargar nada
+    si (pq_es_ruta(texto)) {
+        sea dir_local = pq_dir_ruta(proyecto, texto)
+        si (sys_listar(dir_local) == 0) { term_panico(str_concatenar("no existe la carpeta: ", dir_local)) }
+        si (alias == 0) { alias = nombre_de(dir_local) }
+        si (componente_seguro(alias, 0) == 0) { term_panico(str_concatenar("alias inválido (--como): ", alias)) }
+        toml_fijar(unir_ruta(proyecto, "cforge.toml"), "dependencias", alias, texto)
+        mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", alias), " = "), texto))
+        retornar orden_install()
+    }
     // sin '/': un nombre del registro (CFORGE_REGISTRO)
     si (posicion_de(texto, 47) < 0) {
         sea reg = sys_variable_entorno("CFORGE_REGISTRO")
@@ -1075,7 +1175,7 @@ funcion orden_add(texto, alias) {
     }
     sea e = especificacion(texto)
     si (alias == 0) { alias = __cargar64(e + 8) }
-    si (componente_seguro(alias, 0) == 0) { rt_panico(str_concatenar("alias inválido (--como): ", alias)) }
+    si (componente_seguro(alias, 0) == 0) { term_panico(str_concatenar("alias inválido (--como): ", alias)) }
     descargar(e)
     toml_fijar(unir_ruta(proyecto, "cforge.toml"), "dependencias", alias, texto)
     mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", alias), " = "), texto))
@@ -1123,14 +1223,14 @@ funcion orden_doctor() {
 
 funcion registro_url() {
     sea u = sys_variable_entorno("CFORGE_REGISTRO")
-    si (u == 0 o str_largo(u) == 0) { rt_panico("define CFORGE_REGISTRO con la URL del registro (p. ej. CFORGE_REGISTRO=http://localhost:8090)") }
+    si (u == 0 o str_largo(u) == 0) { term_panico("define CFORGE_REGISTRO con la URL del registro (p. ej. CFORGE_REGISTRO=http://localhost:8090)") }
     mientras (str_largo(u) > 0 y str_byte(u, str_largo(u) - 1) == 47) { u = str_rebanar(u, 0, str_largo(u) - 1) }
     retornar u
 }
 
 funcion curl(argumentos) {
     sea programa = buscar_programa("curl")
-    si (programa == 0) { rt_panico("cforge necesita curl en el PATH para hablar con el registro") }
+    si (programa == 0) { term_panico("cforge necesita curl en el PATH para hablar con el registro") }
     retornar sys_ejecutar_programa(programa, argumentos)
 }
 
@@ -1155,11 +1255,11 @@ funcion resolver_en_registro(texto) {
         nombre = str_rebanar(texto, 0, arroba)
         version = str_rebanar(texto, arroba + 1, str_largo(texto))
     }
-    si (nombre_registro_valido(nombre) == 0) { rt_panico(str_concatenar("nombre de paquete inválido: ", nombre)) }
+    si (nombre_registro_valido(nombre) == 0) { term_panico(str_concatenar("nombre de paquete inválido: ", nombre)) }
     sea url = str_concatenar(registro_url(), "/api/resolver/")
     str_agregar(url, nombre)
     si (version != 0) {
-        si (especificacion_cruda_segura(version) == 0 o posicion_de(version, 47) >= 0) { rt_panico(str_concatenar("versión inválida: ", version)) }
+        si (especificacion_cruda_segura(version) == 0 o posicion_de(version, 47) >= 0) { term_panico(str_concatenar("versión inválida: ", version)) }
         str_agregar(url, "?version=")
         str_agregar(url, version)
     }
@@ -1173,11 +1273,11 @@ funcion resolver_en_registro(texto) {
     vec_agregar(args, url)
     si (curl(args) != 0) {
         sys_borrar(str_c(tmp))
-        rt_panico(str_concatenar("el registro no encontró ", texto))
+        term_panico(str_concatenar("el registro no encontró ", texto))
     }
     sea r = recortar(archivo_leer(tmp))
     sys_borrar(str_c(tmp))
-    si (especificacion_cruda_segura(r) == 0 o posicion_de(r, 47) < 0) { rt_panico(str_concatenar("respuesta inválida del registro: ", r)) }
+    si (especificacion_cruda_segura(r) == 0 o posicion_de(r, 47) < 0) { term_panico(str_concatenar("respuesta inválida del registro: ", r)) }
     mostrar(str_concatenar(str_concatenar(str_concatenar("✓ ", texto), " → "), r))
     retornar r
 }
@@ -1236,10 +1336,10 @@ funcion orden_publish() {
     sea proyecto = proyecto_requerido()
     sea toml = toml_leer(unir_ruta(proyecto, "cforge.toml"))
     sea nombre = toml_valor(toml, "paquete", "nombre")
-    si (nombre == 0 o nombre_registro_valido(nombre) == 0) { rt_panico("cforge.toml: [paquete] nombre debe ser a-z, 0-9, '-' o '_' (hasta 64)") }
+    si (nombre == 0 o nombre_registro_valido(nombre) == 0) { term_panico("cforge.toml: [paquete] nombre debe ser a-z, 0-9, '-' o '_' (hasta 64)") }
     sea repo = toml_valor(toml, "paquete", "repo")
     si (repo == 0) { repo = repo_de_git(proyecto) }
-    si (repo == 0) { rt_panico("no sé el repo de GitHub: agrega repo = \"usuario/repo\" en [paquete] o un remoto origin de github.com") }
+    si (repo == 0) { term_panico("no sé el repo de GitHub: agrega repo = \"usuario/repo\" en [paquete] o un remoto origin de github.com") }
     especificacion(repo)                                       // valida usuario/repo
     sea descripcion = toml_valor(toml, "paquete", "descripcion")
     si (descripcion == 0) { descripcion = "" }
@@ -1267,7 +1367,7 @@ funcion orden_publish() {
     vec_agregar(args, "-w")
     vec_agregar(args, "\n")
     vec_agregar(args, str_concatenar(registro_url(), "/api/publicar"))
-    si (curl(args) != 0) { rt_panico("el registro rechazó la publicación (ver arriba)") }
+    si (curl(args) != 0) { term_panico("el registro rechazó la publicación (ver arriba)") }
     mostrar(str_concatenar("✓ publicado: ", nombre))
     retornar 0
 }
@@ -1308,7 +1408,7 @@ funcion script_dependencias(texto) {
 }
 
 funcion orden_script(ruta) {
-    si (existe_ruta(ruta) == 0) { rt_panico(str_concatenar("no existe el archivo: ", ruta)) }
+    si (existe_ruta(ruta) == 0) { term_panico(str_concatenar("no existe el archivo: ", ruta)) }
     sea deps = script_dependencias(archivo_leer(ruta))
     si (vec_largo(deps) > 0) {
         sea toml = str_nuevo(512)
@@ -1738,16 +1838,468 @@ funcion orden_cache(ingles, sub, que) {
             si (str_igual(que, "indices") o str_igual(que, "indexes")) { vec_agregar(partes, "indices") }
             si (str_igual(que, "scripts")) { vec_agregar(partes, "scripts") }
         }
-        si (vec_largo(partes) == 0) { rt_panico(pq_t(ingles, "uso: cforge cache limpiar [paquetes|scripts|indices|todo]", "usage: cforge cache clean [packages|scripts|indexes|all]")) }
+        si (vec_largo(partes) == 0) { term_panico(pq_t(ingles, "uso: cforge cache limpiar [paquetes|scripts|indices|todo]", "usage: cforge cache clean [packages|scripts|indexes|all]")) }
         sea i = 0
         mientras (i < vec_largo(partes)) {
             sea r = unir_ruta(dir, vec_obtener(partes, i))
-            si (pq_borrar_carpeta(r) != 0) { rt_panico(str_concatenar(pq_t(ingles, "no se pudo borrar ", "could not delete "), r)) }
+            si (pq_borrar_carpeta(r) != 0) { term_panico(str_concatenar(pq_t(ingles, "no se pudo borrar ", "could not delete "), r)) }
             i = i + 1
         }
         mostrar(pq_t(ingles, "[C-Forge] caché borrada; se vuelve a bajar cuando haga falta", "[C-Forge] cache deleted; it is downloaded again when needed"))
         retornar 0
     }
-    rt_panico(pq_t(ingles, "uso: cforge cache [limpiar [paquetes|scripts|indices|todo]]", "usage: cforge cache [clean [packages|scripts|indexes|all]]"))
+    term_panico(pq_t(ingles, "uso: cforge cache [limpiar [paquetes|scripts|indices|todo]]", "usage: cforge cache [clean [packages|scripts|indexes|all]]"))
     retornar 1
 }
+
+// ── Dependencias por ruta, --locked y --offline (6.29) ────────────────────
+
+// "ruta:../otro" (o "path:../otro"): un paquete en una carpeta de esta máquina.
+funcion pq_es_ruta(spec) { retornar empieza_con(spec, "ruta:") o empieza_con(spec, "path:") }
+
+funcion pq_dir_ruta(dir_proyecto, spec) {
+    sea r = str_rebanar(spec, 5, str_largo(spec))
+    si (str_largo(r) == 0) { term_panico(str_concatenar("dependencia por ruta sin carpeta: ", spec)) }
+    si (es_absoluta(r)) { retornar r }
+    retornar unir_ruta(absoluta(dir_proyecto), r)
+}
+
+funcion pq_sin_red() { retornar term_opcion("--offline", "--sin-red", "--frozen") }
+funcion pq_bloqueado() { retornar term_opcion("--locked", "--bloqueado", "--frozen") }
+
+// --locked: la dependencia tiene que estar en cforge.lock con la misma
+// especificación.
+funcion pq_exigir_lock(alias, spec) {
+    si (pq_bloqueado() == 0) { retornar 0 }
+    sea previo = 0
+    si (mem_global(54) != 0) { previo = toml_valor(mem_global(54), "paquetes", alias) }
+    si (previo != 0) { si (str_igual(parte_lock(previo, 0), spec)) { retornar 0 } }
+    term_panico(str_concatenar(str_concatenar("cforge.lock no está al día (--locked): falta ", alias), "; ejecuta cforge install sin --locked y guarda el cambio"))
+    retornar 0
+}
+
+funcion registrar_local(dir_proyecto, alias, spec, paquetes, lock) {
+    // un paquete descargado no puede señalar carpetas de esta máquina
+    si (empieza_con(absoluta(dir_proyecto), directorio_cforge())) {
+        term_panico(str_concatenar(str_concatenar("el paquete descargado en ", dir_proyecto), " declara una dependencia por ruta; solo se admiten en proyectos locales"))
+    }
+    sea dir = pq_dir_ruta(dir_proyecto, spec)
+    si (sys_listar(dir) == 0) { term_panico(str_concatenar(str_concatenar(str_concatenar("la dependencia ", alias), " apunta a una carpeta que no existe: "), dir)) }
+    pq_exigir_lock(alias, spec)
+    sea r = mem_reservar(24)
+    __guardar64(r, alias)
+    __guardar64(r + 8, dir)
+    __guardar64(r + 16, principal_paquete(dir, nombre_de(dir)))
+    vec_agregar(paquetes, r)
+    si (lock != 0) { vec_agregar(lock, linea_toml(alias, str_concatenar(spec, "#local"))) }
+    registrar_dependencias(dir, paquetes, lock)
+    retornar 0
+}
+
+// ── cforge tree / arbol ───────────────────────────────────────────────────
+
+// Carpeta donde está (o estaría) una dependencia, sin descargar nada.
+funcion pq_dir_de(dir_proyecto, alias, spec, lock) {
+    si (pq_es_ruta(spec)) { retornar pq_dir_ruta(dir_proyecto, spec) }
+    si (empieza_con(spec, "pkg:")) {
+        sea p = pkg_partes(spec)
+        retornar directorio_firmado(vec_obtener(p, 0), vec_obtener(p, 1))
+    }
+    sea e = especificacion(spec)
+    sea previo = toml_valor(lock, "paquetes", alias)
+    si (previo != 0) {
+        si (str_igual(parte_lock(previo, 0), spec)) {
+            sea elegido = parte_lock(previo, 3)
+            si (elegido != 0) { __guardar64(e + 24, elegido) }
+        }
+    }
+    si (__cargar64(e + 16) != 0) { si (es_rango(__cargar64(e + 16)) y __cargar64(e + 24) == 0) { retornar 0 } }
+    retornar directorio_paquete(e)
+}
+
+funcion pq_arbol_nivel(dir_proyecto, lock, prefijo, vistos, ingles, utf8) {
+    sea deps = toml_dependencias(toml_leer(unir_ruta(dir_proyecto, "cforge.toml")))
+    sea total = 0
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        sea d = vec_obtener(deps, i)
+        sea alias = __cargar64(d + 8)
+        sea spec = __cargar64(d + 16)
+        sea ultimo = i == vec_largo(deps) - 1
+        sea l = str_concatenar(prefijo, "")
+        si (utf8) { si (ultimo) { str_agregar(l, "└── ") } sino { str_agregar(l, "├── ") } } sino { si (ultimo) { str_agregar(l, "`-- ") } sino { str_agregar(l, "|-- ") } }
+        str_agregar(l, alias)
+        str_agregar(l, " = ")
+        str_agregar(l, spec)
+        sea dir = pq_dir_de(dir_proyecto, alias, spec, lock)
+        sea previo = toml_valor(lock, "paquetes", alias)
+        si (previo != 0) {
+            sea elegido = parte_lock(previo, 3)
+            si (elegido != 0) {
+                str_agregar(l, " (")
+                str_agregar(l, elegido)
+                str_agregar(l, ")")
+            }
+        }
+        sea presente = 0
+        si (dir != 0) { presente = sys_listar(dir) != 0 }
+        sea repetido = 0
+        sea k = 0
+        mientras (k < vec_largo(vistos)) {
+            si (str_igual(vec_obtener(vistos, k), alias)) { repetido = 1 }
+            k = k + 1
+        }
+        si (presente == 0) { str_agregar(l, pq_t(ingles, " (sin descargar: cforge install)", " (not downloaded: cforge install)")) }
+        si (repetido) { str_agregar(l, " (*)") }
+        mostrar(l)
+        total = total + 1
+        si (presente y repetido == 0) {
+            vec_agregar(vistos, alias)
+            sea sub = str_concatenar(prefijo, "")
+            si (ultimo) { str_agregar(sub, "    ") } sino { si (utf8) { str_agregar(sub, "│   ") } sino { str_agregar(sub, "|   ") } }
+            total = total + pq_arbol_nivel(dir, lock, sub, vistos, ingles, utf8)
+        }
+        i = i + 1
+    }
+    retornar total
+}
+
+funcion pq_titulo_proyecto(proyecto) {
+    sea toml = toml_leer(unir_ruta(proyecto, "cforge.toml"))
+    sea n = toml_valor(toml, "paquete", "nombre")
+    si (n == 0) { n = toml_valor(toml, "package", "name") }
+    si (n == 0) { n = nombre_de(absoluta(proyecto)) }
+    sea v = toml_valor(toml, "paquete", "version")
+    si (v == 0) { v = toml_valor(toml, "package", "version") }
+    sea t = str_concatenar(n, "")
+    si (v != 0) {
+        str_agregar(t, " v")
+        str_agregar(t, v)
+    }
+    retornar t
+}
+
+funcion orden_arbol(ingles) {
+    sea proyecto = proyecto_requerido()
+    sea lock = toml_leer(unir_ruta(proyecto, "cforge.lock"))
+    mostrar(pq_titulo_proyecto(proyecto))
+    sea n = pq_arbol_nivel(proyecto, lock, "", vec_nuevo(), ingles, tiene_argumento("--ascii") == 0)
+    si (n == 0) { mostrar(pq_t(ingles, "(sin dependencias)", "(no dependencies)")) }
+    retornar 0
+}
+
+// ── cforge metadata / metadatos ───────────────────────────────────────────
+
+funcion pq_json_campo(j, clave, valor, coma) {
+    str_agregar(j, json_texto(clave))
+    str_agregar(j, ": ")
+    si (valor == 0) { str_agregar(j, "null") } sino { str_agregar(j, json_texto(valor)) }
+    si (coma) { str_agregar(j, ", ") }
+    retornar 0
+}
+
+funcion pq_lista_cfv(dir) {
+    sea r = vec_nuevo()
+    sea l = sys_listar(dir)
+    si (l == 0) { retornar r }
+    sea i = 0
+    mientras (i < vec_largo(l)) {
+        si (termina_en(vec_obtener(l, i), ".cfv")) {
+            // inserción ordenada
+            sea x = vec_obtener(l, i)
+            vec_agregar(r, x)
+            sea k = vec_largo(r) - 1
+            mientras (k > 0 y pq_texto_menor(x, vec_obtener(r, k - 1))) {
+                vec_fijar(r, k, vec_obtener(r, k - 1))
+                k = k - 1
+            }
+            vec_fijar(r, k, x)
+        }
+        i = i + 1
+    }
+    retornar r
+}
+
+funcion pq_json_deps(j, dir_proyecto) {
+    sea deps = toml_dependencias(toml_leer(unir_ruta(dir_proyecto, "cforge.toml")))
+    str_agregar(j, "[")
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        si (i > 0) { str_agregar(j, ", ") }
+        str_agregar(j, json_texto(__cargar64(vec_obtener(deps, i) + 8)))
+        i = i + 1
+    }
+    str_agregar(j, "]")
+    retornar 0
+}
+
+funcion pq_meta_nivel(j, dir_proyecto, lock, vistos) {
+    sea deps = toml_dependencias(toml_leer(unir_ruta(dir_proyecto, "cforge.toml")))
+    sea i = 0
+    mientras (i < vec_largo(deps)) {
+        sea d = vec_obtener(deps, i)
+        sea alias = __cargar64(d + 8)
+        sea spec = __cargar64(d + 16)
+        sea repetido = 0
+        sea k = 0
+        mientras (k < vec_largo(vistos)) {
+            si (str_igual(vec_obtener(vistos, k), alias)) { repetido = 1 }
+            k = k + 1
+        }
+        si (repetido == 0) {
+            si (vec_largo(vistos) > 0) { str_agregar(j, ",") }
+            vec_agregar(vistos, alias)
+            sea dir = pq_dir_de(dir_proyecto, alias, spec, lock)
+            sea presente = 0
+            si (dir != 0) { presente = sys_listar(dir) != 0 }
+            sea origen = "git"
+            si (pq_es_ruta(spec)) { origen = "ruta" }
+            si (empieza_con(spec, "pkg:")) { origen = "registro" }
+            str_agregar(j, "\n    {")
+            pq_json_campo(j, "alias", alias, 1)
+            pq_json_campo(j, "especificacion", spec, 1)
+            pq_json_campo(j, "origen", origen, 1)
+            pq_json_campo(j, "directorio", dir, 1)
+            sea principal = 0
+            si (presente) { principal = principal_paquete(dir, alias) }
+            pq_json_campo(j, "principal", principal, 1)
+            sea previo = toml_valor(lock, "paquetes", alias)
+            sea commit = 0
+            sea hash = 0
+            sea elegido = 0
+            si (previo != 0) {
+                commit = parte_lock(previo, 1)
+                hash = parte_lock(previo, 2)
+                elegido = parte_lock(previo, 3)
+            }
+            pq_json_campo(j, "commit", commit, 1)
+            pq_json_campo(j, "sha256", hash, 1)
+            pq_json_campo(j, "version_elegida", elegido, 1)
+            str_agregar(j, "\"descargado\": ")
+            si (presente) { str_agregar(j, "true") } sino { str_agregar(j, "false") }
+            str_agregar(j, ", \"dependencias\": ")
+            si (presente) { pq_json_deps(j, dir) } sino { str_agregar(j, "[]") }
+            str_agregar(j, "}")
+            si (presente) { pq_meta_nivel(j, dir, lock, vistos) }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+// El proyecto y su grafo de dependencias en JSON, para editores y
+// herramientas. No descarga nada: lo que falta sale con "descargado": false.
+funcion orden_metadatos() {
+    sea proyecto = absoluta(proyecto_requerido())
+    sea toml = toml_leer(unir_ruta(proyecto, "cforge.toml"))
+    sea lock = toml_leer(unir_ruta(proyecto, "cforge.lock"))
+    sea nombre = toml_valor(toml, "paquete", "nombre")
+    si (nombre == 0) { nombre = toml_valor(toml, "package", "name") }
+    si (nombre == 0) { nombre = nombre_de(proyecto) }
+    sea version = toml_valor(toml, "paquete", "version")
+    si (version == 0) { version = toml_valor(toml, "package", "version") }
+    sea principal = toml_valor(toml, "paquete", "principal")
+    si (principal == 0) { principal = toml_valor(toml, "package", "main") }
+    si (principal == 0) { principal = "principal.cfv" }
+    sea tipo = toml_valor(toml, "paquete", "tipo")
+    si (tipo == 0) { tipo = toml_valor(toml, "package", "type") }
+    si (tipo == 0) { tipo = "programa" }
+    sea j = str_nuevo(1024)
+    str_agregar(j, "{\n  \"formato\": 1,\n  ")
+    pq_json_campo(j, "cforge", version_cforge(), 0)
+    str_agregar(j, ",\n  ")
+    pq_json_campo(j, "plataforma", sys_nombre_plataforma(), 0)
+    str_agregar(j, ",\n  \"paquete\": {")
+    pq_json_campo(j, "nombre", nombre, 1)
+    pq_json_campo(j, "version", version, 1)
+    pq_json_campo(j, "tipo", tipo, 1)
+    pq_json_campo(j, "raiz", proyecto, 1)
+    pq_json_campo(j, "manifiesto", unir_ruta(proyecto, "cforge.toml"), 1)
+    pq_json_campo(j, "principal", unir_ruta(proyecto, principal), 1)
+    sea candado = 0
+    si (existe_ruta(unir_ruta(proyecto, "cforge.lock"))) { candado = unir_ruta(proyecto, "cforge.lock") }
+    pq_json_campo(j, "candado", candado, 1)
+    str_agregar(j, "\"dependencias\": ")
+    pq_json_deps(j, proyecto)
+    str_agregar(j, "},\n  \"ejemplos\": [")
+    sea carpetas = vec_nuevo()
+    vec_agregar(carpetas, "ejemplos")
+    vec_agregar(carpetas, "examples")
+    sea n = 0
+    sea c = 0
+    mientras (c < 2) {
+        sea lista = pq_lista_cfv(unir_ruta(proyecto, vec_obtener(carpetas, c)))
+        sea i = 0
+        mientras (i < vec_largo(lista)) {
+            si (n > 0) { str_agregar(j, ", ") }
+            sea archivo = vec_obtener(lista, i)
+            str_agregar(j, "{")
+            pq_json_campo(j, "nombre", str_rebanar(archivo, 0, str_largo(archivo) - 4), 1)
+            pq_json_campo(j, "archivo", unir_ruta(unir_ruta(proyecto, vec_obtener(carpetas, c)), archivo), 0)
+            str_agregar(j, "}")
+            n = n + 1
+            i = i + 1
+        }
+        c = c + 1
+    }
+    str_agregar(j, "],\n  \"paquetes\": [")
+    sea vistos = vec_nuevo()
+    pq_meta_nivel(j, proyecto, lock, vistos)
+    si (vec_largo(vistos) > 0) { str_agregar(j, "\n  ") }
+    str_agregar(j, "]\n}")
+    mostrar(j)
+    retornar 0
+}
+
+// ── cforge run --example / --ejemplo ──────────────────────────────────────
+
+// Archivo del ejemplo "nombre" (ejemplos/nombre.cfv o examples/nombre.cfv).
+// Sin nombre, o si no existe, lista los que hay y termina.
+funcion pq_ejemplo(nombre) {
+    sea proyecto = buscar_proyecto(".")
+    si (proyecto == 0) { proyecto = "." }
+    sea carpetas = vec_nuevo()
+    vec_agregar(carpetas, "ejemplos")
+    vec_agregar(carpetas, "examples")
+    sea c = 0
+    si (nombre != 0) {
+        sea archivo = nombre
+        si (termina_en(archivo, ".cfv") == 0) { archivo = str_concatenar(archivo, ".cfv") }
+        mientras (c < 2) {
+            sea r = unir_ruta(unir_ruta(proyecto, vec_obtener(carpetas, c)), archivo)
+            si (existe_ruta(r)) { retornar r }
+            c = c + 1
+        }
+    }
+    sea m = str_nuevo(256)
+    si (nombre != 0) {
+        str_agregar(m, "no existe el ejemplo ")
+        str_agregar(m, nombre)
+        str_agregar(m, ". ")
+    }
+    sea n = 0
+    c = 0
+    mientras (c < 2) {
+        sea lista = pq_lista_cfv(unir_ruta(proyecto, vec_obtener(carpetas, c)))
+        sea i = 0
+        mientras (i < vec_largo(lista)) {
+            si (n == 0) { str_agregar(m, "Ejemplos: ") } sino { str_agregar(m, ", ") }
+            sea a = vec_obtener(lista, i)
+            str_agregar(m, str_rebanar(a, 0, str_largo(a) - 4))
+            n = n + 1
+            i = i + 1
+        }
+        c = c + 1
+    }
+    si (n == 0) { str_agregar(m, "No hay ejemplos: van en ejemplos/nombre.cfv (o examples/)") }
+    term_panico(m)
+    retornar 0
+}
+
+// ── cforge clean / limpiar ────────────────────────────────────────────────
+
+// Lo que cforge build deja junto a un fuente: nombre, nombre.exe, nombre.wasm,
+// nombre.mjs y nombre.d.ts. Solo archivos; nunca carpetas ni el .cfv.
+funcion pq_limpiar_de(dir, simular, cuenta) {
+    sea fuentes = pq_lista_cfv(dir)
+    sea sufijos = vec_nuevo()
+    vec_agregar(sufijos, "")
+    vec_agregar(sufijos, ".exe")
+    vec_agregar(sufijos, ".wasm")
+    vec_agregar(sufijos, ".mjs")
+    vec_agregar(sufijos, ".d.ts")
+    sea i = 0
+    mientras (i < vec_largo(fuentes)) {
+        sea f = vec_obtener(fuentes, i)
+        sea base = str_rebanar(f, 0, str_largo(f) - 4)
+        sea k = 0
+        mientras (k < vec_largo(sufijos)) {
+            sea r = unir_ruta(dir, str_concatenar(base, vec_obtener(sufijos, k)))
+            si (existe_ruta(r) y sys_listar(r) == 0 y sys_es_enlace(str_c(r)) == 0) {
+                sea bytes = str_largo(archivo_leer(r))
+                __guardar64(cuenta, __cargar64(cuenta) + 1)
+                __guardar64(cuenta + 8, __cargar64(cuenta + 8) + bytes)
+                si (simular o term_detallado()) {
+                    sea l = str_concatenar(r, " (")
+                    str_agregar(l, term_tamano(bytes))
+                    str_agregar(l, ")")
+                    si (term_estado(1, term_t("Limpiando", "Removing"), l) == 0) { mostrar(str_concatenar("  ", l)) }
+                }
+                si (simular == 0) { sys_borrar(str_c(r)) }
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+
+funcion orden_limpiar(ingles) {
+    si (ingles) { term_fijar_ingles() }
+    sea proyecto = proyecto_requerido()
+    sea simular = tiene_argumento("--simular") o tiene_argumento("--dry-run")
+    sea cuenta = mem_reservar(16)
+    __guardar64(cuenta, 0)
+    __guardar64(cuenta + 8, 0)
+    pq_limpiar_de(proyecto, simular, cuenta)
+    pq_limpiar_de(unir_ruta(proyecto, "ejemplos"), simular, cuenta)
+    pq_limpiar_de(unir_ruta(proyecto, "examples"), simular, cuenta)
+    pq_limpiar_de(unir_ruta(proyecto, "tests"), simular, cuenta)
+    sea m = str_nuevo(96)
+    sea n = __cargar64(cuenta)
+    si (simular) { str_agregar(m, term_cuantos(n, pq_t(ingles, "archivo se borraría, ", "file would be removed, "), pq_t(ingles, "archivos se borrarían, ", "files would be removed, "))) } sino { str_agregar(m, term_cuantos(n, pq_t(ingles, "archivo borrado, ", "file removed, "), pq_t(ingles, "archivos borrados, ", "files removed, "))) }
+    str_agregar(m, term_tamano(__cargar64(cuenta + 8)))
+    si (simular) { str_agregar(m, pq_t(ingles, " por liberar", " to free")) } sino { str_agregar(m, pq_t(ingles, " liberados", " freed")) }
+    sea r = term_estado(1, term_t("Limpiado", "Cleaned"), m)
+    si (r == 0) { mostrar(str_concatenar("✓ ", m)) }
+    retornar 0
+}
+
+// ── cforge doc --open / --abrir ───────────────────────────────────────────
+
+funcion pq_abrir(ruta) {
+    sea args = vec_nuevo()
+    si (sys_es_windows()) {
+        vec_agregar(args, "/c")
+        vec_agregar(args, "start")
+        vec_agregar(args, "")
+        vec_agregar(args, ruta)
+        sea cmd = buscar_programa("cmd")
+        si (cmd == 0) { cmd = "cmd.exe" }
+        retornar sys_ejecutar_programa(cmd, args)
+    }
+    sea programa = buscar_programa("open")
+    si (empieza_con(sys_nombre_plataforma(), "macOS") == 0) { programa = buscar_programa("xdg-open") }
+    si (programa == 0) { retornar 0 - 1 }
+    vec_agregar(args, ruta)
+    retornar sys_ejecutar_programa(programa, args)
+}
+
+// Bytes de una carpeta, con todo lo de adentro (sin seguir enlaces).
+funcion pq_bytes_de(dir) {
+    sea l = sys_listar(dir)
+    si (l == 0) { retornar 0 }
+    sea total = 0
+    sea i = 0
+    mientras (i < vec_largo(l)) {
+        sea n = vec_obtener(l, i)
+        si (str_igual(n, ".") == 0 y str_igual(n, "..") == 0) {
+            sea r = unir_ruta(dir, n)
+            si (sys_es_enlace(str_c(r)) == 0) {
+                si (sys_listar(r) != 0) { total = total + pq_bytes_de(r) } sino {
+                    si (existe_ruta(r)) { total = total + str_largo(archivo_leer(r)) }
+                }
+            }
+        }
+        i = i + 1
+    }
+    retornar total
+}
+
+// Lo descargado en esta ejecución (para el resumen de cforge install).
+funcion pq_sumar_descarga(bytes) {
+    sea e = term_e()
+    __guardar64(e + 152, __cargar64(e + 152) + bytes)
+    retornar 0
+}
+funcion pq_descargado() { retornar __cargar64(term_e() + 152) }

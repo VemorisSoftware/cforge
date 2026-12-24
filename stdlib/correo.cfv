@@ -38,7 +38,7 @@ funcion _co_bn_de_bytes(b) {
     retornar r
 }
 
-funcion _co_bn_a_bytes(x, n): texto {
+funcion _co_bn_a_bytes(x, n) {
     sea s = ""
     sea i = longitud(x) - 1
     mientras (i >= 0) { s = s + bytes_entero(x[i], 3, 0)  i = i - 1 }
@@ -47,7 +47,7 @@ funcion _co_bn_a_bytes(x, n): texto {
     retornar s
 }
 
-funcion _co_bn_cmp(a, b): numero {
+funcion _co_bn_cmp(a, b) {
     sea la = longitud(a)
     sea lb = longitud(b)
     mientras (la > 1 y a[la - 1] == 0) { la = la - 1 }
@@ -76,7 +76,7 @@ funcion _co_bn_restar(a, b) {
 }
 
 // Inverso de -n0 módulo 2^24 (para Montgomery).
-funcion _co_ninv(n0): numero {
+funcion _co_ninv(n0) {
     sea x = 1
     sea i = 0
     mientras (i < 5) {
@@ -166,38 +166,19 @@ funcion _co_bn_mod_r2(n, k) {
 
 /// base^exp mod n con textos de bytes (big-endian). Devuelve bytes del
 /// largo del módulo.
-funcion correo_rsa_potencia(base, exp, modulo): texto {
-    sea n = _co_bn_de_bytes(modulo)
-    sea k = longitud(n)
-    si (n[0] % 2 == 0) { lanzar "correo: el módulo RSA debe ser impar" }
-    sea ninv = _co_ninv(n[0])
-    sea r2 = _co_bn_mod_r2(n, k)
-    sea b = _co_bn_de_bytes(base)
-    mientras (longitud(b) < k) { b.agregar(0) }
-    si (_co_bn_cmp(b, n) >= 0) { lanzar "correo: la base RSA es mayor que el módulo" }
-    sea uno = [1]
-    mientras (longitud(uno) < k) { uno.agregar(0) }
-    sea bm = _co_mont(b, r2, n, k, ninv)
-    sea x = _co_mont(uno, r2, n, k, ninv)
-    // Ventana de 4 bits.
-    sea tabla = [x, bm]
-    sea t = 2
-    mientras (t < 16) { tabla.agregar(_co_mont(tabla[t - 1], bm, n, k, ninv))  t = t + 1 }
-    sea i = 0
-    mientras (i < longitud(exp)) {
-        sea byte = byte_en(exp, i)
-        para nib en [cociente(byte, 16), byte % 16] {
-            sea s = 0
-            mientras (s < 4) { x = _co_mont(x, x, n, k, ninv)  s = s + 1 }
-            si (nib > 0) { x = _co_mont(x, tabla[nib], n, k, ninv) }
-        }
-        i = i + 1
+funcion correo_rsa_potencia(base, exp, modulo, e_publico = nulo) {
+    si (longitud(modulo) == 0 o byte_en(modulo, longitud(modulo) - 1) % 2 == 0) { lanzar "correo: el módulo RSA debe ser impar" }
+    // En el runtime y en tiempo constante: el exponente puede ser la clave
+    // privada. Con e_publico, además con cegado y comprobación del resultado.
+    sea r = ""
+    intentar { r = rsa_potencia_segura(base, exp, modulo, e_publico) } capturar (e) {
+        si (contiene("" + e, "mayor que el módulo")) { lanzar "correo: la base RSA es mayor que el módulo" }
+        lanzar e
     }
-    x = _co_mont(x, uno, n, k, ninv)
-    retornar _co_bn_a_bytes(x, longitud(modulo) - _co_ceros(modulo))
+    retornar r
 }
 
-funcion _co_ceros(b): numero {
+funcion _co_ceros(b) {
     sea i = 0
     mientras (i < longitud(b) y byte_en(b, i) == 0) { i = i + 1 }
     retornar i
@@ -295,27 +276,29 @@ funcion correo_clave(pem) {
 
 sea _CO_SHA256_INFO = "3031300d060960864801650304020105000420"
 
-funcion _co_rsa_firmar(k, resumen): texto {
+funcion _co_rsa_firmar(k, resumen) {
     sea n = longitud(k["n"])
     sea t = bytes_de_hex(_CO_SHA256_INFO) + resumen
     sea relleno = ""
     sea i = 0
     mientras (i < n - longitud(t) - 3) { relleno = relleno + bytes_entero(255, 1, 0)  i = i + 1 }
     sea em = caracter(0) + bytes_entero(1, 1, 0) + relleno + caracter(0) + t
-    retornar correo_rsa_potencia(em, k["d"], k["n"])
+    retornar correo_rsa_potencia(em, k["d"], k["n"], k["e"])
 }
 
-funcion _co_rsa_verificar(k, resumen, firma): booleano {
+funcion _co_rsa_verificar(k, resumen, firma) {
     sea n = longitud(k["n"])
     si (longitud(firma) != n) { retornar falso }
-    sea em = correo_rsa_potencia(firma, k["e"], k["n"])
+    sea em = ""
+    // una firma mayor que el módulo no es válida
+    intentar { em = correo_rsa_potencia(firma, k["e"], k["n"]) } capturar (e) { retornar falso }
     sea t = bytes_de_hex(_CO_SHA256_INFO) + resumen
     retornar texto_termina_con(em, caracter(0) + t) y texto_empieza_con(em, caracter(0) + bytes_entero(1, 1, 0))
 }
 
 // ══ Mensaje ════════════════════════════════════════════════════════════════
 
-funcion _co_fecha(ms): texto {
+funcion _co_fecha(ms) {
     sea dias = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
     sea meses = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     sea s = piso(ms / 1000)
@@ -336,7 +319,7 @@ funcion _co_fecha(ms): texto {
     retornar dias[d % 7] + ", " + _co_dos(dia) + " " + meses[mes - 1] + " " + anio + " " + _co_dos(piso(rs / 3600)) + ":" + _co_dos(piso((rs % 3600) / 60)) + ":" + _co_dos(rs % 60) + " +0000"
 }
 
-funcion _co_dos(n): texto {
+funcion _co_dos(n) {
     si (n < 10) { retornar "0" + n }
     retornar "" + n
 }
@@ -345,7 +328,7 @@ funcion _co_dos(n): texto {
 /// cabeceras, sólo en el sobre), asunto, texto, html, adjuntos, cabeceras,
 /// responder_a, fecha_ms, id. Devuelve {"datos": texto RFC 5322, "de",
 /// "destinatarios"}.
-funcion correo_mensaje(&mut m) {
+funcion correo_mensaje(m) {
     sea x = {}
     para k en claves(m) { x[k] = m[k] }
     sea ahora = m["fecha_ms"] ?? tiempo_ms()
@@ -399,7 +382,7 @@ funcion _co_cabeceras(cab) {
     retornar r
 }
 
-funcion _co_espacios(t): texto {
+funcion _co_espacios(t) {
     // Une espacios y tabuladores seguidos en uno.
     sea r = ""
     sea prev = falso
@@ -415,7 +398,7 @@ funcion _co_espacios(t): texto {
     retornar r
 }
 
-funcion _co_canon_cab(linea, modo): texto {
+funcion _co_canon_cab(linea, modo) {
     si (modo == "simple") { retornar linea + "\r\n" }
     sea dp = texto_indice(linea, ":")
     sea nombre = texto_minusculas(texto_recortar(subcadena(linea, 0, dp)))
@@ -424,7 +407,7 @@ funcion _co_canon_cab(linea, modo): texto {
     retornar nombre + ":" + valor + "\r\n"
 }
 
-funcion _co_canon_cuerpo(cuerpo, modo): texto {
+funcion _co_canon_cuerpo(cuerpo, modo) {
     sea lineas = texto_dividir(cuerpo, "\r\n")
     si (modo == "relaxed") {
         sea r = []
@@ -452,7 +435,7 @@ funcion _co_plegar_b64(t) {
 /// canonicalizacion ("relaxed/relaxed"), tiempo_ms. Acepta el mensaje de
 /// correo_mensaje o el texto crudo; devuelve lo mismo con la cabecera
 /// DKIM-Signature al principio.
-funcion correo_dkim_firmar(&mut mensaje, opciones = nulo) {
+funcion correo_dkim_firmar(mensaje, opciones = nulo) {
     sea o = opciones ?? {}
     sea datos = mensaje
     si (tipo(mensaje) == "mapa") { datos = mensaje["datos"] }
@@ -590,7 +573,7 @@ funcion correo_dkim_verificar(mensaje, clave_publica) {
 
 /// Valor del registro TXT de DNS para publicar la clave pública
 /// ("v=DKIM1; k=rsa; p=…").
-funcion correo_dkim_registro(clave): texto {
+funcion correo_dkim_registro(clave) {
     sea k = clave
     si (tipo(k) == "texto") { k = correo_clave(k) }
     si (k["tipo"] == "ed25519") { retornar "v=DKIM1; k=ed25519; p=" + base64_codificar(k["publica"]) }
@@ -620,7 +603,7 @@ funcion _co_der_entero(b) {
 // ══ SMTP ═══════════════════════════════════════════════════════════════════
 
 /// Escapa los puntos al inicio de línea y asegura CRLF y el final ".".
-funcion correo_smtp_datos(datos): texto {
+funcion correo_smtp_datos(datos) {
     sea t = texto_reemplazar(texto_reemplazar("" + datos, "\r\n", "\n"), "\n", "\r\n")
     si (texto_empieza_con(t, ".")) { t = "." + t }
     t = texto_reemplazar(t, "\r\n.", "\r\n..")

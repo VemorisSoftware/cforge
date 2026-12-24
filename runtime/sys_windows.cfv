@@ -464,3 +464,31 @@ funcion sys_ejecutar_capturando(ruta, argumentos, limite_ms) {
     retornar r
 }
 
+
+// ── Terminal (cforge: barra de progreso y colores) ─────────────────────────
+funcion sys_term_reloj_ms() { retornar __winapi("kernel32.dll", "GetTickCount64") }
+// ¿Es una consola que entiende las secuencias de control? Se le pide a la
+// consola (Windows Terminal, o conhost desde Windows 10) que las procese; si
+// no puede, cforge escribe como siempre.
+funcion sys_term_vt(fd) {
+    sea mano = sys_mano(fd)
+    sea modo = mem_reservar(16)
+    __guardar64(modo, 0)
+    si (__y_bits(__winapi("kernel32.dll", "GetConsoleMode", mano, modo), 4294967295) == 0) { retornar 0 }
+    sea m = __y_bits(__cargar64(modo), 4294967295)
+    si (__y_bits(m, 4) != 0) { retornar 1 }
+    // ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    retornar __y_bits(__winapi("kernel32.dll", "SetConsoleMode", mano, __o_bits(m, 5)), 4294967295) != 0
+}
+funcion sys_term_ancho(fd) {
+    sea info = mem_reservar(32)
+    __guardar64(info, 0)
+    __guardar64(info + 8, 0)
+    __guardar64(info + 16, 0)
+    si (__y_bits(__winapi("kernel32.dll", "GetConsoleScreenBufferInfo", sys_mano(fd), info), 4294967295) == 0) { retornar 0 }
+    // srWindow: Left en +10, Right en +14 (enteros de 16 bits)
+    sea izq = __y_bits(__desplazar_der(__cargar64(info + 8), 16), 65535)
+    sea der = __y_bits(__desplazar_der(__cargar64(info + 8), 48), 65535)
+    retornar der - izq + 1
+}
+funcion sys_term_utf8() { retornar __y_bits(__winapi("kernel32.dll", "GetConsoleOutputCP"), 4294967295) == 65001 }
