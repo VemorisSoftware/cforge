@@ -289,3 +289,36 @@ funcion sys_ejecutar_capturando(ruta, argumentos) {
     retornar r
 }
 
+
+// ── Terminal (cforge: barra de progreso y colores) ─────────────────────────
+funcion sys_term_reloj_ms() { retornar __libsistema("clock_gettime_nsec_np", 6) / 1000000 }   // CLOCK_MONOTONIC
+funcion sys_term_vt(fd) { retornar sys_es_terminal(fd) }
+funcion sys_term_ancho(fd) {
+    sea buf = mem_reservar(16)
+    __guardar64(buf, 0)
+    sea r = sys_i32(__libsistema("ioctl", fd, 1074295912, buf))   // TIOCGWINSZ
+    sea columnas = __y_bits(__desplazar_der(__cargar64(buf), 16), 65535)
+    mem_liberar(buf)
+    si (r != 0) { retornar 0 }
+    retornar columnas
+}
+funcion sys_term_utf8() {
+    sea i = 0
+    mientras (i < 3) {
+        sea v = 0
+        si (i == 0) { v = sys_variable_entorno("LC_ALL") }
+        si (i == 1) { v = sys_variable_entorno("LC_CTYPE") }
+        si (i == 2) { v = sys_variable_entorno("LANG") }
+        si (v != 0) { si (str_largo(v) > 0) {
+            sea j = 0
+            mientras (j + 4 <= str_largo(v)) {
+                sea b = str_byte(v, j)
+                si ((b == 85 o b == 117) y (str_byte(v, j + 1) == 84 o str_byte(v, j + 1) == 116) y (str_byte(v, j + 2) == 70 o str_byte(v, j + 2) == 102)) { retornar 1 }
+                j = j + 1
+            }
+            retornar 0
+        } }
+        i = i + 1
+    }
+    retornar 0
+}

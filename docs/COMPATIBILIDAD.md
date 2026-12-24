@@ -99,8 +99,8 @@ Con cuánto aviso:
 **La 7.0 se anunció el 16 de diciembre de 2026:** ownership y préstamos
 obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
 `docs/PROPIEDAD.md`). Con estas reglas no sale antes del 16 de junio de
-2027; la 6.28 y la 6.29 avisan de todo lo que cambia, y la 6.29 recibe
-arreglos de seguridad durante 12 meses desde que sale la 7.0.
+2027; desde la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x
+recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
 ## Seguridad
 
@@ -137,8 +137,8 @@ arreglos de seguridad durante 12 meses desde que sale la 7.0.
   12 months after 7.0. 7.0 was announced on December 16, 2026: mandatory
   ownership and borrowing and no garbage collector (`docs/HOJA-DE-RUTA.en.md`,
   `docs/PROPIEDAD.md`). Under these rules it ships no earlier than June 16,
-  2027; 6.28 and 6.29 warn about everything that changes, and 6.29 gets
-  security fixes for 12 months after 7.0 ships.
+  2027; from 6.28 on, 6.x releases warn about everything that changes, and
+  the last 6.x gets security fixes for 12 months after 7.0 ships.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

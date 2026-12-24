@@ -320,7 +320,7 @@ funcion diagnostico(c, t, mensaje, ayuda) {
             str_agregar(m, " — ")
             str_agregar(m, ayuda)
         }
-        rt_panico(m)
+        term_panico(m)
     }
     sea texto = linea_de_fuente(fuente, linea)
     // número de línea local (el que va después de "archivo:")
@@ -419,7 +419,7 @@ funcion panico_con_codigo(c, m, mensaje_es) {
         si (c != 0 y mensajes_en_ingles(c)) { str_agregar(m, "\n      = more info: cforge explain ") } sino { str_agregar(m, "\n      = más información: cforge explicar ") }
         str_agregar(m, codigo)
     }
-    rt_panico(m)
+    term_panico(m)
     retornar 0
 }
 
@@ -1573,7 +1573,7 @@ funcion registrar_funcion(c, nombre, parametros, modo) {
         __guardar64(registro_previo + 72, f)
         retornar f
     }
-    rt_panico(str_concatenar("función definida dos veces: ", nombre))
+    term_panico(str_concatenar("función definida dos veces: ", nombre))
     retornar f
 }
 
@@ -1967,7 +1967,7 @@ funcion registrar_externa(c, i) {
     si (previa >= 0) {
         sea modo_previo = __cargar64(vec_obtener(__cargar64(c + 48), previa) + 24)
         si (modo_previo != 1 y modo_previo != 3) {
-            rt_panico(str_concatenar("función externa definida dos veces: ", nombre))
+            term_panico(str_concatenar("función externa definida dos veces: ", nombre))
         }
     }
     sea e = mem_reservar(48)
@@ -2121,25 +2121,25 @@ funcion registrar_estructura_c(c, i) {
     si (__cargar64(c + 672) == 0) { __guardar64(c + 672, vec_nuevo()) }
     sea nombre = lexema_en(tokens, i + 2)
     sea j = i + 3
-    si (str_igual(lexema_en(tokens, j), "{") == 0) { rt_panico(str_concatenar("extern estructura: falta { en ", nombre)) }
+    si (str_igual(lexema_en(tokens, j), "{") == 0) { term_panico(str_concatenar("extern estructura: falta { en ", nombre)) }
     j = j + 1
     sea campos = vec_nuevo()
     sea desplazamiento = 0
     sea alineacion = 1
     mientras (j < vec_largo(tokens) y str_igual(lexema_en(tokens, j), "}") == 0) {
         sea campo = lexema_en(tokens, j)
-        si (str_igual(lexema_en(tokens, j + 1), ":") == 0) { rt_panico(str_concatenar("extern estructura: falta el tipo del campo ", campo)) }
+        si (str_igual(lexema_en(tokens, j + 1), ":") == 0) { term_panico(str_concatenar("extern estructura: falta el tipo del campo ", campo)) }
         sea tipo = tabla_numero(vocab_campos_c(), lexema_en(tokens, j + 2))
         // Un struct dentro de otro (ya declarado) y los arreglos «tipo[n]»
         // se aplanan: cada escalar queda como un campo «a.b» o «a.0» con su
         // desplazamiento real. Así cada ABI los clasifica como manda C.
         sea anidada = 0 - 1
         si (tipo < 0) { anidada = indice_estructura_c(c, lexema_en(tokens, j + 2)) }
-        si (tipo < 0 y anidada < 0) { rt_panico(str_concatenar("extern estructura: tipo de campo no soportado (un struct anidado se declara antes): ", lexema_en(tokens, j + 2))) }
+        si (tipo < 0 y anidada < 0) { term_panico(str_concatenar("extern estructura: tipo de campo no soportado (un struct anidado se declara antes): ", lexema_en(tokens, j + 2))) }
         sea veces = 0 - 1
         si (str_igual(lexema_en(tokens, j + 3), "[")) {
             veces = numero_literal(lexema_en(tokens, j + 4))
-            si (veces < 1 o str_igual(lexema_en(tokens, j + 5), "]") == 0) { rt_panico(str_concatenar("extern estructura: el arreglo se escribe tipo[n], con n de 1 en adelante: ", campo)) }
+            si (veces < 1 o str_igual(lexema_en(tokens, j + 5), "]") == 0) { term_panico(str_concatenar("extern estructura: el arreglo se escribe tipo[n], con n de 1 en adelante: ", campo)) }
         }
         sea vez = 0
         mientras (vez < veces o (veces < 0 y vez == 0)) {
@@ -2179,9 +2179,9 @@ funcion registrar_estructura_c(c, i) {
         si (veces >= 0) { j = j + 3 }
         si (str_igual(lexema_en(tokens, j), ",") o str_igual(lexema_en(tokens, j), ";")) { j = j + 1 }
     }
-    si (vec_largo(campos) == 0) { rt_panico(str_concatenar("extern estructura sin campos: ", nombre)) }
+    si (vec_largo(campos) == 0) { term_panico(str_concatenar("extern estructura sin campos: ", nombre)) }
     sea tamano = __y_bits(desplazamiento + alineacion - 1, 0 - alineacion)
-    si (tamano > 64) { rt_panico(str_concatenar("extern estructura: hasta 64 bytes por valor (usa un puntero): ", nombre)) }
+    si (tamano > 64) { term_panico(str_concatenar("extern estructura: hasta 64 bytes por valor (usa un puntero): ", nombre)) }
     sea e = mem_reservar(40)
     __guardar64(e, nombre)
     __guardar64(e + 8, tamano)
@@ -2832,14 +2832,14 @@ funcion registrar_clase(c, i) {
     __guardar64(k + 80, 0 - 1)                                  // celda de instancias (clase_celda)
     __guardar64(k + 88, 0 - 1)                                  // celda de instancias con constructor
     si (buscar_clase(c, __cargar64(k)) != 0) {
-        rt_panico(str_concatenar("clase definida dos veces: ", __cargar64(k)))
+        term_panico(str_concatenar("clase definida dos veces: ", __cargar64(k)))
     }
     sea j = i + 2
     mientras (str_igual(lexema_en(tokens, j), "{") == 0) {
         // Sin '{' antes del fin del archivo: error claro (antes se leía más
         // allá de los tokens y el compilador se cerraba o se colgaba).
         si (j + 1 >= vec_largo(tokens) o __cargar64(vec_obtener(tokens, j)) == 5) {
-            rt_panico(str_concatenar("falta '{' después de la clase ", __cargar64(k)))
+            term_panico(str_concatenar("falta '{' después de la clase ", __cargar64(k)))
         }
         si (str_igual(lexema_en(tokens, j), "extiende")) {
             __guardar64(k + 8, lexema_en(tokens, j + 1))
@@ -2876,7 +2876,7 @@ funcion registrar_clase(c, i) {
     mientras (nivel > 0) {
         sea t = vec_obtener(tokens, j)
         sea lex = __cargar64(t + 8)
-        si (__cargar64(t) == 5) { rt_panico(str_concatenar("falta '}' en la clase ", __cargar64(k))) }
+        si (__cargar64(t) == 5) { term_panico(str_concatenar("falta '}' en la clase ", __cargar64(k))) }
         si (__cargar64(t) == 4 y str_igual(lex, "{")) { nivel = nivel + 1 }
         si (__cargar64(t) == 4 y str_igual(lex, "}")) { nivel = nivel - 1 }
         // "campo = valor" (a este nivel): hay valores por defecto
@@ -3086,7 +3086,7 @@ funcion metodo_en_cadena(c, k, nombre) {
             k = 0
         } sino {
             sea padre = buscar_clase(c, __cargar64(k + 8))
-            si (padre == 0) { rt_panico(str_concatenar("clase padre desconocida: ", __cargar64(k + 8))) }
+            si (padre == 0) { term_panico(str_concatenar("clase padre desconocida: ", __cargar64(k + 8))) }
             k = padre
         }
     }
@@ -3110,7 +3110,7 @@ funcion finalizar_clases(c) {
             si (__cargar64(k + 48)) { aridad = vec_largo(__cargar64(k + 24)) }
         }
         si (buscar_funcion(c, __cargar64(k)) != 0) {
-            rt_panico(str_concatenar("nombre usado por una clase y una función: ", __cargar64(k)))
+            term_panico(str_concatenar("nombre usado por una clase y una función: ", __cargar64(k)))
         }
         sea f = mem_reservar(88)                               // mismo tamaño que registrar_funcion
         si (obligatorios < 0) { obligatorios = aridad }
@@ -9533,7 +9533,9 @@ funcion compilar(c) {
         empujar(c)
         llamar_runtime(c, "perfil_iniciar", 2)
     }
+    term_compilar_pasada()
     mientras (tok_tipo(c) != 5) {
+        term_compilar_avance(__cargar64(c + 208), __cargar64(tok_actual(c) + 16))
         si (ver(c, "funcion") y tok_tipo_en(c, 1) == 1) {
             avanzar(c)
             definicion_funcion(c)
@@ -9566,7 +9568,7 @@ funcion compilar(c) {
     si (biblioteca) { __guardar64(c + 320, emitir_envolturas(c, principal)) }
     emitir_tabla_clases(c)
     si (__cargar64(cf_estado() + 256) != 0) {
-        rt_escribir_texto(2, __cargar64(cf_estado() + 256))
+        term_avisos(__cargar64(cf_estado() + 256))
         __guardar64(cf_estado() + 256, 0)
     }
     retornar 0
@@ -9693,7 +9695,7 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
         sea valor = __cargar64(a + 16)
         si (tipo == 0) {
             sea destino = vec_obtener(etiquetas, valor)
-            si (destino < 0) { rt_panico("etiqueta sin definir") }
+            si (destino < 0) { term_panico("etiqueta sin definir") }
             parchear32(codigo, posicion, destino - (posicion + 4))
         }
         // 61..65: como 1..5 pero relativa a rip (código independiente de la
@@ -9706,19 +9708,19 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
             si (k == 3) { destino = va_datos + __cargar64(c + 192) }
             si (k == 4) {
                 destino = vec_obtener(etiquetas, valor)
-                si (destino < 0) { rt_panico("etiqueta sin definir") }
+                si (destino < 0) { term_panico("etiqueta sin definir") }
                 destino = va_codigo + destino
             }
             si (k == 5) { destino = vec_obtener(iat, valor) }
             parchear32(codigo, posicion, destino - (va_codigo + posicion + 4))
         }
-        si (tipo >= 1 y tipo <= 5 y x64_pic(c)) { rt_panico("código independiente de la posición: queda una dirección absoluta") }
+        si (tipo >= 1 y tipo <= 5 y x64_pic(c)) { term_panico("código independiente de la posición: queda una dirección absoluta") }
         si (tipo == 1) { parchear32(codigo, posicion, va_datos + valor) }
         si (tipo == 2) { parchear32(codigo, posicion, va_globales + valor) }
         si (tipo == 3) { parchear32(codigo, posicion, va_datos + __cargar64(c + 192)) }
         si (tipo == 4) {
             sea direccion = vec_obtener(etiquetas, valor)
-            si (direccion < 0) { rt_panico("etiqueta sin definir") }
+            si (direccion < 0) { term_panico("etiqueta sin definir") }
             parchear32(codigo, posicion, va_codigo + direccion)
         }
         si (tipo == 5) { parchear32(codigo, posicion, vec_obtener(iat, valor)) }
@@ -9727,7 +9729,7 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
             sea k = tipo - 40
             si (tipo == 30 o k == 4) {
                 destino = vec_obtener(etiquetas, valor)
-                si (destino < 0) { rt_panico("etiqueta sin definir") }
+                si (destino < 0) { term_panico("etiqueta sin definir") }
                 destino = va_codigo + destino
             }
             si (k == 1) { destino = va_datos + valor }
@@ -9740,7 +9742,7 @@ funcion aplicar_arreglos(c, va_codigo, va_datos, va_globales, iat) {
             sea destino = 0
             si (tipo == 10 o tipo == 11 o tipo == 24) {
                 destino = vec_obtener(etiquetas, valor)
-                si (destino < 0) { rt_panico("etiqueta sin definir") }
+                si (destino < 0) { term_panico("etiqueta sin definir") }
                 destino = va_codigo + destino
             }
             si (tipo == 21) { destino = va_datos + valor }
@@ -9809,7 +9811,7 @@ funcion empaquetar(c) {
     // campos de Mach-O y de la firma): por encima de 1 GiB de código y datos
     // se desbordarían, así que se rechaza antes de escribir cabeceras.
     si (str_largo(ctx_codigo(c)) + str_largo(ctx_datos(c)) > 1073741824) {
-        rt_panico("programa demasiado grande: más de 1 GiB de código y datos")
+        term_panico("programa demasiado grande: más de 1 GiB de código y datos")
     }
     si (tipo_compartida(c) == 1) { retornar empaquetar_so(c) }
     si (tipo_compartida(c) == 2) { retornar empaquetar_pe(c) }
@@ -9875,7 +9877,7 @@ funcion empaquetar(c) {
 }
 
 funcion alinear(n, a) {
-    si (a <= 0 o n < 0 o n > 4294967296) { rt_panico("alinear: tamaño fuera de rango") }
+    si (a <= 0 o n < 0 o n > 4294967296) { term_panico("alinear: tamaño fuera de rango") }
     retornar (n + a - 1) / a * a
 }
 
@@ -9915,9 +9917,9 @@ funcion pe_dir_recursos(r, n) {
 
 // Árbol tipo → id → idioma → datos. Los datos llevan RVA (rva = inicio de .rsrc).
 funcion pe_recursos_icono(ico, rva) {
-    si (str_largo(ico) < 6 o pe_le16(ico, 0) != 0 o pe_le16(ico, 2) != 1) { rt_panico("--icono: el archivo no es un .ico") }
+    si (str_largo(ico) < 6 o pe_le16(ico, 0) != 0 o pe_le16(ico, 2) != 1) { term_panico("--icono: el archivo no es un .ico") }
     sea n = pe_le16(ico, 4)
-    si (n < 1 o str_largo(ico) < 6 + n * 16) { rt_panico("--icono: el .ico no tiene imágenes") }
+    si (n < 1 o str_largo(ico) < 6 + n * 16) { term_panico("--icono: el .ico no tiene imágenes") }
     sea subdir = 2147483648
     sea dir_grupo = 32 + 16 + n * 8
     sea dir_idiomas = dir_grupo + 24
@@ -9950,7 +9952,7 @@ funcion pe_recursos_icono(ico, rva) {
     mientras (i < n) {
         sea tam = pe_le32(ico, 6 + i * 16 + 8)
         sea desde = pe_le32(ico, 6 + i * 16 + 12)
-        si (tam <= 0 o desde + tam > str_largo(ico)) { rt_panico("--icono: el .ico está dañado") }
+        si (tam <= 0 o desde + tam > str_largo(ico)) { term_panico("--icono: el .ico está dañado") }
         bytes_le(r, rva + pos, 4)
         bytes_le(r, tam, 4)
         bytes_le(r, 0, 8)
@@ -10806,7 +10808,7 @@ funcion empaquetar_macho(c) {
 // no cambian.
 funcion trie_exportaciones(exportadas, inicio_codigo) {
     sea n = vec_largo(exportadas)
-    si (n > 255) { rt_panico("--lib .dylib: más de 255 funciones exportadas") }
+    si (n > 255) { term_panico("--lib .dylib: más de 255 funciones exportadas") }
     sea hijos = vec_nuevo()
     sea i = 0
     mientras (i < n) {
@@ -11117,7 +11119,7 @@ funcion sha256(s, inicio, largo, k) {
 // --dinamico lenguaje C-Forge completo; resuelve importar "x" desde --stdlib
 
 funcion uso() {
-    rt_panico("uso: cforge-self -o salida [--stdlib DIR] archivo.cfv [--puente|--dinamico|--nativo archivos...]")
+    term_panico("uso: cforge-self -o salida [--stdlib DIR] archivo.cfv [--puente|--dinamico|--nativo archivos...]")
     retornar 0
 }
 
@@ -11253,7 +11255,7 @@ funcion ruta_interop(nombre) {
         sea m = str_concatenar("importar \"", nombre)
         str_agregar(m, "\": falta el módulo; genéralo con: cforge bindgen ")
         si (str_igual(lenguaje, "rust") o str_igual(lenguaje, "go")) { str_agregar(m, nombre) } sino si (str_igual(lenguaje, "wasm")) { str_agregar(m, "wasm:lib.wasm --lib ") str_agregar(m, str_rebanar(nombre, corte + 1, str_largo(nombre))) } sino si (str_igual(lenguaje, "zig")) { str_agregar(m, "zig:archivo.zig --lib ") str_agregar(m, str_rebanar(nombre, corte + 1, str_largo(nombre))) } sino { str_agregar(m, "cabecera.hpp --lib ") str_agregar(m, str_rebanar(nombre, corte + 1, str_largo(nombre))) }
-        rt_panico(m)
+        term_panico(m)
     }
     sys_cerrar(fd)
     retornar r
@@ -11393,7 +11395,7 @@ funcion alias_error(archivos, linea, mensaje) {
     sea m = ubicacion(donde, linea)
     str_agregar(m, ": ")
     str_agregar(m, mensaje)
-    rt_panico(m)
+    term_panico(m)
     retornar 0
 }
 
@@ -11480,6 +11482,9 @@ funcion compilar_programa(fuente, archivos, puntaje) {
         retornar 0
     }
     sea alcanzables = 0
+    sea pasadas = 1
+    si (mem_global(19) != 0 y mem_global(40) == 0) { pasadas = 2 }
+    term_compilar_iniciar(pasadas, archivos)
     // --release (global 19): primera pasada para saber qué funciones se usan.
     si (mem_global(19) != 0 y mem_global(40) == 0) {
         sea previo = ctx_nuevo(tokens)
@@ -11519,6 +11524,7 @@ funcion compilar_programa(fuente, archivos, puntaje) {
     dbg_preparar(contexto)
     si (buscar_en_tokens_dialecto(tokens)) { tr_preparar(contexto) }
     compilar(contexto)
+    term_compilar_fin()
     sea programa = empaquetar(contexto)
     si (__cargar64(cf_estado() + 48) != 0 y es_wasm(contexto) == 0) { asm_volcar(contexto) }
     retornar programa
@@ -11784,7 +11790,7 @@ funcion evaluar_comptime(tokens, i, archivos) {
         } sino {
             str_agregar(m, ": comptime: la evaluación al compilar falló")
         }
-        rt_panico(m)
+        term_panico(m)
     }
     // Reemplazo: tokens[0, i) + literal + tokens(cierra, fin].
     sea nuevos = vec_nuevo()
@@ -11821,7 +11827,8 @@ funcion evaluar_comptime(tokens, i, archivos) {
 funcion cf_estado() {
     sea e = mem_global(29)
     si (e == 0) {
-        e = mem_reservar(264)
+        e = mem_reservar(272)
+        __guardar64(e + 264, 0)                                //   terminal.cfv: estado de la barra y los colores
         __guardar64(e + 256, 0)                                //   el aviso de la 7.0, que sale si el programa compila
         __guardar64(e + 248, 0)                                //   CFORGE_PROPIEDAD_DEDUCIR=0: sin deducir tipos (como la 6.27; para medir)
         __guardar64(e + 232, 0)                                //   solo contar (aviso de la 7.0): 1 = contando
@@ -12003,7 +12010,7 @@ funcion numero_plataforma(nombre) {
     si (str_igual(nombre, "linux") o str_igual(nombre, "linux-x64")) { retornar 0 }
     si (str_igual(nombre, "linux-riscv64") o str_igual(nombre, "riscv64") o str_igual(nombre, "linux-rv64")) { retornar 8 }
     si (str_igual(nombre, "wasm") o str_igual(nombre, "wasm32") o str_igual(nombre, "web")) { retornar 7 }
-    rt_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, windows-arm64, macos, macos-arm64, ios-arm64, ios-sim-arm64, wasm)")))
+    term_panico(str_concatenar("plataforma desconocida: ", str_concatenar(nombre, " (linux, linux-arm64, linux-riscv64, android-arm64, android-x64, windows, windows-arm64, macos, macos-arm64, ios-arm64, ios-sim-arm64, wasm)")))
     retornar 0
 }
 
@@ -13816,7 +13823,7 @@ funcion tba_rr(c, op, dst, src) {
     si (op == 137) { retornar a64_mov(c, d, m) }
     si (op == 33) { retornar a64(c, 2315255808 + m * 65536 + d * 32 + d) }   // and d, d, m
     si (op == 133) { retornar a64(c, 3925868544 + m * 65536 + d * 32 + 31) } // tst d, m
-    rt_panico("turbo arm64: operación sin traducir")
+    term_panico("turbo arm64: operación sin traducir")
     retornar 0
 }
 
@@ -13858,7 +13865,7 @@ funcion tba_op_inm(c, ext, x, v) {
         a64_constante(c, 16, v)
         retornar a64(c, 2315255808 + 16 * 65536 + x * 32 + x)
     }
-    rt_panico("turbo arm64: inmediato sin traducir")
+    term_panico("turbo arm64: inmediato sin traducir")
     retornar 0
 }
 
@@ -13871,7 +13878,7 @@ funcion tba_memoria(c, op, r, d) {
         a64_memoria(c, 0, 16, 29, d)
         retornar a64(c, 3942645760 + 16 * 65536 + tba_f(r) * 32 + 31)   // cmp r, x16
     }
-    rt_panico("turbo arm64: memoria sin traducir")
+    term_panico("turbo arm64: memoria sin traducir")
     retornar 0
 }
 
@@ -13897,7 +13904,7 @@ funcion tba_cond(c, cc) {
     si (cc == 13) { cond = 10 }
     si (cc == 14) { cond = 13 }
     si (cc == 15) { cond = 12 }
-    si (cond < 0) { rt_panico("turbo arm64: salto sin traducir") }
+    si (cond < 0) { term_panico("turbo arm64: salto sin traducir") }
     retornar cond
 }
 
@@ -14088,7 +14095,7 @@ funcion tb_variable(g, nombre) {
         si (str_igual(vec_obtener(v, i), nombre)) { retornar i }
         i = i - 1
     }
-    rt_panico(str_concatenar("turbo: variable desconocida ", nombre))
+    term_panico(str_concatenar("turbo: variable desconocida ", nombre))
     retornar 0
 }
 
@@ -14120,7 +14127,7 @@ funcion tb_lista_slot(g, nombre) {
         si (str_igual(vec_obtener(v, i), nombre)) { retornar i }
         i = i - 1
     }
-    rt_panico(str_concatenar("turbo: lista desconocida ", nombre))
+    term_panico(str_concatenar("turbo: lista desconocida ", nombre))
     retornar 0
 }
 
@@ -14355,7 +14362,7 @@ funcion tb_lista_expr(g, e, d) {
         tb_ordenar_nativo(g, d)
         retornar tb_mov(c, r, 0)
     }
-    rt_panico("turbo: lista inesperada")
+    term_panico("turbo: lista inesperada")
     retornar 0
 }
 
@@ -16418,7 +16425,7 @@ funcion tb_sentencia_gen(g, s) {
     }
     si (t == 25 o t == 26) {
         sea bucles = __cargar64(g + 40)
-        si (vec_largo(bucles) == 0) { rt_panico("turbo: romper/continuar fuera de un ciclo") }
+        si (vec_largo(bucles) == 0) { term_panico("turbo: romper/continuar fuera de un ciclo") }
         si (t == 25) { op_saltar(c, vec_obtener(bucles, vec_largo(bucles) - 1)) }
         si (t == 26) { op_saltar(c, vec_obtener(bucles, vec_largo(bucles) - 2)) }
         retornar 0
