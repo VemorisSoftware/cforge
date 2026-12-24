@@ -562,6 +562,14 @@ mostrar(c.terminar())
 - `ConstructorTexto` (`TextBuilder`), `compartido`, `celda`, `debil`,
   `ambito`.
 - Errores: E0026 y E0036 a E0043 (`cforge explicar E0036`).
+- Sacar un valor con su propiedad, sin copiar (6.30): `eliminar(l, i)` y
+  `quitar_ultimo(l)` lo sacan de una lista; `sacar_clave(m, "k")` lo saca
+  de un mapa (`nulo` si no está); `intercambiar(l, i, j)` cambia de lugar
+  dos elementos. *(English: `eliminar`, `quitar_ultimo` and `sacar_clave`
+  take a value out with its ownership; `intercambiar` swaps two elements.)*
+- El revisor todavía tiene huecos: están contados, caso por caso, en
+  [`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md). El recolector no se quita
+  mientras quede uno.
 - Sin `--propiedad`: las vistas de listas copian y `&mut` es un error.
 - Desde la 6.28: `cforge check --propiedad --todos` da todos los errores
   con su arreglo; el revisor deduce qué devuelve cada función y usa los

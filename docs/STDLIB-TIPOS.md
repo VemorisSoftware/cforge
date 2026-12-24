@@ -731,7 +731,7 @@ type: see `tests/propiedad/stdlib_sin_observar.txt`.*
 
 | Función | Devuelve |
 |---|---|
-| `correo_rsa_potencia(base, exp, modulo)` | `texto` |
+| `correo_rsa_potencia(base, exp, modulo, e_publico = nulo)` | `texto` |
 | `correo_dkim_registro(clave)` | `texto` |
 | `correo_smtp_datos(datos)` | `texto` |
 
@@ -794,6 +794,7 @@ type: see `tests/propiedad/stdlib_sin_observar.txt`.*
 | `crypto_abrir(caja: texto, clave: texto)` | `texto` |
 | `crypto_cifrar(clave: texto, texto_plano: texto)` | `texto` |
 | `crypto_descifrar(clave: texto, cifrado: texto)` | `texto` |
+| `crypto_descifrar_heredado(clave: texto, cifrado: texto)` | `texto` |
 | `base64_sin_relleno(t: texto)` | `texto` |
 | `base64_con_relleno(t: texto)` | `texto` |
 | `crypto_hash_contrasena(contrasena: texto, memoria_kib = 19456, iteraciones = 2)` | `texto` |
@@ -3447,7 +3448,7 @@ type: see `tests/propiedad/stdlib_sin_observar.txt`.*
 | `web_escuchar_en(host: texto, puerto: numero)` | `numero` |
 | `web_compartir(srv: numero)` | `numero` |
 | `web_solicitud(srv: numero)` | `mapa` |
-| `web_responder(req: mapa, estado: numero, cuerpo: texto, tipo: texto)` | `nulo` |
+| `web_responder(req: mapa, estado: numero, cuerpo: texto, tipo: texto = "text/plain; charset=utf-8")` | `nulo` |
 | `web_responder_con(req: mapa, estado: numero, cuerpo: texto, tipo: texto, cabeceras: mapa)` | `nulo` |
 | `web_responder_json(req: mapa, estado: numero, datos: cualquiera)` | `nulo` |
 | `web_ok(req: mapa, cuerpo: texto)` | `nulo` |

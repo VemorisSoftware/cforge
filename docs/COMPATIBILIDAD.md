@@ -102,6 +102,27 @@ obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
 2027; desde la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x
 recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
+**El revisor de préstamos antes de la 7.0.** Los errores del revisor (E0026
+y E0036 en adelante) solo aparecen con `--propiedad` o con
+`memoria = "propiedad"` en `cforge.toml`. Un programa que funciona en la
+6.29 sin esa opción sigue funcionando en todas las 6.x: lo que el revisor
+aprenda a rechazar en cada versión es un error nuevo solo para quien ya lo
+activó, y un aviso de la 7.0 para los demás. El recolector no se quita
+mientras el revisor tenga un hueco conocido
+([`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md)).
+
+**Cambios de la 7.0 ya anotados**, además de la propiedad:
+
+| Qué | Hoy | En la 7.0 |
+|---|---|---|
+| Línea de `cforge install` sin terminal | `✓ N paquete(s) listos` | `✓ 1 paquete listo` / `✓ N paquetes listos`, como ya se ve en una terminal desde la 6.29 |
+
+**Funciones nuevas del lenguaje en la 6.30** (estables desde que se
+publique): `intercambiar(lista, i, j)` cambia de lugar dos elementos sin
+copiarlos, y `sacar_clave(mapa, clave)` saca un valor de un mapa y lo
+devuelve (`nulo` si no está). Si un programa ya define una función con
+alguno de esos nombres, se usa la suya.
+
 ## Seguridad
 
 - **Qué versiones reciben arreglos de seguridad:** la versión menor actual
@@ -116,6 +137,14 @@ recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
 ## English summary
 
+- **Before 7.0, the borrow checker is opt-in:** its errors only appear with
+  `--propiedad` (or `memoria = "propiedad"`). A program that works on 6.29
+  without it keeps working on every 6.x. The garbage collector is not
+  removed while the checker has a known hole
+  ([`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md)). Noted for 7.0: the
+  no-terminal line of `cforge install` changes from `N paquete(s) listos`
+  to proper plurals. New in 6.30: `intercambiar(list, i, j)` and
+  `sacar_clave(map, key)`; a program's own function with either name wins.
 - **Patch** releases (`6.25.0` → `6.25.1`) only fix bugs and security
   issues: no working program stops working, unless it relied on the bug.
 - **Minor** releases may change behavior only when the old behavior caused

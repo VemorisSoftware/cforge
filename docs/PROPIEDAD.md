@@ -563,7 +563,7 @@ vistas que no reserven memoria: **la meta de 1,2× pasa al bloque 4**
 (decisión del 18 de diciembre de 2026), y la 6.27 se publica con estos
 números.
 
-## 16. Decisiones de la 6.29 (en curso)
+## 16. Decisiones del 20 de diciembre de 2026 (pensadas para la 6.29; van en la 6.30)
 
 Tomadas el 20 de diciembre de 2026 con el criterio «elegir la recomendación,
 anotarla y seguir»:
@@ -593,3 +593,37 @@ anotarla y seguir»:
    varias variables, y eso hay que reescribirlo módulo por módulo.
 5. **E0044** (nuevo): el tipo de retorno declarado no coincide con lo que
    se devuelve.
+
+## 17. Decisión A (24 de diciembre de 2026): revisor completo, sin contador en cada valor
+
+Al empezar a quitar el recolector se encontró que el revisor dejaba pasar
+la mayoría de las formas de tener un mismo valor en dos lugares. Las
+opciones eran un revisor completo como el de Rust (A) o un contador en
+cada valor que el revisor quitara donde probara un solo dueño (B). **Se
+eligió A.**
+
+- **Regla de oro:** el recolector no se quita mientras exista un solo hueco
+  conocido o posible en el revisor. Si cerrarlos lleva más de una versión,
+  quitar el recolector espera.
+- **Los huecos están contados** en
+  [`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md): 114 casos, cada uno con
+  un programa que debe fallar y otro que debe compilar
+  (`tests/propiedad/auditoria/`). El 24 de diciembre de 2026 había 37
+  cerrados y 77 abiertos, por ocho causas.
+- **El código dinámico (§9)** no se deja pasar «por si acaso»: lo que el
+  revisor no pueda demostrar se rechaza, con el arreglo (`copiar`,
+  `mover`, `compartido` o declarar el tipo).
+- **Antes de quitar el recolector** tienen que dar cero, en todas las
+  plataformas: la tabla de la auditoría, el motor de propiedad de Fuzz
+  Lab, el modo de verificación del runtime (marca lo liberado y detiene el
+  programa si se vuelve a usar) y un detector de memoria sobre los
+  binarios.
+- **La stdlib se porta después** de cerrar los huecos, porque al cerrarlos
+  aparecen errores nuevos. Estado al tomar la decisión: 1.618 errores en
+  151 módulos.
+- **Funciones nuevas** para sacar un valor con su propiedad:
+  `intercambiar(lista, i, j)` y `sacar_clave(mapa, clave)`. `quitar_clave`
+  no contaba como modificación; ahora sí. Ese hueco escondía errores
+  reales: por eso la línea base de `make propiedad-check` subió en `senal`
+  (de 1 a 3) y en `veloz` (de 20 a 21).
+- **No se dice «igual que Rust»** hasta que esté demostrado.

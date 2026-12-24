@@ -551,7 +551,7 @@ Reaching 1.2× of Rust needs the block 4 optimizer and views that do not
 allocate: **the 1.2× target moves to block 4** (decision of December 18,
 2026), and 6.27 ships with these numbers.
 
-## 16. Decisions for 6.29 (in progress)
+## 16. Decisions of December 20, 2026 (meant for 6.29; they ship in 6.30)
 
 Taken on December 20, 2026 under the rule "pick the recommendation, write
 it down and continue":
@@ -581,3 +581,33 @@ it down and continue":
    module by module.
 5. **E0044** (new): the declared return type does not match what is
    returned.
+
+## 17. Decision A (December 24, 2026): a complete checker, no counter in every value
+
+When work on removing the collector started, the checker turned out to
+accept most ways of having one value in two places. The options were a
+complete checker like Rust's (A) or a counter in every value that the
+checker would remove wherever it proved a single owner (B). **A was
+chosen.**
+
+- **Golden rule:** the collector is not removed while a single known or
+  possible hole exists in the checker. If closing them takes more than one
+  release, removing the collector waits.
+- **The holes are counted** in
+  [`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md): 114 cases, each with a
+  program that must fail and one that must compile
+  (`tests/propiedad/auditoria/`). On December 24, 2026: 37 closed and 77
+  open, from eight root causes.
+- **Dynamic code (§9)** is never let through "just in case": what the
+  checker cannot prove is rejected, with its fix.
+- **Before the collector is removed**, all of these must be at zero on
+  every platform: the audit table, the Fuzz Lab ownership engine, the
+  runtime verification mode and a memory checker on the binaries.
+- **The stdlib is ported afterwards**, since closing holes surfaces new
+  errors. State when the decision was made: 1,618 errors in 151 modules.
+- **New functions** to take a value out with its ownership:
+  `intercambiar(list, i, j)` and `sacar_clave(map, key)`. `quitar_clave`
+  now counts as a mutation. That hole was hiding real errors, which is why
+  the `make propiedad-check` baseline went up in `senal` (1 to 3) and
+  `veloz` (20 to 21).
+- **"Same as Rust" is not claimed** until it is proven.
