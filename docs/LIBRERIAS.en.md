@@ -33,6 +33,56 @@ This document is an **inventory**, not a performance measurement. The comparison
 - Nothing in this table measures speed, memory or security. **No cryptography module has been audited**, and none should be used in production until it is.
 
 
+## Scoreboard against Rust
+
+A row counts as **won** only with evidence:
+- official vectors or well-known test suites;
+- measurement against the equivalent Rust library, built with `--release`,
+  on Linux, macOS and Windows;
+- its row here.
+
+Today there are only Linux measurements, on a shared 2-core cloud machine. No
+row can be marked won until all three platforms are measured. This table is
+updated in every PR that changes a number.
+
+"×" is how many times slower C-Forge is than Rust (1.0× = equal; below 1.0× =
+C-Forge wins).
+
+🟢 wins · 🟡 tie or close · 🔴 loses · ⚪ not measured · ⏳ waits for a
+language feature.
+
+| Area | Row | Rust | Today (measured) | Status |
+|---|---|---|---|---|
+| Crypto | Measured constant time | RustCrypto + `subtle` | `cforge-cripto` harness null test: max \|t\| 2.90 over 9 runs (6.28.3); HMAC 1.10 and secp256k1 1.48 (6.28.2). Re-run everything with the main chat's corrected harness | 🟡 |
+| | Constant time by type | `subtle` | None | ⏳ #236 |
+| | Secret wiping | `zeroize` | None | ⏳ 6.30 / #236 |
+| | Misuse-resistant API | ring, RustCrypto | Unauthenticated CBC in the normal API; reusable nonces | 🔴 public API change: Javier decides |
+| | SHA-256 / ChaCha20-Poly1305 | `sha2`, `chacha20poly1305` | 125× / 143× (6.28.1) | 🔴 |
+| | ML-KEM vectors / speed | `ml-kem` 0.2.3 | 34,624 of 34,624 / 116–172× | 🟡 / 🔴 |
+| | ML-DSA vectors / speed | `ml-dsa` 0.1.3 | 1,719 of 1,753 (34 unsupported) / 111–314× | 🔴 |
+| | Classic Wycheproof | RustCrypto | 7,097 vectors, 0 failures, 358 unsupported (6.28.3) | 🟡 |
+| | Differential fuzzing, TLS 1.3 | rustls | Not measured | ⚪ |
+| | External audit | RustCrypto (partly), rustls | None | 🔴 |
+| Serialization | JSON, standard files | `serde_json` | twitter 2.6×, citm 5.4×, canada 212× (6.28.1) | 🔴 |
+| | JSON, dynamic code | `serde_json` | 408 ms vs 375–451 ms (6.25, `BRECHAS.md`) | 🟡 |
+| | JSON correctness | `serde_json` | JSONTestSuite 277 of 283 | 🟡 |
+| | derive | `serde` | None | ⏳ 6.34 |
+| Network | HTTP client | `reqwest` | Safe limits since 6.28.3; HTTP/1.1 only; speed not measured | ⚪ |
+| | Web server | `hyper`/`axum` | Single-threaded; a slow connection holds it up to ~30 s | 🔴 ⏳ 6.34 |
+| | HTTP/2, WebSocket | `hyper`, `tungstenite` | No HTTP/2 server; Autobahn not run | 🔴 / ⚪ |
+| Databases | Compile-time checked queries | `sqlx` | None | 🔴 |
+| | MySQL and Redis protocols | `mysql_async`, `redis` | 2 advisories fixed in 6.28.3; no continuous fuzzing | 🟡 |
+| Regex | Speed (5 rebar patterns) / correctness | `regex` | 186×–6,276× / 179 of 484 | 🔴 |
+| Dates | Time zones | `jiff`, `chrono-tz` | System TZif in `agenda`; `fecha` without zones | 🟡 |
+| Compression | gzip compress / decompress | `flate2` | 1.2–1.7× / 246–621× | 🟡 / 🔴 |
+| Unicode | Normalization / graphemes | `unicode-normalization`, `unicode-segmentation` | 16,482 of 20,171 / 641 of 853 | 🔴 |
+| Media | Image, audio, physics | `image`, `rodio`, `rapier` | Not measured | ⚪ |
+| Quality | Per-module coverage | `cargo llvm-cov` | Not measured | ⚪ |
+
+**Today: 0 rows won.** The closest are ML-KEM vectors, JSON in dynamic code
+and gzip compression. Targets and "what makes us better" are in the Spanish
+table.
+
 ## Cryptography
 
 | Module | Purpose | Lines | Assertions | Official | Doc | Uses from the system | Level | Rust | C++ | Destination |

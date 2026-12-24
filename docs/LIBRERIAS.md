@@ -33,6 +33,89 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 - Nada en esta tabla es una medición de velocidad, memoria ni seguridad. **Ningún módulo de criptografía está auditado** y ninguno se debe usar en producción hasta que lo esté.
 
 
+## Marcador contra Rust
+
+Una fila cuenta como **ganada** solo con evidencia:
+- vectores oficiales o suites de pruebas conocidas;
+- medición contra la librería de Rust equivalente, compilada con `--release`,
+  en Linux, macOS y Windows;
+- su fila aquí.
+
+Hoy solo hay mediciones en Linux, en una máquina compartida en la nube con
+2 núcleos. Ninguna fila puede marcarse como ganada hasta medir en las tres
+plataformas. Esta tabla se actualiza en cada PR que cambie un número.
+
+«×» es cuántas veces más lento es C-Forge que Rust (1,0× = igual; menos de
+1,0× = C-Forge gana).
+
+🟢 gana · 🟡 empata o está cerca · 🔴 pierde · ⚪ sin medir · ⏳ espera una
+función del lenguaje.
+
+### Criptografía (`cforge-cripto`; sigue no apta para producción hasta la auditoría)
+
+| Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
+|---|---|---|---|---|---|
+| Tiempo constante medido | RustCrypto + `subtle` | Prueba nula del arnés de `cforge-cripto`: \|t\| máx. 2,90 en 9 corridas (6.28.3). Con ese arnés, HMAC dio 1,10 y secp256k1 1,48 (6.28.2). Falta repetir todo con el arnés corregido del chat principal | \|t\| < 4,5 en todas las primitivas, con su prueba nula en cada máquina | Medido en el CI, además del tipo | 🟡 |
+| Tiempo constante por tipo | `subtle`, a disciplina de quien escribe | No existe | Tipo `Secreto`: ramas, índices y comparaciones que dependen del valor no compilan | Lo comprueba el compilador | ⏳ #236 |
+| Borrado de secretos | `zeroize`, hay que derivarlo | No existe | Borrado automático al soltar el valor | No hay que acordarse | ⏳ 6.30 / #236 |
+| API contra el mal uso | ring, RustCrypto | CBC sin autenticar en la API normal; nonces reutilizables | Nonce que se consume al usarse; claves con tipo según su uso; CBC solo en el módulo heredado | Los errores típicos no compilan | 🔴 cambia la API pública: lo decide Javier |
+| SHA-256, 16 KiB | `sha2` | 125× (6.28.1) | ≤ 1,0× | — | 🔴 ⏳ #235, #246 |
+| ChaCha20-Poly1305, 16 KiB | `chacha20poly1305` | 143× (6.28.1) | ≤ 1,0× | — | 🔴 ⏳ #235, #246 |
+| ML-KEM: vectores | `ml-kem` | 34 624 de 34 624 (ACVP, Wycheproof, CCTV, API) | Todos | Comprobaciones de clave obligatorias; rechazo implícito sin error | 🟡 |
+| ML-KEM-768: velocidad | `ml-kem` 0.2.3 | 116–172× | < 1,0× | — | 🔴 ⏳ #246, SIMD (6.35) |
+| ML-DSA: vectores | `ml-dsa` | 1 719 de 1 753 (34 sin soporte: SHA2-224, SHA2-512/224 y SHA2-512/256) | 1 753 de 1 753 | Clave secreta mal formada rechazada al firmar | 🔴 |
+| ML-DSA: velocidad | `ml-dsa` 0.1.3 | 111–314× | < 1,0× | — | 🔴 ⏳ #246, SIMD (6.35) |
+| Wycheproof clásico | RustCrypto | 7 097 vectores: 6 448 pasan, 291 aceptables, 358 sin soporte, 0 fallas (6.28.3) | 0 sin soporte, en las 6 plataformas | — | 🟡 |
+| Fuzzing diferencial | — | No existe | Contra RustCrypto y OpenSSL, en el Fuzz Lab | — | ⚪ |
+| TLS 1.3 (`blindaje`) | rustls | Sin medir | TLS 1.3 completo, interoperable con servidores reales | — | ⚪ |
+| Auditoría externa | RustCrypto (en parte) y rustls, auditados | Ninguna | Alcance y modelo de amenazas listos para pedir presupuestos | — | 🔴 |
+
+### Serialización
+
+| Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
+|---|---|---|---|---|---|
+| JSON: leer archivos estándar | `serde_json` | twitter 2,6×, citm 5,4×, canada 212× (6.28.1, `MEDICIONES-LIBRERIAS.md`) | ≤ 0,8× en leer y escribir | Incluido, sin crate aparte | 🔴 |
+| JSON: código dinámico (mapas en el lenguaje) | `serde_json` | 408 ms contra 375–451 ms (6.25, `BRECHAS.md`) | ≤ 0,8× | — | 🟡 |
+| JSON: correctitud | `serde_json` | JSONTestSuite: 277 de 283 (acepta `-01`, `012` y controles sin escapar) | 283 de 283 | — | 🟡 |
+| derive para JSON, CSV, TOML, MessagePack y CBOR | `serde` | No existe | Una sola definición; errores con campo y línea | Incluido | ⏳ 6.34 |
+| Esquema y lectura en streaming | `jsonschema`, `serde_json::StreamDeserializer` | Sin medir | Los dos | — | ⚪ |
+
+### Red
+
+| Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
+|---|---|---|---|---|---|
+| Cliente HTTP | `reqwest` | Límites seguros desde la 6.28.3 (cabeceras 64 KiB, cuerpo 256 MiB); solo HTTP/1.1; velocidad sin medir | HTTP/1.1 y HTTP/2, reintentos, redirecciones seguras | Seguro por defecto, incluido | ⚪ |
+| Servidor web | `hyper`/`axum` | Un hilo; una conexión lenta lo ocupa hasta ~30 s (6.28.3) | Peticiones por segundo y p99 iguales o mejores que axum | Más simple | 🔴 ⏳ 6.34 (async) |
+| HTTP/2 (h2spec) | `hyper` | No hay servidor HTTP/2 | Pasa h2spec | — | 🔴 |
+| WebSocket (Autobahn) | `tungstenite` | Sin medir | Pasa Autobahn | — | ⚪ |
+
+### Bases de datos
+
+| Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
+|---|---|---|---|---|---|
+| Consultas comprobadas al compilar | `sqlx` | No existe | `comptime` contra un archivo de esquema | Sin conectarse a la base al compilar | 🔴 |
+| Pool, transacciones y migraciones | `sqlx` | Sin medir | Incluidos | — | ⚪ |
+| Protocolos MySQL y Redis | `mysql_async`, `redis` | 2 avisos corregidos en la 6.28.3; sin fuzzing continuo | Fuzzing en el CI y pruebas contra servidores reales | — | 🟡 |
+
+### Regex, fechas, compresión, Unicode y multimedia
+
+| Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
+|---|---|---|---|---|---|
+| Regex: velocidad (5 patrones de rebar) | `regex` | 186× a 6 276× (6.28.1) | ≤ 1,0× en rebar completo | Regex compiladas con `comptime` | 🔴 |
+| Regex: correctitud | `regex` | 179 de 484 casos aplicables de su suite | Todos, más RE2 | Error al compilar ante sintaxis mala | 🔴 |
+| Regex: `\b`, banderas, lookarounds | `regex`, `fancy-regex` | Faltan (error claro desde la 6.28.3) | Motor lineal más un motor aparte con retroceso | — | 🔴 |
+| Zonas horarias | `jiff`, `chrono-tz` | `agenda` lee TZif del sistema (17 aserciones); `fecha` sin zonas | Base IANA incluida; formatos en español e inglés | Incluido, con idiomas | 🟡 |
+| gzip: comprimir / descomprimir | `flate2` | 1,2–1,7× / 246–621× (6.28.1) | ≤ 1,0× | — | 🟡 / 🔴 |
+| Unicode: normalización | `unicode-normalization` | 16 482 de 20 171 (NormalizationTest 18.0) | Todas | — | 🔴 |
+| Unicode: grafemas | `unicode-segmentation` | 641 de 853 (GraphemeBreakTest 18.0) | Todas | — | 🔴 |
+| Imagen, audio y física | `image`, `rodio`, `rapier` | Sin medir (PngSuite no accesible desde la máquina de medición) | Archivos oficiales y fuzzing de cada decodificador | — | ⚪ |
+| Cobertura por módulo | `cargo llvm-cov` | Sin medir | Meta mínima publicada por módulo | — | ⚪ |
+
+**Hoy: 0 filas ganadas.** Lo más cercano a ganar:
+- los vectores de ML-KEM (todos pasan);
+- JSON en código dinámico;
+- gzip al comprimir.
+
 ## Criptografía
 
 | Módulo | Para qué | Líneas | Aserciones | Oficial | Doc | Usa del sistema | Nivel | Rust | C++ | Destino |
