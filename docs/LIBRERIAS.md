@@ -52,6 +52,20 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 | `sobre` / `envelope` | Cifrar archivos con clave pública | 206 | 12 | sí | ✅ | — | B | age | libsodium (sealed boxes) | `cforge-cripto/sobre` |
 | `tls` | Activar HTTPS (OpenSSL del sistema) | 25 | 0 | — | ✅ | libc | D | native-tls | OpenSSL | **núcleo** |
 
+## Avisos de seguridad publicados
+
+Avisos de GitHub ya públicos que afectan módulos de este inventario. Los demás
+siguen en borrador hasta que tengan CVE. Basta con usar una versión corregida.
+
+| Aviso | Módulo | Gravedad | Corregido en |
+|---|---|---|---|
+| [GHSA-fw8p-vc7h-mg6f](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-fw8p-vc7h-mg6f) | `mysql` | Media | 6.28.3 y 6.27.3 |
+| [GHSA-rp8v-gm6q-4pgx](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-rp8v-gm6q-4pgx) | `web` | Media | 6.28.3 y 6.27.3 |
+| [GHSA-7gp7-v38x-gpqm](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-7gp7-v38x-gpqm) | `red` | Baja | 6.28.3 y 6.27.3 |
+| [GHSA-6m79-jxwf-hfvp](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-6m79-jxwf-hfvp) | `blindaje` (RSA-PSS) | Baja | 6.28.3 y 6.27.3 |
+| [GHSA-7c4f-cw6f-84xx](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-7c4f-cw6f-84xx) | `blindaje` (ECDSA, DER) | Baja | 6.28.2 y 6.27.2 |
+| [GHSA-3wwg-qg7x-p7v7](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3wwg-qg7x-p7v7) | `crypto` (HMAC-SHA256) | Baja | 6.28.2 y 6.27.2 |
+
 ## JSON y serialización
 
 | Módulo | Para qué | Líneas | Aserciones | Oficial | Doc | Usa del sistema | Nivel | Rust | C++ | Destino |
