@@ -23,7 +23,7 @@ D = os.path.join(RAIZ, 'tests', 'propiedad', 'auditoria')
 LIBRO = os.path.join(D, 'estado.txt')
 DOC = os.path.join(RAIZ, 'docs', 'AUDITORIA-REVISOR.md')
 CF = os.environ.get('CFORGE', os.path.join(RAIZ, 'cforge'))
-PROP = re.compile(r'E00(26|27|3[6-9]|4[0-4])')
+PROP = re.compile(r'E00(26|27|3[6-9]|4[0-9])')
 GRUPOS = [
     ('asignacion', 'Asignaciones', 'Assignments'), ('indice', 'Índices: l[i] y m["k"]', 'Indexing: l[i] and m["k"]'),
     ('campo', 'Campos: o.campo y esto.x', 'Fields: o.campo and esto.x'), ('funcion', 'Parámetros y retornos', 'Parameters and returns'),
@@ -37,7 +37,8 @@ GRUPOS = [
     ('prestamo', 'Préstamos explícitos (& y &mut)', 'Explicit borrows (& and &mut)'), ('ciclo', 'Ciclos y autorreferencias', 'Cycles and self-references'),
     ('compartido', 'compartido, celda y comptime', 'compartido, celda and comptime'), ('modulo', 'Módulos y funciones de la biblioteca', 'Modules and library functions'),
     ('expresion', 'Expresiones', 'Expressions'),
-    ('ffi', 'FFI: memoria de C', 'FFI: C memory'),
+    ('ffi', 'FFI: memoria de C', 'FFI: C memory'), ('inseguro', 'Punteros de inseguro { }', 'inseguro { } pointers'),
+    ('simd', 'simd', 'simd'), ('wasm', 'WebAssembly', 'WebAssembly'), ('lib', 'Bibliotecas --lib (C llama a C-Forge)', '--lib libraries (C calling C-Forge)'),
 ]
 # Qué pasaría al liberar sin recolector si el caso compilara.
 RIESGO = {'E03': 'regla', 'F09': 'regla', 'S01': 'regla', 'Q02': 'destructor dos veces', 'O01': 'uso después de liberar (C)', 'O02': 'doble liberación (C)',
@@ -48,9 +49,14 @@ def casos():
     for n in sorted(os.listdir(D)):
         if not n.endswith('.mal.cfv'): continue
         i = n[:-8]
-        cab = open(os.path.join(D, n), encoding='utf-8').read().split('\n')[:4]
+        lineas = open(os.path.join(D, n), encoding='utf-8').read().split('\n')
+        cab = lineas[:4]
         g = re.search(r'\((\w+)\)', cab[0]).group(1)
-        r.append(dict(id=i, grupo=g, es=cab[1][7:], en=cab[2][7:], rust=cab[3][9:]))
+        c = dict(id=i, grupo=g, es=cab[1][7:], en=cab[2][7:], rust=cab[3][9:], comando=None, error=None)
+        for l in lineas[4:8]:
+            if l.startswith('// comando: '): c['comando'] = l[12:].split()
+            if l.startswith('// error: '): c['error'] = l[10:]
+        r.append(c)
     return r
 
 def correr(args):
@@ -62,7 +68,21 @@ def correr(args):
     except subprocess.TimeoutExpired:
         return 124, 'TIEMPO'
 
+def medir_comando(c):
+    # un caso que se compila de otra forma (--target wasm, --lib): falla si el
+    # compilador lo rechaza con el mensaje esperado
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        rc, o = correr(c['comando'] + [c['id'] + '.mal.cfv', '-o', os.path.join(t, 'libsal.so' if '--lib' in c['comando'] else 'sal')])
+        if rc != 0 and c['error'] and c['error'] in o: c['estado'] = 'cerrado'; c['codigos'] = 'al-compilar'
+        elif rc == 0: c['estado'] = 'abierto'; c['codigos'] = '-'
+        else: c['estado'] = 'invalido'; c['codigos'] = o.strip().split('\n')[0][:100]
+        rc, o = correr(c['comando'] + [c['id'] + '.bien.cfv', '-o', os.path.join(t, 'libsal2.so' if '--lib' in c['comando'] else 'sal2')])
+        c['bien'] = 'ok' if rc == 0 else 'rechazado'
+    return c
+
 def medir(c):
+    if c['comando']: return medir_comando(c)
     rc, o = correr(['check', '--propiedad', '--todos', c['id'] + '.mal.cfv'])
     if PROP.search(o):
         c['estado'] = 'cerrado'; c['codigos'] = ','.join(sorted(set(re.findall(r'E00\d\d', o))))
@@ -119,7 +139,7 @@ def tablas(cs, ingles):
         b.append("| Case | What it does | State | If it compiled | Rust | Test |" if ingles else "| Caso | Qué hace | Estado | Si compilara | Rust | Prueba |")
         b.append("|---|---|---|---|---|---|")
         for c in l:
-            if c['estado'] == 'cerrado': e = ("closed (%s)" if ingles else "cerrado (%s)") % c['codigos'].replace(',', ', ')
+            if c['estado'] == 'cerrado': e = ("closed (%s)" if ingles else "cerrado (%s)") % c['codigos'].replace(',', ', ').replace('al-compilar', 'compile error' if ingles else 'error al compilar')
             else: e = "**open**" if ingles else "**abierto**"
             if c['bien'] != 'ok': e += (" · the valid program is rejected" if ingles else " · el programa válido se rechaza")
             b.append("| %s | %s | %s | %s | %s | `%s.mal.cfv` |" % (c['id'], (c['en'] if ingles else c['es']).replace('|', '\\|'), e, riesgo(c, ingles), c['rust'].replace('|', '\\|'), c['id']))

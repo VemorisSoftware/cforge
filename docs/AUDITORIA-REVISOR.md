@@ -2,13 +2,14 @@
 
 *English below.*
 
-**Fecha:** 24 de diciembre de 2026 · **Compilador:** rama `v630-recolector`
+**Fecha:** 24 de diciembre de 2026 (segunda medición, con la causa 6 cerrada) · **Compilador:** rama `v630-recolector`
 (sobre C-Forge 6.29.0) · **Decisión vigente:** opción A, un revisor completo
 como el de Rust, sin contador en cada valor (`docs/PROPIEDAD.md`).
 
 > **Regla de oro.** El recolector no se quita mientras exista un solo hueco
 > conocido o posible en el revisor. Esta tabla es la lista de huecos
-> conocidos; que quede en cero es necesario, no suficiente (ver «Lo que
+> conocidos (la primera medición, el 24 de diciembre, dio 37 cerrados de
+> 114); que quede en cero es necesario, no suficiente (ver «Lo que
 > esta auditoría no demuestra»).
 
 ## Resumen
@@ -35,25 +36,29 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Campos: o.campo y esto.x | 5 | 3 | 2 |
 | Parámetros y retornos | 10 | 3 | 7 |
 | Métodos y constructores | 7 | 0 | 7 |
-| Closures: captura y cuerpo | 9 | 1 | 8 |
+| Closures: captura y cuerpo | 9 | 8 | 1 |
 | Listas y mapas literales | 5 | 0 | 5 |
 | para / en | 5 | 1 | 4 |
 | coincidir, enums y Resultado | 3 | 0 | 3 |
 | lanzar / capturar | 4 | 1 | 3 |
-| Tareas, hilos y funciones asíncronas | 5 | 3 | 2 |
+| Tareas, hilos y funciones asíncronas | 6 | 4 | 2 |
 | Canales | 2 | 1 | 1 |
 | Funciones como valores y llamadas dinámicas (§9) | 5 | 0 | 5 |
 | Herencia, interfaces y genéricos | 4 | 0 | 4 |
 | Destructores | 3 | 0 | 3 |
 | Globales y nivel superior | 4 | 1 | 3 |
 | Vistas e iteradores | 3 | 2 | 1 |
-| Préstamos explícitos (& y &mut) | 8 | 3 | 5 |
-| Ciclos y autorreferencias | 3 | 2 | 1 |
+| Préstamos explícitos (& y &mut) | 8 | 4 | 4 |
+| Ciclos y autorreferencias | 3 | 3 | 0 |
 | compartido, celda y comptime | 3 | 1 | 2 |
 | Módulos y funciones de la biblioteca | 5 | 0 | 5 |
 | Expresiones | 2 | 1 | 1 |
 | FFI: memoria de C | 2 | 0 | 2 |
-| **Total** | **114** | **37** | **77** |
+| Punteros de inseguro { } | 2 | 0 | 2 |
+| simd | 2 | 2 | 0 |
+| WebAssembly | 2 | 2 | 0 |
+| Bibliotecas --lib (C llama a C-Forge) | 1 | 1 | 0 |
+| **Total** | **122** | **52** | **70** |
 
 ### Asignaciones
 
@@ -123,15 +128,15 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| F01 | Una closure captura un local y sale de la función | **abierto** | uso después de liberar o doble liberación | E0373 (closure may outlive the current function) | `F01.mal.cfv` |
+| F01 | Una closure captura un local y sale de la función | cerrado (E0045) | uso después de liberar o doble liberación | E0373 (closure may outlive the current function) | `F01.mal.cfv` |
 | F02 | Uso después de mover dentro del cuerpo de una closure | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `F02.mal.cfv` |
-| F03 | Intercambio con temporal dentro del cuerpo de una closure (heapsort) | **abierto** | uso después de liberar o doble liberación | E0507 | `F03.mal.cfv` |
-| F04 | Una closure modifica lo que captura mientras se recorre | **abierto** | iterador inválido | E0502 | `F04.mal.cfv` |
-| F05 | Usar una variable después de moverla a una closure | **abierto** | uso después de liberar o doble liberación | E0382 | `F05.mal.cfv` |
-| F06 | Una closure que entrega lo que capturó, llamada dos veces (FnOnce) | **abierto** | uso después de liberar o doble liberación | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
-| F07 | Una closure guardada en un campo captura un local que termina | **abierto** | uso después de liberar o doble liberación | E0373 / E0597 | `F07.mal.cfv` |
+| F03 | Intercambio con temporal dentro del cuerpo de una closure (heapsort) | cerrado (E0036, E0037) | uso después de liberar o doble liberación | E0507 | `F03.mal.cfv` |
+| F04 | Una closure modifica lo que captura mientras se recorre | cerrado (E0036) | iterador inválido | E0502 | `F04.mal.cfv` |
+| F05 | Usar una variable después de moverla a una closure | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `F05.mal.cfv` |
+| F06 | Una closure que entrega lo que capturó, llamada dos veces (FnOnce) | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
+| F07 | Una closure guardada en un campo captura un local que termina | cerrado (E0039) | uso después de liberar o doble liberación | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | Una closure guarda su parámetro en lo que captura | **abierto** | uso después de liberar o doble liberación | lifetime error | `F08.mal.cfv` |
-| F09 | Dos closures que modifican la misma variable capturada | **abierto** | regla | E0499 | `F09.mal.cfv` |
+| F09 | Dos closures que modifican la misma variable capturada | cerrado (E0036) | regla | E0499 | `F09.mal.cfv` |
 
 ### Listas y mapas literales
 
@@ -175,10 +180,11 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
 | K01 | Usar una lista después de dársela a una tarea | cerrado (E0026, E0039) | uso después de liberar o doble liberación | E0382 / E0373 | `K01.mal.cfv` |
-| K02 | Una tarea captura un local sin mover | cerrado (E0039) · el programa válido se rechaza | uso después de liberar o doble liberación | E0373 | `K02.mal.cfv` |
+| K02 | Una tarea captura un local sin mover | cerrado (E0039) | uso después de liberar o doble liberación | E0373 | `K02.mal.cfv` |
 | K03 | Una tarea modifica una global sin candado | cerrado (E0026, E0039) | uso después de liberar o doble liberación | E0133 (static mut es unsafe) / Sync | `K03.mal.cfv` |
 | K04 | El resultado de una tarea es un préstamo de algo del llamador | **abierto** | uso después de liberar o doble liberación | E0373 / lifetime | `K04.mal.cfv` |
 | K05 | Una función asíncrona usa su parámetro mientras el llamador lo modifica | **abierto** | uso después de liberar o doble liberación | E0502 / Send | `K05.mal.cfv` |
+| K06 | Un error de propiedad dentro del cuerpo de una tarea (lo encontró combinar.py) | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (el cuerpo de una closure se revisa igual en cualquier lugar) | `K06.mal.cfv` |
 
 ### Canales
 
@@ -241,7 +247,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | X04 | Un préstamo de un campo sobrevive a su objeto | **abierto** | uso después de liberar o doble liberación | E0505 | `X04.mal.cfv` |
 | X05 | Un préstamo de un elemento de una global sobrevive a que una función la vacíe | **abierto** | uso después de liberar o doble liberación | E0133 / E0502 | `X05.mal.cfv` |
 | X06 | Guardar un préstamo en un campo que vive más que lo prestado | cerrado (E0039) | uso después de liberar o doble liberación | E0597 | `X06.mal.cfv` |
-| X07 | Una closure retornada captura un parámetro prestado | **abierto** | uso después de liberar o doble liberación | E0373 / lifetime | `X07.mal.cfv` |
+| X07 | Una closure retornada captura un parámetro prestado | cerrado (E0038) | uso después de liberar o doble liberación | E0373 / lifetime | `X07.mal.cfv` |
 | X08 | Guardar un &mut recibido y seguir usando el original | **abierto** | uso después de liberar o doble liberación | E0499 / lifetime | `X08.mal.cfv` |
 
 ### Ciclos y autorreferencias
@@ -250,7 +256,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 |---|---|---|---|---|---|
 | Z01 | Un objeto se guarda a sí mismo en un campo | cerrado (E0026) | uso después de liberar o doble liberación | E0382 / E0505 | `Z01.mal.cfv` |
 | Z02 | Padre e hijo se guardan uno al otro | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (hace falta Rc/Weak) | `Z02.mal.cfv` |
-| Z03 | Una closure guardada en un campo captura `esto` | **abierto** | uso después de liberar o doble liberación | autorreferencia: E0597 / hace falta Pin o Weak | `Z03.mal.cfv` |
+| Z03 | Una closure guardada en un campo captura `esto` | cerrado (E0039) | uso después de liberar o doble liberación | autorreferencia: E0597 / hace falta Pin o Weak | `Z03.mal.cfv` |
 
 ### compartido, celda y comptime
 
@@ -284,26 +290,74 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | O01 | Usar memoria de C después de liberarla, fuera de `inseguro` | **abierto** | uso después de liberar (C) | solo en unsafe | `O01.mal.cfv` |
 | O02 | Liberar dos veces la misma memoria de C | **abierto** | doble liberación (C) | solo en unsafe | `O02.mal.cfv` |
 
+### Punteros de inseguro { }
+
+| Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
+|---|---|---|---|---|---|
+| Y01 | Leer a través de un puntero (*p) fuera de `inseguro` | **abierto** | uso después de liberar o doble liberación | E0133 (dereference of raw pointer is unsafe) | `Y01.mal.cfv` |
+| Y02 | Un puntero a un local sale de la función | **abierto** | uso después de liberar o doble liberación | se permite crear el puntero; usarlo es unsafe y es comportamiento indefinido | `Y02.mal.cfv` |
+
+### simd
+
+| Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
+|---|---|---|---|---|---|
+| V01 | Un simd asignado a otra variable y modificado por la primera | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `V01.mal.cfv` |
+| V02 | El mismo simd guardado dos veces en una lista | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `V02.mal.cfv` |
+
+### WebAssembly
+
+| Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
+|---|---|---|---|---|---|
+| W01 | El revisor también corre al compilar para WebAssembly | cerrado (error al compilar) | uso después de liberar o doble liberación | E0382 (el mismo en todos los destinos) | `W01.mal.cfv` |
+| W02 | En WebAssembly las tareas corren al crearse, pero las reglas son las mismas | cerrado (error al compilar) | uso después de liberar o doble liberación | E0382 / E0373 | `W02.mal.cfv` |
+
+### Bibliotecas --lib (C llama a C-Forge)
+
+| Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
+|---|---|---|---|---|---|
+| O03 | Una función exportada de una biblioteca --lib recibe una lista de C y la guarda | cerrado (error al compilar) | uso después de liberar o doble liberación | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+
 <!-- <<< tabla-es -->
 
 ## Las causas
 
-Los casos abiertos se explican por ocho faltas del revisor. Cerrar una
-cierra varios casos a la vez.
+Los casos se explican por ocho faltas del revisor. Cerrar una cierra
+varios casos a la vez. **La causa 6 está cerrada**; las demás siguen
+abiertas.
 
 | # | Falta | Casos |
 |---|---|---|
-| 1 | **Un parámetro prestado se puede guardar o devolver como si fuera propio.** Los parámetros se prestan por defecto, pero dentro de la función nada impide `agregar(global, x)`, `esto.items = x`, `retornar [x, x]` o `retornar l[0]`. Vale igual para `esto`, para un `&mut` recibido y para lo que recibe una closure. | D01, D02, D04, D08, E01, E02, E06, E07, F08, N04, P01, P02, P03, P04, Q01, Q03, R02, R04, X08, M01 |
+| 1 | **Un parámetro prestado se puede guardar o devolver como si fuera propio.** Los parámetros se prestan por defecto, pero dentro de la función nada impide `agregar(global, x)`, `esto.items = x`, `retornar [x, x]` o `retornar l[0]`. Vale igual para `esto`, para un `&mut` recibido y para lo que recibe una closure (F08). | D01, D02, D04, D08, E01, E02, E06, E07, F08, N04, P01, P02, P03, P04, Q01, Q03, R02, R04, X08, M01 |
 | 2 | **Un elemento o un campo escrito directamente como argumento no se revisa.** `sea x = a[0]` da E0043, pero `agregar(b, a[0])`, `[a[0]]`, `{"d": p.datos}`, `canal_enviar(c, a[0])`, `mover a[0]` y `m["k"] ?? []` pasan. | B01, B06, B09, C01, C05, G04, G05, H05, L02, U04 |
 | 3 | **Meter una variable en una lista, un mapa, una variante o un error no la consume.** Después de `[v]`, `{"a": v}`, `Ok(l)` o `lanzar v`, la variable se sigue pudiendo usar, y puede entrar dos veces. | G01, G02, G03, I02, J01 |
 | 4 | **La variable de un `para` y lo que liga `coincidir` o `capturar` son préstamos, pero se pueden guardar.** | H01, H04, I01, I03, J03 |
-| 5 | **Un préstamo no queda atado a su dueño cuando el dueño se reemplaza, o cuando otra función lo cambia.** `sea x = &a[0]` y después `a = []`; una función que vacía o hace crecer una global mientras el llamador la recorre; un método que modifica mientras se recorre su campo. Incluye que un método modifique `esto` sin ser `mut funcion`. | X01, X04, X05, E03, E04, F04, R03, T03 |
-| 6 | **Closures.** Una closure que captura un local puede salir de la función o quedar en un campo; mover a una closure no consume la variable; una closure que entrega lo capturado se puede llamar dos veces; sus parámetros no se siguen dentro del cuerpo. | F01, F03, F05, F06, F07, F09, X07, Z03 |
+| 5 | **Un préstamo no queda atado a su dueño cuando el dueño se reemplaza, o cuando otra función lo cambia.** `sea x = &a[0]` y después `a = []`; una función que vacía o hace crecer una global mientras el llamador la recorre; un método que modifica mientras se recorre su campo. Incluye que un método modifique `esto` sin ser `mut funcion`. | X01, X04, X05, E03, E04, R03, T03 |
+| 6 | **Closures (cerrada).** El revisor distingue la función anónima que solo lee, la que modifica y la que entrega lo que capturó (se llama una sola vez), como `Fn`, `FnMut` y `FnOnce`. Sin `mover` es un préstamo de lo que captura y no puede salir ni guardarse en un campo; con `mover funcion` se lo lleva. Sus parámetros se siguen en el cuerpo. Error nuevo: E0045. | cerrados: F01, F03, F04, F05, F06, F07, F09, X07, Z03 |
 | 7 | **Llamadas que pierden la firma.** A través de una variable, una lista o un mapa de funciones, de un valor de tipo desconocido o de una interfaz, se pierden `mover` y `&mut`. Tampoco se comparan los argumentos de una misma llamada entre sí (`f(&mut l, l)`). Las funciones del runtime que devuelven una lista con los mismos elementos (`filtrar`, `mapear`, `ordenar`, `a + b`) no están marcadas. | N01, N02, N03, N05, D05, D06, M02, M03, M04, M05 |
-| 8 | **Consumos que no se registran y casos sueltos.** `mover funcion`, `para x en mover l`, mover un campo, `finalmente`, el resultado de una tarea, una función asíncrona, un valor por defecto, una tabla de `comptime`, `compartido` sin `celda`, llamar a `destruir()` a mano y la memoria de C. | E05, H03, J04, K04, K05, D10, S01, S03, Q02, O01, O02 |
+| 8 | **Consumos que no se registran y casos sueltos.** `mover funcion`, `para x en mover l`, mover un campo, `finalmente`, el resultado de una tarea, una función asíncrona, un valor por defecto, una tabla de `comptime`, `compartido` sin `celda`, llamar a `destruir()` a mano, la memoria de C y los punteros (`*p` fuera de `inseguro`, un puntero a un local que sale de la función). | E05, H03, J04, K04, K05, D10, S01, S03, Q02, O01, O02, Y01, Y02 |
 
-Además hay **un rechazo de código válido**: K02 (una tarea con
-`mover funcion` creada dentro de una función) se rechaza con E0027.
+**Rechazos de código válido: 0.** El que había (K02: una tarea con
+`mover funcion` creada dentro de una función daba E0027) está arreglado.
+
+## Combinaciones
+
+Una forma que el revisor rechaza suelta puede pasar dentro de otra.
+`python3 herramientas/propiedad/combinar.py` escribe 14 errores de
+propiedad que el revisor ya rechaza (los núcleos) dentro de 22 lugares del
+lenguaje (los contextos: función, método, constructor, `destruir`,
+closure, closure dentro de un método, `si`, `mientras`, `para`,
+`intentar`, `capturar`, `finalmente`, tarea, función asíncrona,
+`inseguro`…) y exige que las 308 combinaciones sigan fallando. No
+ejecuta nada: es un oráculo estático.
+
+- La primera corrida encontró **13 huecos, todos en el mismo lugar**: el
+  cuerpo de la función de una tarea no se revisaba. Está cerrado y quedó
+  como el caso K06.
+- Hoy: 308 de 308 cerradas. Con `--check` entra en `make
+  propiedad-check`.
+- Lo que no cubre: combinaciones de dos formas *abiertas*, ni programas
+  que solo fallan al ejecutarse. Para eso hacen falta el motor de
+  propiedad de Fuzz Lab con el modo de verificación del runtime.
 
 ## Comparación con Rust
 
@@ -338,8 +392,16 @@ más simple a propósito: los textos son inmutables y compartidos (decisión
   combinación de dos formas puede abrir un hueco que ninguna abre sola.
   Eso lo buscan el motor de propiedad de Fuzz Lab y el modo de
   verificación del runtime, que todavía no existen.
-- **No se probó** el paso de valores por una biblioteca `--lib` (C llamando
-  a C-Forge), `simd`, WebAssembly ni los punteros de `inseguro { }`.
+- **Agregados en la segunda medición:** `simd` (V01, V02: cerrados, se
+  mueve como una lista), WebAssembly (W01, W02: cerrados, el revisor corre
+  igual con `--target wasm`), bibliotecas `--lib` (O03: cerrado, una
+  función exportada solo recibe números, booleanos y textos) y punteros
+  de `inseguro` (Y01, Y02: **abiertos**; `*p` se puede usar fuera de
+  `inseguro` y un puntero a un local puede salir de la función).
+- **Sigue sin probar:** el texto que una biblioteca `--lib` le devuelve a
+  C (vale hasta la siguiente llamada del hilo: es una regla para quien
+  escribe el C, fuera del revisor) y lo que pasa del lado de JavaScript en
+  WebAssembly.
 - **`copiar()` es profunda:** se comprobó al ejecutar (copiar una lista de
   listas no comparte las de adentro).
 - Tres casos abiertos (E03, F09 y S01) rompen una regla sin ser por sí
@@ -351,7 +413,8 @@ más simple a propósito: los textos son inmutables y compartidos (decisión
 En este orden, midiendo en cada paso cuántos casos quedan y cuántos errores
 aparecen en la stdlib:
 
-1. Causa 6 (closures), empezando por el cuerpo: el caso de `heapsort`.
+1. ~~Causa 6 (closures), empezando por el cuerpo: el caso de `heapsort`.~~
+   Hecho.
 2. Causas 2 y 3: toda expresión que entrega un valor que no es escalar es
    un movimiento o un préstamo, también como argumento y dentro de un
    literal.
@@ -401,25 +464,29 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Fields: o.campo and esto.x | 5 | 3 | 2 |
 | Parameters and returns | 10 | 3 | 7 |
 | Methods and constructors | 7 | 0 | 7 |
-| Closures: capture and body | 9 | 1 | 8 |
+| Closures: capture and body | 9 | 8 | 1 |
 | List and map literals | 5 | 0 | 5 |
 | para / en (for loops) | 5 | 1 | 4 |
 | coincidir (match), enums and Result | 3 | 0 | 3 |
 | lanzar / capturar (throw / catch) | 4 | 1 | 3 |
-| Tasks, threads and async functions | 5 | 3 | 2 |
+| Tasks, threads and async functions | 6 | 4 | 2 |
 | Channels | 2 | 1 | 1 |
 | Functions as values and dynamic calls (§9) | 5 | 0 | 5 |
 | Inheritance, interfaces and generics | 4 | 0 | 4 |
 | Destructors | 3 | 0 | 3 |
 | Globals and top level | 4 | 1 | 3 |
 | Views and iterators | 3 | 2 | 1 |
-| Explicit borrows (& and &mut) | 8 | 3 | 5 |
-| Cycles and self-references | 3 | 2 | 1 |
+| Explicit borrows (& and &mut) | 8 | 4 | 4 |
+| Cycles and self-references | 3 | 3 | 0 |
 | compartido, celda and comptime | 3 | 1 | 2 |
 | Modules and library functions | 5 | 0 | 5 |
 | Expressions | 2 | 1 | 1 |
 | FFI: C memory | 2 | 0 | 2 |
-| **Total** | **114** | **37** | **77** |
+| inseguro { } pointers | 2 | 0 | 2 |
+| simd | 2 | 2 | 0 |
+| WebAssembly | 2 | 2 | 0 |
+| --lib libraries (C calling C-Forge) | 1 | 1 | 0 |
+| **Total** | **122** | **52** | **70** |
 
 ### Assignments
 
@@ -489,15 +556,15 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| F01 | A closure captures a local and leaves the function | **open** | use after free or double free | E0373 (closure may outlive the current function) | `F01.mal.cfv` |
+| F01 | A closure captures a local and leaves the function | closed (E0045) | use after free or double free | E0373 (closure may outlive the current function) | `F01.mal.cfv` |
 | F02 | Use after move inside a closure body | closed (E0026) | use after free or double free | E0382 | `F02.mal.cfv` |
-| F03 | Swap through a temporary inside a closure body (heapsort) | **open** | use after free or double free | E0507 | `F03.mal.cfv` |
-| F04 | A closure mutates what it captures while it is being iterated | **open** | invalid iterator | E0502 | `F04.mal.cfv` |
-| F05 | Use a variable after moving it into a closure | **open** | use after free or double free | E0382 | `F05.mal.cfv` |
-| F06 | A closure that hands out what it captured, called twice (FnOnce) | **open** | use after free or double free | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
-| F07 | A closure stored in a field captures a local that ends | **open** | use after free or double free | E0373 / E0597 | `F07.mal.cfv` |
+| F03 | Swap through a temporary inside a closure body (heapsort) | closed (E0036, E0037) | use after free or double free | E0507 | `F03.mal.cfv` |
+| F04 | A closure mutates what it captures while it is being iterated | closed (E0036) | invalid iterator | E0502 | `F04.mal.cfv` |
+| F05 | Use a variable after moving it into a closure | closed (E0026) | use after free or double free | E0382 | `F05.mal.cfv` |
+| F06 | A closure that hands out what it captured, called twice (FnOnce) | closed (E0026) | use after free or double free | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
+| F07 | A closure stored in a field captures a local that ends | closed (E0039) | use after free or double free | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | A closure stores its parameter in what it captures | **open** | use after free or double free | lifetime error | `F08.mal.cfv` |
-| F09 | Two closures that mutate the same captured variable | **open** | rule | E0499 | `F09.mal.cfv` |
+| F09 | Two closures that mutate the same captured variable | closed (E0036) | rule | E0499 | `F09.mal.cfv` |
 
 ### List and map literals
 
@@ -541,10 +608,11 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
 | K01 | Use a list after handing it to a task | closed (E0026, E0039) | use after free or double free | E0382 / E0373 | `K01.mal.cfv` |
-| K02 | A task captures a local without moving it | closed (E0039) · the valid program is rejected | use after free or double free | E0373 | `K02.mal.cfv` |
+| K02 | A task captures a local without moving it | closed (E0039) | use after free or double free | E0373 | `K02.mal.cfv` |
 | K03 | A task mutates a global without a lock | closed (E0026, E0039) | use after free or double free | E0133 (static mut es unsafe) / Sync | `K03.mal.cfv` |
 | K04 | A task result is a borrow of something from the caller | **open** | use after free or double free | E0373 / lifetime | `K04.mal.cfv` |
 | K05 | An async function uses its parameter while the caller mutates it | **open** | use after free or double free | E0502 / Send | `K05.mal.cfv` |
+| K06 | An ownership error inside a task body (found by combinar.py) | closed (E0026) | use after free or double free | E0382 (el cuerpo de una closure se revisa igual en cualquier lugar) | `K06.mal.cfv` |
 
 ### Channels
 
@@ -607,7 +675,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | X04 | A borrow of a field outlives its object | **open** | use after free or double free | E0505 | `X04.mal.cfv` |
 | X05 | A borrow of a global's element outlives a function that empties it | **open** | use after free or double free | E0133 / E0502 | `X05.mal.cfv` |
 | X06 | Store a borrow in a field that outlives what is borrowed | closed (E0039) | use after free or double free | E0597 | `X06.mal.cfv` |
-| X07 | A returned closure captures a borrowed parameter | **open** | use after free or double free | E0373 / lifetime | `X07.mal.cfv` |
+| X07 | A returned closure captures a borrowed parameter | closed (E0038) | use after free or double free | E0373 / lifetime | `X07.mal.cfv` |
 | X08 | Store a received &mut and keep using the original | **open** | use after free or double free | E0499 / lifetime | `X08.mal.cfv` |
 
 ### Cycles and self-references
@@ -616,7 +684,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 |---|---|---|---|---|---|
 | Z01 | An object stores itself in one of its fields | closed (E0026) | use after free or double free | E0382 / E0505 | `Z01.mal.cfv` |
 | Z02 | Parent and child store each other | closed (E0026) | use after free or double free | E0382 (hace falta Rc/Weak) | `Z02.mal.cfv` |
-| Z03 | A closure stored in a field captures `esto` | **open** | use after free or double free | autorreferencia: E0597 / hace falta Pin o Weak | `Z03.mal.cfv` |
+| Z03 | A closure stored in a field captures `esto` | closed (E0039) | use after free or double free | autorreferencia: E0597 / hace falta Pin o Weak | `Z03.mal.cfv` |
 
 ### compartido, celda and comptime
 
@@ -650,6 +718,33 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | O01 | Use C memory after freeing it, outside `inseguro` | **open** | use after free (C) | solo en unsafe | `O01.mal.cfv` |
 | O02 | Free the same C memory twice | **open** | double free (C) | solo en unsafe | `O02.mal.cfv` |
 
+### inseguro { } pointers
+
+| Case | What it does | State | If it compiled | Rust | Test |
+|---|---|---|---|---|---|
+| Y01 | Read through a pointer (*p) outside `inseguro` | **open** | use after free or double free | E0133 (dereference of raw pointer is unsafe) | `Y01.mal.cfv` |
+| Y02 | A pointer to a local leaves the function | **open** | use after free or double free | se permite crear el puntero; usarlo es unsafe y es comportamiento indefinido | `Y02.mal.cfv` |
+
+### simd
+
+| Case | What it does | State | If it compiled | Rust | Test |
+|---|---|---|---|---|---|
+| V01 | A simd assigned to another variable and modified through the first | closed (E0026) | use after free or double free | E0382 | `V01.mal.cfv` |
+| V02 | The same simd stored twice in a list | closed (E0026) | use after free or double free | E0382 | `V02.mal.cfv` |
+
+### WebAssembly
+
+| Case | What it does | State | If it compiled | Rust | Test |
+|---|---|---|---|---|---|
+| W01 | The checker also runs when compiling to WebAssembly | closed (compile error) | use after free or double free | E0382 (el mismo en todos los destinos) | `W01.mal.cfv` |
+| W02 | In WebAssembly tasks run when created, but the rules are the same | closed (compile error) | use after free or double free | E0382 / E0373 | `W02.mal.cfv` |
+
+### --lib libraries (C calling C-Forge)
+
+| Case | What it does | State | If it compiled | Rust | Test |
+|---|---|---|---|---|---|
+| O03 | An exported function of a --lib library receives a list from C and stores it | closed (compile error) | use after free or double free | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+
 <!-- <<< tabla-en -->
 
 ## Root causes
@@ -660,13 +755,31 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | 2 | **An element or field written directly as an argument is not checked.** `sea x = a[0]` gives E0043, but `agregar(b, a[0])`, `[a[0]]`, `{"d": p.datos}`, `canal_enviar(c, a[0])`, `mover a[0]` and `m["k"] ?? []` pass. | B01, B06, B09, C01, C05, G04, G05, H05, L02, U04 |
 | 3 | **Putting a variable into a list, map, variant or error does not consume it.** | G01, G02, G03, I02, J01 |
 | 4 | **The loop variable of `para` and what `coincidir` or `capturar` bind are borrows, yet they can be stored.** | H01, H04, I01, I03, J03 |
-| 5 | **A borrow is not tied to its owner when the owner is replaced, or when another function changes it.** Includes a method mutating `esto` without being `mut funcion`. | X01, X04, X05, E03, E04, F04, R03, T03 |
-| 6 | **Closures.** A closure capturing a local can leave the function or be stored in a field; moving into a closure does not consume the variable; a closure handing out what it captured can be called twice; its parameters are not tracked in the body. | F01, F03, F05, F06, F07, F09, X07, Z03 |
+| 5 | **A borrow is not tied to its owner when the owner is replaced, or when another function changes it.** Includes a method mutating `esto` without being `mut funcion`. | X01, X04, X05, E03, E04, R03, T03 |
+| 6 | **Closures (closed).** The checker tells apart the anonymous function that only reads, the one that mutates and the one that hands out what it captured (callable once), like `Fn`, `FnMut` and `FnOnce`. Without `mover` it is a borrow of what it captures and cannot leave or be stored in a field; with `mover funcion` it takes it. Its parameters are tracked in the body. New error: E0045. | closed: F01, F03, F04, F05, F06, F07, F09, X07, Z03 |
 | 7 | **Calls that lose the signature.** Through a variable, a list or map of functions, a value of unknown type or an interface, `mover` and `&mut` are lost. Arguments of one call are not compared with each other. Runtime functions returning a list with the same elements (`filtrar`, `mapear`, `ordenar`, `a + b`) are not marked. | N01, N02, N03, N05, D05, D06, M02, M03, M04, M05 |
-| 8 | **Unrecorded consumption and one-off cases.** `mover funcion`, `para x en mover l`, moving a field, `finalmente`, a task result, an async function, a default value, a `comptime` table, `compartido` without `celda`, calling `destruir()` by hand, and C memory. | E05, H03, J04, K04, K05, D10, S01, S03, Q02, O01, O02 |
+| 8 | **Unrecorded consumption and one-off cases.** `mover funcion`, `para x en mover l`, moving a field, `finalmente`, a task result, an async function, a default value, a `comptime` table, `compartido` without `celda`, calling `destruir()` by hand, C memory and pointers (`*p` outside `inseguro`, a pointer to a local leaving the function). | E05, H03, J04, K04, K05, D10, S01, S03, Q02, O01, O02, Y01, Y02 |
 
-There is also **one rejection of valid code**: K02 (a task with
-`mover funcion` created inside a function) is rejected with E0027.
+**Rejections of valid code: 0.** The one there was (K02: a task with
+`mover funcion` created inside a function gave E0027) is fixed.
+
+## Combinations
+
+A form the checker rejects on its own may slip through inside another.
+`python3 herramientas/propiedad/combinar.py` writes 14 ownership errors
+the checker already rejects (the kernels) inside 22 places of the language
+(the contexts: function, method, constructor, `destruir`, closure, closure
+inside a method, `si`, `mientras`, `para`, `intentar`, `capturar`,
+`finalmente`, task, async function, `inseguro`…) and requires all 308
+combinations to keep failing. It runs nothing: it is a static oracle.
+
+- The first run found **13 holes, all in the same place**: the body of a
+  task's function was not checked. It is closed and became case K06.
+- Today: 308 of 308 closed. With `--check` it is part of `make
+  propiedad-check`.
+- Not covered: combinations of two *open* forms, and programs that only
+  fail when run. Those need the Fuzz Lab ownership engine with the runtime
+  verification mode.
 
 ## Compared with Rust
 
@@ -687,8 +800,13 @@ shared by design (decision 5B).
   `docs/SPEC.md`, but a combination of two forms may open a hole neither
   opens alone. That is the job of the Fuzz Lab ownership engine and the
   runtime verification mode, which do not exist yet.
-- **Not tested:** values crossing a `--lib` library boundary, `simd`,
-  WebAssembly and `inseguro { }` pointers.
+- **Added in the second measurement:** `simd` (V01, V02: closed),
+  WebAssembly (W01, W02: closed, the checker runs the same with `--target
+  wasm`), `--lib` libraries (O03: closed, an exported function only takes
+  numbers, booleans and texts) and `inseguro` pointers (Y01, Y02:
+  **open**).
+- **Still untested:** the text a `--lib` library returns to C, and the
+  JavaScript side of WebAssembly.
 - **`copiar()` is deep** (checked at run time).
 - Three open cases (E03, F09, S01) break a rule without being a memory
   error on their own; they are counted because combined with others they
@@ -696,7 +814,8 @@ shared by design (decision 5B).
 
 ## Plan to close them
 
-1. Cause 6 (closures), starting with the body: the `heapsort` case.
+1. ~~Cause 6 (closures), starting with the body: the `heapsort` case.~~
+   Done.
 2. Causes 2 and 3: every expression yielding a non-scalar value is a move
    or a borrow, also as an argument and inside a literal.
 3. Causes 1 and 4: check each function body against its signature.

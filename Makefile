@@ -503,6 +503,7 @@ propiedad-check: build
 	@python3 herramientas/propiedad/tabla_runtime.py --check
 	@python3 herramientas/propiedad/observar_tipos.py --api --check
 	@python3 herramientas/propiedad/auditoria.py --check
+	@python3 herramientas/propiedad/combinar.py --check
 	@sh tests/propiedad/prueba.sh ./$(TARGET)   # (lee ejemplos)
 
 ## Compilar no puede ser más lento que en la 6.24.2 (instrucciones contadas
