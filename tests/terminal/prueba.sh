@@ -151,7 +151,7 @@ grep -q "Compilando$ESC\[0m runtime/mem.cfv" "$T/t" || falla "--verbose: falta l
 # inglés: --lang, LANG y CFORGE_IDIOMA
 $P -- "$C" build hola.cfv -o "$T/hola" --lang en > "$T/t"
 grep -q "Compiling$ESC\[0m hola (hola.cfv)" "$T/t" || falla "--lang en"
-grep -q "Finished$ESC\[0m .* modules in [0-9]*\.[0-9][0-9] s" "$T/t" || falla "--lang en: resumen"
+grep -q "Finished$ESC\[0m $T/hola · [0-9]*\.[0-9] [KM]B · native · [0-9]* modules in [0-9]*\.[0-9][0-9] s" "$T/t" || falla "--lang en: el resumen entero en inglés y con punto decimal"
 LANG=en_US.UTF-8 $P -- "$C" check hola.cfv > "$T/t"
 grep -q "Checking$ESC\[0m hola.cfv" "$T/t" || falla "LANG=en_US"
 LANG=en_US.UTF-8 $P -- "$C" check hola.cfv --lang es > "$T/t"

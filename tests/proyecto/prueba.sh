@@ -88,6 +88,7 @@ fi
 # ── --locked / --offline / --frozen ──────────────────────────────────────
 (cd app && "$C" build --locked -o "$T/app1" > ../o 2>&1) || falla "build --locked con el lock al día: $(cat o)"
 (cd app && "$C" install --frozen > ../o 2>&1) || falla "install --frozen con el lock al día: $(cat o)"
+(cd app && "$C" install --lang en > ../o 2>&1) || falla "install --lang en no debe tomar «en» por un paquete: $(cat o)"
 cp app/cforge.lock lock.antes
 printf 'falta = "usuario/no-existe@1.0.0"\n' >> app/cforge.toml
 if (cd app && "$C" build --locked -o "$T/app2" > ../o 2>&1); then falla "--locked debe fallar si falta una dependencia en el lock"; fi
@@ -120,14 +121,14 @@ grep -q -- "--offline" o || falla "run archivo.cfv --offline: el argumento es de
 (cd app && "$C" build > ../o 2>&1 && "$C" build --example cuenta > ../o 2>&1) || falla "build antes de limpiar: $(cat o)"
 [ -f app/principal ] && [ -f app/ejemplos/cuenta ] || falla "build no dejó los ejecutables"
 (cd app && "$C" limpiar --simular > ../o 2>&1) || falla "limpiar --simular"
-grep -q "^✓ 2 archivo(s) se borrarían, .* por liberar$" o || falla "limpiar --simular: $(cat o)"
+grep -q "^✓ 2 archivos se borrarían, .* por liberar$" o || falla "limpiar --simular: $(cat o)"
 [ -f app/principal ] || falla "limpiar --simular no debe borrar"
 (cd app && "$C" clean > ../o 2>&1) || falla "clean"
-grep -q "^✓ 2 file(s) removed, [0-9.]* [KM]iB freed$" o || falla "clean: $(cat o)"
+grep -q "^✓ 2 files removed, [0-9]*\.[0-9] [KM]B freed$" o || falla "clean: $(cat o)"
 [ ! -e app/principal ] && [ ! -e app/ejemplos/cuenta ] || falla "clean no borró los ejecutables"
 [ -f app/principal.cfv ] && [ -f app/ejemplos/cuenta.cfv ] && [ -f app/cforge.toml ] && [ -f app/cforge.lock ] || falla "clean borró algo que no es suyo"
 (cd app && "$C" limpiar > ../o 2>&1) || falla "limpiar sin nada"
-grep -q "^✓ 0 archivo(s) borrados, 0 B liberados$" o || falla "limpiar sin nada: $(cat o)"
+grep -q "^✓ 0 archivos borrados, 0 B liberados$" o || falla "limpiar sin nada: $(cat o)"
 # una carpeta con el nombre del fuente no se toca
 mkdir app/ejemplos/otro && printf 'mostrar(1)\n' > app/ejemplos/otro.cfv
 (cd app && "$C" limpiar > ../o 2>&1) || falla "limpiar con una carpeta"

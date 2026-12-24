@@ -59,7 +59,8 @@ En `cforge run archivo.cfv …`, `cforge test archivo.cfv …` y
   es del total y la cuenta, de la pasada.
 - Sin total (descargar): un giro, el nombre y el tiempo. `cforge` espera a
   `git`, así que el giro no se mueve mientras dura la descarga; al terminar
-  sale `Descargado usuario/repo (1,2 MiB)`.
+  sale `Descargado usuario/repo (1,2 MB)`. Que el giro se mueva queda para
+  la 6.30.
 - Se redibuja como mucho cada 40 ms y se borra antes de cualquier otra
   línea (un error, un aviso, el resumen).
 
@@ -75,8 +76,11 @@ puede, escribe llano. El ancho sale de la consola.
   alcanza a dibujarse dos o tres veces.
 - El compilador escribe sus errores con colores; un programa que falla al
   ejecutarse escribe los suyos sin colores.
-- En Windows no hay prueba automática con una consola de verdad: se prueba
-  que sin terminal la salida sea la de siempre.
+- La consola de Windows no se probó en una consola real (ni Windows
+  Terminal ni conhost): en Windows solo se prueba que sin terminal la
+  salida sea la de siempre.
+- Los tamaños van en unidades decimales (1 KB = 1000 bytes), las mismas en
+  compilar, descargar y limpiar.
 
 Pruebas: `sh tests/terminal/prueba.sh ./cforge` (sin terminal y con una
 seudoterminal). Código: `bootstrap/nativo/terminal.cfv`.
@@ -93,7 +97,7 @@ progress bar redrawn on one line, and a final summary.
 ```
    Compiling hello (hello.cfv)
    Compiling [==================>           ]  60.00 %   9/15 modules · cripto
-    Finished hello · 44,5 KB · nativo · 15 modules in 0.26 s
+    Finished hello · 44.5 KB · native · 15 modules in 0.26 s
 ```
 
 **Without a terminal** (CI, a pipe, `> file`), plain: the same lines as
@@ -126,6 +130,8 @@ console cannot process control sequences, output is plain.
 
 Limits: a small program compiles in hundredths of a second, so the bar is
 drawn two or three times; the spinner does not move while `git` downloads;
-there is no automated test with a real Windows console.
+the Windows console code was not tested on a real console (only the
+no-terminal output is tested on Windows). Sizes use decimal units
+(1 KB = 1000 bytes) everywhere.
 
 Tests: `sh tests/terminal/prueba.sh ./cforge`.

@@ -84,8 +84,15 @@ and `cforge doc --open`.*
   encuentra ahí; con una tubería o en CI sigue igual.
 - La barra del compilador se alcanza a ver poco: un programa chico compila
   en centésimas de segundo.
-- Mientras `git` descarga un paquete, el giro no se mueve.
-- En Windows no hay prueba automática con una consola de verdad.
+- Mientras `git` descarga un paquete, el giro no se mueve. Queda para la
+  6.30.
+- **La consola de Windows no se probó en una consola real.** El código
+  para Windows Terminal y conhost está, pero en Windows solo se prueba
+  automáticamente que sin terminal la salida sea la de siempre.
+- Los tamaños van en unidades decimales (1 KB = 1000 bytes) en compilar,
+  descargar y limpiar.
+- `docs/COMPATIBILIDAD.md`: los 12 meses de arreglos de seguridad después
+  de la 7.0 son para **la última 6.x** (antes decía «la 6.29»).
 
 ## 6.28.3 — 2026-12-21
 

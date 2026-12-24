@@ -192,13 +192,55 @@ funcion mensaje_construido(salida, bytes, tipo) {
 funcion cli_listo(mensaje) {
     sea cuerpo = mensaje
     si (empieza_con(cuerpo, "✓ ")) { cuerpo = str_rebanar(cuerpo, 4, str_largo(cuerpo)) }
+    si (term_ingles() y term_estilo()) { cuerpo = cli_resumen_en_ingles(cuerpo) }
     si (term_modulos() > 0) {
         cuerpo = str_concatenar(cuerpo, " · ")
-        str_agregar(cuerpo, str_desde_entero(term_modulos()))
-        str_agregar(cuerpo, term_t(" módulos", " modules"))
+        str_agregar(cuerpo, term_cuantos(term_modulos(), term_t("módulo", "module"), term_t("módulos", "modules")))
     }
     si (term_terminado(cuerpo) == 0) { mostrar(mensaje) }
     retornar 0
+}
+
+// El resumen de build en inglés: "907,4 KB · nativo" → "907.4 KB · native".
+funcion cli_cambiar(s, de, a) {
+    sea n = str_largo(de)
+    sea r = str_nuevo(str_largo(s) + 16)
+    sea i = 0
+    mientras (i < str_largo(s)) {
+        sea esta = 0
+        si (i + n <= str_largo(s)) { esta = str_igual(str_rebanar(s, i, i + n), de) }
+        si (esta) {
+            str_agregar(r, a)
+            i = i + n
+        } sino {
+            str_agregar_byte(r, str_byte(s, i))
+            i = i + 1
+        }
+    }
+    retornar r
+}
+
+funcion cli_resumen_en_ingles(s) {
+    // la coma decimal de los tamaños: dígito , dígito espacio (K|M)B
+    sea r = str_nuevo(str_largo(s) + 16)
+    sea i = 0
+    mientras (i < str_largo(s)) {
+        sea b = str_byte(s, i)
+        si (b == 44 y i > 0 y i + 4 < str_largo(s)) {
+            sea antes = str_byte(s, i - 1)
+            sea despues = str_byte(s, i + 1)
+            sea u = str_byte(s, i + 3)
+            si (antes >= 48 y antes <= 57 y despues >= 48 y despues <= 57 y str_byte(s, i + 2) == 32 y (u == 75 o u == 77) y str_byte(s, i + 4) == 66) { b = 46 }
+        }
+        str_agregar_byte(r, b)
+        i = i + 1
+    }
+    r = cli_cambiar(r, " · nativo", " · native")
+    r = cli_cambiar(r, " · simulador de iOS", " · iOS simulator")
+    r = cli_cambiar(r, " · binario", " · binary")
+    r = cli_cambiar(r, " · paquete npm en ", " · npm package in ")
+    r = cli_cambiar(r, " funciones exportadas)", " exported functions)")
+    retornar r
 }
 
 // "   Compilando hola (ruta/hola.cfv)": solo con estilo.
@@ -1682,12 +1724,7 @@ si (str_igual(orden, "-o")) {
             } sino {
             si (str_igual(orden, "init") o str_igual(orden, "new") o str_igual(orden, "nuevo")) {
                 // cforge nuevo [nombre] [--lib | --bin]
-                sea nombre_nuevo = 0
-                sea kn = 2
-                mientras (kn < rt_argc()) {
-                    si (nombre_nuevo == 0 y empieza_con(rt_argumento(kn), "-") == 0) { nombre_nuevo = rt_argumento(kn) }
-                    kn = kn + 1
-                }
+                sea nombre_nuevo = term_posicional(2)
                 orden_nuevo(nombre_nuevo, tiene_argumento("--lib") o tiene_argumento("--biblioteca"))
             } sino {
             si (str_igual(orden, "add")) {
@@ -1703,12 +1740,7 @@ si (str_igual(orden, "-o")) {
             si (str_igual(orden, "install") o str_igual(orden, "i")) {
                 // cforge install nombre[@versión]: del registro (como add)
                 // (--locked, --offline y --frozen son opciones, no paquetes)
-                sea que_instalar = 0
-                sea ki = 2
-                mientras (ki < rt_argc()) {
-                    si (que_instalar == 0 y empieza_con(rt_argumento(ki), "-") == 0) { que_instalar = rt_argumento(ki) }
-                    ki = ki + 1
-                }
+                sea que_instalar = term_posicional(2)
                 si (que_instalar != 0) { orden_add(que_instalar, 0) } sino { orden_install() }
             } sino {
             si (str_igual(orden, "pkg")) {
