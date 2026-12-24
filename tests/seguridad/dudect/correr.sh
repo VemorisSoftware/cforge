@@ -5,12 +5,21 @@
 #   sh tests/seguridad/dudect/correr.sh ./dudect [archivo-de-resultados]
 # [RUIDO] (la prueba nula no dio limpia) se repite hasta 2 veces más; si
 # sigue, cuenta como falla: una medición que no vale no aprueba nada.
+# Antes corre el control positivo: si el arnés no detecta una fuga puesta a
+# propósito, nada de lo demás vale.
 # Termina con 1 si alguna medición da [FUGA] o queda en [RUIDO].
 BIN="$1"
 SALIDA="${2:-/dev/null}"
 LIMITE="${DUDECT_LIMITE:-2400}"
 : > "$SALIDA" 2>/dev/null
 mal=0
+# Control positivo: una operación que filtra a propósito tiene que dar [FUGA].
+linea=$("$BIN" control 2>&1 | tr -d '\r' | tail -n 1)
+case "$linea" in
+    "[FUGA]"*) echo "[OK] control: el arnés detecta una fuga puesta a propósito" ;;
+    *) echo "[FALLA] control: el arnés no detectó la fuga puesta a propósito: $linea"; mal=1 ;;
+esac
+echo "control → $linea" >> "$SALIDA" 2>/dev/null
 for q in aes gcm cbc hmac hkdf p256 p384 secp256k1 rsa x25519 ed25519; do
     n=""
     [ "$q" = "cbc" ] && n="${DUDECT_CBC:-100000}"
