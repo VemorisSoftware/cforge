@@ -12,11 +12,11 @@ feature | Dependencias por ruta, --locked y --offline | Paquetes de la misma má
 
 > **Cambio de plan.** Quitar el recolector, que estaba anunciado para la
 > 6.29, pasa a la **6.30**, y con él `cforge migrar` escribiendo los
-> cambios. La 7.0 sigue para el 16 de junio de 2027.
+> cambios. La 7.0 no tiene fecha: sale cuando terminen las versiones que la preparan.
 >
 > *Change of plan: removing the garbage collector, announced for 6.29, moves
-> to **6.30**, along with `cforge migrate` writing the changes. 7.0 is still
-> due on June 16, 2027.*
+> to **6.30**, along with `cforge migrate` writing the changes. 7.0 has no
+> date: it ships once the releases preparing it are done.*
 
 ### La terminal
 
@@ -334,7 +334,7 @@ affected.*
 change | cforge migrar --revisar | Dice qué cambiar en tu programa para la 7.0 (propiedad y préstamos): qué se arregla solo y qué hay que ver a mano. No toca archivos. | cforge migrate --check | Tells what to change in your program for 7.0 (ownership and borrowing): what is fixed automatically and what needs a look. It touches no file.
 change | La stdlib entra al modelo de propiedad | 386 de 486 módulos pasan el revisor de préstamos, con el núcleo completo. Faltan 100. | The stdlib joins the ownership model | 386 of 486 modules pass the borrow checker, including the whole core. 100 to go.
 change | Si ya usabas --propiedad | Vas a ver errores nuevos: el revisor ve más. cforge migrar --revisar te dice cómo arreglarlos. | If you already used --propiedad | You will see new errors: the checker sees more. cforge migrate --check tells you how to fix them.
-change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios el 16 de junio de 2027. | 7.0 warnings | cforge build and cforge check warn if your program will need changes on June 16, 2027.
+change | Avisos de la 7.0 | cforge build y cforge check avisan si tu programa va a necesitar cambios en la 7.0. | 7.0 warnings | cforge build and cforge check warn if your program will need changes in 7.0.
 -->
 
 **Bloque 2 del plan: el núcleo de la biblioteca estándar pasa al modelo de
@@ -378,10 +378,10 @@ language is unchanged.*
 > tracking unknown-typed values, as in 6.27. Guide:
 > [`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md).*
 
-**Lo que cambia en la 7.0 (16 de junio de 2027):** la propiedad será
+**Lo que cambia en la 7.0:** la propiedad será
 obligatoria y ya no habrá recolector. Desde esta versión el compilador lo
 avisa, y la guía [`docs/guias/migrar-a-7.md`](docs/guias/migrar-a-7.md)
-dice qué hacer. / *What changes in 7.0 (June 16, 2027): ownership becomes
+dice qué hacer. / *What changes in 7.0: ownership becomes
 mandatory and the garbage collector goes away. From this release the
 compiler warns about it, and
 [`docs/guias/migrar-a-7.en.md`](docs/guias/migrar-a-7.en.md) says what to
@@ -472,7 +472,7 @@ language is unchanged.*
 
 - **Todavía usa el recolector de basura, así que sigue habiendo pausas.**
   Las pausas se van cuando termine el bloque 2 (la stdlib portada al modelo
-  nuevo); la 7.0, el 16 de junio de 2027, sale sin recolector.
+  nuevo); la 7.0 sale sin recolector.
 - **Los valores de tipo desconocido no se siguen** (el resultado de una
   función cualquiera no se marca como movido). Es obligatorio antes de la
   7.0 y se resuelve en el bloque 2.
@@ -536,7 +536,7 @@ to block 4 (optimizer): views are 2.5× Rust (3.8× with Spanish text) and
 <!-- web
 change | Compilar es ~40 % más rápido | Compilar ejecuta un 39 % menos de instrucciones que la 6.24.2, y el gate falla si vuelve a ser más lento. | Compiling is ~40% faster | Compiling runs 39% fewer instructions than 6.24.2, and the gate fails if it ever gets slower again.
 change | cforge asm completo en ARM64 | cforge asm desensambla todo el código ARM64 que genera el compilador, NEON incluido. | Complete cforge asm on ARM64 | cforge asm disassembles all the ARM64 code the compiler generates, NEON included.
-change | Anuncio de la 7.0 | Ownership y préstamos obligatorios, sin recolector de basura, no antes del 16 de junio de 2027. | 7.0 announced | Mandatory ownership and borrowing, no garbage collector, not before June 16, 2027.
+change | Anuncio de la 7.0 | Ownership y préstamos obligatorios, sin recolector de basura; sin fecha. | 7.0 announced | Mandatory ownership and borrowing, no garbage collector; no date.
 -->
 
 **Compilar es ~40 % más rápido, `cforge asm` desensambla todo el ARM64 y se
@@ -585,12 +585,12 @@ is announced.*
   than 6.24.2 on the same files.*
 - **Anuncio de la 7.0:** ownership y préstamos obligatorios, como Rust, y
   sin recolector de basura, con `cforge migrar` para el código de la 6.x.
-  Según `docs/COMPATIBILIDAD.md`, no sale antes del 16 de junio de 2027, la
+  Según `docs/COMPATIBILIDAD.md` (la 7.0 no tiene fecha), la
   6.28 y la 6.29 avisan de todo lo que cambia y la 6.29 recibe arreglos de
   seguridad durante 12 meses. El orden de todo el trabajo está en
   `docs/HOJA-DE-RUTA.md`. / *7.0 announced: mandatory ownership and
   borrowing like Rust, no garbage collector, `cforge migrar` for 6.x code;
-  not before June 16, 2027, and 6.29 gets 12 months of security fixes.*
+  with no date, and 6.29 gets 12 months of security fixes.*
 - **Crítica externa verificada** en `docs/EXIGENCIAS.md`: de 31
   afirmaciones, 3 son falsas o ya están resueltas (licencia, errores con
   `Ok`/`Error` y `?`, carreras de datos detectadas al compilar), 12 son

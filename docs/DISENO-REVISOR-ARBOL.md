@@ -2,9 +2,13 @@
 
 *English below: [Design: the borrow checker over a tree ("Flujo")](#design-the-borrow-checker-over-a-tree-flujo).*
 
-Estado: **propuesta, sin programar**. Decisión de Javier del 24-12-2026:
-el revisor se reescribe sobre un árbol, como Rust con MIR. Este documento
-es el diseño que pide antes de empezar.
+Estado: **aprobado el 24 de diciembre de 2026**, sin programar. Cambio
+sobre la propuesta original: el revisor **no deduce entre funciones**. La
+firma de cada función es el contrato
+([`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md), parte 1): se revisa cada cuerpo
+contra su firma y cada llamada contra la firma del llamado. Donde este
+documento dice «resumen», léase «firma declarada»; lo que se deduce del
+cuerpo sirve para comprobarla y para que `cforge migrar` la escriba.
 
 ## 1. Por qué
 
@@ -143,7 +147,7 @@ En este orden, todos sobre el grafo:
 | **Método** | Una función cuyo primer parámetro es `esto`, prestado para leer o para modificar según el cuerpo o la declaración. |
 | **Constructor** | `esto` nace sin iniciar; al final se entrega como Dueño. Leer un campo antes de asignarlo es error. |
 | **`destruir`** (B1) | `esto` prestado para modificar; ni `esto` ni sus campos salen. Llamarlo a mano es error. `soltar(x)` es un `soltar` explícito que además deja `x` movido. |
-| **Interfaz** | Se compila el programa entero, así que el resumen de un método de interfaz es la unión de los de todas las clases que lo implementan (el peor caso de cada parámetro). |
+| **Interfaz** | Cada método de interfaz tiene firma completa, como un trait de Rust; cada clase que la implementa se revisa contra esa firma. |
 | **Genéricos (`comptime`)** | El revisor corre después de expandir: cada instancia se revisa con sus tipos reales. |
 | **Tarea** | Una función anónima que cruza de hilo: lo que captura tiene que ir movido, ser `compartido` o ser un canal. Un préstamo que cruza es E0027. Con esto las 24 carreras se rechazan al compilar. |
 | **Canal** | `canal_enviar(c, x)` mueve `x`; `canal_recibir` entrega un Dueño. |
@@ -225,22 +229,26 @@ cierran ningún caso por sí solas; los casos empiezan a cerrarse en la 4.
   une los dos mundos. Si esa unión resulta frágil, lo aviso con números
   antes de quitar el recolector.
 
-## 9. Lo que necesito que decidas
+## 9. Decidido (24 de diciembre de 2026)
 
-1. **Firmas de las bibliotecas publicadas.** Dentro de un programa los
-   resúmenes se deducen. Para un paquete publicado propongo que
-   `cforge publicar` exija la firma declarada (`&mut`, `mover`, tipo de
-   retorno) en lo público, y que el resumen deducido se compruebe contra
-   ella. Así un cambio interno no rompe a quien lo usa sin que nadie lo vea.
-2. **Nombre de la opción:** `--verificar-memoria` (`--verify-memory`).
+1. **Firmas obligatorias en todas las funciones**, no solo en lo publicado.
+   Con `--propiedad`, una firma incompleta es aviso; en la 7.0, error.
+2. **La opción** se llama `--verificar-memoria` (`--verify-memory`).
+3. **Reporte al cerrar cada etapa**, con su prueba de cierre, el tiempo del
+   revisor sobre la stdlib (meta: no más de 31,8 s), los errores de la
+   stdlib y la tabla de la auditoría.
 
 ---
 
 # Design: the borrow checker over a tree ("Flujo")
 
-Status: **proposal, not implemented**. Javier's decision of 2026-12-24: the
-checker is rewritten over a tree, like Rust with MIR. This is the design
-requested before starting.
+Status: **approved on December 24, 2026**, not implemented. Change from
+the original proposal: the checker **infers nothing across functions**. Each
+function's signature is the contract
+([`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md), part 1): each body is checked
+against its signature and each call against the callee's. Where this
+document says "summary", read "declared signature"; what is inferred from
+the body is used to check it and to let `cforge migrar` write it.
 
 ## 1. Why
 
@@ -379,7 +387,7 @@ In this order, all over the graph:
 | **Method** | A function whose first parameter is `esto`, borrowed for reading or writing according to the body or the declaration. |
 | **Constructor** | `esto` is born uninitialized and handed out as an Owner at the end. Reading a field before assigning it is an error. |
 | **`destruir`** (B1) | `esto` borrowed for writing; neither `esto` nor its fields leave. Calling it by hand is an error. `soltar(x)` is an explicit `release` that also leaves `x` moved. |
-| **Interface** | The whole program is compiled, so an interface method's summary is the union of all implementing classes (the worst case per parameter). |
+| **Interface** | Each interface method has a full signature, like a Rust trait; every implementing class is checked against it. |
 | **Generics (`comptime`)** | The checker runs after expansion: each instance is checked with its real types. |
 | **Task** | An anonymous function crossing threads: captures must be moved, `compartido` or a channel. A borrow crossing is E0027. This rejects the 24 races at compile time. |
 | **Channel** | `canal_enviar(c, x)` moves `x`; `canal_recibir` yields an Owner. |
@@ -458,11 +466,12 @@ themselves; cases start closing at stage 4.
   worlds. If that join proves fragile, I will report it with numbers before
   removing the collector.
 
-## 9. What I need you to decide
+## 9. Decided (December 24, 2026)
 
-1. **Signatures of published libraries.** Inside a program, summaries are
-   inferred. For a published package I propose that `cforge publicar`
-   require the declared signature (`&mut`, `mover`, return type) on public
-   items, with the inferred summary checked against it. That way an internal
-   change cannot silently break users.
-2. **Option name:** `--verificar-memoria` (`--verify-memory`).
+1. **Mandatory signatures on every function**, not only published ones.
+   With `--propiedad`, an incomplete signature is a warning; in 7.0, an
+   error.
+2. **The option** is `--verify-memory` (`--verificar-memoria`).
+3. **A report at the end of each stage**, with its closing test, the
+   checker's time over the stdlib (goal: no more than 31.8 s), the stdlib
+   errors and the audit table.

@@ -271,6 +271,36 @@ ecosistema con nombres propios de C-Forge: cuáles ya existen, cuáles se usan
 hoy vía interoperabilidad y cuáles están por construir (una por PR, con
 pruebas en el CI).
 
+## C-Forge no contiene C
+
+> C-Forge no contiene C: ni una línea de C, ni bibliotecas de C de terceros,
+> ni libc donde el sistema permite evitarla. En macOS y Windows habla con el
+> sistema por la única puerta estable que el sistema ofrece (libSystem,
+> kernel32 y ws2_32), y solo desde `runtime/sys_*.cfv`.
+
+En Linux, un programa de C-Forge es un ELF estático que habla directo con el
+kernel. **Estado hoy:** el compilador y el runtime no tienen C; quedan 36
+declaraciones `extern` en 31 módulos de la biblioteca estándar hacia
+bibliotecas que no son la puerta del sistema, y el HTTPS del runtime usa
+OpenSSL o Schannel. Se quitan después de la 6.30
+([`docs/INVENTARIO-C.md`](docs/INVENTARIO-C.md)). Se comprueba en cada
+cambio con `python3 herramientas/sin_c.py --check`. Tu programa sí puede
+llamar a bibliotecas de C.
+
+*C-Forge contains no C: not one line of C, no third-party C libraries, and
+no libc where the system allows avoiding it. On macOS and Windows it talks
+to the system through the only stable door the system offers (libSystem,
+kernel32 and ws2_32), and only from `runtime/sys_*.cfv`. On Linux a C-Forge
+program is a static ELF talking straight to the kernel. Status today: the
+compiler and the runtime have no C; 36 `extern` declarations remain in 31
+standard-library modules to libraries that are not the system door, and the
+runtime's HTTPS uses OpenSSL or Schannel. They go after 6.30
+([`docs/INVENTARIO-C.md`](docs/INVENTARIO-C.md)); checked on every change by
+`python3 herramientas/sin_c.py --check`. Your own program may still call C
+libraries.*
+
+---
+
 ## Construir desde el código fuente
 
 C-Forge se compila a sí mismo: la semilla `bootstrap/semilla/cforge-linux-x64`

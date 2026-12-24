@@ -7,7 +7,8 @@
 - zero-copy views and iterators, with lifetimes inferred internally (§4.1);
 - a mutable text builder, `ConstructorTexto` / `TextBuilder` (§2.1).
 
-7.0 ships on June 16, 2027. Before that, ownership ships as an opt-in
+7.0 has no date: it ships once the releases preparing it are done
+(`HOJA-DE-RUTA.en.md`). Before that, ownership ships as an opt-in
 preview (`--propiedad`), without changing the default mode; its code
 starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts
 mandatory ownership and borrowing and removes the garbage collector (see
@@ -127,6 +128,12 @@ mostrar(p)
 ```
 
 ## 4. Lifetimes: inferred, no annotations
+
+> **Replaced on December 24, 2026.** Decision 3A (no lifetime syntax, no
+> borrows in classes) is replaced by **named lifetimes** (`de x, y`, in
+> English `from x, y`) and mandatory signatures: see §18 and
+> [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). What follows describes the
+> 6.27 to 6.29 preview.
 
 In 7.0 **there is no lifetime syntax**. The compiler infers how long each
 borrow lasts with three rules:
@@ -611,3 +618,107 @@ chosen.**
   the `make propiedad-check` baseline went up in `senal` (1 to 3) and
   `veloz` (20 to 21).
 - **"Same as Rust" is not claimed** until it is proven.
+
+## 18. Decisions of December 24, 2026: the new checker, signatures and "C-Forge contains no C"
+
+Vemoris's general rule: where needed, C-Forge does it like Rust, and where
+possible, easier without losing safety. Anything that breaks code is a
+warning with `--propiedad` and an error in 7.0, has its entry in
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) and a fix in `cforge migrar` where
+possible.
+
+### 18.1 The checker is rewritten over a tree ("Flujo")
+
+The 6.27 to 6.29 checker reads the program's token list. The new one builds
+a tree, lowers it to a graph of blocks like Rust's MIR and checks over that
+graph: moves, non-lexical borrows (NLL) and explicit release points. Design:
+[`DISENO-REVISOR-ARBOL.md`](DISENO-REVISOR-ARBOL.md).
+
+- **Safe rule:** what is not known to be a number is treated as a list or
+  an object.
+- Both checkers run side by side (`CFORGE_REVISOR=viejo`, `nuevo`, `ambos`)
+  until the new one closes everything; then the old one is deleted.
+- **`--verify-memory`** (`--verificar-memoria`): with the collector still
+  running, each release point marks the object dead instead of freeing it,
+  and the program stops with a message if anything uses it again.
+- The golden rule (§17) does not change.
+
+### 18.2 Mandatory signatures and named lifetimes
+
+Approved; details and examples against Rust in
+[`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Replaces decision 3A.
+
+- **The signature is the contract.** Every function declares the types of
+  its parameters and return, and how it takes each parameter: `x: T`
+  borrows it for reading, `x: &mut T` for writing and `mover x: T` (`move`)
+  keeps it. Numbers, booleans and texts are copied. The return type is
+  written with `:`.
+- **The checker infers nothing across functions:** it checks each body
+  against its signature and each call against the callee's signature.
+  Inside a function and in anonymous functions it does infer.
+- **Lifetimes:** if a single parameter can be the origin of the returned
+  borrow, it comes from it; in a method, it comes from `esto`. Otherwise
+  write `from x, y` (`de x, y` in Spanish). `from always` (`de siempre`) is
+  what lives for the whole program.
+- **Classes with borrows:** `clase Lector { datos: &Datos }` needs nothing
+  else. With two origins that must live differently:
+  `clase Cruce de izq, der`.
+- **Methods:** `funcion` borrows `esto` for reading, `mut funcion` for
+  writing and `mover funcion` consumes it.
+- **Interfaces and function types** carry the full signature.
+- **Known limitations until 6.33:** hand-written bounds between lifetimes
+  and associated types with a lifetime. Each gives an error saying it is a
+  known limitation and which release resolves it. Variance is not chosen by
+  hand because the default is Rust's.
+- **Transition:** with `--propiedad`, an incomplete signature is a warning;
+  in 7.0, an error. `cforge migrar` writes the signatures.
+
+### 18.3 Globals, `destruir()` and C memory
+
+The three proposals of
+[`PROPUESTA-GLOBALES-DESTRUIR-C.md`](PROPUESTA-GLOBALES-DESTRUIR-C.md),
+approved:
+
+- **Globals:** in 6.30 the checker knows which globals each function and
+  its callees mutate; a call whose target is unknown may mutate any. In
+  7.0, mutated globals become `celda` or `protegido`.
+- **`destruir()`**, like Rust's `Drop`: never called by hand; it takes
+  `esto` borrowed (it may read and mutate it, but neither `esto` nor its
+  fields are stored or returned; they may be copied). **`soltar(x)`**
+  closes the object right there, once, and `x` cannot be used afterwards.
+- **C memory and pointers:** in 7.0, `c_reservar`, `c_liberar`, `c_leer*`,
+  `c_escribir*` and `*p` only inside `inseguro`. The owning type
+  **`MemoriaC`** is the normal way: freed on scope exit, not copyable and
+  bounds-checked.
+
+### 18.4 "C-Forge contains no C"
+
+> C-Forge contains no C: not one line of C, no third-party C libraries, and
+> no libc where the system allows avoiding it. On macOS and Windows it talks
+> to the system through the only stable door the system offers (libSystem,
+> kernel32 and ws2_32), and only from `runtime/sys_*.cfv`.
+
+- On Linux, a C-Forge program is a static ELF talking straight to the
+  kernel. Rust uses libc there.
+- **Status today:** the compiler and the runtime have no C. 36 `extern`
+  declarations remain in 31 stdlib modules to libraries that are not the
+  system door, and the runtime's HTTPS uses OpenSSL or Schannel. They go
+  after 6.30, in the order of [`INVENTARIO-C.md`](INVENTARIO-C.md).
+- **Checked:** `python3 herramientas/sin_c.py --check` (part of
+  `make propiedad-check`) fails on a new `extern` outside the system door,
+  a shipped C file or a Linux program asking for libc.
+- **For users** nothing is forbidden: calling a C library is still
+  possible, inside `inseguro` and with `MemoriaC`.
+- `sqlite`, `lua`, `java`, `dotnet` and `puente` move to separate packages.
+  `cforge install` and `cforge publicar` keep the system TLS until
+  `blindaje` has an external audit; packages are already signed (Ed25519
+  and sha256 in the lock), so their integrity does not rest on TLS alone.
+
+### 18.5 Without an operating system
+
+After 6.30. The stdlib is split into three layers, like Rust's `core`,
+`alloc` and `std`: **núcleo** (no dynamic memory, no system), **memoria**
+(needs an allocator) and **estándar** (needs a system). Using something
+from estándar in a program without a system is a compile error (E0050),
+with the full call chain. Design:
+[`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).

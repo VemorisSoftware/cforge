@@ -1,20 +1,33 @@
-# Propuesta: firmas, vidas por nombre y el resto del lenguaje
+# Firmas, vidas por nombre y el resto del lenguaje
 
-*English below: [Proposal: signatures, named lifetimes and the rest of the language](#proposal-signatures-named-lifetimes-and-the-rest-of-the-language).*
+*English below: [Signatures, named lifetimes and the rest of the language](#signatures-named-lifetimes-and-the-rest-of-the-language).*
 
-Estado: **propuesta, sin programar**. Javier aprueba la sintaxis antes de
-programarla. La parte 1 (firmas y vidas) entra en la 6.30 con el revisor
-Flujo. La parte 2 es diseño para la 6.33 y la 6.34.
+Estado (24 de diciembre de 2026): **parte 1 aprobada**, sin programar; entra
+en la 6.30 con el revisor Flujo. **Parte 2: dirección aprobada**; se programa
+en la 6.33 y la 6.34, y cada punto lleva su detalle antes de programarse. Si
+un detalle cambia la sintaxis aprobada aquí, se consulta a Vemoris.
 
 Todo se apoya en lo que el lenguaje ya tiene: anotaciones `x: numero` y
 `): texto` (4.2), `Resultado`, `Opción`, `?` y `coincidir` (5.0), `enum`
 con casos exigidos (6.0), `interfaz`, `abstracto`, `privado` (6.24),
 `comptime`, `&`, `&mut`, `mover` (6.27).
 
-**Una diferencia con tu mensaje:** escribiste `-> &Texto de x, y`. C-Forge
-ya escribe el tipo de retorno con dos puntos (`funcion f(a: numero): texto`)
-y hay 3.064 funciones de la stdlib que lo usan. Propongo mantener `:`.
-Cambiar a `->` rompería todo ese código sin ganar nada.
+**El retorno se escribe con `:`, no con `->`.** C-Forge ya lo escribe así
+(`funcion f(a: numero): texto`) y 3.064 funciones de la stdlib lo usan;
+cambiarlo rompería ese código sin ganar nada.
+
+**Todo es bilingüe.** Cada palabra nueva tiene su par en inglés en la
+gramática, los mensajes y la documentación:
+
+| Español | Inglés | | Español | Inglés |
+|---|---|---|---|---|
+| `de x, y` | `from x, y` | | `implementar … para …` | `implement … for …` |
+| `de siempre` | `from always` | | `dinamico` | `dynamic` |
+| `mut funcion` | `mut function` | | `sea … sino` | `let … else` |
+| `mover funcion` | `move function` | | `codigo { … }` | `code { … }` |
+| `donde x sobrevive a y` | `where x outlives y` | | `#[derivar(…)]` | `#[derive(…)]` |
+| `cualquiera` | `any` | | `tipo Elemento` | `type Elemento` |
+| `publico`, `paquete`, `privado` | `public`, `package`, `private` | | `atomico<T>` | `atomic<T>` |
 
 ---
 
@@ -170,14 +183,37 @@ de esos 6 tampoco (1 y 7).
 | Función que retorna una closure que presta (`+ 'a`) | Regla 1 o `de` |
 | Vidas en tipos de función (`for<'a> Fn(&'a T) -> &'a U`) | Las reglas 1 y 2 se aplican dentro del tipo de función |
 | `T: 'static` para hilos | La regla de tareas: lo capturado va movido o `compartido` |
-| **Cotas entre vidas (`'a: 'b`) escritas a mano** | **No.** El compilador usa la intersección. Es raro fuera de bibliotecas de análisis sintáctico sin copia. |
-| **Tipos asociados con vida (GAT, iteradores que prestan)** | **No en la 6.30.** Queda para la parte 2 (interfaces con tipos asociados). |
-| **Varianza elegida a mano (`PhantomData`)** | **No.** Todo préstamo para leer es covariante y todo `&mut` invariante, como en Rust por defecto. |
+| **Cotas entre vidas (`'a: 'b`) escritas a mano** | **En la 6.33:** `donde x sobrevive a y` (ver abajo). Hasta entonces el compilador usa la intersección. |
+| **Tipos asociados con vida (GAT, iteradores que prestan)** | **En la 6.33**, con las interfaces con tipos asociados. |
+| Varianza elegida a mano (`PhantomData`) | No hace falta: todo préstamo para leer es covariante y todo `&mut` invariante, que es el valor por defecto de Rust. |
 | Estructuras que se refieren a sí mismas | No, igual que Rust seguro |
 
-Los tres "no" rechazan programas válidos; ninguno acepta uno inseguro. No
-hay demostración formal: la prueba es el oráculo, el modo de verificación y
-el motor de propiedad del Fuzz Lab.
+**Cotas entre vidas (6.33).** Dicen que un préstamo tiene que durar al
+menos tanto como otro:
+
+```cfv
+funcion registrar(c: &mut Cache de x, x: Dato, y: Dato): &Dato de y
+    donde x sobrevive a y
+```
+
+Es `fn registrar<'a, 'b>(…) where 'a: 'b`. En inglés, `where x outlives y`.
+Se eligió `sobrevive a` porque es el término de Rust ("outlives") y se lee
+como una frase.
+
+**Hasta la 6.33, cada limitación da un error claro, nunca uno confuso:**
+
+```
+error[E0047]: esta firma necesita decir que «x» dura al menos tanto como «y»
+   = es una limitación conocida: las cotas entre vidas («donde x sobrevive a y») llegan en la 6.33
+   = mientras tanto: copia el valor con copiar(…) o retorna un dueño en vez de un préstamo
+error[E0048]: un tipo asociado no puede prestar de «esto» todavía
+   = es una limitación conocida: los tipos asociados con vida llegan en la 6.33
+   = mientras tanto: retorna el elemento copiado o usa un índice
+```
+
+Las dos limitaciones rechazan programas válidos; ninguna acepta uno
+inseguro. No hay demostración formal: la prueba es el oráculo, el modo de
+verificación y el motor de propiedad del Fuzz Lab.
 
 ## 1.9 Cuánto hay que escribir en la stdlib (medido)
 
@@ -300,8 +336,10 @@ en la stdlib.
 **Sin `Pin`, y lo que cuesta:** Rust necesita `Pin` porque sus tareas pueden
 vivir en la pila y moverse. Aquí cada tarea se reserva una vez en memoria y
 no se mueve nunca. El costo es una reserva por tarea que Rust a veces evita.
-La meta de 100.000 tareas con menos memoria y tiempo que tokio hay que
-medirla; no la doy por ganada.
+Aceptado por Vemoris: evitar `Pin` vale una reserva. En la 6.35 el análisis
+de escape quita esa reserva cuando la tarea no escapa. La meta contra tokio
+(100.000 tareas, menos memoria y menos tiempo) se mide y no se anuncia hasta
+ganarla.
 
 ## 2.7 Atómicos
 
@@ -332,35 +370,48 @@ Bilingüe, enteros sin desborde, los dos modelos de errores (`Resultado` con
 
 ---
 
-# Lo que necesito que decidas
+# Decisiones (aprobadas el 24 de diciembre de 2026)
 
-1. **`:` para el retorno** (lo que existe) en vez de `->`.
-2. **Los modos:** `x: T` presta para leer, `x: &mut T`, `mover x: T`.
-3. **`de x, y`** (`from x, y`), también en parámetros (`c: &mut Caja de x`)
-   y en retornos de dueños que prestan.
-4. **`de siempre`** (`from always`) para lo que vive todo el programa.
-5. **`clase Cruce de izq, der`** para los dos orígenes.
-6. **`mut funcion` y `mover funcion`** para los métodos.
-7. **La dirección de la parte 2**, en particular `implementar … para …`,
-   `dinamico`, `sea … sino` y `codigo { … $c … }`.
+1. `:` para el retorno, no `->`.
+2. Los modos: `x: T` presta para leer, `x: &mut T` presta para modificar,
+   `mover x: T` se lo queda; números, booleanos y textos se copian.
+3. `de x, y` (`from x, y`), también en parámetros y en dueños que prestan.
+4. `de siempre` (`from always`).
+5. `clase Cruce de izq, der` para dos orígenes; sin nombres, una vida.
+6. `mut funcion` y `mover funcion` en los métodos.
+7. La dirección de la parte 2.
+8. Cotas entre vidas y tipos asociados con vida entran en la 6.33; hasta
+   entonces, E0047 y E0048.
+9. El número exacto de funciones con `de` se da cuando `cforge migrar`
+   escriba las firmas, junto con la lista de las que queden como
+   `cualquiera`.
 
 ---
 
-# Proposal: signatures, named lifetimes and the rest of the language
+# Signatures, named lifetimes and the rest of the language
 
-Status: **proposal, not implemented**. Javier approves the syntax before it
-is implemented. Part 1 (signatures and lifetimes) goes into 6.30 with the
-Flujo checker. Part 2 is design for 6.33 and 6.34.
+Status (December 24, 2026): **part 1 approved**, not implemented; it goes
+into 6.30 with the Flujo checker. **Part 2: direction approved**; implemented
+in 6.33 and 6.34, each item getting its detail first. If a detail changes
+the syntax approved here, Vemoris is consulted.
 
 Everything builds on what the language already has: `x: numero` and
 `): texto` annotations (4.2), `Resultado`, `Opción`, `?` and `coincidir`
 (5.0), `enum` with exhaustive cases (6.0), `interfaz`, `abstracto`,
 `privado` (6.24), `comptime`, `&`, `&mut`, `mover` (6.27).
 
-**One difference from your message:** you wrote `-> &Texto de x, y`.
-C-Forge already writes return types with a colon
-(`funcion f(a: numero): texto`) and 3,064 stdlib functions use it. I propose
-keeping `:`. Switching to `->` would break all that code for no gain.
+**The return type is written with `:`, not `->`.** C-Forge already does
+(`funcion f(a: numero): texto`) and 3,064 stdlib functions use it; changing
+it would break that code for no gain.
+
+**Everything is bilingual.** Every new word has its English pair in the
+grammar, the messages and the documentation (table in the Spanish part
+above): `de`/`from`, `de siempre`/`from always`, `mut funcion`/`mut
+function`, `mover funcion`/`move function`, `donde x sobrevive a y`/`where x
+outlives y`, `cualquiera`/`any`, `implementar … para`/`implement … for`,
+`dinamico`/`dynamic`, `sea … sino`/`let … else`, `codigo`/`code`,
+`derivar`/`derive`, `tipo`/`type`, `publico`/`public`, `paquete`/`package`,
+`privado`/`private`, `atomico`/`atomic`.
 
 ---
 
@@ -514,12 +565,34 @@ those 6 (1 and 7) do not.
 | Function returning a borrowing closure (`+ 'a`) | Rule 1 or `de` |
 | Lifetimes in function types (`for<'a> Fn(&'a T) -> &'a U`) | Rules 1 and 2 apply inside the function type |
 | `T: 'static` for threads | The task rule: captures are moved or `compartido` |
-| **Hand-written bounds between lifetimes (`'a: 'b`)** | **No.** The compiler uses the intersection. Rare outside zero-copy parsing libraries. |
-| **Associated types with a lifetime (GATs, lending iterators)** | **Not in 6.30.** Left for part 2 (interfaces with associated types). |
-| **Hand-picked variance (`PhantomData`)** | **No.** Every read borrow is covariant and every `&mut` invariant, as Rust does by default. |
+| **Hand-written bounds between lifetimes (`'a: 'b`)** | **In 6.33:** `where x outlives y` (see below). Until then the compiler uses the intersection. |
+| **Associated types with a lifetime (GATs, lending iterators)** | **In 6.33**, with interfaces with associated types. |
+| Hand-picked variance (`PhantomData`) | Not needed: every read borrow is covariant and every `&mut` invariant, which is Rust's default. |
 | Self-referential structures | No, same as safe Rust |
 
-The three "no" rows reject valid programs; none accepts an unsafe one. There
+**Bounds between lifetimes (6.33).** They say one borrow must last at least
+as long as another:
+
+```cfv
+function registrar(c: &mut Cache from x, x: Dato, y: Dato): &Dato from y
+    where x outlives y
+```
+
+That is `fn registrar<'a, 'b>(…) where 'a: 'b`. In Spanish,
+`donde x sobrevive a y`.
+
+**Until 6.33 each limitation gives a clear error, never a confusing one:**
+
+```
+error[E0047]: this signature needs to say that "x" lasts at least as long as "y"
+   = known limitation: bounds between lifetimes ("where x outlives y") arrive in 6.33
+   = meanwhile: copy the value with copiar(…) or return an owner instead of a borrow
+error[E0048]: an associated type cannot borrow from "esto" yet
+   = known limitation: associated types with a lifetime arrive in 6.33
+   = meanwhile: return the element copied or use an index
+```
+
+Both limitations reject valid programs; neither accepts an unsafe one. There
 is no formal proof: the evidence is the oracle, the verification mode and
 the Fuzz Lab ownership engine.
 
@@ -643,9 +716,11 @@ in the stdlib.
 
 **No `Pin`, and its cost:** Rust needs `Pin` because its tasks may live on
 the stack and move. Here each task is allocated once and never moves. The
-cost is one allocation per task that Rust sometimes avoids. The goal of
-100,000 tasks with less memory and time than tokio must be measured; I do
-not count it as won.
+cost is one allocation per task that Rust sometimes avoids. Accepted
+by Vemoris: avoiding `Pin` is worth one allocation. In 6.35 escape analysis
+removes that allocation when the task does not escape. The goal against
+tokio (100,000 tasks, less memory and less time) is measured and not
+announced until won.
 
 ## 2.7 Atomics
 
@@ -676,14 +751,17 @@ with `?` and `lanzar`), default values, texts by character, `comptime`.
 
 ---
 
-# What I need you to decide
+# Decisions (approved on December 24, 2026)
 
-1. **`:` for the return type** (what exists) instead of `->`.
-2. **The modes:** `x: T` borrows for reading, `x: &mut T`, `mover x: T`.
-3. **`de x, y`** (`from x, y`), also on parameters (`c: &mut Caja de x`) and
-   on returns of owners that borrow.
-4. **`de siempre`** (`from always`) for what lives for the whole program.
-5. **`clase Cruce de izq, der`** for the two origins.
-6. **`mut funcion` and `mover funcion`** for methods.
-7. **The direction of part 2**, in particular `implementar … para …`,
-   `dinamico`, `sea … sino` and `codigo { … $c … }`.
+1. `:` for the return type, not `->`.
+2. The modes: `x: T` borrows for reading, `x: &mut T` for writing,
+   `mover x: T` keeps it; numbers, booleans and texts are copied.
+3. `from x, y` (`de x, y`), also on parameters and on owners that borrow.
+4. `from always` (`de siempre`).
+5. `clase Cruce de izq, der` for two origins; unnamed, one lifetime.
+6. `mut function` and `move function` for methods.
+7. The direction of part 2.
+8. Bounds between lifetimes and associated types with a lifetime arrive in
+   6.33; until then, E0047 and E0048.
+9. The exact number of functions writing `from` comes when `cforge migrar`
+   writes the signatures, with the list of those left as `any`.

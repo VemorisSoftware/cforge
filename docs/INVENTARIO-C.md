@@ -2,9 +2,16 @@
 
 *English below: [Inventory: C inside C-Forge and the plan to remove it](#inventory-c-inside-c-forge-and-the-plan-to-remove-it).*
 
-Estado: **inventario y plan, sin programar**. Decisión de Javier del
-24-12-2026: nada de C dentro de C-Forge. Medido sobre la rama
-`v630-recolector` (`4d107fd`). Se reemplaza después de la 6.30.
+Estado: **aprobado el 24 de diciembre de 2026**, sin programar; se hace
+después de la 6.30. Medido sobre la rama `v630-recolector` (`4d107fd`).
+
+Decidido: la redacción de la regla del §2; `sqlite`, `lua`, `java`,
+`dotnet` y `puente` salen a paquetes aparte; `cforge install` y
+`cforge publicar` siguen con OpenSSL o Schannel hasta que `blindaje` tenga
+auditoría externa (mientras, `CFORGE_TLS=blindaje` para probarlo, y medir
+cuántos servidores reales funcionan solo con TLS 1.3); las herramientas en
+Python y shell se quedan, y las nuevas se escriben en C-Forge cuando se
+pueda. La regla se comprueba con `python3 herramientas/sin_c.py --check`.
 
 ## 1. Resumen
 
@@ -124,19 +131,27 @@ Una prueba nueva en el gate: ningún módulo de la stdlib ni del runtime
 declara `extern` hacia una biblioteca fuera de una lista corta (la puerta
 del sistema), y ningún binario de Linux pide `libc`.
 
-## 6. Lo que necesito que decidas
+## 6. Decidido
 
-1. La redacción de la regla del §2 para macOS y Windows.
-2. `sqlite`: paquete aparte (recomendado) o motor propio.
-3. Si las herramientas de Python y shell entran en la regla.
+1. La regla del §2, con libSystem, kernel32 y ws2_32 como la puerta del
+   sistema.
+2. `sqlite` y los puentes: paquetes aparte.
+3. Las herramientas de Python y shell se quedan.
 
 ---
 
 # Inventory: C inside C-Forge and the plan to remove it
 
-Status: **inventory and plan, not implemented**. Javier's decision of
-2026-12-24: no C inside C-Forge. Measured on branch `v630-recolector`
-(`4d107fd`). Replacement happens after 6.30.
+Status: **approved on December 24, 2026**, not implemented; done after
+6.30. Measured on branch `v630-recolector` (`4d107fd`).
+
+Decided: the wording of the §2 rule; `sqlite`, `lua`, `java`, `dotnet` and
+`puente` move to separate packages; `cforge install` and `cforge publicar`
+keep OpenSSL or Schannel until `blindaje` has an external audit (meanwhile
+`CFORGE_TLS=blindaje` to test it, and measuring how many real servers work
+with TLS 1.3 only); Python and shell tooling stays, and new tools are
+written in C-Forge when possible. The rule is checked by
+`python3 herramientas/sin_c.py --check`.
 
 ## 1. Summary
 
@@ -246,8 +261,8 @@ A new gate test: no stdlib or runtime module declares an `extern` to a
 library outside a short list (the system door), and no Linux binary asks
 for `libc`.
 
-## 6. What I need you to decide
+## 6. Decided
 
-1. The wording of the §2 rule for macOS and Windows.
-2. `sqlite`: separate package (recommended) or own engine.
-3. Whether Python and shell tooling fall under the rule.
+1. The §2 rule, with libSystem, kernel32 and ws2_32 as the system door.
+2. `sqlite` and the bridges: separate packages.
+3. Python and shell tooling stays.

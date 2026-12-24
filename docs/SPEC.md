@@ -540,6 +540,15 @@ Opcional hasta la 7.0. Con `--propiedad` (o `memoria = "propiedad"` en
 los límites de la vista previa y las mediciones están en
 [`PROPIEDAD.md`](PROPIEDAD.md).
 
+**Aprobado el 24 de diciembre de 2026, todavía sin programar** (entra en la
+6.30; `PROPIEDAD.md` §18 y [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md)): la
+firma de cada función es el contrato (`x: T` presta para leer, `x: &mut T`
+para modificar, `mover x: T` se lo queda; el retorno con `:`); cuando no se
+puede saber de qué parámetro viene un préstamo retornado se escribe
+`de x, y` (`from x, y`); una clase puede guardar préstamos; `destruir()` no
+se llama a mano y `soltar(x)` cierra un objeto antes de tiempo; con
+`--verificar-memoria` el programa se detiene si usa un objeto ya liberado.
+
 ```cfv
 sea a = [1, 2, 3]
 sea b = a                       // la lista se mueve a b: usar a es E0026

@@ -7,7 +7,8 @@
 - vistas e iteradores sin copiar, con lifetimes deducidos por dentro (§4.1);
 - un constructor de textos mutable, `ConstructorTexto` (§2.1).
 
-La 7.0 sale el 16 de junio de 2027. Antes, la propiedad se publica como
+La 7.0 no tiene fecha: sale cuando terminen las versiones que la preparan
+(`HOJA-DE-RUTA.md`). Antes, la propiedad se publica como
 vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
 su código empieza el 18 de diciembre de 2026. Decisión del 16 de diciembre
 de 2026: la 7.0 adopta propiedad y préstamos obligatorios y elimina el
@@ -128,6 +129,12 @@ mostrar(p)
 ```
 
 ## 4. Lifetimes: deducidos, sin anotaciones
+
+> **Reemplazado el 24 de diciembre de 2026.** La decisión 3A (sin sintaxis
+> de lifetimes, sin préstamos en clases) se cambia por las **vidas por
+> nombre** (`de x, y`) y las firmas obligatorias: ver §18 y
+> [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Lo de abajo describe la vista
+> previa de la 6.27 a la 6.29.
 
 En la 7.0 **no hay sintaxis de lifetimes**. El compilador deduce cuánto
 dura cada préstamo con tres reglas:
@@ -627,3 +634,111 @@ eligió A.**
   reales: por eso la línea base de `make propiedad-check` subió en `senal`
   (de 1 a 3) y en `veloz` (de 20 a 21).
 - **No se dice «igual que Rust»** hasta que esté demostrado.
+
+## 18. Decisiones del 24 de diciembre de 2026: el revisor nuevo, las firmas y «C-Forge no contiene C»
+
+Regla general de Vemoris: en lo que haga falta, C-Forge se hace como Rust,
+y donde se pueda, más fácil sin perder seguridad. Todo lo que rompa código
+es aviso con `--propiedad` y error en la 7.0, tiene su entrada en
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) y arreglo en `cforge migrar` donde
+se pueda.
+
+### 18.1 El revisor se reescribe sobre un árbol («Flujo»)
+
+El revisor de la 6.27 a la 6.29 lee la lista de palabras del programa. El
+nuevo arma un árbol, lo baja a un grafo de bloques como la MIR de Rust y
+revisa sobre ese grafo: movimientos, préstamos sin alcance léxico (NLL) y
+puntos de liberación explícitos. Diseño:
+[`DISENO-REVISOR-ARBOL.md`](DISENO-REVISOR-ARBOL.md).
+
+- **Regla segura:** lo que no se sabe si es un número se trata como lista
+  u objeto.
+- Los dos revisores corren en paralelo (`CFORGE_REVISOR=viejo`, `nuevo`,
+  `ambos`) hasta que el nuevo cierre todo; después se borra el viejo.
+- **`--verificar-memoria`** (`--verify-memory`): con el recolector todavía
+  funcionando, cada punto de liberación marca el objeto como muerto en vez
+  de liberarlo, y el programa se detiene con un mensaje si algo lo vuelve a
+  usar.
+- La regla de oro (§17) no cambia.
+
+### 18.2 Firmas obligatorias y vidas por nombre
+
+Aprobado; detalle y ejemplos contra Rust en
+[`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Reemplaza la decisión 3A.
+
+- **La firma es el contrato.** Toda función declara los tipos de sus
+  parámetros y de su retorno, y cómo recibe cada parámetro: `x: T` lo
+  presta para leer, `x: &mut T` para modificar y `mover x: T` se lo queda.
+  Números, booleanos y textos se copian. El retorno se escribe con `:`.
+- **El revisor no deduce entre funciones:** revisa cada cuerpo contra su
+  firma y cada llamada contra la firma del llamado. Dentro de una función y
+  en las funciones anónimas sí se deduce.
+- **Vidas:** si un solo parámetro puede ser el origen del préstamo que se
+  retorna, viene de él; en un método, viene de `esto`. Si no, se escribe
+  `de x, y` (en inglés, `from x, y`). `de siempre` (`from always`) es lo que
+  vive todo el programa.
+- **Clases con préstamos:** `clase Lector { datos: &Datos }` no lleva nada
+  más. Con dos orígenes que deben vivir distinto: `clase Cruce de izq, der`.
+- **Métodos:** `funcion` presta `esto` para leer, `mut funcion` para
+  modificar y `mover funcion` lo consume.
+- **Interfaces y tipos de función** llevan la firma completa.
+- **Limitaciones conocidas hasta la 6.33:** cotas entre vidas escritas a
+  mano y tipos asociados con vida. Cada una da un error que dice que es una
+  limitación conocida y en qué versión se resuelve. La varianza no se elige
+  a mano porque el valor por defecto es el de Rust.
+- **Transición:** con `--propiedad`, una firma incompleta es aviso; en la
+  7.0, error. `cforge migrar` escribe las firmas.
+
+### 18.3 Globales, `destruir()` y memoria de C
+
+Las tres propuestas de
+[`PROPUESTA-GLOBALES-DESTRUIR-C.md`](PROPUESTA-GLOBALES-DESTRUIR-C.md),
+aprobadas:
+
+- **Globales:** en la 6.30 el revisor sabe qué globales modifica cada
+  función y las que llama; una llamada cuyo destino no se conoce puede
+  modificar cualquiera. En la 7.0, las globales que se modifican pasan a
+  `celda` o `protegido`.
+- **`destruir()`**, como `Drop` en Rust: no se llama a mano; recibe `esto`
+  prestado (puede leerlo y modificarlo, pero ni `esto` ni sus campos se
+  guardan ni se devuelven; sí se pueden copiar). **`soltar(x)`** cierra el
+  objeto en ese momento, una sola vez, y después `x` no se puede usar.
+- **Memoria de C y punteros:** en la 7.0, `c_reservar`, `c_liberar`,
+  `c_leer*`, `c_escribir*` y `*p` solo dentro de `inseguro`. El tipo dueño
+  **`MemoriaC`** es la forma normal: se libera solo al salir del bloque, no
+  se copia y comprueba límites.
+
+### 18.4 «C-Forge no contiene C»
+
+> C-Forge no contiene C: ni una línea de C, ni bibliotecas de C de terceros,
+> ni libc donde el sistema permite evitarla. En macOS y Windows habla con el
+> sistema por la única puerta estable que el sistema ofrece (libSystem,
+> kernel32 y ws2_32), y solo desde `runtime/sys_*.cfv`.
+
+- En Linux, un programa de C-Forge es un ELF estático que habla directo con
+  el kernel. Rust usa libc ahí.
+- **Estado hoy:** el compilador y el runtime no tienen C. Quedan 36
+  declaraciones `extern` en 31 módulos de la stdlib hacia bibliotecas que
+  no son la puerta del sistema, y el HTTPS del runtime usa OpenSSL o
+  Schannel. Se quitan después de la 6.30, en el orden de
+  [`INVENTARIO-C.md`](INVENTARIO-C.md).
+- **Se comprueba:** `python3 herramientas/sin_c.py --check` (parte de
+  `make propiedad-check`) falla si aparece un `extern` nuevo fuera de la
+  puerta del sistema, un archivo de C distribuido o un programa de Linux
+  que pida libc.
+- **Para los usuarios** nada se prohíbe: llamar a una biblioteca de C sigue
+  siendo posible, dentro de `inseguro` y con `MemoriaC`.
+- `sqlite`, `lua`, `java`, `dotnet` y `puente` pasan a paquetes aparte.
+  `cforge install` y `cforge publicar` siguen con el TLS del sistema hasta
+  que `blindaje` tenga auditoría externa; los paquetes ya van firmados
+  (Ed25519 y sha256 en el lock), así que su integridad no depende solo del
+  TLS.
+
+### 18.5 Sin sistema operativo
+
+Después de la 6.30. La stdlib se divide en tres capas, como `core`, `alloc`
+y `std` de Rust: **núcleo** (sin memoria dinámica ni sistema), **memoria**
+(necesita un asignador) y **estándar** (necesita sistema). Usar algo de
+estándar en un programa sin sistema es error al compilar (E0050), con la
+cadena completa de llamadas. Diseño:
+[`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).

@@ -98,9 +98,11 @@ Con cuánto aviso:
 
 **La 7.0 se anunció el 16 de diciembre de 2026:** ownership y préstamos
 obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
-`docs/PROPIEDAD.md`). Con estas reglas no sale antes del 16 de junio de
-2027; desde la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x
-recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
+`docs/PROPIEDAD.md`). **La 7.0 no tiene fecha:** sale cuando terminen las
+versiones que la preparan (de la 6.30 a la 6.36, `docs/HOJA-DE-RUTA.md`),
+cumpliendo las cuatro reglas de arriba para cada cambio que traiga. Desde
+la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x recibe
+arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
 **El revisor de préstamos antes de la 7.0.** Los errores del revisor (E0026
 y E0036 en adelante) solo aparecen con `--propiedad` o con
@@ -116,6 +118,12 @@ mientras el revisor tenga un hueco conocido
 | Qué | Hoy | En la 7.0 |
 |---|---|---|
 | Línea de `cforge install` sin terminal | `✓ N paquete(s) listos` | `✓ 1 paquete listo` / `✓ N paquetes listos`, como ya se ve en una terminal desde la 6.29 |
+| Firma de las funciones (anunciado el 24-12-2026) | Tipos y modos opcionales | Obligatorios: tipos de parámetros y retorno, `&mut`, `mover` y `de x` donde haga falta. Aviso con `--propiedad`; `cforge migrar` las escribe (`PROPIEDAD.md` §18.2) |
+| Llamar a `destruir()` a mano (24-12-2026) | Permitido | Error; se usa `soltar(x)`. Aviso con `--propiedad` |
+| Globales que se modifican (24-12-2026) | Cualquier `sea` global | Tienen que ser `celda` o `protegido`. Aviso desde antes |
+| `c_reservar`, `c_liberar`, `c_leer*`, `c_escribir*` y `*p` (24-12-2026) | En cualquier parte | Solo dentro de `inseguro`; la forma normal es el tipo `MemoriaC`. Aviso con `--propiedad` |
+| Visibilidad por defecto (24-12-2026) | Todo es público | Privado por defecto, con `publico` y `paquete`; entra con la edición 7.0 y `cforge migrar` marca lo que se usa desde fuera |
+| `sqlite`, `lua`, `java`, `dotnet`, `puente` (24-12-2026) | Módulos de la stdlib | Paquetes aparte (`cforge install sqlite`), después de la 6.30; el módulo de la stdlib avisa antes de irse |
 
 **Funciones nuevas del lenguaje en la 6.30** (estables desde que se
 publique): `intercambiar(lista, i, j)` cambia de lugar dos elementos sin
@@ -165,9 +173,17 @@ alguno de esos nombres, se usa la suya.
   migration guide ships with it; the last 6.x minor gets security fixes for
   12 months after 7.0. 7.0 was announced on December 16, 2026: mandatory
   ownership and borrowing and no garbage collector (`docs/HOJA-DE-RUTA.en.md`,
-  `docs/PROPIEDAD.md`). Under these rules it ships no earlier than June 16,
-  2027; from 6.28 on, 6.x releases warn about everything that changes, and
-  the last 6.x gets security fixes for 12 months after 7.0 ships.
+  `docs/PROPIEDAD.md`). **7.0 has no date:** it ships once the releases
+  preparing it are done (6.30 to 6.36, `docs/HOJA-DE-RUTA.en.md`), following
+  the rules above for every change it brings. From 6.28 on, 6.x releases
+  warn about everything that changes, and the last 6.x gets security fixes
+  for 12 months after 7.0 ships. Announced on December 24, 2026 for 7.0:
+  mandatory function signatures (types, `&mut`, `mover`, `de x`), no manual
+  `destruir()` calls (`soltar(x)` instead), mutated globals as `celda` or
+  `protegido`, C memory and `*p` only inside `inseguro` (with the owning
+  type `MemoriaC`), private-by-default visibility with the 7.0 edition, and
+  `sqlite`, `lua`, `java`, `dotnet` and `puente` moving to separate packages
+  after 6.30. Each is a warning first and `cforge migrar` fixes what it can.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

@@ -33,10 +33,11 @@ honesta.
 La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 
 1. **Anuncio al menos 6 meses antes**, con dos versiones menores de por
-   medio. El anuncio es esta hoja de ruta (16 de diciembre de 2026), así que
-   la 7.0 no sale antes del **16 de junio de 2027**, y esa es su fecha
-   (decisión del 17 de diciembre de 2026). El ownership se programa desde el
-   18 de diciembre y se publica antes como **vista previa opcional**, sin
+   medio. El anuncio es esta hoja de ruta (16 de diciembre de 2026). **La
+   7.0 no tiene fecha** (decisión del 24 de diciembre de 2026): sale cuando
+   terminen las versiones que la preparan, cumpliendo esta regla para cada
+   cambio que traiga. El ownership se programa desde el 18 de diciembre y se
+   publica antes como **vista previa opcional**, sin
    cambiar el modo por defecto hasta la 7.0.
 2. **La última 6.x avisa de todo lo que cambia.** La 6.28 y la 6.29 corren
    la revisión de préstamos de la 7.0 como **avisos**, con `cforge migrar
@@ -47,11 +48,43 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 4. **La 6.29 recibe arreglos de seguridad durante 12 meses** desde que sale
    la 7.0.
 
-## Plan vigente (18 de diciembre de 2026)
+## Plan vigente (24 de diciembre de 2026)
+
+Decisiones de Vemoris del 24 de diciembre de 2026. **Este orden reemplaza
+los números de versión de las tablas de abajo.** Se trabaja de corrido: al
+publicar una versión empieza la siguiente; si una queda muy grande, se
+divide en dos versiones completas. La seguridad no se apura: la regla de
+oro y las pruebas de cierre se cumplen aunque atrasen la 7.0.
+
+| Versión | Qué trae |
+|---|---|
+| 6.30 | Memoria sin recolector: revisor nuevo sobre un árbol («Flujo»), firmas como contrato y vidas por nombre, `--verificar-memoria`, hilos sin carreras al compilar, diagnósticos. El recolector se quita solo con la regla de oro cumplida (`PROPIEDAD.md` §17 y §18) |
+| 6.31 | Cargo grande: workspaces, features, perfiles y caché incremental (también en el LSP) |
+| 6.32 | Resto de Cargo y herramientas: Git de cualquier servidor, `[patch]`, vendor, search, yank, scripts de compilación con permisos, `cforge bench`, doctests, linter por categorías, documentación por paquete |
+| 6.33 | Lenguaje I: tipos, genéricos con restricciones, interfaces como traits, operadores, patrones, tuplas, módulos; cotas entre vidas y tipos asociados con vida |
+| 6.34 | Lenguaje II: macros y `derivar`, tareas asíncronas sin un hilo por tarea, atómicos, reflexión al compilar |
+| 6.35 | Rendimiento: IR SSA propia y optimizador (análisis de escape, inlining, SIMD, textos cortos) |
+| 6.36 | Plataformas: sin C y sin sistema operativo (tres capas, E0050, «Suelo», kernel en QEMU, Raspberry Pi Pico 2), 32 bits, FreeBSD, móviles, WebAssembly con hilos |
+| 7.0 | Todo obligatorio (propiedad, firmas, globales con `celda` o `protegido`, memoria de C solo en `inseguro`), ediciones, gramáticas de colores (TextMate y tree-sitter) y extensión de VS Code, especificación y promesa de estabilidad. **Sin fecha** |
+
+- **«Ganarle a Rust en todo»:** en cada fila de la comparación donde
+  C-Forge pierde o empata, tiene que pasar a ganar, con una prueba en el
+  repositorio y un número medido contra Rust (`--release`). El marcador
+  está en [`BRECHAS.md`](BRECHAS.md) y se actualiza con cada versión. Una
+  fila sin prueba no se anuncia como ganada.
+- **El diseño del lenguaje nuevo** está en
+  [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md): la parte 1 (firmas y vidas)
+  está aprobada y entra en la 6.30; la parte 2 tiene la dirección aprobada
+  y cada punto lleva su detalle antes de programarse.
+- **«C-Forge no contiene C»** y **sin sistema operativo**: reglas y orden
+  en [`INVENTARIO-C.md`](INVENTARIO-C.md) e
+  [`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).
+
+## Plan del 18 de diciembre de 2026 (reemplazado en su orden)
 
 Vemoris reordenó el plan el 18 de diciembre de 2026: cada bloque es su
-propia versión 6.x, todo llega como vista previa opcional y la 7.0 (16 de
-junio de 2027) hace obligatoria la propiedad y quita el recolector. Esta
+propia versión 6.x, todo llega como vista previa opcional y la 7.0 hace
+obligatoria la propiedad y quita el recolector. Esta
 tabla reemplaza los números de versión del resumen de abajo; el detalle de
 cada bloque sigue valiendo.
 
@@ -65,7 +98,7 @@ cada bloque sigue valiendo.
 | 5 | — | Concurrencia: tareas M:N, concurrencia estructurada | Pendiente |
 | 6 | — | Herramientas: DWARF/PDB y DAP, `cforge perfil`, incremental, LSP, pila entre lenguajes | Pendiente |
 | 7 | — | Ecosistema: núcleo chico, registro firmado, bindgen, SDKs, web, móvil, GPU | Pendiente |
-| — | 7.0 (16 de junio de 2027) | Propiedad obligatoria y sin recolector | Anunciada |
+| — | 7.0 (sin fecha) | Propiedad obligatoria y sin recolector | Anunciada |
 
 ## Resumen
 

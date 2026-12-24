@@ -2,10 +2,19 @@
 
 *English below: [Inventory and design: C-Forge without an operating system](#inventory-and-design-c-forge-without-an-operating-system).*
 
-Estado: **inventario y diseño, sin programar**. Decisión de Javier del
-24-12-2026: C-Forge deja de depender del sistema operativo. Se programa
-después de la 6.30, cuando ya no haya recolector. Medido sobre la rama
-`v630-recolector` (`4d107fd`).
+Estado: **aprobado el 24 de diciembre de 2026**, sin programar; va en la
+6.36. Medido sobre la rama `v630-recolector` (`4d107fd`).
+
+Decidido: la stdlib se divide en **tres capas**, como `core`, `alloc` y
+`std` de Rust: **núcleo** (sin memoria dinámica ni sistema: números, textos
+fijos, matemáticas, interfaces, errores), **memoria** (necesita un asignador:
+listas, mapas, textos, JSON, criptografía, compresión) y **estándar**
+(necesita sistema: archivos, red, hilos, procesos, tiempo real). Un programa
+sin sistema lo declara y solo usa núcleo y memoria; usar algo de estándar es
+el error E0050. Las capacidades del §2 quedan dentro de estándar y «Suelo»
+es lo que implementa cada destino debajo. Primer destino: kernel x86-64 en
+QEMU, en el CI. Placa de referencia: Raspberry Pi Pico 2 (RP2350, con
+núcleos ARM Cortex-M33 y RISC-V en el mismo chip, acepta `.uf2`).
 
 ## 1. Qué le pide C-Forge al sistema hoy
 
@@ -126,21 +135,31 @@ error[E0050]: «leer_archivo» necesita archivos y el destino cortex-m0 no tiene
 4. RISC-V 32 y Cortex-M, con `.uf2`.
 5. Asignador para memoria fija y tareas cooperativas.
 
-## 5. Lo que necesito que decidas
+## 5. Decidido
 
-1. **Primer destino sin sistema:** recomiendo el kernel en QEMU (se prueba
-   en el CI, sin hardware).
-2. **Placas de referencia** para Cortex-M y RISC-V (por ejemplo Raspberry
-   Pi Pico y Pico 2, que aceptan `.uf2`, o ESP32-C3).
+1. Primer destino sin sistema: kernel x86-64 en QEMU.
+2. Placa de referencia: Raspberry Pi Pico 2, para ARM y RISC-V.
+3. Orden: capas y E0050 sobre los destinos de hoy → «Suelo» en Linux, macOS
+   y Windows → QEMU → RISC-V 32 y Cortex-M → asignador de memoria fija y
+   tareas cooperativas.
 
 ---
 
 # Inventory and design: C-Forge without an operating system
 
-Status: **inventory and design, not implemented**. Javier's decision of
-2026-12-24: C-Forge stops depending on the operating system. Implementation
-comes after 6.30, once the collector is gone. Measured on branch
-`v630-recolector` (`4d107fd`).
+Status: **approved on December 24, 2026**, not implemented; it goes in
+6.36. Measured on branch `v630-recolector` (`4d107fd`).
+
+Decided: the stdlib is split into **three layers**, like Rust's `core`,
+`alloc` and `std`: **núcleo** (no dynamic memory, no system: numbers, fixed
+texts, math, interfaces, errors), **memoria** (needs an allocator: lists,
+maps, texts, JSON, cryptography, compression) and **estándar** (needs a
+system: files, network, threads, processes, real time). A program without a
+system declares it and uses only núcleo and memoria; using something from
+estándar is error E0050. The capabilities of §2 live inside estándar and
+"Suelo" is what each target implements underneath. First target: x86-64
+kernel in QEMU, in CI. Reference board: Raspberry Pi Pico 2 (RP2350, with
+ARM Cortex-M33 and RISC-V cores on the same chip, accepts `.uf2`).
 
 ## 1. What C-Forge asks of the system today
 
@@ -261,9 +280,10 @@ error[E0050]: "leer_archivo" needs files and target cortex-m0 has none
 4. RISC-V 32 and Cortex-M, with `.uf2`.
 5. Fixed-memory allocator and cooperative tasks.
 
-## 5. What I need you to decide
+## 5. Decided
 
-1. **First target without a system:** I recommend the QEMU kernel (testable
-   in CI, no hardware).
-2. **Reference boards** for Cortex-M and RISC-V (for example Raspberry Pi
-   Pico and Pico 2, which accept `.uf2`, or ESP32-C3).
+1. First target without a system: x86-64 kernel in QEMU.
+2. Reference board: Raspberry Pi Pico 2, for ARM and RISC-V.
+3. Order: layers and E0050 on today's targets → "Suelo" on Linux, macOS and
+   Windows → QEMU → RISC-V 32 and Cortex-M → fixed-memory allocator and
+   cooperative tasks.

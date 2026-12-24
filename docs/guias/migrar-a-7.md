@@ -2,7 +2,7 @@
 
 English: [`migrar-a-7.en.md`](migrar-a-7.en.md).
 
-**C-Forge 7.0 sale el 16 de junio de 2027** (ver
+**C-Forge 7.0 no tiene fecha: sale cuando terminen las versiones que la preparan** (ver
 [`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). Cambia cómo se maneja la
 memoria: cada valor tiene un dueño, se libera cuando el dueño termina y ya
 no hay recolector. Es el único cambio grande de la 7.0, y esta guía dice qué
@@ -144,7 +144,7 @@ Desde la 6.28, `cforge build` y `cforge check` avisan en una línea si tu
 programa va a necesitar cambios:
 
 ```text
-[C-Forge] aviso: en la 7.0 (16 de junio de 2027) la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
+[C-Forge] aviso: en la 7.0 la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
 ```
 
 No sale si el programa ya pasa el revisor. Para no verlo:
@@ -157,7 +157,7 @@ No sale si el programa ya pasa el revisor. Para no verlo:
 | 6.27 | Vista previa: `--propiedad` |
 | 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
 | 6.30 (en curso) | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida); el revisor sigue `l[i]` y `o.campo` |
-| 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
+| 7.0 (sin fecha) | Propiedad obligatoria, sin recolector |
 
 ## Lo que todavía no hace la vista previa
 

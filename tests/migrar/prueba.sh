@@ -67,11 +67,11 @@ mostrar(longitud(datos))
 FIN
 printf 'funcion f(lista) { lista.agregar(1) }\nmostrar(desconocida)\n' > "$T/roto.cfv"
 CFORGE_AVISOS_7=1 timeout 60 "$CFORGE" check "$T/viejo.cfv" > "$T/a1.txt" 2> "$T/a1.err" || fallar "el aviso no puede hacer fallar check"
-grep -q "aviso: en la 7.0 (16 de junio de 2027)" "$T/a1.err" || fallar "falta el aviso de la 7.0 en check"
+grep -q "aviso: en la 7.0 la propiedad" "$T/a1.err" || fallar "falta el aviso de la 7.0 en check"
 grep -q "al menos 1 cambio (1 automático)" "$T/a1.err" || fallar "el aviso no cuenta los cambios"
 grep -q "aviso" "$T/a1.txt" && fallar "el aviso tiene que ir por stderr"
 CFORGE_AVISOS_7=1 CFORGE_IDIOMA=en timeout 60 "$CFORGE" build "$T/viejo.cfv" -o "$T/viejo" > /dev/null 2> "$T/a2.err" || fallar "el aviso no puede hacer fallar build"
-grep -q "warning: in 7.0 (June 16, 2027)" "$T/a2.err" || fallar "falta el aviso en inglés en build"
+grep -q "warning: in 7.0 ownership" "$T/a2.err" || fallar "falta el aviso en inglés en build"
 [ "$("$T/viejo")" = 2 ] || fallar "el programa con aviso no corre igual"
 CFORGE_AVISOS_7=0 timeout 60 "$CFORGE" check "$T/viejo.cfv" > /dev/null 2> "$T/a3.err"
 grep -qF "en la 7.0" "$T/a3.err" && fallar "CFORGE_AVISOS_7=0 no apaga el aviso"

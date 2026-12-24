@@ -33,10 +33,11 @@ measured honestly.
 7.0 breaks programs, so it follows the "major release" rules:
 
 1. **Announced at least 6 months ahead**, with two minor releases in
-   between. This roadmap is the announcement (December 16, 2026), so 7.0
-   ships no earlier than **June 16, 2027**, and that is its date (decision
-   of December 17, 2026). Ownership work starts on December 18 and ships
-   earlier as an **opt-in preview**, without changing the default mode until
+   between. This roadmap is the announcement (December 16, 2026). **7.0 has
+   no date** (decision of December 24, 2026): it ships once the releases
+   preparing it are done, following this rule for every change it brings.
+   Ownership work starts on December 18 and ships earlier as an **opt-in
+   preview**, without changing the default mode until
    7.0.
 2. **The last 6.x warns about everything that changes.** 6.28 and 6.29 run
    the 7.0 borrow checker as **warnings**, with `cforge migrar --revisar`: a
@@ -45,10 +46,42 @@ measured honestly.
    on the day 7.0 ships.
 4. **6.29 gets security fixes for 12 months** after 7.0 ships.
 
-## Current plan (December 18, 2026)
+## Current plan (December 24, 2026)
+
+Vemoris's decisions of December 24, 2026. **This order replaces the version
+numbers in the tables below.** Work is continuous: when a release ships the
+next one starts; if one grows too large it is split into two complete
+releases. Safety is not rushed: the golden rule and the closing tests hold
+even if they delay 7.0.
+
+| Release | What it brings |
+|---|---|
+| 6.30 | Memory without a collector: new checker over a tree ("Flujo"), signatures as the contract and named lifetimes, `--verify-memory`, race-free threads at compile time, diagnostics. The collector is removed only once the golden rule holds (`PROPIEDAD.en.md` §17 and §18) |
+| 6.31 | Big Cargo: workspaces, features, profiles and incremental cache (also in the LSP) |
+| 6.32 | Rest of Cargo and tooling: Git from any server, `[patch]`, vendor, search, yank, build scripts with permissions, `cforge bench`, doctests, linter categories, per-package documentation |
+| 6.33 | Language I: types, bounded generics, interfaces as traits, operators, patterns, tuples, modules; bounds between lifetimes and associated types with a lifetime |
+| 6.34 | Language II: macros and `derivar`, async tasks without a thread per task, atomics, compile-time reflection |
+| 6.35 | Performance: own SSA IR and optimizer (escape analysis, inlining, SIMD, short strings) |
+| 6.36 | Platforms: no C and no operating system (three layers, E0050, "Suelo", QEMU kernel, Raspberry Pi Pico 2), 32-bit, FreeBSD, mobile, WebAssembly with threads |
+| 7.0 | Everything mandatory (ownership, signatures, globals as `celda` or `protegido`, C memory only inside `inseguro`), editions, syntax grammars (TextMate and tree-sitter) and the VS Code extension, specification and stability promise. **No date** |
+
+- **"Beat Rust at everything":** on every row of the comparison where
+  C-Forge loses or ties, it must come to win, with a test in the repository
+  and a number measured against Rust (`--release`). The scoreboard is in
+  [`BRECHAS.md`](BRECHAS.md) and is updated with every release. A row
+  without evidence is not announced as won.
+- **The design of the new language** is in
+  [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md): part 1 (signatures and
+  lifetimes) is approved and goes into 6.30; part 2 has its direction
+  approved and each item gets its detail before implementation.
+- **"C-Forge contains no C"** and **no operating system**: rules and order
+  in [`INVENTARIO-C.md`](INVENTARIO-C.md) and
+  [`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).
+
+## Plan of December 18, 2026 (order superseded)
 
 Vemoris reordered the plan on December 18, 2026: each block is its own 6.x
-release, everything ships as an opt-in preview, and 7.0 (June 16, 2027)
+release, everything ships as an opt-in preview, and 7.0
 makes ownership mandatory and removes the garbage collector. This table
 replaces the version numbers in the summary below; the detail of each block
 still holds.
@@ -63,7 +96,7 @@ still holds.
 | 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |
 | 6 | — | Tooling: DWARF/PDB and DAP, `cforge profile`, incremental builds, LSP, cross-language stacks | Pending |
 | 7 | — | Ecosystem: small core, signed registry, bindgen, SDKs, web, mobile, GPU | Pending |
-| — | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector | Announced |
+| — | 7.0 (no date) | Mandatory ownership, no garbage collector | Announced |
 
 ## Summary
 
