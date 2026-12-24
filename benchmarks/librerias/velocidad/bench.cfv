@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// medicion/velocidad2/cforge/bench.cfv — línea base de velocidad de C-Forge en
+// JSON, regex, compresión y SHA-256/ChaCha20 (mismas tareas que ../rust y ../cpp).
+// Mediana de 3 repeticiones. Se corre desde ../datos.
+importar "json"
+importar "regex"
+importar "compacta"
+importar "crypto"
+
+funcion ahora() { retornar cfv_fecha_ahora_ms() }
+
+// Corre f hasta sumar al menos 1 s (mín. 1 vez); 3 repeticiones; ms por vuelta (mediana).
+funcion medir(f) {
+    sea t = []
+    para r en rango(3) {
+        sea t0 = ahora()
+        sea n = 0
+        mientras (n == 0 o ahora() - t0 < 1000) { f() n = n + 1 }
+        t.agregar((ahora() - t0) / n)
+    }
+    retornar ordenar(t)[1]
+}
+
+funcion mbs(bytes, ms) { retornar redondear(bytes / 1048576.0 / (ms / 1000.0), 2) }
+
+para nombre en ["twitter.json", "canada.json", "citm_catalog.json"] {
+    sea d = leer_archivo(nombre)
+    mostrar("json_" + nombre + "\t" + mbs(longitud(bytes(d)), medir(funcion() { json_parsear(d) })) + " MB/s")
+}
+
+sea sh = leer_archivo("sherlock.txt")
+para p en ["Sherlock Holmes", "Sherlock|Holmes|Watson|Irene|Adler", "[a-zA-Z]+ing", "\\w+\\s+Holmes", "[0-9]+"] {
+    sea cuenta = longitud(regex_buscar_todos(p, sh))
+    mostrar("regex /" + p + "/\t" + mbs(longitud(bytes(sh)), medir(funcion() { regex_buscar_todos(p, sh) })) + " MB/s\t(" + cuenta + " coincidencias)")
+}
+
+para f en ["dickens", "xml", "x-ray"] {
+    sea d = leer_archivo("silesia/" + f)
+    sea n = longitud(bytes(d))
+    sea gz = leer_archivo(f + ".gz")
+    sea lz = leer_archivo(f + ".lz4")
+    sea zs = leer_archivo(f + ".zst")
+    mostrar("gunzip_" + f + "\t" + mbs(n, medir(funcion() { compacta_gunzip(gz) })) + " MB/s")
+    mostrar("lz4_descomprimir_" + f + "\t" + mbs(n, medir(funcion() { compacta_lz4_descomprimir(lz) })) + " MB/s")
+    mostrar("zstd_descomprimir_" + f + "\t" + mbs(n, medir(funcion() { compacta_zstd_descomprimir(zs) })) + " MB/s")
+    sea c = compacta_gzip(d)
+    mostrar("gzip_" + f + "\t" + mbs(n, medir(funcion() { compacta_gzip(d) })) + " MB/s\trazón " + redondear(n / longitud(bytes(c)), 3))
+    sea c4 = compacta_lz4_comprimir(d)
+    mostrar("lz4_comprimir_" + f + "\t" + mbs(n, medir(funcion() { compacta_lz4_comprimir(d) })) + " MB/s\trazón " + redondear(n / longitud(bytes(c4)), 3))
+    sea cz = compacta_zstd_comprimir(d)
+    mostrar("zstd_comprimir_" + f + "\trazón " + redondear(n / longitud(bytes(cz)), 3))
+}
+
+sea m16 = bytes_aleatorios(16384)
+sea k32 = bytes_aleatorios(32)
+sea n12 = bytes_aleatorios(12)
+mostrar("sha256_16k\t" + mbs(16384, medir(funcion() { sha256(m16) })) + " MB/s")
+mostrar("chacha20poly1305_16k\t" + mbs(16384, medir(funcion() { chacha20_poly1305_cifrar(k32, n12, m16, "") })) + " MB/s")

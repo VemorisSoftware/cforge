@@ -1,0 +1,61 @@
+// medicion/correctitud/unicode/unicode.cfv — pruebas oficiales de Unicode 18.0
+// (NormalizationTest.txt: NFC y NFD; GraphemeBreakTest.txt) contra el módulo
+// unicode. NFKC/NFKD y WordBreakTest no aplican: el módulo no los tiene.
+importar "unicode"
+sea base = variable_entorno("UCD") + "/"
+
+funcion entero_de_hex(h) {
+    sea n = 0
+    para ch en caracteres(h) { n = n * 16 + texto_indice("0123456789ABCDEF", texto_mayusculas(ch)) }
+    retornar n
+}
+
+funcion de_hex(campo) {
+    sea pts = []
+    para h en texto_dividir(texto_recortar(campo), " ") { si (h != "") { pts.agregar(entero_de_hex(h)) } }
+    retornar unicode_texto(pts)
+}
+
+// NormalizationTest: c2 = NFC(c1) = NFC(c2) = NFC(c3); c4 = NFC(c4) = NFC(c5);
+// c3 = NFD(c1) = NFD(c2) = NFD(c3); c5 = NFD(c4) = NFD(c5).
+sea npasa = 0
+sea nfalla = 0
+sea nej = []
+para linea en texto_dividir(leer_archivo(base + "NormalizationTest.txt"), "\n") {
+    si (linea == "" o subtexto(linea, 0, 1) == "#" o subtexto(linea, 0, 1) == "@") { continuar }
+    sea c = texto_dividir(linea, ";")
+    sea c1 = de_hex(c[0]) sea c2 = de_hex(c[1]) sea c3 = de_hex(c[2]) sea c4 = de_hex(c[3]) sea c5 = de_hex(c[4])
+    sea bien = falso
+    intentar {
+        bien = unicode_nfc(c1) == c2 y unicode_nfc(c2) == c2 y unicode_nfc(c3) == c2 y unicode_nfc(c4) == c4 y unicode_nfc(c5) == c4 y unicode_nfd(c1) == c3 y unicode_nfd(c2) == c3 y unicode_nfd(c3) == c3 y unicode_nfd(c4) == c5 y unicode_nfd(c5) == c5
+    } capturar (e) { bien = falso }
+    si (bien) { npasa = npasa + 1 } sino { nfalla = nfalla + 1 si (longitud(nej) < 8) { nej.agregar(subtexto(linea, 0, 60)) } }
+}
+mostrar("normalizacion\t" + (npasa + nfalla) + "\tpasa=" + npasa + "\tfalla=" + nfalla)
+para e en nej { mostrar("  ✗ " + e) }
+
+sea gpasa = 0
+sea gfalla = 0
+sea gej = []
+para linea en texto_dividir(leer_archivo(base + "auxiliary/GraphemeBreakTest.txt"), "\n") {
+    sea l = texto_dividir(linea, "#")[0]
+    si (texto_recortar(l) == "") { continuar }
+    // "÷ 0020 × 0308 ÷ 0020 ÷": ÷ corta, × no corta.
+    sea esperado = []
+    sea actual = []
+    sea todo = []
+    para tok en texto_dividir(texto_recortar(l), " ") {
+        si (tok == "÷") {
+            si (longitud(actual) > 0) { esperado.agregar(unicode_texto(actual)) actual = [] }
+        } sino si (tok != "×" y tok != "") {
+            sea cp = entero_de_hex(tok)
+            actual.agregar(cp)
+            todo.agregar(cp)
+        }
+    }
+    sea bien = falso
+    intentar { bien = unicode_grafemas(unicode_texto(todo)) == esperado } capturar (e) { bien = falso }
+    si (bien) { gpasa = gpasa + 1 } sino { gfalla = gfalla + 1 si (longitud(gej) < 8) { gej.agregar(texto_recortar(l)) } }
+}
+mostrar("grafemas\t" + (gpasa + gfalla) + "\tpasa=" + gpasa + "\tfalla=" + gfalla)
+para e en gej { mostrar("  ✗ " + e) }
