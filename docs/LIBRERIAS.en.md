@@ -59,7 +59,7 @@ language feature.
 | | Misuse-resistant API | ring, RustCrypto | Unauthenticated CBC in the normal API; reusable nonces | 🔴 public API change: Javier decides |
 | | SHA-256 / ChaCha20-Poly1305 | `sha2`, `chacha20poly1305` | 125× / 143× (6.28.1) | 🔴 |
 | | ML-KEM vectors / speed | `ml-kem` 0.2.3 | 34,624 of 34,624 / 116–172× | 🟡 / 🔴 |
-| | ML-DSA vectors / speed | `ml-dsa` 0.1.3 | 1,719 of 1,753 (34 unsupported) / 111–314× | 🔴 |
+| | ML-DSA vectors / speed | `ml-dsa` 0.1.3 | 1,753 of 1,753 with `sha2/` (`cforge-cripto` PR #8) / 111–314× | 🟡 / 🔴 |
 | | Classic Wycheproof | RustCrypto | 7,097 vectors, 0 failures, 358 unsupported (6.28.3) | 🟡 |
 | | Differential fuzzing, TLS 1.3 | rustls | Not measured | ⚪ |
 | | External audit | RustCrypto (partly), rustls | None | 🔴 |

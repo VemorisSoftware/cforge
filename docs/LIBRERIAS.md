@@ -63,7 +63,7 @@ función del lenguaje.
 | ChaCha20-Poly1305, 16 KiB | `chacha20poly1305` | 143× (6.28.1) | ≤ 1,0× | — | 🔴 ⏳ #235, #246 |
 | ML-KEM: vectores | `ml-kem` | 34 624 de 34 624 (ACVP, Wycheproof, CCTV, API) | Todos | Comprobaciones de clave obligatorias; rechazo implícito sin error | 🟡 |
 | ML-KEM-768: velocidad | `ml-kem` 0.2.3 | 116–172× | < 1,0× | — | 🔴 ⏳ #246, SIMD (6.35) |
-| ML-DSA: vectores | `ml-dsa` | 1 719 de 1 753 (34 sin soporte: SHA2-224, SHA2-512/224 y SHA2-512/256) | 1 753 de 1 753 | Clave secreta mal formada rechazada al firmar | 🔴 |
+| ML-DSA: vectores | `ml-dsa` | 1 753 de 1 753 con `sha2/` (PR #8 de `cforge-cripto`); 1 719 sin él | 1 753 de 1 753 | Clave secreta mal formada rechazada al firmar | 🟡 |
 | ML-DSA: velocidad | `ml-dsa` 0.1.3 | 111–314× | < 1,0× | — | 🔴 ⏳ #246, SIMD (6.35) |
 | Wycheproof clásico | RustCrypto | 7 097 vectores: 6 448 pasan, 291 aceptables, 358 sin soporte, 0 fallas (6.28.3) | 0 sin soporte, en las 6 plataformas | — | 🟡 |
 | Fuzzing diferencial | — | No existe | Contra RustCrypto y OpenSSL, en el Fuzz Lab | — | ⚪ |
