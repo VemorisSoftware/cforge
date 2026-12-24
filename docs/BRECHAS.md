@@ -24,8 +24,9 @@ medí dice **sin medir**.
 Decisión de Vemoris: en cada fila donde C-Forge pierde o empata con Rust,
 tiene que pasar a ganar. **Una fila cuenta como ganada solo con evidencia:**
 una prueba en el repositorio y un número medido contra Rust (`--release`) en
-las 6 plataformas del CI. La columna «Prueba» está vacía mientras eso no
-exista; sin prueba no se anuncia. Si una meta no se puede cumplir, se dice
+las 6 plataformas del CI. La columna «Prueba» lleva el archivo de prueba o
+el benchmark, y nunca queda vacía en una fila marcada como ganada; sin
+prueba no se anuncia. Si una meta no se puede cumplir, se dice
 con números y se propone la alternativa.
 
 **Hoy: 41 filas — 4 ganadas, 4 empatadas y 33 perdidas.** Las ganadas

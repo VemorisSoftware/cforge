@@ -7,8 +7,8 @@
 - vistas e iteradores sin copiar, con lifetimes deducidos por dentro (§4.1);
 - un constructor de textos mutable, `ConstructorTexto` (§2.1).
 
-La 7.0 no tiene fecha: sale cuando terminen las versiones que la preparan
-(`HOJA-DE-RUTA.md`). Antes, la propiedad se publica como
+La 7.0 no tiene fecha; no sale antes de junio de 2027 por la regla de aviso
+de 6 meses (`COMPATIBILIDAD.md`, `HOJA-DE-RUTA.md`). Antes, la propiedad se publica como
 vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
 su código empieza el 18 de diciembre de 2026. Decisión del 16 de diciembre
 de 2026: la 7.0 adopta propiedad y préstamos obligatorios y elimina el
@@ -682,9 +682,11 @@ Aprobado; detalle y ejemplos contra Rust en
 - **Métodos:** `funcion` presta `esto` para leer, `mut funcion` para
   modificar y `mover funcion` lo consume.
 - **Interfaces y tipos de función** llevan la firma completa.
-- **Limitaciones conocidas hasta la 6.33:** cotas entre vidas escritas a
-  mano y tipos asociados con vida. Cada una da un error que dice que es una
-  limitación conocida y en qué versión se resuelve. La varianza no se elige
+- **Cotas entre vidas (6.33):** `donde x sobrevive a y` (en inglés,
+  `where x outlives y`) dice que un préstamo dura al menos tanto como otro.
+- **Limitaciones conocidas hasta la 6.33:** esas cotas y los tipos asociados
+  con vida. Cada una da un error (E0047, E0048) que dice la limitación, la
+  versión donde se resuelve y, cuando se puede, cómo escribir el código hoy. La varianza no se elige
   a mano porque el valor por defecto es el de Rust.
 - **Transición:** con `--propiedad`, una firma incompleta es aviso; en la
   7.0, error. `cforge migrar` escribe las firmas.

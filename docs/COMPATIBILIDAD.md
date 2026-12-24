@@ -98,9 +98,14 @@ Con cuánto aviso:
 
 **La 7.0 se anunció el 16 de diciembre de 2026:** ownership y préstamos
 obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
-`docs/PROPIEDAD.md`). **La 7.0 no tiene fecha:** sale cuando terminen las
-versiones que la preparan (de la 6.30 a la 6.36, `docs/HOJA-DE-RUTA.md`),
-cumpliendo las cuatro reglas de arriba para cada cambio que traiga. Desde
+`docs/PROPIEDAD.md`). **La 7.0 no tiene fecha de salida.** Sale cuando se
+cumplan dos condiciones: todo el trabajo de la 6.30 a la 6.36 publicado
+(`docs/HOJA-DE-RUTA.md`), y pasados 6 meses desde el anuncio del último
+cambio que rompe código. Los últimos se anunciaron el 24 de diciembre de
+2026 (la tabla de abajo), así que el piso es **no antes del 24 de junio de
+2027**. Es un piso, no una fecha de salida. Para no moverlo sin querer, todo
+cambio que rompa código y entre en la 7.0 se anuncia lo antes posible en la
+tabla de abajo; uno nuevo mueve el piso 6 meses desde su anuncio. Desde
 la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x recibe
 arreglos de seguridad durante 12 meses desde que sale la 7.0.
 
@@ -173,9 +178,14 @@ alguno de esos nombres, se usa la suya.
   migration guide ships with it; the last 6.x minor gets security fixes for
   12 months after 7.0. 7.0 was announced on December 16, 2026: mandatory
   ownership and borrowing and no garbage collector (`docs/HOJA-DE-RUTA.en.md`,
-  `docs/PROPIEDAD.md`). **7.0 has no date:** it ships once the releases
-  preparing it are done (6.30 to 6.36, `docs/HOJA-DE-RUTA.en.md`), following
-  the rules above for every change it brings. From 6.28 on, 6.x releases
+  `docs/PROPIEDAD.md`). **7.0 has no release date.** It ships once two
+  conditions hold: all work from 6.30 to 6.36 is released
+  (`docs/HOJA-DE-RUTA.en.md`), and 6 months have passed since the last
+  breaking change was announced. The latest were announced on December 24,
+  2026, so the floor is **no earlier than June 24, 2027**. That is a floor,
+  not a release date. To avoid moving it by accident, every breaking change
+  going into 7.0 is announced as early as possible; a new one moves the
+  floor to 6 months after its announcement. From 6.28 on, 6.x releases
   warn about everything that changes, and the last 6.x gets security fixes
   for 12 months after 7.0 ships. Announced on December 24, 2026 for 7.0:
   mandatory function signatures (types, `&mut`, `mover`, `de x`), no manual

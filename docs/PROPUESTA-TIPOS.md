@@ -380,8 +380,9 @@ Bilingüe, enteros sin desborde, los dos modelos de errores (`Resultado` con
 5. `clase Cruce de izq, der` para dos orígenes; sin nombres, una vida.
 6. `mut funcion` y `mover funcion` en los métodos.
 7. La dirección de la parte 2.
-8. Cotas entre vidas y tipos asociados con vida entran en la 6.33; hasta
-   entonces, E0047 y E0048.
+8. Cotas entre vidas con `donde x sobrevive a y` (`where x outlives y`) y
+   tipos asociados con vida: entran en la 6.33; hasta entonces, E0047 y
+   E0048.
 9. El número exacto de funciones con `de` se da cuando `cforge migrar`
    escriba las firmas, junto con la lista de las que queden como
    `cualquiera`.
@@ -761,7 +762,8 @@ with `?` and `lanzar`), default values, texts by character, `comptime`.
 5. `clase Cruce de izq, der` for two origins; unnamed, one lifetime.
 6. `mut function` and `move function` for methods.
 7. The direction of part 2.
-8. Bounds between lifetimes and associated types with a lifetime arrive in
-   6.33; until then, E0047 and E0048.
+8. Bounds between lifetimes with `where x outlives y`
+   (`donde x sobrevive a y`) and associated types with a lifetime: they
+   arrive in 6.33; until then, E0047 and E0048.
 9. The exact number of functions writing `from` comes when `cforge migrar`
    writes the signatures, with the list of those left as `any`.

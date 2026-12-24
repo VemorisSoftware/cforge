@@ -35,8 +35,9 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 1. **Anuncio al menos 6 meses antes**, con dos versiones menores de por
    medio. El anuncio es esta hoja de ruta (16 de diciembre de 2026). **La
    7.0 no tiene fecha** (decisión del 24 de diciembre de 2026): sale cuando
-   terminen las versiones que la preparan, cumpliendo esta regla para cada
-   cambio que traiga. El ownership se programa desde el 18 de diciembre y se
+   terminen las versiones que la preparan y hayan pasado 6 meses desde el
+   último cambio anunciado que rompe código. Hoy eso da un piso: no antes
+   del 24 de junio de 2027. El ownership se programa desde el 18 de diciembre y se
    publica antes como **vista previa opcional**, sin
    cambiar el modo por defecto hasta la 7.0.
 2. **La última 6.x avisa de todo lo que cambia.** La 6.28 y la 6.29 corren
@@ -65,7 +66,7 @@ oro y las pruebas de cierre se cumplen aunque atrasen la 7.0.
 | 6.34 | Lenguaje II: macros y `derivar`, tareas asíncronas sin un hilo por tarea, atómicos, reflexión al compilar |
 | 6.35 | Rendimiento: IR SSA propia y optimizador (análisis de escape, inlining, SIMD, textos cortos) |
 | 6.36 | Plataformas: sin C y sin sistema operativo (tres capas, E0050, «Suelo», kernel en QEMU, Raspberry Pi Pico 2), 32 bits, FreeBSD, móviles, WebAssembly con hilos |
-| 7.0 | Todo obligatorio (propiedad, firmas, globales con `celda` o `protegido`, memoria de C solo en `inseguro`), ediciones, gramáticas de colores (TextMate y tree-sitter) y extensión de VS Code, especificación y promesa de estabilidad. **Sin fecha** |
+| 7.0 | Todo obligatorio (propiedad, firmas, globales con `celda` o `protegido`, memoria de C solo en `inseguro`), ediciones, gramáticas de colores (TextMate y tree-sitter) y extensión de VS Code, especificación y promesa de estabilidad. **Sin fecha; no antes de junio de 2027 por la regla de aviso de 6 meses** |
 
 - **«Ganarle a Rust en todo»:** en cada fila de la comparación donde
   C-Forge pierde o empata, tiene que pasar a ganar, con una prueba en el
@@ -98,7 +99,7 @@ cada bloque sigue valiendo.
 | 5 | — | Concurrencia: tareas M:N, concurrencia estructurada | Pendiente |
 | 6 | — | Herramientas: DWARF/PDB y DAP, `cforge perfil`, incremental, LSP, pila entre lenguajes | Pendiente |
 | 7 | — | Ecosistema: núcleo chico, registro firmado, bindgen, SDKs, web, móvil, GPU | Pendiente |
-| — | 7.0 (sin fecha) | Propiedad obligatoria y sin recolector | Anunciada |
+| — | 7.0 (sin fecha; no antes de junio de 2027) | Propiedad obligatoria y sin recolector | Anunciada |
 
 ## Resumen
 

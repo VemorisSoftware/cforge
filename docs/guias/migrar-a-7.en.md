@@ -2,7 +2,7 @@
 
 Español: [`migrar-a-7.md`](migrar-a-7.md).
 
-**C-Forge 7.0 has no date: it ships once the releases preparing it are done** (see
+**C-Forge 7.0 has no date; it ships no earlier than June 2027 because of the 6-month notice rule** (see
 [`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). It changes how memory is
 managed: every value has an owner, it is freed when the owner ends, and the
 garbage collector goes away. It is the one big change in 7.0, and this guide
@@ -159,7 +159,7 @@ it: `CFORGE_AVISOS_7=0`.
 | 6.27 | Preview: `--propiedad` |
 | 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, inferred types |
 | 6.30 (in progress) | `cforge migrate` writes the changes (after checking the program prints the same output); the checker tracks `l[i]` and `o.campo` |
-| 7.0 (no date) | Mandatory ownership, no garbage collector |
+| 7.0 (no date; no earlier than June 2027) | Mandatory ownership, no garbage collector |
 
 ## What the preview doesn't do yet
 

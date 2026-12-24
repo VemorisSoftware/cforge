@@ -35,7 +35,8 @@ measured honestly.
 1. **Announced at least 6 months ahead**, with two minor releases in
    between. This roadmap is the announcement (December 16, 2026). **7.0 has
    no date** (decision of December 24, 2026): it ships once the releases
-   preparing it are done, following this rule for every change it brings.
+   preparing it are done and 6 months have passed since the last announced
+   breaking change. Today that gives a floor: no earlier than June 24, 2027.
    Ownership work starts on December 18 and ships earlier as an **opt-in
    preview**, without changing the default mode until
    7.0.
@@ -63,7 +64,7 @@ even if they delay 7.0.
 | 6.34 | Language II: macros and `derivar`, async tasks without a thread per task, atomics, compile-time reflection |
 | 6.35 | Performance: own SSA IR and optimizer (escape analysis, inlining, SIMD, short strings) |
 | 6.36 | Platforms: no C and no operating system (three layers, E0050, "Suelo", QEMU kernel, Raspberry Pi Pico 2), 32-bit, FreeBSD, mobile, WebAssembly with threads |
-| 7.0 | Everything mandatory (ownership, signatures, globals as `celda` or `protegido`, C memory only inside `inseguro`), editions, syntax grammars (TextMate and tree-sitter) and the VS Code extension, specification and stability promise. **No date** |
+| 7.0 | Everything mandatory (ownership, signatures, globals as `celda` or `protegido`, C memory only inside `inseguro`), editions, syntax grammars (TextMate and tree-sitter) and the VS Code extension, specification and stability promise. **No date; no earlier than June 2027 because of the 6-month notice rule** |
 
 - **"Beat Rust at everything":** on every row of the comparison where
   C-Forge loses or ties, it must come to win, with a test in the repository
@@ -96,7 +97,7 @@ still holds.
 | 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |
 | 6 | — | Tooling: DWARF/PDB and DAP, `cforge profile`, incremental builds, LSP, cross-language stacks | Pending |
 | 7 | — | Ecosystem: small core, signed registry, bindgen, SDKs, web, mobile, GPU | Pending |
-| — | 7.0 (no date) | Mandatory ownership, no garbage collector | Announced |
+| — | 7.0 (no date; no earlier than June 2027) | Mandatory ownership, no garbage collector | Announced |
 
 ## Summary
 

@@ -7,8 +7,8 @@
 - zero-copy views and iterators, with lifetimes inferred internally (§4.1);
 - a mutable text builder, `ConstructorTexto` / `TextBuilder` (§2.1).
 
-7.0 has no date: it ships once the releases preparing it are done
-(`HOJA-DE-RUTA.en.md`). Before that, ownership ships as an opt-in
+7.0 has no date; it ships no earlier than June 2027 because of the 6-month
+notice rule (`COMPATIBILIDAD.md`, `HOJA-DE-RUTA.en.md`). Before that, ownership ships as an opt-in
 preview (`--propiedad`), without changing the default mode; its code
 starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts
 mandatory ownership and borrowing and removes the garbage collector (see
@@ -666,9 +666,12 @@ Approved; details and examples against Rust in
 - **Methods:** `funcion` borrows `esto` for reading, `mut funcion` for
   writing and `mover funcion` consumes it.
 - **Interfaces and function types** carry the full signature.
-- **Known limitations until 6.33:** hand-written bounds between lifetimes
-  and associated types with a lifetime. Each gives an error saying it is a
-  known limitation and which release resolves it. Variance is not chosen by
+- **Bounds between lifetimes (6.33):** `where x outlives y` (in Spanish,
+  `donde x sobrevive a y`) says one borrow lasts at least as long as
+  another.
+- **Known limitations until 6.33:** those bounds and associated types with
+  a lifetime. Each gives an error (E0047, E0048) stating the limitation, the
+  release that resolves it and, where possible, how to write the code today. Variance is not chosen by
   hand because the default is Rust's.
 - **Transition:** with `--propiedad`, an incomplete signature is a warning;
   in 7.0, an error. `cforge migrar` writes the signatures.
