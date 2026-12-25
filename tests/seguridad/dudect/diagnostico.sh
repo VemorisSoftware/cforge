@@ -11,6 +11,7 @@
 #   otro-dato    la misma semilla, otro cifrado (solo cbc)
 #   sin-recol    igual, con el recolector apagado (CFORGE_GC=0)
 # No falla nunca: es una medición para decidir, no una prueba.
+# DUDECT_VECES=0 se salta las variantes.
 BIN="$1"; QUE="$2"; REPS="${3:-12}"; N="$4"
 VECES="${DUDECT_VECES:-4}"
 DUDECT_PLATAFORMA="${DUDECT_PLATAFORMA:-$(uname -sm 2>/dev/null | tr ' ' '-')}"
