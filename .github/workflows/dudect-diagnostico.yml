@@ -1,0 +1,90 @@
+name: dudect — diagnóstico (repeticiones, sin recolector y control externo)
+
+# No es una prueba: es una medición para decidir. Repite las mediciones de
+# dudect muchas veces en los corredores donde aparecieron resultados
+# intermitentes, con y sin recolector, y aplica el mismo método a OpenSSL.
+# Corre cuando cambia este archivo o el guion de diagnóstico.
+on:
+  push:
+    paths:
+      - ".github/workflows/dudect-diagnostico.yml"
+      - "tests/seguridad/dudect/diagnostico.sh"
+
+jobs:
+  compilar:
+    name: Compilar el arnés
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          timeout 900 make build
+          mkdir -p dudect-bin
+          for t in linux linux-arm64 macos macos-arm64; do
+            CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
+          done
+          CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dudect-diag-bin
+          path: dudect-bin/
+
+  cforge:
+    name: C-Forge · ${{ matrix.que }} · ${{ matrix.variante }} · ${{ matrix.nombre }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Linux x86-64", "Windows x64", "Linux ARM64", "macOS Intel"]
+        que: [aes, hmac, cbc]
+        variante: [normal, sin-recolector]
+        include:
+          - { nombre: "Linux x86-64", runner: ubuntu-latest, bin: dudect-linux }
+          - { nombre: "Windows x64", runner: windows-latest, bin: dudect-windows.exe }
+          - { nombre: "Linux ARM64", runner: ubuntu-24.04-arm, bin: dudect-linux-arm64 }
+          - { nombre: "macOS Intel", runner: macos-15-intel, bin: dudect-macos }
+          - { que: aes, reps: 30, muestras: "" }
+          - { que: hmac, reps: 30, muestras: "" }
+          - { que: cbc, reps: 12, muestras: "60000" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dudect-diag-bin
+          path: dudect-bin
+      - name: Repeticiones
+        shell: bash
+        run: |
+          chmod +x dudect-bin/${{ matrix.bin }}
+          export DUDECT_PLATAFORMA="$(echo '${{ matrix.nombre }}' | tr ' ' '-')" VARIANTE='${{ matrix.variante }}'
+          if [ "$VARIANTE" = "sin-recolector" ]; then export CFORGE_GC=0; fi
+          grep -m1 "model name" /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo "$PROCESSOR_IDENTIFIER"
+          sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} ${{ matrix.que }} ${{ matrix.reps }} ${{ matrix.muestras }} | tee salida.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E "^RESUMEN|^REPETIDA" salida.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  openssl:
+    name: OpenSSL (control externo) · ${{ matrix.que }} · ${{ matrix.nombre }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Linux x86-64", "Windows x64"]
+        que: [aes, hmac, cbc]
+        include:
+          - { nombre: "Linux x86-64", runner: ubuntu-latest }
+          - { nombre: "Windows x64", runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Repeticiones con el mismo método
+        shell: bash
+        run: |
+          python -m pip install --quiet cryptography
+          export DUDECT_PLATAFORMA="$(echo '${{ matrix.nombre }}' | tr ' ' '-')" VARIANTE=openssl
+          sh tests/seguridad/dudect/diagnostico.sh "python tests/seguridad/dudect/control_externo.py" ${{ matrix.que }} 30 | tee salida.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E "^RESUMEN|^REPETIDA" salida.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

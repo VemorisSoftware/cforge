@@ -20,6 +20,8 @@ un «extern» que no esté en esa lista, o si la lista tiene algo que ya no
 existe (hay que anotarlo: python3 herramientas/sin_c.py --anotar).
 """
 import glob, os, re, subprocess, sys, tempfile
+try: sys.stdout.reconfigure(encoding="utf-8")      # la consola de Windows no es UTF-8
+except Exception: pass
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PENDIENTES = os.path.join(RAIZ, "tests", "sin_c_pendientes.txt")
 # La puerta del sistema: la única interfaz estable que ofrecen macOS y

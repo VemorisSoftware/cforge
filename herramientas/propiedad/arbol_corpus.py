@@ -26,6 +26,8 @@ errores de sintaxis) no cuenta como falla. --check termina con 1 si hay
 alguno rechazado que el compilador sí acepta, o alguno distinto.
 """
 import concurrent.futures, os, subprocess, sys
+try: sys.stdout.reconfigure(encoding="utf-8")      # la consola de Windows no es UTF-8
+except Exception: pass
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CFORGE = os.path.join(RAIZ, "cforge.exe" if os.name == "nt" else "cforge")
 if "--cforge" in sys.argv:

@@ -12,6 +12,8 @@ BIN="$1"
 SALIDA="${2:-/dev/null}"
 LIMITE="${DUDECT_LIMITE:-2400}"
 : > "$SALIDA" 2>/dev/null
+DUDECT_PLATAFORMA="${DUDECT_PLATAFORMA:-$(uname -sm 2>/dev/null | tr ' ' '-')}"
+export DUDECT_PLATAFORMA
 mal=0
 # Control positivo: una operación que filtra a propósito tiene que dar [FUGA].
 linea=$("$BIN" control 2>&1 | tr -d '\r' | tail -n 1)
@@ -26,10 +28,12 @@ for q in aes gcm cbc hmac hkdf p256 p384 secp256k1 rsa x25519 ed25519; do
     intento=1
     while :; do
         if command -v timeout >/dev/null 2>&1; then
-            linea=$(timeout "$LIMITE" "$BIN" $q $n 2>&1 | tr -d '\r' | tail -n 1)
+            todo=$(timeout "$LIMITE" "$BIN" $q $n 2>&1 | tr -d '\r')
         else
-            linea=$("$BIN" $q $n 2>&1 | tr -d '\r' | tail -n 1)
+            todo=$("$BIN" $q $n 2>&1 | tr -d '\r')
         fi
+        linea=$(printf '%s\n' "$todo" | tail -n 1)
+        datos=$(printf '%s\n' "$todo" | grep '^datos: ' | head -n 1)
         case "$linea" in
             "[OK]"*) break ;;
             "[RUIDO]"*) [ "$intento" -ge 3 ] && { mal=1; break; }; echo "  (repito $q: $linea)"; intento=$((intento + 1)) ;;
@@ -37,6 +41,8 @@ for q in aes gcm cbc hmac hkdf p256 p384 secp256k1 rsa x25519 ed25519; do
         esac
     done
     echo "$linea"
+    case "$linea" in "[OK]"*) ;; *) echo "  $datos" ;; esac
     echo "$linea" >> "$SALIDA" 2>/dev/null
+    case "$linea" in "[OK]"*) ;; *) echo "  $datos" >> "$SALIDA" 2>/dev/null ;; esac
 done
 exit $mal
