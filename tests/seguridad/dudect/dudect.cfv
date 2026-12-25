@@ -5,6 +5,7 @@
 //   cforge tests/seguridad/dudect/dudect.cfv <qué> [muestras por clase] [corridas]
 //   qué: aes · gcm · cbc · p256 · p384 · secp256k1 · rsa · x25519 · ed25519 · hmac · hkdf
 //        control (una operación que filtra a propósito: tiene que dar [FUGA])
+//        nada · copia · sha (referencias para ubicar una diferencia)
 //
 // Cómo mide (arnés de la 6.30, revisado el 25-12-2026):
 //
@@ -62,12 +63,14 @@ para a en args {
 }
 si (N == 0) {
     N = 700
-    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "control") { N = 20000 }
+    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "control" o QUE == "nada" o QUE == "copia" o QUE == "sha") { N = 20000 }
     si (QUE == "gcm") { N = 4000 }
 }
 // operaciones por medición
 sea POR = 1
-si (QUE == "aes") { POR = 16 }
+si (QUE == "aes" o QUE == "copia") { POR = 16 }
+si (QUE == "nada") { POR = 64 }
+si (QUE == "sha") { POR = 4 }
 
 // Módulo RSA de 1024 bits, solo para esta medición (no protege nada).
 sea RSA_N = bytes_de_hex("aa4538dffd7f7907a1c2cc8c1ce93501027d3b143aae9d671f0a669a72368a1e06d0082de8446cfa774b1a65576c1fac1a8e26ebbcbec402523ebf7a8dff129b21f49e7c41c4350e1493b876a5f4abfa174b4408a75c949ee507aade166f73ae34b258795c6a05f312bf8178a777dc2ea148f134316c95f37d897614b41c307f")
@@ -139,6 +142,12 @@ funcion operar(s) {
     si (QUE == "rsa") { retornar correo_rsa_potencia(RSA_BASE, s, RSA_N) }
     si (QUE == "x25519") { retornar x25519_base(s) }
     si (QUE == "ed25519") { retornar ed25519_firmar(s, "mensaje") }
+    // Tres operaciones de referencia, para ubicar de dónde viene una diferencia:
+    // «nada» no mira la entrada, «copia» la recorre sin criptografía y «sha»
+    // le calcula SHA-256.
+    si (QUE == "nada") { retornar longitud(s) }
+    si (QUE == "copia") { retornar hex_de_bytes(s) }
+    si (QUE == "sha") { retornar sha256_bytes(s) }
     si (QUE == "control") {
         // control positivo: cuenta los ceros del principio y corta en el
         // primer byte distinto, así que el tiempo SÍ depende del secreto.

@@ -43,6 +43,7 @@ variante() {   # nombre, semilla, cbc, gc
 k=0
 while read -r datos; do
     [ -z "$datos" ] && continue
+    [ "$VECES" = "0" ] && break
     k=$((k + 1)); [ $k -gt 2 ] && break
     semilla=$(printf '%s\n' "$datos" | sed -n 's/.* semilla=\([^ ]*\).*/\1/p')
     cbc=$(printf '%s\n' "$datos" | sed -n 's/.* cbc=\([^ ]*\).*/\1/p')

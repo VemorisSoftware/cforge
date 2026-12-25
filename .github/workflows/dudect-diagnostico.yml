@@ -30,35 +30,31 @@ jobs:
           path: dudect-bin/
 
   maquina:
-    name: ${{ matrix.que }} · ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
+    name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
     needs: compilar
     strategy:
       fail-fast: false
       matrix:
         nombre: ["Linux x86-64", "Windows x64"]
-        que: [cbc, aes]
-        copia: [1, 2, 3, 4, 5, 6, 7, 8]
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         include:
           - { nombre: "Linux x86-64", runner: ubuntu-latest, bin: dudect-linux }
           - { nombre: "Windows x64", runner: windows-latest, bin: dudect-windows.exe }
-          - { que: cbc, reps: 10, muestras: "60000" }
-          - { que: aes, reps: 12, muestras: "" }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 170
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           name: dudect-diag-bin
           path: dudect-bin
-      - name: Repeticiones, variantes de cada resultado y control externo en la misma máquina
+      - name: Cada operación en la misma máquina, para ubicar la diferencia
         shell: bash
         run: |
           chmod +x dudect-bin/${{ matrix.bin }}
-          python -m pip install --quiet cryptography
-          export DUDECT_PLATAFORMA="$(echo '${{ matrix.nombre }}' | tr ' ' '-')" DUDECT_CONTROL=1
-          sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} ${{ matrix.que }} ${{ matrix.reps }} ${{ matrix.muestras }} | tee salida.txt
-          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E "^CPU|^RESUMEN|^VARIANTE|^CONTROL" salida.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          export DUDECT_PLATAFORMA="$(echo '${{ matrix.nombre }}' | tr ' ' '-')" DUDECT_VECES=0
+          for q in aes nada copia sha hmac gcm; do
+            sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} $q 6 | tee -a salida.txt
+          done
+          sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} cbc 4 60000 | tee -a salida.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E "^RESUMEN" salida.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
