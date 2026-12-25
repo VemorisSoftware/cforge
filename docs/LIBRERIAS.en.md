@@ -55,7 +55,7 @@ language feature.
 
 | Area | Row | Rust | Today (measured) | Status |
 |---|---|---|---|---|
-| Crypto | Measured constant time | RustCrypto + `subtle` | `cforge-cripto` harness null test: max \|t\| 2.90 over 9 runs (6.28.3); HMAC 1.10 and secp256k1 1.48 (6.28.2). Re-run everything with the main chat's corrected harness | 🟡 |
+| Crypto | Measured constant time | RustCrypto + `subtle` | Being measured. Published once complete, with the method and each machine's CPU model | 🟡 |
 | | Constant time by type | `subtle` | None | ⏳ #236 |
 | | Secret wiping | `zeroize` | Manual: `borrar_texto(t)` wipes an owned text in place and the runtime wipes its temporaries on release; GC copies are not wiped, and `cforge-cripto` does not call `borrar_texto` yet | 🔴 ⏳ 6.30 / #236 |
 | | Misuse-resistant API | ring, RustCrypto | Unauthenticated CBC in the normal API; reusable nonces | 🔴 public API change: Javier decides |
@@ -106,9 +106,8 @@ table.
 
 ## Published security advisories
 
-GitHub advisories already public that affect modules in this inventory. The
-rest stay in draft until they have a CVE. Upgrading to a fixed version is
-enough.
+GitHub advisories already public that affect modules in this inventory.
+Upgrading to a fixed version is enough.
 
 | Advisory | Module | Severity | Fixed in |
 |---|---|---|---|
