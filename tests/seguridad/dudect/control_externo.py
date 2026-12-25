@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 """Control externo de dudect: el MISMO método de tests/seguridad/dudect/dudect.cfv
-(tres clases con prueba nula, bloques en orden al azar, copia a un objeto
-nuevo, Welch en línea, seis umbrales, tres corridas, el mismo veredicto)
+(cuatro clases simétricas con dos pruebas nulas, por lotes, sin nada que
+dependa de la clase cerca del reloj, seis umbrales, tres corridas y el
+mismo veredicto)
 aplicado a la criptografía de OpenSSL (hashlib/hmac y el paquete
 «cryptography»), no a la de C-Forge.
 
@@ -64,40 +65,50 @@ def main():
     else:
         print("control externo: no conozco", que); sys.exit(64)
     print("datos: %s (OpenSSL) plataforma=%s semilla=%s" % (que, os.environ.get("DUDECT_PLATAFORMA", sys.platform), semilla))
-    ordenes = [(0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)]
     reloj = time.perf_counter_ns
+    LOTE = 240
 
-    def medir(c):
-        xa = fija(); xb = distinta()
-        e = bytes(bytearray(xb if c == 2 else xa))
-        t0 = reloj()
-        if por == 1: operar(e)
-        else:
-            for _ in range(por): operar(e)
-        return (reloj() - t0) / 1000.0     # µs
+    def lote():
+        # primero todas las entradas y sus clases; después se mide, sin nada
+        # que dependa de la clase cerca del reloj
+        entradas, clases, tiempos = [], [], [0.0] * LOTE
+        for _ in range(LOTE):
+            c = azar.randrange(4)
+            xa = fija(); xb = distinta()
+            entradas.append(bytes(bytearray(xb if c >= 2 else xa)))
+            clases.append(c)
+        for i in range(LOTE):
+            e = entradas[i]
+            t0 = reloj()
+            if por == 1: operar(e)
+            else:
+                for _ in range(por): operar(e)
+            tiempos[i] = (reloj() - t0) / 1000.0     # µs
+        return tiempos, clases
 
     def corrida():
-        inicial = 300 if n >= 3000 else n // 10 + 10
-        lote = sorted(medir(c) for _ in range(inicial) for c in ordenes[azar.randrange(6)])
-        total = len(lote)
-        topes = [lote[total * p // 100] for p in (50, 75, 90, 95, 99)] + [1e18]
-        est = [[[0, 0.0, 0.0] for _ in topes] for _ in range(3)]
-        for _ in range(n):
-            for c in ordenes[azar.randrange(6)]:
-                t = medir(c)
-                for u, tope in enumerate(topes):
-                    if t <= tope:
-                        e = est[c][u]
-                        e[0] += 1
-                        d = t - e[1]
-                        e[1] += d / e[0]
-                        e[2] += d * (t - e[1])
+        inicial = sorted(t for _ in range(4) for t in lote()[0])
+        total = len(inicial)
+        topes = [inicial[total * p // 100] for p in (50, 75, 90, 95, 99)] + [1e18]
+        est = [[[0, 0.0, 0.0] for _ in topes] for _ in range(6)]
+        for _ in range(4 * n // LOTE + 1):
+            tiempos, clases = lote()
+            for t, c in zip(tiempos, clases):
+                for g in (c, 4 + c // 2):
+                    for u, tope in enumerate(topes):
+                        if t <= tope:
+                            e = est[g][u]
+                            e[0] += 1
+                            d = t - e[1]
+                            e[1] += d / e[0]
+                            e[2] += d * (t - e[1])
         def welch(x, y, u):
             a, b = est[x][u], est[y][u]
             if a[0] < 2 or b[0] < 2: return 0.0
             den = math.sqrt(a[2] / (a[0] - 1) / a[0] + b[2] / (b[0] - 1) / b[0])
             return abs(a[1] - b[1]) / den if den else 0.0
-        return max(welch(0, 1, u) for u in range(6)), max(welch(0, 2, u) for u in range(6))
+        mayor = lambda x, y: max(welch(x, y, u) for u in range(6))
+        return max(mayor(0, 1), mayor(2, 3)), mayor(4, 5)
 
     nulas_mal = medidas_mal = 0
     peor_nula = peor_medida = 0.0

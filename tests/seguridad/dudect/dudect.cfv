@@ -6,28 +6,30 @@
 //   qué: aes · gcm · cbc · p256 · p384 · secp256k1 · rsa · x25519 · ed25519 · hmac · hkdf
 //        control (una operación que filtra a propósito: tiene que dar [FUGA])
 //
-// Cómo mide (arnés de la 6.30; el anterior marcaba fuga por ruido):
+// Cómo mide (arnés de la 6.30, revisado el 25-12-2026):
 //
-// 1. Tres clases, no dos. A y A' son LA MISMA entrada, preparada con el
-//    mismo código; B es la entrada distinta. La comparación A contra A' es
-//    la prueba nula: no puede haber fuga, así que su |t| mide el ruido del
-//    equipo en esta misma corrida. La comparación A contra B es la medida.
-// 2. Las clases van alternadas por bloques de tres mediciones (una de cada
-//    clase), en orden al azar dentro del bloque: una deriva lenta del equipo
-//    (temperatura, memoria que crece) pega igual en las tres.
-// 3. La entrada que se mide ocupa siempre la memoria de la misma forma: en
-//    cada medición se preparan la entrada fija y la distinta, en el mismo
-//    orden, y la elegida se copia a un objeto nuevo. Así la dirección del
-//    objeto medido no depende de la clase (el arnés anterior fallaba aquí).
-// 4. No se guardan las mediciones: las medias y varianzas se actualizan al
-//    vuelo, para que la memoria no crezca mientras se mide.
-// 5. Recorte como dudect: con un lote inicial (que se descarta) se fijan
+// 1. Cuatro clases simétricas. A y A' son la misma entrada fija; B y B' son
+//    la entrada distinta (otra fija en cbc, al azar en las demás), preparadas
+//    con el mismo código. Cada clase aparece igual de seguido. Dos pruebas
+//    nulas en la misma corrida (A contra A', B contra B'): ahí no puede haber
+//    fuga, así que su |t| mide el ruido. La medida es A y A' contra B y B'.
+// 2. La clase de cada medición se sortea de forma independiente, así que lo
+//    que se midió justo antes no depende de la clase que toca.
+// 3. Por lotes: primero se preparan todas las entradas del lote y después se
+//    mide. Entre el reloj y la operación no hay ninguna rama ni lectura que
+//    dependa de la clase; los tiempos se guardan y las cuentas se hacen al
+//    terminar el lote. (La versión anterior elegía la entrada y actualizaba
+//    las cuentas de su clase pegado a la medición, y en algunas máquinas eso
+//    solo ya daba una diferencia entre clases: también con OpenSSL.)
+// 4. Cada entrada se copia a un objeto nuevo, siempre después de las mismas
+//    reservas, para que su dirección no dependa de la clase.
+// 5. Recorte como dudect: los primeros lotes (que se descartan) fijan
 //    umbrales en los percentiles 50, 75, 90, 95 y 99, más "sin recorte"; se
 //    calcula la t de Welch con cada umbral y vale la mayor.
 // 6. Operaciones muy cortas (AES de un bloque) se miden de a varias por
 //    medición, porque el reloj no distingue menos de 0,24 µs.
-// 7. Cada corrida imprime su semilla (y lo que no sale de ella) para poder
-//    repetirla igual: DUDECT_SEMILLA=… DUDECT_CBC=…
+// 7. Todo el azar sale de una semilla que la corrida imprime, para poder
+//    repetirla igual: DUDECT_SEMILLA=… (y DUDECT_CBC=… en cbc).
 // 8. Varias corridas (3 por defecto). Veredicto:
 //      [OK]    todas las nulas y todas las medidas bajo 4,5;
 //      [FUGA]  todas las nulas bajo 4,5 y al menos dos medidas sobre 4,5;
@@ -148,40 +150,27 @@ funcion operar(s) {
     mostrar("dudect: no conozco «" + QUE + "»")
     salir(64)
 }
-// Una medición de la clase c (0 = A, 1 = A', 2 = B), en segundos.
-funcion medir(c) {
-    sea xa = fija()
-    sea xb = distinta()
-    sea elegida = xa
-    si (c == 2) { elegida = xb }
-    sea e = bytes_de_hex(hex_de_bytes(elegida))
-    sea t0 = tiempo_actual()
-    si (POR == 1) { operar(e) } sino { para k en rango(0, POR) { operar(e) } }
-    retornar tiempo_actual() - t0
-}
 si (bytes_de_hex(hex_de_bytes(fija())) != fija()) {
     mostrar("dudect: la copia de la entrada no es idéntica")
     salir(64)
 }
-// Las seis formas de ordenar tres clases.
-sea ORDENES = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+// Un byte al azar de la semilla.
 sea azar = azar_bytes(4096)
 sea pos_azar = 0
-funcion orden_al_azar() {
-    // se descartan 252..255 para que los seis órdenes salgan igual de seguido
-    sea b = 255
-    mientras (b >= 252) {
-        si (pos_azar == 4096) {
-            azar = azar_bytes(4096)
-            pos_azar = 0
-        }
-        b = byte_en(azar, pos_azar)
-        pos_azar = pos_azar + 1
+funcion byte_al_azar() {
+    si (pos_azar == 4096) {
+        azar = azar_bytes(4096)
+        pos_azar = 0
     }
-    retornar ORDENES[b % 6]
+    pos_azar = pos_azar + 1
+    retornar byte_en(azar, pos_azar - 1)
 }
+// Cuatro clases: 0 = A y 1 = A' (la entrada fija), 2 = B y 3 = B' (la
+// distinta). Seis grupos de estadísticas: las cuatro clases, 4 = A y A'
+// juntas, 5 = B y B' juntas.
 sea UMBRALES = 6
-// t de Welch entre las clases x e y con el umbral u. est[c][u] = [n, media, m2]
+sea LOTE = 240
+// t de Welch entre los grupos x e y con el umbral u. est[g][u] = [n, media, m2]
 funcion welch(est, x, y, u) {
     sea a = est[x][u]
     sea b = est[y][u]
@@ -202,41 +191,72 @@ funcion mayor_t(est, x, y) {
     }
     retornar m
 }
-// Una corrida: [|t| nula, |t| medida, media A, media A', media B] (medias en µs, sin recorte)
-funcion corrida() {
-    // lote inicial: calienta y fija los umbrales; no entra en la cuenta
-    sea lote = []
-    sea inicial = 300
-    si (N < 3000) { inicial = cociente(N, 10) + 10 }
-    para i en rango(0, inicial) {
-        para c en orden_al_azar() { lote.agregar(medir(c)) }
+// Un lote: primero se preparan todas las entradas y sus clases; después se
+// mide, sin nada que dependa de la clase cerca del reloj; al final se
+// entregan los tiempos (segundos) y las clases.
+funcion lote() {
+    sea entradas = []
+    sea clases = []
+    sea tiempos = []
+    para i en rango(0, LOTE) {
+        sea c = byte_al_azar() % 4
+        sea xa = fija()
+        sea xb = distinta()
+        sea elegida = xa
+        si (c >= 2) { elegida = xb }
+        entradas.agregar(bytes_de_hex(hex_de_bytes(elegida)))
+        clases.agregar(c)
+        tiempos.agregar(0.0)
     }
-    sea ord = ordenar(lote)
+    para i en rango(0, LOTE) {
+        sea e = entradas[i]
+        sea t0 = tiempo_actual()
+        si (POR == 1) { operar(e) } sino { para k en rango(0, POR) { operar(e) } }
+        tiempos[i] = tiempo_actual() - t0
+    }
+    retornar [tiempos, clases]
+}
+// Una corrida: [|t| nula (la peor de A/A' y B/B'), |t| medida (A y A' contra B y B'), media fija, media distinta] (µs, sin recorte)
+funcion corrida() {
+    // lotes iniciales: calientan y fijan los umbrales; no entran en la cuenta
+    sea inicial = []
+    para r en rango(0, 4) {
+        para t en lote()[0] { inicial.agregar(t) }
+    }
+    sea ord = ordenar(inicial)
     sea total = longitud(ord)
     sea topes = [ord[cociente(total * 50, 100)], ord[cociente(total * 75, 100)], ord[cociente(total * 90, 100)], ord[cociente(total * 95, 100)], ord[cociente(total * 99, 100)], 1000000.0]
     sea est = []
-    para c en rango(0, 3) {
+    para g en rango(0, 6) {
         sea fila = []
         para u en rango(0, UMBRALES) { fila.agregar([0, 0.0, 0.0]) }
         est.agregar(fila)
     }
-    para i en rango(0, N) {
-        para c en orden_al_azar() {
-            sea t = medir(c)
+    sea lotes = cociente(4 * N, LOTE) + 1
+    para r en rango(0, lotes) {
+        sea l = lote()
+        para i en rango(0, LOTE) {
+            sea t = l[0][i]
+            sea c = l[1][i]
             sea us = t * 1000000.0
-            para u en rango(0, UMBRALES) {
-                si (t <= topes[u]) {
-                    sea e = est[c][u]
-                    e[0] = e[0] + 1
-                    sea d = us - e[1]
-                    e[1] = e[1] + d / e[0]
-                    e[2] = e[2] + d * (us - e[1])
+            para g en [c, 4 + cociente(c, 2)] {
+                para u en rango(0, UMBRALES) {
+                    si (t <= topes[u]) {
+                        sea e = est[g][u]
+                        e[0] = e[0] + 1
+                        sea d = us - e[1]
+                        e[1] = e[1] + d / e[0]
+                        e[2] = e[2] + d * (us - e[1])
+                    }
                 }
             }
         }
     }
     sea ult = UMBRALES - 1
-    retornar [mayor_t(est, 0, 1), mayor_t(est, 0, 2), est[0][ult][1] / POR, est[1][ult][1] / POR, est[2][ult][1] / POR]
+    sea nula = mayor_t(est, 0, 1)
+    sea nula2 = mayor_t(est, 2, 3)
+    si (nula2 > nula) { nula = nula2 }
+    retornar [nula, mayor_t(est, 4, 5), est[4][ult][1] / POR, est[5][ult][1] / POR]
 }
 funcion dos(x) { retornar redondear(x * 100) / 100 }
 sea PLATAFORMA = variable_entorno("DUDECT_PLATAFORMA")
@@ -255,7 +275,7 @@ para r en rango(0, CORRIDAS) {
     si (v[1] >= 4.5) { medidas_mal = medidas_mal + 1 }
     si (v[0] > peor_nula) { peor_nula = v[0] }
     si (v[1] > peor_medida) { peor_medida = v[1] }
-    mostrar(QUE + " · corrida " + (r + 1) + " de " + CORRIDAS + " · " + N + " por clase · nula |t| = " + dos(v[0]) + " · medida |t| = " + dos(v[1]) + " · medias en µs: " + dos(v[2]) + " / " + dos(v[3]) + " / " + dos(v[4]))
+    mostrar(QUE + " · corrida " + (r + 1) + " de " + CORRIDAS + " · " + N + " por clase · nula |t| = " + dos(v[0]) + " · medida |t| = " + dos(v[1]) + " · medias en µs: " + dos(v[2]) + " / " + dos(v[3]))
 }
 sea resumen = QUE + ": peor nula |t| = " + dos(peor_nula) + " · peor medida |t| = " + dos(peor_medida)
 si (nulas_mal == 0 y medidas_mal == 0) {
