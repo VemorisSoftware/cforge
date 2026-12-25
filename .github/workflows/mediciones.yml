@@ -1,0 +1,65 @@
+name: Mediciones repetidas
+
+# Tandas de mediciones repetidas del arnés de tests/seguridad/dudect en
+# varias máquinas. Solo a mano o al cambiar este archivo o tanda.sh. El
+# registro dice solo si pasó; el detalle queda sellado.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mantenimiento-*"]
+    paths:
+      - ".github/workflows/mediciones.yml"
+      - "tests/seguridad/dudect/tanda.sh"
+
+jobs:
+  compilar:
+    name: Compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tres ejecutables del arnés por plataforma
+        run: |
+          timeout 900 make build
+          mkdir -p bin
+          export CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 CFORGE_STDLIB=stdlib
+          f=tests/seguridad/dudect/dudect.cfv
+          (echo 'importar "json"'; echo 'importar "csv"'; cat $f) > tests/seguridad/dudect/dudect_c.cfv
+          for t in linux windows; do
+            s=""; [ $t = windows ] && s=".exe"
+            timeout 300 ./cforge build $f --target $t -o bin/dudect-a$s
+            timeout 300 ./cforge build $f --target $t --release -o bin/dudect-b$s
+            timeout 300 ./cforge build tests/seguridad/dudect/dudect_c.cfv --target $t -o bin/dudect-c$s
+          done
+          ls -la bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mediciones-bin
+          path: bin/
+
+  medir:
+    name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Linux x86-64", "Windows x64"]
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - { nombre: "Linux x86-64", runner: ubuntu-latest, suf: "", extra: "1" }
+          - { nombre: "Windows x64", runner: windows-latest, suf: ".exe", extra: "" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: bin
+      - name: Tanda
+        shell: bash
+        run: |
+          chmod +x bin/* || true
+          export TANDA_SIN_REENVIO="${{ matrix.extra }}"
+          [ "${{ matrix.copia }}" = "1" ] && export TANDA_LARGA=1
+          sh tests/seguridad/dudect/tanda.sh ./bin "${{ matrix.suf }}" 3

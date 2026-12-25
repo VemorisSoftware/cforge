@@ -300,6 +300,8 @@ stdlib-check: build
 	echo "  ✓ juego: física 2D/3D, colisiones, entrada y partículas"; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - || { echo "  ✗ tests/seguridad"; exit 1; }; \
 	(cd tests/wycheproof && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof"; exit 1; }; \
+	(cd tests/wycheproof && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv respaldo) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓ (camino de respaldo)/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof (respaldo)"; exit 1; }; \
+	sh tests/cripto_hw/prueba.sh ./$(TARGET) || exit 1; \
 	(cd tests/seguridad && CFORGE_GC_ESTRES=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - >/dev/null || { echo "  ✗ tests/seguridad (GC en estrés)"; exit 1; }; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) fuzzlab_regresiones.cfv) | diff -u tests/seguridad/fuzzlab_regresiones.salida - || { echo "  ✗ tests/seguridad (regresiones del Fuzz Lab)"; exit 1; }; \
 	printf 'mostrar("antes")\nretornar 5\n' > /tmp/cforge_retornar.cfv; \
@@ -645,7 +647,5 @@ help:
 # en el gate: se corre a mano y antes de cada versión que toque criptografía.
 .PHONY: dudect
 dudect: $(TARGET)
-	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 60000
-	@CFORGE_STDLIB=stdlib timeout 600 ./$(TARGET) tests/seguridad/dudect/aes.cfv 4000 gcm
-	@for q in p256 p384 secp256k1 rsa x25519 ed25519; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 2000 || exit 1; done
-	@for q in hmac cbc; do CFORGE_STDLIB=stdlib timeout 900 ./$(TARGET) tests/seguridad/dudect/asimetrica.cfv $$q 60000 || exit 1; done
+	@CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 CFORGE_STDLIB=stdlib timeout 300 ./$(TARGET) build tests/seguridad/dudect/dudect.cfv -o /tmp/cforge-dudect >/dev/null
+	@sh tests/seguridad/dudect/correr.sh /tmp/cforge-dudect
