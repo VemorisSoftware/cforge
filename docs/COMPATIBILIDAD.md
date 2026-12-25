@@ -129,6 +129,7 @@ mientras el revisor tenga un hueco conocido
 | `c_reservar`, `c_liberar`, `c_leer*`, `c_escribir*` y `*p` (24-12-2026) | En cualquier parte | Solo dentro de `inseguro`; la forma normal es el tipo `MemoriaC`. Aviso con `--propiedad` |
 | Visibilidad por defecto (24-12-2026) | Todo es público | Privado por defecto, con `publico` y `paquete`; entra con la edición 7.0 y `cforge migrar` marca lo que se usa desde fuera |
 | API de criptografía segura por tipos (24-12-2026) | Nonce como bytes cualesquiera; CBC y los modos sin autenticar en la API normal | El nonce es un tipo que se consume al usarse (reusarlo es error al compilar), y CBC y los modos sin autenticar pasan a un módulo heredado (`cripto_heredado`, en inglés `legacy`). La API nueva sale en la 6.30 junto a la vieja; la vieja da aviso con `--propiedad` y `cforge revisar`, `cforge migrar` la cambia donde se pueda, y en la 7.0 se quita de la API normal |
+| Una línea termina la sentencia (25-12-2026) | Una línea que empieza con `[`, `(`, `-` u otro operador continúa la sentencia de la línea anterior, y `retornar` toma el valor de la línea siguiente | Una línea termina la sentencia, salvo que esté dentro de paréntesis o corchetes abiertos, o termine en un operador o una coma. Una línea que empieza con `[`, `(` o `-` no continúa la anterior. `retornar` solo en su línea no retorna nada; un valor en la línea siguiente es error («pon el valor en la misma línea que retornar»). Aviso desde la 6.30 con `--propiedad` y `cforge revisar`; `cforge migrar` lo arregla. Hoy hay 7 líneas así en todo el repositorio, las 7 con `+` al principio (`python3 herramientas/propiedad/uniones.py`) |
 | `sqlite`, `lua`, `java`, `dotnet`, `puente` (24-12-2026) | Módulos de la stdlib | Paquetes aparte (`cforge install sqlite`), después de la 6.30; el módulo de la stdlib avisa antes de irse |
 
 **Funciones nuevas del lenguaje en la 6.30** (estables desde que se
@@ -199,7 +200,15 @@ alguno de esos nombres, se usa la suya.
   move to a legacy module (`cripto_heredado` / `legacy`); the new API ships
   in 6.30 alongside the old one, the old one warns with `--propiedad` and
   `cforge revisar`, `cforge migrar` rewrites it where possible, and 7.0
-  removes it from the normal API. Each is a warning first and `cforge migrar` fixes what it can.
+  removes it from the normal API. Announced on December 25, 2026 for 7.0:
+  **a line ends the statement**, unless it is inside open parentheses or
+  brackets, or ends with an operator or a comma. A line starting with `[`,
+  `(` or `-` no longer continues the previous one, and `retornar` alone on
+  its line returns nothing (a value on the next line is an error: "put the
+  value on the same line as retornar"). Today such lines continue the
+  previous statement. Warning from 6.30 with `--propiedad` and
+  `cforge revisar`; `cforge migrar` fixes it. The repository has 7 such
+  lines today, all starting with `+`. Each is a warning first and `cforge migrar` fixes what it can.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

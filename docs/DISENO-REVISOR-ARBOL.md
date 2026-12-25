@@ -296,6 +296,15 @@ lo que hacen hoy.
 | `retornar` y en la línea siguiente `5` | retorna 5 | `retornar` solo queda vacío ante `}` o `;` |
 | `sea b = a` y en la línea siguiente `-2` | `b` vale `a - 2` | Un operador binario al principio de una línea continúa la expresión anterior |
 
+**Decidido el 25 de diciembre de 2026 (cambio 8 de la 7.0,
+`COMPATIBILIDAD.md`):** una línea termina la sentencia, salvo dentro de
+paréntesis o corchetes abiertos o si termina en un operador o una coma.
+Aviso desde la 6.30 y error en la 7.0. Medido con
+`python3 herramientas/propiedad/uniones.py` sobre los 1.539 archivos: las
+cuatro formas de la tabla no aparecen en ningún archivo fuera de
+`tests/arbol/`; hay 7 líneas que empiezan con otro operador (`+`), 4 en
+`stdlib/auth.cfv` y 3 en `site/generar.cfv`, y ninguna que empiece con `.`.
+
 Además, dos decisiones del generador dependen de qué nombres existen y no
 solo de la forma: `Nombre<T>(…)` se lee como genérico solo si `Nombre` no es
 una variable, y un patrón de `coincidir` que empieza con un nombre es una
@@ -606,6 +615,14 @@ today's behaviour.
 | `sea h = g` and on the next line `(3)` | `h` is `g(3)` | A name followed by `(` is always a call, even on another line. (After any other expression, a call does require the same line) |
 | `retornar` and on the next line `5` | returns 5 | `retornar` is only empty before `}` or `;` |
 | `sea b = a` and on the next line `-2` | `b` is `a - 2` | A binary operator at the start of a line continues the previous expression |
+
+**Decided on December 25, 2026 (change 8 of 7.0, `COMPATIBILIDAD.md`):** a
+line ends the statement, unless inside open parentheses or brackets or
+ending with an operator or a comma. Warning from 6.30 and error in 7.0.
+Measured with `python3 herramientas/propiedad/uniones.py` over the 1,539
+files: the four shapes in the table appear in no file outside
+`tests/arbol/`; 7 lines start with another operator (`+`), 4 in
+`stdlib/auth.cfv` and 3 in `site/generar.cfv`, and none starts with `.`.
 
 Also, two generator decisions depend on which names exist and not only on
 shape: `Nombre<T>(…)` is read as a generic only if `Nombre` is not a

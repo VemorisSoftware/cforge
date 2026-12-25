@@ -47,7 +47,9 @@
 // Analizador P (64 bytes): 0 palabras · 8 posición · 16 mensaje de error (0:
 // ninguno) · 24 posición del error · 32 dialecto (>= 2: el lenguaje; menos:
 // el dialecto nativo del compilador y el runtime) · 40 cantidad de nodos ·
-// 48 el árbol · 56 las palabras que ve el generador (para comparar).
+// 48 el árbol · 56 las palabras que ve el generador (para comparar) · 64
+// cuántos ( y [ hay abiertos en la sentencia actual · 72 pila de esa cuenta
+// (cada { empieza de cero) · 80 uniones de líneas halladas: [clase, posición]*.
 
 funcion ar_n(P, clase, a, b, ini) {
     sea n = mem_reservar(64)
@@ -97,7 +99,41 @@ funcion ar_ver_en(P, salto, lexema) {
     retornar str_igual(__cargar64(t + 8), lexema)
 }
 funcion ar_avanzar(P) {
-    si (ar_tipo(P) != 5) { __guardar64(P + 8, ar_pos(P) + 1) }
+    sea t = ar_tok(P, ar_pos(P))
+    si (__cargar64(t) == 5) { retornar 0 }
+    // cuántos paréntesis y corchetes hay abiertos (para las uniones de líneas)
+    si (__cargar64(t) == 4) {
+        sea lx = __cargar64(t + 8)
+        si (str_largo(lx) == 1) {
+            sea b = str_byte(lx, 0)
+            si (b == 40 o b == 91) { __guardar64(P + 64, __cargar64(P + 64) + 1) }
+            si (b == 41 o b == 93) { si (__cargar64(P + 64) > 0) { __guardar64(P + 64, __cargar64(P + 64) - 1) } }
+            si (b == 123) {
+                vec_agregar(__cargar64(P + 72), __cargar64(P + 64))
+                __guardar64(P + 64, 0)
+            }
+            si (b == 125) {
+                sea pila = __cargar64(P + 72)
+                si (vec_largo(pila) > 0) {
+                    __guardar64(P + 64, vec_obtener(pila, vec_largo(pila) - 1))
+                    vec_quitar_ultimo(pila)
+                }
+            }
+        }
+    }
+    __guardar64(P + 8, ar_pos(P) + 1)
+    retornar 0
+}
+// Una unión de líneas: la palabra actual está en una línea posterior a la
+// anterior y aun así continúa la sentencia, fuera de paréntesis y corchetes.
+//   1 «[» índice · 2 «(» llamada · 3 valor de retornar · 4 «-» · 5 otro
+//   operador que no puede empezar una sentencia · 6 «.» (cadena de métodos)
+funcion ar_union(P, clase) {
+    si (__cargar64(P + 64) != 0) { retornar 0 }
+    si (ar_pos(P) == 0) { retornar 0 }
+    si (ar_linea_en(P, 0) <= ar_linea_en(P, 0 - 1)) { retornar 0 }
+    vec_agregar(__cargar64(P + 80), clase)
+    vec_agregar(__cargar64(P + 80), ar_pos(P))
     retornar 0
 }
 funcion ar_tomar(P, lexema) {
@@ -221,6 +257,7 @@ funcion ar_sufijos(P, e, ini) {
     mientras (seguir y ar_fallo(P) == 0) {
         sea hecho = 0
         si (ar_ver(P, "?") y ar_ver_en(P, 1, ".")) {
+            ar_union(P, 6)
             ar_avanzar(P)
             ar_avanzar(P)
             sea pn = ar_pos(P)
@@ -242,6 +279,7 @@ funcion ar_sufijos(P, e, ini) {
             hecho = 1
         }
         si (hecho == 0 y ar_ver(P, "[")) {
+            ar_union(P, 1)
             si (ar_es_vista(P)) {
                 ar_avanzar(P)
                 sea desde = 0
@@ -262,6 +300,7 @@ funcion ar_sufijos(P, e, ini) {
             hecho = 1
         }
         si (hecho == 0 y ar_ver(P, ".") y ar_tipo_en(P, 1) == 1) {
+            ar_union(P, 6)
             ar_avanzar(P)
             sea pn = ar_pos(P)
             ar_avanzar(P)
@@ -498,6 +537,7 @@ funcion ar_primaria(P) {
         }
     }
     si (ar_ver(P, "(")) {
+        ar_union(P, 2)
         sea args = ar_argumentos(P)
         e = ar_n(P, 8, e, args, ini)
     }
@@ -561,6 +601,7 @@ funcion ar_producto(P) {
     sea e = ar_unaria(P)
     mientras (ar_fallo(P) == 0 y (ar_ver(P, "*") o ar_ver(P, "/") o ar_ver(P, "%"))) {
         sea po = ar_pos(P)
+        ar_union(P, 5)
         ar_avanzar(P)
         e = ar_bin(P, e, ar_unaria(P), po)
         ar_cerrar(P, e)
@@ -571,6 +612,7 @@ funcion ar_suma(P) {
     sea e = ar_producto(P)
     mientras (ar_fallo(P) == 0 y (ar_ver(P, "+") o ar_ver(P, "-"))) {
         sea po = ar_pos(P)
+        si (ar_ver(P, "-")) { ar_union(P, 4) } sino { ar_union(P, 5) }
         ar_avanzar(P)
         e = ar_bin(P, e, ar_producto(P), po)
         ar_cerrar(P, e)
@@ -581,6 +623,7 @@ funcion ar_comparacion(P) {
     sea e = ar_suma(P)
     mientras (ar_fallo(P) == 0 y (ar_ver(P, "<") o ar_ver(P, "<=") o ar_ver(P, ">") o ar_ver(P, ">="))) {
         sea po = ar_pos(P)
+        ar_union(P, 5)
         ar_avanzar(P)
         e = ar_bin(P, e, ar_suma(P), po)
         ar_cerrar(P, e)
@@ -591,6 +634,7 @@ funcion ar_igualdad(P) {
     sea e = ar_comparacion(P)
     mientras (ar_fallo(P) == 0 y (ar_ver(P, "==") o ar_ver(P, "!="))) {
         sea po = ar_pos(P)
+        ar_union(P, 5)
         ar_avanzar(P)
         e = ar_bin(P, e, ar_comparacion(P), po)
         ar_cerrar(P, e)
@@ -601,6 +645,7 @@ funcion ar_conjuncion(P) {
     sea e = ar_igualdad(P)
     mientras (ar_fallo(P) == 0 y ar_ver(P, "y")) {
         sea po = ar_pos(P)
+        ar_union(P, 5)
         ar_avanzar(P)
         e = ar_bin(P, e, ar_igualdad(P), po)
         ar_cerrar(P, e)
@@ -611,6 +656,7 @@ funcion ar_disyuncion(P) {
     sea e = ar_conjuncion(P)
     mientras (ar_fallo(P) == 0 y ar_ver(P, "o")) {
         sea po = ar_pos(P)
+        ar_union(P, 5)
         ar_avanzar(P)
         e = ar_bin(P, e, ar_conjuncion(P), po)
         ar_cerrar(P, e)
@@ -621,14 +667,17 @@ funcion ar_expresion(P) {
     sea ini = ar_pos(P)
     sea e = ar_disyuncion(P)
     mientras (ar_fallo(P) == 0 y ar_dinamico(P) y ar_ver(P, "?") y ar_ver_en(P, 1, "?")) {
+        ar_union(P, 5)
         ar_avanzar(P)
         ar_avanzar(P)
         e = ar_n(P, 15, e, ar_disyuncion(P), ini)
         ar_cerrar(P, e)
     }
     si (ar_fallo(P) == 0 y ar_dinamico(P) y ar_ver(P, "?") y ar_ver_en(P, 1, "?") == 0) {
+        ar_union(P, 5)
         ar_avanzar(P)
         sea si_v = ar_expresion(P)
+        ar_union(P, 5)
         ar_requerir(P, ":")
         sea si_f = ar_expresion(P)
         e = ar_n(P, 14, e, si_v, ini)
@@ -914,7 +963,10 @@ funcion ar_sentencia(P) {
     si (ar_tomar(P, "continuar")) { retornar ar_punto_y_coma(P, ar_n(P, 38, 0, 0, ini)) }
     si (ar_tomar(P, "retornar")) {
         sea valor = 0
-        si (ar_ver(P, "}") == 0 y ar_ver(P, ";") == 0) { valor = ar_expresion(P) }
+        si (ar_ver(P, "}") == 0 y ar_ver(P, ";") == 0) {
+            ar_union(P, 3)
+            valor = ar_expresion(P)
+        }
         retornar ar_punto_y_coma(P, ar_n(P, 39, valor, 0, ini))
     }
     si (ar_dinamico(P) y ar_ver(P, "intentar") y ar_ver_en(P, 1, "{")) {
@@ -1336,9 +1388,11 @@ funcion ar_escribir(P, out, n) {
 // El árbol de todo el programa. Devuelve P; el árbol queda en P + 48 (0 si
 // hubo un error: el mensaje está en P + 16 y su posición en P + 24).
 funcion ar_analizar(toks) {
-    sea P = mem_reservar(64)
-    mem_llenar(P, 0, 64)
+    sea P = mem_reservar(96)
+    mem_llenar(P, 0, 96)
     __guardar64(P, toks)
+    __guardar64(P + 72, vec_nuevo())
+    __guardar64(P + 80, vec_nuevo())
     sea v = vec_nuevo()
     mientras (ar_fallo(P) == 0 y ar_tipo(P) != 5) { vec_agregar(v, ar_sentencia(P)) }
     si (ar_fallo(P) == 0) { __guardar64(P + 48, ar_n(P, 54, v, 0, 0)) }
@@ -1551,6 +1605,38 @@ funcion ar_comparar(c) {
 //   arbol: ok N palabras M nodos
 //   arbol: error LÍNEA: mensaje (cerca de «palabra»)
 //   arbol: distinto en la palabra K (línea L): se esperaba «x» y salió «y»
+// CFORGE_ARBOL=uniones: una línea por cada unión de líneas del programa,
+//   arbol: union CLASE archivo:línea
+funcion ar_uniones(toks, archivos) {
+    sea P = ar_analizar(toks)
+    si (ar_fallo(P)) { retornar 0 }
+    sea u = __cargar64(P + 80)
+    sea m = str_nuevo(0)
+    sea i = 0
+    mientras (i + 1 < vec_largo(u)) {
+        sea linea = __cargar64(ar_tok(P, vec_obtener(u, i + 1)) + 16)
+        sea a = vec_largo(archivos) - 1
+        sea hecho = 0
+        mientras (a >= 0 y hecho == 0) {
+            sea reg = vec_obtener(archivos, a)
+            si (__cargar64(reg) <= linea) {
+                str_agregar(m, "arbol: union ")
+                str_agregar(m, str_desde_entero(vec_obtener(u, i)))
+                str_agregar(m, " ")
+                str_agregar(m, __cargar64(reg + 8))
+                str_agregar(m, ":")
+                str_agregar(m, str_desde_entero(linea - __cargar64(reg) + 1))
+                str_agregar(m, "\n")
+                hecho = 1
+            }
+            a = a - 1
+        }
+        i = i + 2
+    }
+    rt_escribir_texto(2, m)
+    retornar 0
+}
+
 funcion ar_comprobar(gen) {
     sea toks = __cargar64(cf_estado() + 80)
     si (toks == 0) { retornar 0 }
