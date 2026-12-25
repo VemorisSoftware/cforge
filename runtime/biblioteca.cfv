@@ -1619,6 +1619,31 @@ funcion cfv_url_decodificar(t) {
 
 // ── SHA-256 y MD5 (aritmética de 32 bits sobre enteros de 64) ─────────────
 
+// ── Camino de error de tiempo constante ────────────────────────────────
+// Una función de criptografía que puede fallar según un dato secreto (un
+// relleno, una etiqueta, una firma) hace siempre el mismo trabajo, crea su
+// error ANTES de saber si lo va a usar (cripto_error_nuevo) y arma también
+// su resultado; recién al final cripto_entregar decide cuál sale. El error
+// es genérico: un texto fijo, sin pila de llamadas y sin nada del dato.
+//   bueno = todos los bits en 1 (sale el resultado) o 0 (sale el error)
+funcion cripto_error_nuevo(mensaje) { retornar dyn_texto(mensaje) }
+funcion cripto_entregar(bueno, resultado, error) {
+    sea h = dyn_manejadores()
+    si (vec_largo(h) == 0) {
+        si (bueno != 0) { retornar resultado }
+        rt_panico(dyn_a_str(error))
+    }
+    // Todo lo que no depende del dato se resuelve antes de mirar «bueno».
+    sea sin_captura = 0
+    si (__y_bits(vec_obtener(h, vec_largo(h) - 2), 1) != 0) {
+        si (dyn_hay_captura(h) == 0) { sin_captura = 1 }
+    }
+    si (bueno != 0) { retornar resultado }
+    si (sin_captura != 0) { dyn_informar_si_nadie_captura(h, dyn_a_str(error)) }
+    dyn_saltar_al_manejador(h, error)
+    retornar 0
+}
+
 // Instrucciones del procesador para criptografía. Se decide una vez por
 // proceso: bit 1 = AES · bit 2 = SHA-256 (el bit 8 solo marca "ya decidido").
 // CFORGE_CRIPTO_RESPALDO=1 fuerza el código de respaldo (para medir y probar
@@ -3126,20 +3151,20 @@ funcion aes_descifrar(clave, cifrado) {
         malo = __o_bits(malo, __y_bits(dentro, __xo_bits(__cargar8(datos + total - 1 - i), relleno)))
         i = i + 1
     }
-    sea valido = malo == 0
-    mem_liberar(w)
-    si (valido == 0) {
-        mem_liberar(datos)
-        dyn_error("aes_descifrar: clave incorrecta o datos corruptos")
-    }
+    // Los dos caminos hacen el mismo trabajo: el resultado se arma entero y
+    // el error ya existe antes de saber cuál de los dos sale. Lo único que
+    // cambia al final es el largo del texto (sin ramas) y qué se entrega.
+    sea bueno = __desplazar_der(__o_bits(malo, 0 - malo), 63) - 1
+    sea error = cripto_error_nuevo("aes_descifrar: clave incorrecta o datos corruptos")
     sea r = str_nuevo(total)
-    i = 0
-    mientras (i < total - relleno) {
-        str_agregar_byte(r, __cargar8(datos + i))
-        i = i + 1
-    }
+    mem_copiar(str_datos(r), datos, total)
+    __guardar64(r, __y_bits(bueno, total - relleno))
+    sea resultado = dyn_texto(r)
+    mem_borrar_seguro(datos, total)
     mem_liberar(datos)
-    retornar dyn_texto(r)
+    mem_borrar_seguro(w, 240)
+    mem_liberar(w)
+    retornar cripto_entregar(bueno, resultado, error)
 }
 
 // Clave de AES-256-GCM a partir de la clave de texto, separada de la de
