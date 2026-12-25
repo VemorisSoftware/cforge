@@ -19,8 +19,10 @@ This document is an **inventory**, not a performance measurement. The comparison
 | Loading a system library (`extern`) | 34 |
 | Proposed for the core | 18 |
 | Proposed to stay in the `cforge` repo (interop and compiler tools) | 8 |
-| Proposed for `cforge-cripto` (separate repo, not for production until audited) | 13 |
+| Proposed for `cforge-cripto` (separate repo; **beta**, 0.x versions, not for production until audited) | 13 |
 | Proposed for `cforge-paquetes` | 230 |
+
+> `cforge-cripto`: **Status: beta.** This library is under development, has not been externally audited and is not suitable for production. The API may change. 0.x versions during the beta. This applies to `cforge-cripto` only; C-Forge's own status does not change.
 
 ## How it was measured (and its limits)
 

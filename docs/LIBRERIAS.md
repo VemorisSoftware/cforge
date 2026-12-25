@@ -19,7 +19,7 @@ Este documento es un **inventario**, no una medición de rendimiento. El plan de
 | Que cargan una biblioteca del sistema (`extern`) | 34 |
 | Propuestos para el núcleo | 18 |
 | Propuestos para quedarse en el repo `cforge` (interop y herramientas del compilador) | 8 |
-| Propuestos para `cforge-cripto` (repo aparte, no apto para producción hasta auditar) | 13 |
+| Propuestos para `cforge-cripto` (repo aparte; **beta**, versiones 0.x, no apto para producción hasta auditar) | 13 |
 | Propuestos para `cforge-paquetes` | 230 |
 
 ## Cómo se midió (y sus límites)
@@ -51,7 +51,9 @@ plataformas. Esta tabla se actualiza en cada PR que cambie un número.
 🟢 gana · 🟡 empata o está cerca · 🔴 pierde · ⚪ sin medir · ⏳ espera una
 función del lenguaje.
 
-### Criptografía (`cforge-cripto`; sigue no apta para producción hasta la auditoría)
+### Criptografía (`cforge-cripto`; beta, no apta para producción hasta la auditoría)
+
+> **Estado: beta.** Esta librería está en desarrollo, no tiene auditoría externa y no es apta para producción. La API puede cambiar. Versiones 0.x mientras dure la beta. El estado es solo de `cforge-cripto`; C-Forge no cambia de estado.
 
 | Fila | Rust | Hoy (medido) | Meta | Qué nos hace mejores | Estado |
 |---|---|---|---|---|---|
