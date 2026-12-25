@@ -25,7 +25,7 @@ sea _OQ_CLUSTER = {"Namespace": 1, "Node": 1, "PersistentVolume": 1, "ClusterRol
     "RuntimeClass": 1, "APIService": 1, "MutatingWebhookConfiguration": 1, "ValidatingWebhookConfiguration": 1, "CSIDriver": 1, "CSINode": 1, "VolumeAttachment": 1, "CertificateSigningRequest": 1}
 
 /// Plural en minúsculas de un "kind".
-funcion orquesta_plural(kind) {
+funcion orquesta_plural(kind): texto {
     si (tiene_clave(_OQ_PLURALES, kind)) { retornar _OQ_PLURALES[kind] }
     sea k = texto_minusculas(kind)
     si (texto_termina_con(k, "s") o texto_termina_con(k, "x") o texto_termina_con(k, "ch") o texto_termina_con(k, "sh")) { retornar k + "es" }
@@ -34,7 +34,7 @@ funcion orquesta_plural(kind) {
 }
 
 /// Ruta de la API. ns nulo = todos los espacios (o recurso de clúster).
-funcion orquesta_ruta(api_version, kind, ns = nulo, nombre = nulo, sub = nulo) {
+funcion orquesta_ruta(api_version, kind, ns = nulo, nombre = nulo, sub = nulo): texto {
     sea base = "/apis/" + api_version
     si (texto_indice(api_version, "/") < 0) { base = "/api/" + api_version }
     sea r = base
@@ -45,7 +45,7 @@ funcion orquesta_ruta(api_version, kind, ns = nulo, nombre = nulo, sub = nulo) {
     retornar r
 }
 
-funcion _oq_codificar(t) {
+funcion _oq_codificar(t): texto {
     sea r = []
     sea i = 0
     mientras (i < longitud(t)) {
@@ -59,7 +59,7 @@ funcion _oq_codificar(t) {
     retornar unir(r, "")
 }
 
-funcion _oq_consulta(op) {
+funcion _oq_consulta(op): texto {
     sea partes = []
     sea mapa = {"etiquetas": "labelSelector", "campos": "fieldSelector", "limite": "limit", "continuar": "continue", "version_recurso": "resourceVersion", "contenedor": "container", "ultimas": "tailLines", "desde_segundos": "sinceSeconds", "seguir": "follow", "previo": "previous", "dry_run": "dryRun", "propagacion": "propagationPolicy", "gracia": "gracePeriodSeconds", "watch": "watch", "gestor": "fieldManager", "forzar": "force", "tiempo": "timeoutSeconds"}
     para k en ordenar(claves(op ?? {})) {
@@ -179,14 +179,14 @@ funcion _oq_json(r) {
     retornar json_parsear(r["cuerpo"])
 }
 
-funcion _oq_ns(k, ns) {
+funcion _oq_ns(k, ns): texto? {
     si (ns == "*") { retornar nulo }
     retornar ns ?? k["ns"]
 }
 
 /// Lista objetos (sigue la paginación). ns "*" = todos los espacios.
 /// opciones: "etiquetas", "campos", "limite".
-funcion orquesta_listar(k, api_version, kind, ns = nulo, opciones = nulo) {
+funcion orquesta_listar(k, api_version, kind, ns = nulo, &mut opciones = nulo) {
     sea op = {}
     para x en claves(opciones ?? {}) { op[x] = opciones[x] }
     sea r = []
@@ -238,7 +238,7 @@ funcion orquesta_parchar(k, api_version, kind, ns = nulo, nombre = nulo, parche 
 }
 
 /// Borra un objeto. Devuelve verdadero si existía.
-funcion orquesta_borrar(k, api_version, kind, ns = nulo, nombre = nulo, opciones = nulo) {
+funcion orquesta_borrar(k, api_version, kind, ns = nulo, nombre = nulo, opciones = nulo): booleano {
     intentar { _oq_llamar(k, "DELETE", orquesta_ruta(api_version, kind, _oq_ns(k, ns), nombre, nulo) + _oq_consulta(opciones), nulo, nulo) } capturar (e) {
         si (texto_indice("" + e, "→ 404") >= 0) { retornar falso }
         lanzar e
@@ -256,7 +256,7 @@ funcion orquesta_reiniciar(k, kind, ns = nulo, nombre = nulo, cuando = nulo) {
 }
 
 /// Logs de un pod. opciones: "contenedor", "ultimas", "desde_segundos", "previo".
-funcion orquesta_logs(k, ns = nulo, pod = nulo, opciones = nulo) { retornar _oq_llamar(k, "GET", orquesta_ruta("v1", "Pod", _oq_ns(k, ns), pod, "log") + _oq_consulta(opciones), nulo, nulo)["cuerpo"] }
+funcion orquesta_logs(k, ns = nulo, pod = nulo, opciones = nulo): texto { retornar _oq_llamar(k, "GET", orquesta_ruta("v1", "Pod", _oq_ns(k, ns), pod, "log") + _oq_consulta(opciones), nulo, nulo)["cuerpo"] }
 
 /// Aplica YAML (uno o varios documentos): crea lo que no existe y parcha
 /// (merge) lo que sí. Devuelve [{"kind", "nombre", "accion"}].
@@ -296,7 +296,7 @@ funcion orquesta_eventos(texto) {
 
 /// Watch de un recurso desde una versión: lee la respuesta (que el
 /// servidor corta al pasar "tiempo" segundos) y devuelve los eventos.
-funcion orquesta_vigilar(k, api_version, kind, ns = nulo, opciones = nulo) {
+funcion orquesta_vigilar(k, api_version, kind, ns = nulo, &mut opciones = nulo) {
     sea op = {"watch": verdadero, "tiempo": 30}
     para x en claves(opciones ?? {}) { op[x] = opciones[x] }
     retornar orquesta_eventos(_oq_llamar(k, "GET", orquesta_ruta(api_version, kind, _oq_ns(k, ns), nulo, nulo) + _oq_consulta(op), nulo, nulo)["cuerpo"])

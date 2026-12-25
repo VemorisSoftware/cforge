@@ -7,7 +7,8 @@
 - zero-copy views and iterators, with lifetimes inferred internally (§4.1);
 - a mutable text builder, `ConstructorTexto` / `TextBuilder` (§2.1).
 
-7.0 ships on June 16, 2027. Before that, ownership ships as an opt-in
+7.0 has no date; it ships no earlier than June 2027 because of the 6-month
+notice rule (`COMPATIBILIDAD.md`, `HOJA-DE-RUTA.en.md`). Before that, ownership ships as an opt-in
 preview (`--propiedad`), without changing the default mode; its code
 starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts
 mandatory ownership and borrowing and removes the garbage collector (see
@@ -127,6 +128,12 @@ mostrar(p)
 ```
 
 ## 4. Lifetimes: inferred, no annotations
+
+> **Replaced on December 24, 2026.** Decision 3A (no lifetime syntax, no
+> borrows in classes) is replaced by **named lifetimes** (`de x, y`, in
+> English `from x, y`) and mandatory signatures: see §18 and
+> [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). What follows describes the
+> 6.27 to 6.29 preview.
 
 In 7.0 **there is no lifetime syntax**. The compiler infers how long each
 borrow lasts with three rules:
@@ -550,3 +557,171 @@ window and the creation of each view still go through dynamic values.
 Reaching 1.2× of Rust needs the block 4 optimizer and views that do not
 allocate: **the 1.2× target moves to block 4** (decision of December 18,
 2026), and 6.27 ships with these numbers.
+
+## 16. Decisions of December 20, 2026 (meant for 6.29; they ship in 6.30)
+
+Taken on December 20, 2026 under the rule "pick the recommendation, write
+it down and continue":
+
+1. **`l[i]`, `o.campo` and `m["clave"]` are no longer assumed scalar.** If
+   they are known to hold a number or a string they are copied; if they are
+   known to hold a list, a map or an object it is E0043 (the fix is `&` or
+   `&mut`); if unknown, the receiving variable becomes a borrow of where
+   they came from. Two different literal keys do not clash.
+2. **Declared return types in the stdlib** (2,760 functions). They were
+   proposed by observing what each function returns under the tests and
+   confirmed this way: the module builds with the type; the checker sees no
+   `retornar` returning a list, a map or an object (E0044); no `retornar`
+   depends on what the function receives (an element of a parameter could
+   have another type with other data); and the type is checked at run time,
+   with the stdlib tests passing. They are part of the API:
+   [`STDLIB-TIPOS.md`](STDLIB-TIPOS.md), guarded by the gate. The 3,502
+   functions no test exercises have no type
+   (`tests/propiedad/stdlib_sin_observar.txt`).
+3. **The same for local variables** born from an element that later clash
+   (`sea s: texto = p["s"]`): 64 declared.
+4. **Measured result:** the types removed only part of the errors (1,818 to
+   1,609). Of 226 observed declarations where a later-clashing borrow is
+   born, 64 were a number or a string and 145 were a list, a map or an
+   object: **most clashes are real**. Stdlib code shares and mutates the
+   same structures through several variables, and that has to be rewritten
+   module by module.
+5. **E0044** (new): the declared return type does not match what is
+   returned.
+
+## 17. Decision A (December 24, 2026): a complete checker, no counter in every value
+
+When work on removing the collector started, the checker turned out to
+accept most ways of having one value in two places. The options were a
+complete checker like Rust's (A) or a counter in every value that the
+checker would remove wherever it proved a single owner (B). **A was
+chosen.**
+
+- **Golden rule:** the collector is not removed while a single known or
+  possible hole exists in the checker. If closing them takes more than one
+  release, removing the collector waits.
+- **The holes are counted** in
+  [`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md): 114 cases, each with a
+  program that must fail and one that must compile
+  (`tests/propiedad/auditoria/`). On December 24, 2026: 37 closed and 77
+  open, from eight root causes.
+- **Dynamic code (§9)** is never let through "just in case": what the
+  checker cannot prove is rejected, with its fix.
+- **Before the collector is removed**, all of these must be at zero on
+  every platform: the audit table, the Fuzz Lab ownership engine, the
+  runtime verification mode and a memory checker on the binaries.
+- **The stdlib is ported afterwards**, since closing holes surfaces new
+  errors. State when the decision was made: 1,618 errors in 151 modules.
+- **New functions** to take a value out with its ownership:
+  `intercambiar(list, i, j)` and `sacar_clave(map, key)`. `quitar_clave`
+  now counts as a mutation. That hole was hiding real errors, which is why
+  the `make propiedad-check` baseline went up in `senal` (1 to 3) and
+  `veloz` (20 to 21).
+- **"Same as Rust" is not claimed** until it is proven.
+
+## 18. Decisions of December 24, 2026: the new checker, signatures and "C-Forge contains no C"
+
+Vemoris's general rule: where needed, C-Forge does it like Rust, and where
+possible, easier without losing safety. Anything that breaks code is a
+warning with `--propiedad` and an error in 7.0, has its entry in
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) and a fix in `cforge migrar` where
+possible.
+
+### 18.1 The checker is rewritten over a tree ("Flujo")
+
+The 6.27 to 6.29 checker reads the program's token list. The new one builds
+a tree, lowers it to a graph of blocks like Rust's MIR and checks over that
+graph: moves, non-lexical borrows (NLL) and explicit release points. Design:
+[`DISENO-REVISOR-ARBOL.md`](DISENO-REVISOR-ARBOL.md).
+
+- **Safe rule:** what is not known to be a number is treated as a list or
+  an object.
+- Both checkers run side by side (`CFORGE_REVISOR=viejo`, `nuevo`, `ambos`)
+  until the new one closes everything; then the old one is deleted.
+- **`--verify-memory`** (`--verificar-memoria`): with the collector still
+  running, each release point marks the object dead instead of freeing it,
+  and the program stops with a message if anything uses it again.
+- The golden rule (§17) does not change.
+
+### 18.2 Mandatory signatures and named lifetimes
+
+Approved; details and examples against Rust in
+[`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Replaces decision 3A.
+
+- **The signature is the contract.** Every function declares the types of
+  its parameters and return, and how it takes each parameter: `x: T`
+  borrows it for reading, `x: &mut T` for writing and `mover x: T` (`move`)
+  keeps it. Numbers, booleans and texts are copied. The return type is
+  written with `:`.
+- **The checker infers nothing across functions:** it checks each body
+  against its signature and each call against the callee's signature.
+  Inside a function and in anonymous functions it does infer.
+- **Lifetimes:** if a single parameter can be the origin of the returned
+  borrow, it comes from it; in a method, it comes from `esto`. Otherwise
+  write `from x, y` (`de x, y` in Spanish). `from always` (`de siempre`) is
+  what lives for the whole program.
+- **Classes with borrows:** `clase Lector { datos: &Datos }` needs nothing
+  else. With two origins that must live differently:
+  `clase Cruce de izq, der`.
+- **Methods:** `funcion` borrows `esto` for reading, `mut funcion` for
+  writing and `mover funcion` consumes it.
+- **Interfaces and function types** carry the full signature.
+- **Bounds between lifetimes (6.33):** `where x outlives y` (in Spanish,
+  `donde x sobrevive a y`) says one borrow lasts at least as long as
+  another.
+- **Known limitations until 6.33:** those bounds and associated types with
+  a lifetime. Each gives an error (E0047, E0048) stating the limitation, the
+  release that resolves it and, where possible, how to write the code today. Variance is not chosen by
+  hand because the default is Rust's.
+- **Transition:** with `--propiedad`, an incomplete signature is a warning;
+  in 7.0, an error. `cforge migrar` writes the signatures.
+
+### 18.3 Globals, `destruir()` and C memory
+
+The three proposals of
+[`PROPUESTA-GLOBALES-DESTRUIR-C.md`](PROPUESTA-GLOBALES-DESTRUIR-C.md),
+approved:
+
+- **Globals:** in 6.30 the checker knows which globals each function and
+  its callees mutate; a call whose target is unknown may mutate any. In
+  7.0, mutated globals become `celda` or `protegido`.
+- **`destruir()`**, like Rust's `Drop`: never called by hand; it takes
+  `esto` borrowed (it may read and mutate it, but neither `esto` nor its
+  fields are stored or returned; they may be copied). **`soltar(x)`**
+  closes the object right there, once, and `x` cannot be used afterwards.
+- **C memory and pointers:** in 7.0, `c_reservar`, `c_liberar`, `c_leer*`,
+  `c_escribir*` and `*p` only inside `inseguro`. The owning type
+  **`MemoriaC`** is the normal way: freed on scope exit, not copyable and
+  bounds-checked.
+
+### 18.4 "C-Forge contains no C"
+
+> C-Forge contains no C: not one line of C, no third-party C libraries, and
+> no libc where the system allows avoiding it. On macOS and Windows it talks
+> to the system through the only stable door the system offers (libSystem,
+> kernel32 and ws2_32), and only from `runtime/sys_*.cfv`.
+
+- On Linux, a C-Forge program is a static ELF talking straight to the
+  kernel. Rust uses libc there.
+- **Status today:** the compiler and the runtime have no C. 36 `extern`
+  declarations remain in 31 stdlib modules to libraries that are not the
+  system door, and the runtime's HTTPS uses OpenSSL or Schannel. They go
+  after 6.30, in the order of [`INVENTARIO-C.md`](INVENTARIO-C.md).
+- **Checked:** `python3 herramientas/sin_c.py --check` (part of
+  `make propiedad-check`) fails on a new `extern` outside the system door,
+  a shipped C file or a Linux program asking for libc.
+- **For users** nothing is forbidden: calling a C library is still
+  possible, inside `inseguro` and with `MemoriaC`.
+- `sqlite`, `lua`, `java`, `dotnet` and `puente` move to separate packages.
+  `cforge install` and `cforge publicar` keep the system TLS until
+  `blindaje` has an external audit; packages are already signed (Ed25519
+  and sha256 in the lock), so their integrity does not rest on TLS alone.
+
+### 18.5 Without an operating system
+
+After 6.30. The stdlib is split into three layers, like Rust's `core`,
+`alloc` and `std`: **núcleo** (no dynamic memory, no system), **memoria**
+(needs an allocator) and **estándar** (needs a system). Using something
+from estándar in a program without a system is a compile error (E0050),
+with the full call chain. Design:
+[`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).

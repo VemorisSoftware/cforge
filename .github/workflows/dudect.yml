@@ -1,0 +1,94 @@
+name: dudect (tiempo constante, todas las plataformas)
+
+# Medición estadística del tiempo de la criptografía (tests/seguridad/dudect).
+# Es obligatoria:
+#   · en cada PR y cada push que toque la criptografía o el arnés;
+#   · antes de cada publicación: corre en main cuando cambia el Makefile (ahí
+#     vive VERSION) y «C-Forge Release» espera a que todos los flujos del
+#     commit terminen en verde, este incluido.
+# [RUIDO] repetido cuenta como falla (tests/seguridad/dudect/correr.sh).
+# A mano:
+#   gh api -X POST repos/VemorisSoftware/cforge/actions/workflows/dudect.yml/dispatches -f ref=RAMA
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tests/seguridad/dudect/**"
+      - "runtime/cripto.cfv"
+      - "runtime/biblioteca.cfv"
+      - "stdlib/crypto.cfv"
+      - "stdlib/blindaje.cfv"
+      - "stdlib/curva.cfv"
+      - "stdlib/correo.cfv"
+      - "stdlib/correo_rapido.cfv"
+      - "stdlib/certifica.cfv"
+      - ".github/workflows/dudect.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tests/seguridad/dudect/**"
+      - "runtime/cripto.cfv"
+      - "runtime/biblioteca.cfv"
+      - "stdlib/crypto.cfv"
+      - "stdlib/blindaje.cfv"
+      - "stdlib/curva.cfv"
+      - "stdlib/correo.cfv"
+      - "stdlib/correo_rapido.cfv"
+      - "stdlib/certifica.cfv"
+      - ".github/workflows/dudect.yml"
+      - "Makefile"
+
+jobs:
+  compilar:
+    name: Compilar el arnés para cada plataforma
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: cforge y el arnés (compilación cruzada)
+        run: |
+          timeout 900 make build
+          mkdir -p dudect-bin
+          for t in linux linux-arm64 macos macos-arm64; do
+            CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
+          done
+          CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
+          ls -la dudect-bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dudect-bin
+          path: dudect-bin/
+
+  medir:
+    name: dudect en ${{ matrix.nombre }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, nombre: "Linux x86-64", bin: dudect-linux }
+          - { runner: ubuntu-24.04-arm, nombre: "Linux ARM64", bin: dudect-linux-arm64 }
+          - { runner: macos-15-intel, nombre: "macOS Intel", bin: dudect-macos }
+          - { runner: macos-latest, nombre: "macOS Apple Silicon", bin: dudect-macos-arm64 }
+          - { runner: windows-latest, nombre: "Windows x64", bin: dudect-windows.exe }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dudect-bin
+          path: dudect-bin
+      - name: Todas las mediciones (con prueba nula en cada corrida)
+        shell: bash
+        run: |
+          chmod +x dudect-bin/${{ matrix.bin }}
+          sh tests/seguridad/dudect/correr.sh ./dudect-bin/${{ matrix.bin }} resultados.txt
+      - name: Resumen
+        if: always()
+        shell: bash
+        run: |
+          echo "### dudect en ${{ matrix.nombre }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat resultados.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

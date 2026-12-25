@@ -1,0 +1,65 @@
+name: dudect — diagnóstico (repeticiones, sin recolector y control externo)
+
+# No es una prueba: es una medición para decidir. Repite las mediciones de
+# dudect muchas veces en los corredores donde aparecieron resultados
+# intermitentes, con y sin recolector, y aplica el mismo método a OpenSSL.
+# Corre cuando cambia este archivo o el guion de diagnóstico.
+on:
+  push:
+    paths:
+      - ".github/workflows/dudect-diagnostico.yml"
+      - "tests/seguridad/dudect/diagnostico.sh"
+
+jobs:
+  compilar:
+    name: Compilar el arnés
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          timeout 900 make build
+          mkdir -p dudect-bin
+          for t in linux linux-arm64 macos macos-arm64; do
+            CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
+          done
+          CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dudect-diag-bin
+          path: dudect-bin/
+
+  maquina:
+    name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Linux x86-64", "Windows x64"]
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        include:
+          - { nombre: "Linux x86-64", runner: ubuntu-latest, bin: dudect-linux }
+          - { nombre: "Windows x64", runner: windows-latest, bin: dudect-windows.exe }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dudect-diag-bin
+          path: dudect-bin
+      - name: Cada operación en la misma máquina, para ubicar la diferencia
+        shell: bash
+        run: |
+          chmod +x dudect-bin/${{ matrix.bin }}
+          export DUDECT_PLATAFORMA="$(echo '${{ matrix.nombre }}' | tr ' ' '-')" DUDECT_VECES=0
+          for q in aes sha hmac gcm copia; do
+            sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} $q 6 | tee -a salida.txt
+          done
+          sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} cbc 4 60000 | tee -a salida.txt
+          # Lo mismo con el camino de respaldo, para comparar los dos.
+          export CFORGE_CRIPTO_RESPALDO=1 DUDECT_PLATAFORMA="${DUDECT_PLATAFORMA}-respaldo"
+          for q in aes sha; do
+            sh tests/seguridad/dudect/diagnostico.sh ./dudect-bin/${{ matrix.bin }} $q 4 | tee -a salida.txt
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E "^RESUMEN" salida.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"

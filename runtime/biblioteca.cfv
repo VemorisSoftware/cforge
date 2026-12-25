@@ -1590,8 +1590,8 @@ funcion cfv_url_codificar(t) {
         sea b = str_byte(s, i)
         si (url_reservado(b)) {
             str_agregar_byte(r, 37)
-            str_agregar_byte(r, hex_digito(b / 16))
-            str_agregar_byte(r, hex_digito(b % 16))
+            str_agregar_byte(r, hex_digito(__desplazar_der(b, 4)))
+            str_agregar_byte(r, hex_digito(__y_bits(b, 15)))
         } sino {
             str_agregar_byte(r, b)
         }
@@ -1619,6 +1619,55 @@ funcion cfv_url_decodificar(t) {
 
 // ── SHA-256 y MD5 (aritmética de 32 bits sobre enteros de 64) ─────────────
 
+// ── Camino de error de tiempo constante ────────────────────────────────
+// Una función de criptografía que puede fallar según un dato secreto (un
+// relleno, una etiqueta, una firma) hace siempre el mismo trabajo, crea su
+// error ANTES de saber si lo va a usar (cripto_error_nuevo) y arma también
+// su resultado; recién al final cripto_entregar decide cuál sale. El error
+// es genérico: un texto fijo, sin pila de llamadas y sin nada del dato.
+//   bueno = todos los bits en 1 (sale el resultado) o 0 (sale el error)
+funcion cripto_error_nuevo(mensaje) { retornar dyn_texto(mensaje) }
+funcion cripto_entregar(bueno, resultado, error) {
+    sea h = dyn_manejadores()
+    si (vec_largo(h) == 0) {
+        si (bueno != 0) { retornar resultado }
+        rt_panico(dyn_a_str(error))
+    }
+    // Todo lo que no depende del dato se resuelve antes de mirar «bueno».
+    sea sin_captura = 0
+    si (__y_bits(vec_obtener(h, vec_largo(h) - 2), 1) != 0) {
+        si (dyn_hay_captura(h) == 0) { sin_captura = 1 }
+    }
+    si (bueno != 0) { retornar resultado }
+    si (sin_captura != 0) { dyn_informar_si_nadie_captura(h, dyn_a_str(error)) }
+    dyn_saltar_al_manejador(h, error)
+    retornar 0
+}
+
+// Instrucciones del procesador para criptografía. Se decide una vez por
+// proceso: bit 1 = AES · bit 2 = SHA-256 (el bit 8 solo marca "ya decidido").
+// CFORGE_CRIPTO_RESPALDO=1 fuerza el código de respaldo (para medir y probar
+// los dos caminos). En las arquitecturas sin estas operaciones __cpu_x86
+// entrega 0 y queda el respaldo.
+funcion cripto_hw() {
+    sea v = mem_global(15)
+    si (v != 0) { retornar v }
+    v = 8
+    si (sys_variable_entorno("CFORGE_CRIPTO_RESPALDO") == 0) {
+        si (__cpu_x86(0) >= 7) {
+            sea c1 = __cpu_x86(1)
+            sea c7 = __cpu_x86(7)
+            si (__y_bits(__desplazar_der(c1, 25), 1) != 0) { v = __o_bits(v, 1) }
+            si (__y_bits(__desplazar_der(c7, 61), 1) != 0) {
+                // SHA, más SSSE3 y SSE4.1, que la rutina también usa
+                si (__y_bits(__desplazar_der(c1, 9), 1) != 0) { si (__y_bits(__desplazar_der(c1, 19), 1) != 0) { v = __o_bits(v, 2) } }
+            }
+        }
+    }
+    mem_fijar_global(15, v)
+    retornar v
+}
+
 funcion u32(x) { retornar __y_bits(x, 4294967295) }
 funcion rotd32(x, n) { retornar u32(__o_bits(__desplazar_der(x, n), __desplazar_izq(x, 32 - n))) }
 funcion roti32(x, n) { retornar u32(__o_bits(__desplazar_izq(x, n), __desplazar_der(x, 32 - n))) }
@@ -1629,8 +1678,8 @@ funcion hex_agregar(r, valor, bytes, invertido) {
         sea desplazamiento = (bytes - 1 - i) * 8
         si (invertido) { desplazamiento = i * 8 }
         sea b = __y_bits(__desplazar_der(valor, desplazamiento), 255)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
     retornar 0
@@ -1694,6 +1743,46 @@ funcion sha256_nativo(s) {
     sea w = mem_reservar(512)
     sea i = 0
     sea bloque = 0
+    si (__y_bits(cripto_hw(), 2) != 0) {
+        // Con las instrucciones SHA del procesador: el estado como 8 palabras
+        // de 32 bits en w, y en b el bloque, la tabla K y la máscara de bytes.
+        sea b = mem_reservar(336)
+        i = 0
+        mientras (i < 8) {
+            sea hv = __cargar64(h + i * 8)
+            __guardar8(w + i * 4, __y_bits(hv, 255))
+            __guardar8(w + i * 4 + 1, __y_bits(__desplazar_der(hv, 8), 255))
+            __guardar8(w + i * 4 + 2, __y_bits(__desplazar_der(hv, 16), 255))
+            __guardar8(w + i * 4 + 3, __y_bits(__desplazar_der(hv, 24), 255))
+            i = i + 1
+        }
+        i = 0
+        mientras (i < 64) {
+            sea kv = vec_obtener(k, i)
+            __guardar8(b + 64 + i * 4, __y_bits(kv, 255))
+            __guardar8(b + 64 + i * 4 + 1, __y_bits(__desplazar_der(kv, 8), 255))
+            __guardar8(b + 64 + i * 4 + 2, __y_bits(__desplazar_der(kv, 16), 255))
+            __guardar8(b + 64 + i * 4 + 3, __y_bits(__desplazar_der(kv, 24), 255))
+            i = i + 1
+        }
+        i = 0
+        mientras (i < 16) {
+            __guardar8(b + 320 + i, i + 3 - 2 * __y_bits(i, 3))
+            i = i + 1
+        }
+        mientras (bloque < str_largo(m)) {
+            mem_copiar(b, str_datos(m) + bloque, 64)
+            __sha256_hw(w, b)
+            bloque = bloque + 64
+        }
+        i = 0
+        mientras (i < 8) {
+            __guardar64(h + i * 8, __cargar8(w + i * 4) + __cargar8(w + i * 4 + 1) * 256 + __cargar8(w + i * 4 + 2) * 65536 + __cargar8(w + i * 4 + 3) * 16777216)
+            i = i + 1
+        }
+        mem_borrar_seguro(b, 336)
+        mem_liberar(b)
+    }
     mientras (bloque < str_largo(m)) {
         i = 0
         mientras (i < 16) {
@@ -2043,6 +2132,34 @@ funcion eliminar(lista, posicion) {
     retornar v
 }
 
+// Cambia de lugar dos elementos de una lista, sin copiarlos ni sacarlos.
+// (Con propiedad, es la forma de permutar una lista de dueños.)
+funcion intercambiar(lista, i, j) {
+    si (dyn_tipo(lista) != 2) { dyn_error_tipo("intercambiar", lista) }
+    sea l = dyn_dato(lista)
+    sea a = dyn_entero_arg(i)
+    sea b = dyn_entero_arg(j)
+    si (a < 0 o a >= vec_largo(l) o b < 0 o b >= vec_largo(l)) { dyn_error("intercambiar: posición inválida") }
+    si (a != b) {
+        sea va = vec_obtener(l, a)
+        vec_fijar(l, a, vec_obtener(l, b))
+        vec_fijar(l, b, va)
+    }
+    retornar 0
+}
+
+// Saca del mapa el valor de una clave y lo devuelve; nulo si no está.
+// (quitar_clave lo descarta; con propiedad, sacar_clave entrega el dueño.)
+funcion sacar_clave(m, k) {
+    si (dyn_tipo(m) != 3) { dyn_error_tipo("sacar_clave", m) }
+    sea d = dyn_dato(m)
+    sea c = dyn_clave(k)
+    si (map_tiene(d, c) == 0) { retornar 0 }
+    sea v = map_obtener_o(d, c, 0)
+    map_quitar(d, c)
+    retornar v
+}
+
 funcion mapa_claves(m) { retornar claves(m) }
 
 // ── Conversión de valores para extern (ABI System V AMD64) ────────────────
@@ -2381,43 +2498,38 @@ funcion archivo_estado(ruta) {
     retornar dyn_caja(3, m)
 }
 
-// Ejecuta un programa sin shell (ruta, o nombre buscado en el PATH) con sus
-// argumentos (lista de textos) y devuelve {"codigo", "salida"} (stdout y
-// stderr juntos). No interpreta nada: los argumentos llegan tal cual. Linux.
+// Ejecuta un programa sin shell (ruta, o nombre buscado en el PATH; en
+// Windows se prueba también con .exe) con sus argumentos (lista de textos) y
+// devuelve {"codigo", "salida"} (stdout y stderr juntos). No interpreta nada:
+// los argumentos llegan tal cual. Linux, macOS y Windows.
 funcion ejecutar_capturar(programa, argumentos) {
-    sea p = dyn_texto_de(programa, "ejecutar_capturar")
-    sea ruta = p
-    si (str_buscar(p, "/", 0) < 0) {
-        ruta = 0
-        sea camino = sys_variable_entorno("PATH")
-        si (camino == 0) { camino = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" }
-        sea inicio = 0
-        sea i = 0
-        mientras (ruta == 0 y i <= str_largo(camino)) {
-            si (i == str_largo(camino) o str_byte(camino, i) == 58) {
-                si (i > inicio) {
-                    sea candidato = str_concatenar(str_rebanar(camino, inicio, i), "/")
-                    str_agregar(candidato, p)
-                    si (sys_estado_archivo(candidato) != 0) { ruta = candidato }
-                }
-                inicio = i + 1
-            }
-            i = i + 1
-        }
-        si (ruta == 0) { dyn_error(str_concatenar("ejecutar_capturar: no se encontró ", p)) }
-    }
+    retornar ejecutar_capturar_con(programa, argumentos, 0, "ejecutar_capturar")
+}
+
+// Como ejecutar_capturar, con un límite en segundos: si el programa no
+// termina a tiempo se lo termina y "codigo" es 124.
+funcion ejecutar_capturar_limite(programa, argumentos, segundos) {
+    sea ms = dyn_entero_arg(segundos) * 1000
+    si (ms <= 0) { dyn_error("ejecutar_capturar_limite: el límite va en segundos y es mayor que 0") }
+    retornar ejecutar_capturar_con(programa, argumentos, ms, "ejecutar_capturar_limite")
+}
+
+funcion ejecutar_capturar_con(programa, argumentos, limite_ms, quien) {
+    sea p = dyn_texto_de(programa, quien)
+    sea ruta = ejecutar_buscar(p)
+    si (ruta == 0) { dyn_error(str_concatenar(str_concatenar(quien, ": no se encontró "), p)) }
     sea args = vec_nuevo()
     si (argumentos != 0) {
-        si (dyn_tipo(argumentos) != 2) { dyn_error("ejecutar_capturar: los argumentos van en una lista de textos") }
+        si (dyn_tipo(argumentos) != 2) { dyn_error(str_concatenar(quien, ": los argumentos van en una lista de textos")) }
         sea l = dyn_dato(argumentos)
         sea k = 0
         mientras (k < vec_largo(l)) {
-            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), "ejecutar_capturar"))
+            vec_agregar(args, dyn_texto_de(vec_obtener(l, k), quien))
             k = k + 1
         }
     }
-    sea r = sys_ejecutar_capturando(ruta, args)
-    si (r == 0) { dyn_error("ejecutar_capturar: no disponible en esta plataforma o no se pudo crear el proceso") }
+    sea r = sys_ejecutar_capturando(ruta, args, limite_ms)
+    si (r == 0) { dyn_error(str_concatenar(quien, ": no se pudo crear el proceso")) }
     sea m = map_nuevo()
     map_fijar(m, "codigo", dyn_entero(__cargar64(r)))
     map_fijar(m, "salida", dyn_texto(__cargar64(r + 8)))
@@ -2679,8 +2791,8 @@ funcion crypto_rand_bytes(n) {
     sea i = 0
     mientras (i < k) {
         sea b = __cargar8(buf + i)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
     mem_liberar(buf)
@@ -2801,6 +2913,24 @@ funcion aes_expandir_n(clave, nbytes) {
         i = i + 1
     }
     sea rcon = 1
+    si (__y_bits(cripto_hw(), 1) != 0) {
+        // Con AES-NI: la caja S de las cuatro posiciones a la vez, en el procesador.
+        mientras (i < total) {
+            sea x = __cargar8(w + i - 4) + __cargar8(w + i - 3) * 256 + __cargar8(w + i - 2) * 65536 + __cargar8(w + i - 1) * 16777216
+            si (i % nbytes == 0) {
+                x = __y_bits(__o_bits(__desplazar_der(x, 8), __desplazar_izq(x, 24)), 4294967295)
+                x = __xo_bits(__aes_hw_sub(x), rcon)
+                rcon = aes_xtime(rcon)
+            } sino {
+                si (nbytes == 32 y i % 32 == 16) { x = __aes_hw_sub(x) }
+            }
+            __guardar8(w + i, __xo_bits(__cargar8(w + i - nbytes), __y_bits(x, 255)))
+            __guardar8(w + i + 1, __xo_bits(__cargar8(w + i - nbytes + 1), __y_bits(__desplazar_der(x, 8), 255)))
+            __guardar8(w + i + 2, __xo_bits(__cargar8(w + i - nbytes + 2), __y_bits(__desplazar_der(x, 16), 255)))
+            __guardar8(w + i + 3, __xo_bits(__cargar8(w + i - nbytes + 3), __y_bits(__desplazar_der(x, 24), 255)))
+            i = i + 4
+        }
+    }
     mientras (i < total) {
         sea a = __cargar8(w + i - 4)
         sea b = __cargar8(w + i - 3)
@@ -2897,6 +3027,10 @@ funcion aes_bloque_cifrar(e, w) { retornar aes_bloque_cifrar_r(e, w, 14) }
 
 // Cifra un bloque con nr rondas (10 para AES-128, 14 para AES-256).
 funcion aes_bloque_cifrar_r(e, w, nr) {
+    si (__y_bits(cripto_hw(), 1) != 0) {
+        si (nr == 14) { retornar __aes_hw_cifrar14(e, w) }
+        si (nr == 10) { retornar __aes_hw_cifrar10(e, w) }
+    }
     aes_sumar_clave(e, w, 0)
     sea r = 1
     mientras (r < nr) {
@@ -2911,6 +3045,7 @@ funcion aes_bloque_cifrar_r(e, w, nr) {
 }
 
 funcion aes_bloque_descifrar(e, w) {
+    si (__y_bits(cripto_hw(), 1) != 0) { retornar __aes_hw_descifrar14(e, w) }
     aes_sumar_clave(e, w, 14)
     sea r = 13
     mientras (r > 0) {
@@ -2933,8 +3068,8 @@ funcion hex_de_memoria(r, p, n) {
     sea i = 0
     mientras (i < n) {
         sea b = __cargar8(p + i)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
     retornar 0
@@ -3016,20 +3151,20 @@ funcion aes_descifrar(clave, cifrado) {
         malo = __o_bits(malo, __y_bits(dentro, __xo_bits(__cargar8(datos + total - 1 - i), relleno)))
         i = i + 1
     }
-    sea valido = malo == 0
-    mem_liberar(w)
-    si (valido == 0) {
-        mem_liberar(datos)
-        dyn_error("aes_descifrar: clave incorrecta o datos corruptos")
-    }
+    // Los dos caminos hacen el mismo trabajo: el resultado se arma entero y
+    // el error ya existe antes de saber cuál de los dos sale. Lo único que
+    // cambia al final es el largo del texto (sin ramas) y qué se entrega.
+    sea bueno = __desplazar_der(__o_bits(malo, 0 - malo), 63) - 1
+    sea error = cripto_error_nuevo("aes_descifrar: clave incorrecta o datos corruptos")
     sea r = str_nuevo(total)
-    i = 0
-    mientras (i < total - relleno) {
-        str_agregar_byte(r, __cargar8(datos + i))
-        i = i + 1
-    }
+    mem_copiar(str_datos(r), datos, total)
+    __guardar64(r, __y_bits(bueno, total - relleno))
+    sea resultado = dyn_texto(r)
+    mem_borrar_seguro(datos, total)
     mem_liberar(datos)
-    retornar dyn_texto(r)
+    mem_borrar_seguro(w, 240)
+    mem_liberar(w)
+    retornar cripto_entregar(bueno, resultado, error)
 }
 
 // Clave de AES-256-GCM a partir de la clave de texto, separada de la de

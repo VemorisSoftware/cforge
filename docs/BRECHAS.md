@@ -19,6 +19,66 @@ Java y C# aparecen solo cuando tienen algo que les falta tanto a C++ como a Rust
 corrí con `cforge` 6.23.0 en Linux x86-64; anoto la salida real. Lo que no
 medí dice **sin medir**.
 
+### Marcador contra Rust (plan «Ganarle a Rust en todo», 24 de diciembre de 2026)
+
+Decisión de Vemoris: en cada fila donde C-Forge pierde o empata con Rust,
+tiene que pasar a ganar. **Una fila cuenta como ganada solo con evidencia:**
+una prueba en el repositorio y un número medido contra Rust (`--release`) en
+las 6 plataformas del CI. La columna «Prueba» lleva el archivo de prueba o
+el benchmark, y nunca queda vacía en una fila marcada como ganada; sin
+prueba no se anuncia. Ningún empate se anuncia sin decir qué mide. Si una meta no se puede cumplir, se dice
+con números y se propone la alternativa.
+
+**Hoy: 43 filas — 4 ganadas, 5 empatadas y 34 perdidas.** Las ganadas
+vienen del marcador de la 6.25 y se vuelven a medir al cerrar la 6.30 (sin
+recolector cambian todos los números). Se actualiza con cada versión.
+
+| Área | Fila | Hoy | Qué nos hace mejores | Versión | Prueba |
+|---|---|---|---|---|---|
+| Memoria | Liberación y pausas | Pierde: recolector, pausas de hasta 53 ms (84 ms con 4 hilos) | 0 pausas, liberación determinista | 6.30 | — |
+| Memoria | Revisor de préstamos | Pierde: 70 de 122 casos abiertos; 2.016 errores en la stdlib | 0 huecos y 0 errores; errores que dicen qué escribir y `cforge migrar` lo escribe; vidas por nombre en vez de `'a` | 6.30 | — |
+| Memoria | Destructores | Pierde: `destruir()` solo en variables | `destruir()` en todo valor dueño (campos, elementos), como `Drop` | 6.30 | — |
+| Memoria | Comprobación al ejecutar | Pierde: no hay (Rust tiene Miri) | `--verificar-memoria` dentro de `cforge test`; medir su costo contra Miri | 6.30 | — |
+| Memoria | Globales | Pierde: sin control | Deducidas en la 6.30; `celda` o `protegido` en la 7.0, sin el `unsafe` de `static mut` | 6.30 · 7.0 | — |
+| Concurrencia | Carreras al compilar | Pierde: 87 % (21 de 24); pruebas solo en Linux | 100 %, con mensajes que dicen dónde se creó y dónde se cruzó el dato; pruebas en 5 plataformas; campaña nocturna que bloquea publicar | 6.30 | — |
+| Concurrencia | Atómicos | Pierde: no hay | `atomico<T>` con el orden más seguro por defecto | 6.34 | — |
+| Concurrencia | Async | Pierde: un hilo por tarea | Máquinas de estado, sin `Pin`, planificador en la stdlib; 100.000 tareas con menos memoria y tiempo que tokio (por medir) | 6.34 · 6.35 | — |
+| Concurrencia | Compartir entre hilos | Gana en facilidad: `protegido` y `congelar` en vez de `Arc<Mutex<T>>` | Mantener | — | — |
+| Lenguaje | Tipos | Pierde: graduales | Firmas obligatorias e inferencia completa dentro de funciones: se escribe menos que en Rust | 6.30 · 7.0 | — |
+| Lenguaje | Decimales | Empata: 0,50–0,84 ulp | CORE-MATH: 0,5 ulp garantizado en todas las funciones (Rust depende de la libm del sistema) | 6.33 | — |
+| Lenguaje | Genéricos | Pierde: sin comprobar | Restricciones, const y `comptime`; el error dice qué restricción falta en una línea | 6.33 | — |
+| Lenguaje | Traits | Pierde: interfaces sin métodos por defecto ni tipos asociados | Todo eso, despacho estático por defecto y una regla de coherencia que cabe en el error | 6.33 | — |
+| Lenguaje | Patrones y tuplas | Pierde: sin guardas, rangos, listas ni tuplas | Todo eso y `sea … sino`; el error escribe el caso que falta | 6.33 | — |
+| Lenguaje | Operadores | Pierde: no hay sobrecarga | Por interfaces (`Sumable`…) | 6.33 | — |
+| Lenguaje | Macros y derivar | Pierde: no hay | Macros higiénicas en C-Forge normal sobre `comptime`, sin segundo lenguaje ni paquete aparte | 6.34 | — |
+| Lenguaje | Módulos y visibilidad | Pierde: todo público | `publico`, `paquete`, `privado` | 6.33 · 7.0 | — |
+| Lenguaje | Reflexión al compilar | Empata: ninguno la tiene | `campos_de(T)`: Rust no la tiene | 6.34 | — |
+| Lenguaje | Ediciones y estabilidad | Pierde | Ediciones desde la 7.0, promesa de estabilidad y prueba sobre todo el código público antes de cada versión | 7.0 | — |
+| Lenguaje | Especificación | Pierde: informal | Formal, con cada regla enlazada a sus pruebas | 7.0 | — |
+| Lenguaje | Bilingüe, enteros sin desborde, dos modelos de errores, valores por defecto, textos por caracteres, `comptime` | Gana | Mantener | — | — |
+| Rendimiento | Armar JSON (mapas y JSON dentro del lenguaje) | Empata: 408 ms contra 375–451 de serde | Menos de 1,0× | 6.35 | `benchmarks/comparativa/json` (empate, no ganada) |
+| Rendimiento | Leer archivos JSON (twitter, citm, canada) | Pierde: entre 2,6× y 212× más lento que `serde_json` (medido por el equipo de bibliotecas; falta traer el benchmark a este repositorio) | Menos de 1,0× de `serde_json` | 6.35 | — |
+| Rendimiento | Cierres | Pierde: 1,6× de Rust | Menos de 1,0× | 6.35 | — |
+| Rendimiento | Vistas de texto | Pierde: 2,5× (3,8× con español) | Menos de 1,0×, también con texto en español | 6.35 | — |
+| Rendimiento | Objetos | Pierde: 2,7× de C++ | Menos de 1,0× de Rust | 6.35 | — |
+| Rendimiento | Optimizador, SIMD, asignadores, PGO | Pierde: sin optimizador global | IR SSA propia, autovectorización, arenas y `--perfil-guiado` integrado | 6.35 | — |
+| Rendimiento | Tiempo de compilación y tamaño | Gana según el plan (unas 3× en compilar y unas 8× en tamaño); se vuelve a medir contra `rustc` al cerrar la 6.30 | Mantener después del optimizador | — | — |
+| Errores | Notas secundarias y arreglos | Pierde | «declarado aquí», «prestado aquí», arreglo aplicable con `cforge revisar --arreglar`; errores en el idioma del programa; `--explicar-simple` | 6.30 · 6.31 | — |
+| Errores | Compilación incremental | Pierde: no hay | Por función, en build y LSP: menos de 100 ms por cambio | 6.31 | — |
+| Herramientas | Workspaces, features, perfiles | Pierde | Igualar y caché incremental | 6.31 | — |
+| Herramientas | Resto de Cargo | Pierde: Git fuera de GitHub, `[patch]`, vendor, search, yank, scripts, bench, doctests | Todo eso; scripts de compilación con permisos declarados; `cforge bench` con estadística incluida | 6.32 | — |
+| Herramientas | Documentación por paquete, linter, LSP, profiler | Pierde | pkg.c-forge.org; linter por categorías con arreglo automático; acciones de código; profiler en todas las plataformas | 6.32 | — |
+| Herramientas | Cobertura, auditar, licencias, sin-usar, firma Ed25519, terminal bilingüe | Gana | Mantener | — | — |
+| Plataformas | Sin sistema operativo | Pierde: no hay | Tres capas, E0050, QEMU en el CI, Pi Pico 2; compilar para cualquier destino sin instalar nada | 6.36 | — |
+| Plataformas | 32 bits, FreeBSD, móviles, RISC-V turbo | Pierde | Todos, con CI; APK firmado y app de iOS desde `cforge` | 6.36 | — |
+| Plataformas | WebAssembly | Pierde: sin hilos ni `extern` | Hilos, `extern` y menos de 1,0× de Rust wasm | 6.36 | — |
+| Plataformas | Callbacks de C | Pierde: solo x86-64 | ARM64 y RISC-V | 6.36 | — |
+| Seguridad del proyecto | Tiempo constante | Empata: medido con dudect en 6 plataformas | Comprobado por tipo, no solo por medición | continuo | — |
+| Seguridad del proyecto | Auditoría externa, avisos, firma de binarios | Pierde | Alcance listo para pedir presupuestos; base de avisos que lee `cforge auditar`; Authenticode y notarización | continuo | — |
+| Seguridad del proyecto | Semilla honesta | Empata | Diverse double-compiling (Rust no lo hace) | continuo | — |
+| Ecosistema | Paquetes, libro, propuestas públicas, colores del código | Pierde | Paquetes oficiales en el registro; libro ES/EN; proceso de propuestas; gramáticas TextMate y tree-sitter | 7.0 | — |
+| Ecosistema | Años de uso, comunidad, adopción | Pierde | No se programa: no se marca hasta que los números lo digan | — | — |
+
 ### Marcador de la 6.25.0
 
 Categoría por categoría, con lo medido en esta versión (la salida real está en `docs/avance/6.25.0.md`). ✅ mejor que C++ y Rust · 🟰 igual · 🟡 parcial · ❌ falta.
@@ -27,7 +87,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 |---|---:|---:|---:|---:|---|
 | 1. Lenguaje | 6 | 5 | 7 | 2 | Textos por caracteres y matemática a ≤ 0,84 ulp (🟰). Faltan sobrecarga de operadores y macros. |
 | 2. Memoria y seguridad | 0 | 3 | 2 | 2 | Sin carreras de datos, 87 % al compilar. Pausas del recolector medidas (hasta 53 ms con 1 M de objetos vivos); sin modo sin GC ni atómicos. |
-| 3. Rendimiento | 2 | 2 | 4 | 0 | JSON empata con Rust (408 ms contra 375–451). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
+| 3. Rendimiento | 2 | 2 | 4 | 0 | Armar JSON dentro del lenguaje empata con Rust (408 ms contra 375–451); **leer archivos JSON estándar, no: entre 2,6× y 212× más lento que `serde_json`** (corrección del 24-12-2026). Objetos 2,7× más lentos que C++ y cierres 1,6× más lentos que Rust (quedan para la 6.26.0). Compila 3,4–3,8× más rápido que `g++ -O0` y `rustc`. |
 | 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
 | 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
@@ -94,7 +154,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | Tema | Estado | Evidencia | Esfuerzo | Impacto |
 |---|---|---|---|---|
 | Código entero y numérico (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primos 107 (105), adler 52 (64), bucle_suma 329 (392), ordenar 13 (16). `docs/fuzz/6.23.0.md`: ordenar_200k 3 ms (Rust 2). | — | — |
-| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **JSON** 408 ms (Rust con serde 375–451: empate; antes 708). **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
+| Código dinámico (mapas, JSON, closures, objetos) | 🟡 (6.25, medido) | Mismo algoritmo, 2 núcleos: **Armar JSON** (mapas y JSON armados dentro del lenguaje, `benchmarks/comparativa/json`) 408 ms (Rust con serde 375–451: empate; antes 708). **Leer archivos JSON** estándar (twitter, citm, canada): entre 2,6× y 212× más lento que `serde_json`, medido por el equipo de bibliotecas el 24-12-2026 y todavía sin benchmark en este repositorio; el empate de arriba no dice nada de esto. **Objetos y métodos** 266 ms contra 97,5 de C++ (2,7×; antes 1 150 ms, 11,8×). **Cierres** 108 ms contra 68 de Rust (1,6×; antes 125). JSON queda a la par; objetos y cierres siguen por detrás y quedan para la 6.26.0 (falta que el modo turbo acepte llamadas a métodos y a cierres). | mediano | alto |
 | Optimizador general | 🟡 | Registros solo en funciones turbo; inlining solo de funciones de un `retornar` (SPEC §3.2). No hay asignación de registros global, auto-vectorización ni pasadas tipo LLVM. | grande | alto |
 | SIMD | 🟡 | Tipo `simd` explícito, solo de decimales, con SSE2/NEON (SPEC §3.6). No hay SIMD de enteros ni AVX, y en WASM es un bucle. | mediano | medio |
 | LTO | 🟰 | Programa completo por diseño, y `--release` elimina el código que no se usa. | — | — |
@@ -184,7 +244,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 1 | ~~Errores en ejecución con archivo, línea y traza.~~ ✅ 6.24 | — | — |
 | 2 | ~~Política de compatibilidad escrita y `SECURITY.md` al día.~~ ✅ 6.25 | chico | alto |
 | 3 | ~~Firmar los binarios publicados (atestación de Sigstore + SBOM)~~ 🟡 6.25; después, Authenticode y notarización. | chico | alto |
-| 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: JSON empata; objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
+| 4 | ~~Medir el código dinámico contra Rust y C++.~~ ✅ 6.25: armar JSON empata (leer archivos JSON, no: ver §3); objetos 2,7× C++ y cierres 1,6× Rust. Siguiente: turbo para métodos y cierres. | chico | alto |
 | 5 | ~~Errores de compilación con columna, marcador `^` y "¿quisiste decir…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Exigir `interfaz` y `privado`.~~ ✅ 6.24 | — | — |
 | 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; faltan nombres privados por módulo) | mediano | alto |
@@ -229,6 +289,65 @@ mentioned only where they have something both C++ and Rust lack.
 6.23.0 on Linux x86-64; I record the real output. Anything I did not measure
 says **not measured**.
 
+### Scoreboard against Rust ("Beat Rust at everything" plan, December 24, 2026)
+
+Vemoris's decision: on every row where C-Forge loses to or ties with Rust,
+it must come to win. **A row counts as won only with evidence:** a test in
+the repository and a number measured against Rust (`--release`) on the 6 CI
+platforms. The "Evidence" column stays empty until that exists; nothing is
+announced without it. If a goal cannot be met, that is said with numbers and
+an alternative is proposed.
+
+**Today: 43 rows — 4 won, 5 tied and 34 lost.** The won rows come from the
+6.25 scoreboard and are measured again when 6.30 closes (without a collector
+every number changes). Updated with every release.
+
+| Area | Row | Today | What makes us better | Release | Evidence |
+|---|---|---|---|---|---|
+| Memory | Freeing and pauses | Loses: collector, pauses up to 53 ms (84 ms with 4 threads) | 0 pauses, deterministic freeing | 6.30 | — |
+| Memory | Borrow checker | Loses: 70 of 122 cases open; 2,016 stdlib errors | 0 holes and 0 errors; errors that say what to write and `cforge migrar` writes it; named lifetimes instead of `'a` | 6.30 | — |
+| Memory | Destructors | Loses: `destruir()` only on variables | `destruir()` on every owned value (fields, elements), like `Drop` | 6.30 | — |
+| Memory | Run-time checking | Loses: none (Rust has Miri) | `--verify-memory` inside `cforge test`; cost measured against Miri | 6.30 | — |
+| Memory | Globals | Loses: unchecked | Inferred in 6.30; `celda` or `protegido` in 7.0, without the `unsafe` of `static mut` | 6.30 · 7.0 | — |
+| Concurrency | Races at compile time | Loses: 87 % (21 of 24); tests only on Linux | 100 %, with messages saying where the data was created and where it crossed; tests on 5 platforms; nightly campaign blocking releases | 6.30 | — |
+| Concurrency | Atomics | Loses: none | `atomic<T>` with the safest ordering by default | 6.34 | — |
+| Concurrency | Async | Loses: one thread per task | State machines, no `Pin`, scheduler in the stdlib; 100,000 tasks with less memory and time than tokio (to be measured) | 6.34 · 6.35 | — |
+| Concurrency | Sharing across threads | Wins on ease: `protegido` and `congelar` instead of `Arc<Mutex<T>>` | Keep | — | — |
+| Language | Types | Loses: gradual | Mandatory signatures and full inference inside functions: less to write than Rust | 6.30 · 7.0 | — |
+| Language | Floats | Ties: 0.50–0.84 ulp | CORE-MATH: 0.5 ulp guaranteed in every function (Rust depends on the system libm) | 6.33 | — |
+| Language | Generics | Loses: unchecked | Bounds, const and `comptime`; the error names the missing bound in one line | 6.33 | — |
+| Language | Traits | Loses: interfaces without default methods or associated types | All of that, static dispatch by default and a coherence rule that fits in the error | 6.33 | — |
+| Language | Patterns and tuples | Loses: no guards, ranges, lists or tuples | All of that and `let … else`; the error writes the missing case | 6.33 | — |
+| Language | Operators | Loses: no overloading | Through interfaces (`Sumable`…) | 6.33 | — |
+| Language | Macros and derive | Loses: none | Hygienic macros in plain C-Forge over `comptime`, no second language or separate package | 6.34 | — |
+| Language | Modules and visibility | Loses: everything public | `public`, `package`, `private` | 6.33 · 7.0 | — |
+| Language | Compile-time reflection | Ties: neither has it | `campos_de(T)`: Rust has none | 6.34 | — |
+| Language | Editions and stability | Loses | Editions from 7.0, stability promise and a test over all public code before each release | 7.0 | — |
+| Language | Specification | Loses: informal | Formal, every rule linked to its tests | 7.0 | — |
+| Language | Bilingual, overflow-free integers, two error models, default values, texts by character, `comptime` | Wins | Keep | — | — |
+| Performance | Building JSON (maps and JSON inside the language) | Ties: 408 ms vs 375–451 for serde | Below 1.0× | 6.35 | `benchmarks/comparativa/json` (a tie, not a win) |
+| Performance | Reading JSON files (twitter, citm, canada) | Loses: between 2.6× and 212× slower than `serde_json` (measured by the libraries team; the benchmark is not in this repository yet) | Below 1.0× of `serde_json` | 6.35 | — |
+| Performance | Closures | Loses: 1.6× Rust | Below 1.0× | 6.35 | — |
+| Performance | Text views | Loses: 2.5× (3.8× with Spanish) | Below 1.0×, also with Spanish text | 6.35 | — |
+| Performance | Objects | Loses: 2.7× C++ | Below 1.0× Rust | 6.35 | — |
+| Performance | Optimizer, SIMD, allocators, PGO | Loses: no global optimizer | Own SSA IR, autovectorization, arenas and built-in `--perfil-guiado` | 6.35 | — |
+| Performance | Compile time and size | Wins according to the plan (about 3× on compile time, about 8× on size); measured again against `rustc` when 6.30 closes | Keep after the optimizer | — | — |
+| Errors | Secondary notes and fixes | Loses | "declared here", "borrowed here", fix applied by `cforge revisar --arreglar`; errors in the program's language; `--explicar-simple` | 6.30 · 6.31 | — |
+| Errors | Incremental compilation | Loses: none | Per function, in build and LSP: under 100 ms per change | 6.31 | — |
+| Tooling | Workspaces, features, profiles | Loses | Match, plus incremental cache | 6.31 | — |
+| Tooling | Rest of Cargo | Loses: Git outside GitHub, `[patch]`, vendor, search, yank, scripts, bench, doctests | All of that; build scripts with declared permissions; `cforge bench` with built-in statistics | 6.32 | — |
+| Tooling | Per-package docs, linter, LSP, profiler | Loses | pkg.c-forge.org; linter categories with autofix; code actions; profiler on every platform | 6.32 | — |
+| Tooling | Coverage, audit, licenses, unused, Ed25519 signing, bilingual terminal | Wins | Keep | — | — |
+| Platforms | No operating system | Loses: none | Three layers, E0050, QEMU in CI, Pi Pico 2; build for any target with nothing to install | 6.36 | — |
+| Platforms | 32-bit, FreeBSD, mobile, RISC-V turbo | Loses | All, with CI; signed APK and iOS app from `cforge` | 6.36 | — |
+| Platforms | WebAssembly | Loses: no threads or `extern` | Threads, `extern` and below 1.0× Rust wasm | 6.36 | — |
+| Platforms | C callbacks | Loses: x86-64 only | ARM64 and RISC-V | 6.36 | — |
+| Project security | Constant time | Ties: measured with dudect on 6 platforms | Checked by type, not only by measurement | ongoing | — |
+| Project security | External audit, advisories, binary signing | Loses | Scope ready for quotes; advisory database read by `cforge auditar`; Authenticode and notarization | ongoing | — |
+| Project security | Trustworthy seed | Ties | Diverse double-compiling (Rust does not) | ongoing | — |
+| Ecosystem | Packages, book, public proposals, syntax colors | Loses | Official packages in the registry; ES/EN book; proposal process; TextMate and tree-sitter grammars | 7.0 | — |
+| Ecosystem | Years of use, community, adoption | Loses | Cannot be programmed: not marked until the numbers say so | — | — |
+
 ### 1. Language
 
 | Topic | Status | Evidence | Effort | Impact |
@@ -271,7 +390,7 @@ says **not measured**.
 | Topic | Status | Evidence | Effort | Impact |
 |---|---|---|---|---|
 | Integer and numeric code (turbo) | 🟰 | `benchmarks/nativo_vs/README.md` (6.21): fib 61 ms (Rust 87), primes 107 (105), adler 52 (64), loop_sum 329 (392), sort 13 (16). `docs/fuzz/6.23.0.md`: sort_200k 3 ms (Rust 2). | — | — |
-| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **JSON** 408 ms (Rust with serde 375–451: tie; was 708). **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
+| Dynamic code (maps, JSON, closures, objects) | 🟡 (6.25, measured) | Same algorithm, 2 cores: **Building JSON** (maps and JSON built inside the language, `benchmarks/comparativa/json`) 408 ms (Rust with serde 375–451: tie; was 708). **Reading standard JSON files** (twitter, citm, canada): between 2.6× and 212× slower than `serde_json`, measured by the libraries team on 2026-12-24 and not yet a benchmark in this repository; the tie above says nothing about this. **Objects and methods** 266 ms vs 97.5 for C++ (2.7×; was 1,150 ms). **Closures** 108 ms vs 68 for Rust (1.6×; was 125). JSON is on par; objects and closures are still behind and are left for 6.26.0 (turbo mode must accept method and closure calls). | medium | high |
 | General optimizer | 🟡 | Registers only in turbo functions; inlining only of single-`return` functions. No global register allocation, auto-vectorization or LLVM-style passes. | large | high |
 | SIMD | 🟡 | Explicit `simd` type, floats only, with SSE2/NEON. No integer SIMD or AVX, and in WASM it is a plain loop. | medium | medium |
 | LTO | 🟰 | Whole-program by design, and `--release` removes unused code. | — | — |
@@ -361,7 +480,7 @@ says **not measured**.
 | 1 | ~~Runtime errors with file, line and trace.~~ ✅ 6.24 | — | — |
 | 2 | ~~A written compatibility policy and an up-to-date `SECURITY.md`.~~ ✅ 6.25 | small | high |
 | 3 | ~~Sign the release binaries (Sigstore attestation + SBOM)~~ 🟡 6.25; later, Authenticode and notarization. | small | high |
-| 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: JSON ties; objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
+| 4 | ~~Measure dynamic code against Rust and C++.~~ ✅ 6.25: building JSON ties (reading JSON files does not: see §3); objects 2.7× C++ and closures 1.6× Rust. Next: turbo for methods and closures. | small | high |
 | 5 | ~~Compile errors with a column, a `^` marker and "did you mean…?".~~ ✅ 6.24 | — | — |
 | 6 | ~~Enforce `interfaz` and `privado`.~~ ✅ 6.24 | — | — |
 | 7 | ~~`importar "x" como y`.~~ 🟡 6.25 (alias; per-module private names missing) | medium | high |

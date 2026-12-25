@@ -15,9 +15,9 @@
 importar "json"
 importar "base64"
 
-funcion _ps_b64(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(base64_codificar(t), "+", "-"), "/", "_"), "=", "") }
+funcion _ps_b64(t): texto { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(base64_codificar(t), "+", "-"), "/", "_"), "=", "") }
 
-funcion _ps_de_b64(t) {
+funcion _ps_de_b64(t): texto {
     sea s = texto_reemplazar(texto_reemplazar("" + t, "-", "+"), "_", "/")
     para c en texto_dividir(s, "") { si (texto_indice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", c) < 0) { lanzar "paseo: token mal formado" } }
     mientras (longitud(s) % 4 != 0) { s = s + "=" }
@@ -27,7 +27,7 @@ funcion _ps_de_b64(t) {
 // PAE de PASETO: cuenta de piezas y largo de cada una en 64 bits little endian.
 sea _PS_EN = {"expires_in": "expira_s", "issuer": "emisor", "audience": "audiencia", "footer": "pie", "now_ms": "ahora_ms", "leeway_s": "tolerancia_s"}
 
-funcion _ps_opciones(o) {
+funcion _ps_opciones(&mut o) {
     sea r = {}
     si (o == nulo) { retornar r }
     para k en claves(o) {
@@ -36,9 +36,9 @@ funcion _ps_opciones(o) {
     retornar r
 }
 
-funcion _ps_le64(n) { retornar bytes_entero(n, 8, 1) }
+funcion _ps_le64(n): texto { retornar bytes_entero(n, 8, 1) }
 
-funcion _ps_pae(piezas) {
+funcion _ps_pae(piezas): texto {
     sea r = _ps_le64(longitud(piezas))
     para p en piezas { r = r + _ps_le64(longitud(p)) + p }
     retornar r
@@ -50,10 +50,10 @@ funcion paseo_claves() {
     retornar {"secreta": s, "publica": ed25519_publica(s)}
 }
 
-funcion paseo_clave_texto(clave) { retornar _ps_b64(clave) }
-funcion paseo_clave_de_texto(t) { retornar _ps_de_b64(t) }
+funcion paseo_clave_texto(clave): texto { retornar _ps_b64(clave) }
+funcion paseo_clave_de_texto(t): texto { retornar _ps_de_b64(t) }
 
-funcion _ps_iso(ms) {
+funcion _ps_iso(ms): texto {
     sea dias = cociente(ms, 86400000)
     sea resto = cociente(ms - dias * 86400000, 1000)
     // Fecha civil desde días (Hinnant).
@@ -75,7 +75,7 @@ funcion _ps_iso(ms) {
     retornar a + "-" + dos(m) + "-" + dos(d) + "T" + dos(cociente(resto, 3600)) + ":" + dos(cociente(resto % 3600, 60)) + ":" + dos(resto % 60) + "Z"
 }
 
-funcion _ps_de_iso(t) {
+funcion _ps_de_iso(t): numero {
     sea s = "" + t
     si (longitud(s) < 20) { lanzar "paseo: fecha inválida " + s }
     sea a = a_numero(subcadena(s, 0, 4))
@@ -106,8 +106,8 @@ funcion _ps_de_iso(t) {
 /// Firma. opciones: expira_s (3600), emisor (iss), audiencia (aud), pie
 /// (footer público), ahora_ms (para pruebas). En inglés: expires_in, issuer,
 // audience, footer, now_ms, leeway_s.
-funcion paseo_firmar(secreta, datos, opciones = nulo) {
-    sea o = _ps_opciones(opciones)
+funcion paseo_firmar(secreta, &mut datos, &mut opciones = nulo): texto {
+    sea o = _ps_opciones(&mut opciones)
     sea ahora = cfv_fecha_ahora_ms()
     si (tiene_clave(o, "ahora_ms")) { ahora = o["ahora_ms"] }
     sea d = {}
@@ -130,8 +130,8 @@ funcion paseo_firmar(secreta, datos, opciones = nulo) {
 
 /// Verifica y devuelve los datos. Lanza si la firma, las fechas, el emisor
 /// o la audiencia no calzan. opciones: emisor, audiencia, tolerancia_s (0), ahora_ms.
-funcion paseo_verificar(publica, token, opciones = nulo) {
-    sea o = _ps_opciones(opciones)
+funcion paseo_verificar(publica, token, &mut opciones = nulo) {
+    sea o = _ps_opciones(&mut opciones)
     sea t = "" + token
     sea h = "v4.public."
     si (texto_empieza_con(t, h) == falso) { lanzar "paseo: solo se aceptan tokens v4.public" }

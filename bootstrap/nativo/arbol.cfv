@@ -1,0 +1,1701 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// bootstrap/nativo/arbol.cfv — el árbol del programa (etapa 1 del revisor
+// «Flujo», docs/DISENO-REVISOR-ARBOL.md).
+//
+// Un analizador por descenso recursivo que reproduce la gramática del
+// generador de código (sentencia, expresion, sufijos… de cforge_self.cfv)
+// sobre las palabras originales del programa (cf_estado + 80: con las marcas
+// de propiedad &, &mut, «mover x», «mover funcion» y «mut funcion», que el
+// generador no ve). No genera código y no cambia qué programas compilan.
+//
+// Nodo (64 bytes): 0 clase · 8 a · 16 b · 24 c · 32 d · 40 primera palabra
+// · 48 la que sigue a la última · 56 banderas (1: termina en «;»).
+//
+// Expresiones
+//    1 número (a: 1 si lleva «. fracción»)     2 texto
+//    3 nombre                                  4 verdadero, falso, nulo, Ninguno
+//    5 ( a )                                   6 unario: palabra en 40, a
+//    7 binario: a op b (c: posición del op)    8 llamada: a(b…)  b: vec
+//    9 a[b]                                   10 a.nombre (c: posición del nombre)
+//   11 [a…]  a: vec                           12 {k: v…}  a: vec de pares
+//   13 función anónima: a params, b cuerpo, c tipo (opaco o 0), d marca (0, 1 mover, 2 mut)
+//   14 a ? b : c                              15 a ?? b
+//   16 a?                                     17 a?.nombre (c: posición del nombre)
+//   18 a[b..c] (b o c pueden ser 0)           19 coincidir a { ramas }  b: vec de ramas
+//   20 si(a, b, c)                            21 marca: d = 1 &, 2 &mut, 3 mover; a
+//   22 super.nombre(b…)                       23 nombre<…> (genéricos antes de una llamada)
+//   24 rama de coincidir: a patrón (opaco si empieza con un nombre; si no, una expresión), b cuerpo (expresión o bloque), d: 1 si lleva «,»
+//   25 comptime { a }
+// Sentencias
+//   30 sea nombre [tipo] = a   (b: tipo opaco o 0)
+//   31 nombre = a              32 nombre op= a
+//   33 destino = a  /  destino op= a   (a destino, b valor, c: 1 si compuesta)
+//   34 si a [|n|] b [sino c]   (d: 1 si lleva |nombre|)
+//   35 mientras a b            36 para nombre en a b
+//   37 romper   38 continuar   39 retornar [a]
+//   40 intentar a [capturar [(]n[)] b] [finalmente c]  (d: 1 capturar con paréntesis, 2 sin, 0 no hay)
+//   41 lanzar a                42 expresión a
+//   43 bloque: a vec           44 función: a params, b cuerpo (0 si no tiene), c tipo, d prefijo opaco
+//   45 clase: a vec de miembros, d cabecera opaca
+//   46 opaco: las palabras de 40 a 48 tal cual (tipos, enum, extern, atributos, interfaz)
+//   47 importar "…"            48 inseguro a
+//   49 *a = b                  50 «;» suelto
+//   51 __dialecto N            52 campo de clase: nombre [tipo] [= a]  (d prefijo opaco, c tipo, b: 1 si lleva «sea»/«campo»)
+//   53 parámetro: nombre [tipo] [= a]  (c tipo, d: marca 0/2/3, b: 1 variádico, 2 comptime)
+//   54 programa: a vec
+//
+// Analizador P (64 bytes): 0 palabras · 8 posición · 16 mensaje de error (0:
+// ninguno) · 24 posición del error · 32 dialecto (>= 2: el lenguaje; menos:
+// el dialecto nativo del compilador y el runtime) · 40 cantidad de nodos ·
+// 48 el árbol · 56 las palabras que ve el generador (para comparar) · 64
+// cuántos ( y [ hay abiertos en la sentencia actual · 72 pila de esa cuenta
+// (cada { empieza de cero) · 80 uniones de líneas halladas: [clase, posición]*.
+
+funcion ar_n(P, clase, a, b, ini) {
+    sea n = mem_reservar(64)
+    __guardar64(n, clase)
+    __guardar64(n + 8, a)
+    __guardar64(n + 16, b)
+    __guardar64(n + 24, 0)
+    __guardar64(n + 32, 0)
+    __guardar64(n + 40, ini)
+    __guardar64(n + 48, __cargar64(P + 8))
+    __guardar64(n + 56, 0)
+    __guardar64(P + 40, __cargar64(P + 40) + 1)
+    retornar n
+}
+funcion ar_cerrar(P, n) {
+    __guardar64(n + 48, __cargar64(P + 8))
+    retornar n
+}
+funcion ar_tok(P, k) {
+    sea toks = __cargar64(P)
+    si (k >= vec_largo(toks)) { retornar vec_obtener(toks, vec_largo(toks) - 1) }
+    retornar vec_obtener(toks, k)
+}
+funcion ar_pos(P) { retornar __cargar64(P + 8) }
+funcion ar_tipo(P) { retornar __cargar64(ar_tok(P, ar_pos(P))) }
+funcion ar_tipo_en(P, salto) { retornar __cargar64(ar_tok(P, ar_pos(P) + salto)) }
+funcion ar_lex(P) { retornar __cargar64(ar_tok(P, ar_pos(P)) + 8) }
+funcion ar_lex_en(P, salto) { retornar __cargar64(ar_tok(P, ar_pos(P) + salto) + 8) }
+funcion ar_linea_en(P, salto) { retornar __cargar64(ar_tok(P, ar_pos(P) + salto) + 16) }
+funcion ar_fallo(P) { retornar __cargar64(P + 16) != 0 }
+funcion ar_fallar(P, mensaje) {
+    si (__cargar64(P + 16) == 0) {
+        __guardar64(P + 16, mensaje)
+        __guardar64(P + 24, ar_pos(P))
+    }
+    retornar 0
+}
+// Como ver() del generador: un texto nunca coincide con una palabra.
+funcion ar_ver(P, lexema) {
+    sea t = ar_tok(P, ar_pos(P))
+    si (__cargar64(t) == 3 o __cargar64(t) == 5) { retornar 0 }
+    retornar str_igual(__cargar64(t + 8), lexema)
+}
+funcion ar_ver_en(P, salto, lexema) {
+    sea t = ar_tok(P, ar_pos(P) + salto)
+    si (__cargar64(t) == 3 o __cargar64(t) == 5) { retornar 0 }
+    retornar str_igual(__cargar64(t + 8), lexema)
+}
+funcion ar_avanzar(P) {
+    sea t = ar_tok(P, ar_pos(P))
+    si (__cargar64(t) == 5) { retornar 0 }
+    // cuántos paréntesis y corchetes hay abiertos (para las uniones de líneas)
+    si (__cargar64(t) == 4) {
+        sea lx = __cargar64(t + 8)
+        si (str_largo(lx) == 1) {
+            sea b = str_byte(lx, 0)
+            si (b == 40 o b == 91) { __guardar64(P + 64, __cargar64(P + 64) + 1) }
+            si (b == 41 o b == 93) { si (__cargar64(P + 64) > 0) { __guardar64(P + 64, __cargar64(P + 64) - 1) } }
+            si (b == 123) {
+                vec_agregar(__cargar64(P + 72), __cargar64(P + 64))
+                __guardar64(P + 64, 0)
+            }
+            si (b == 125) {
+                sea pila = __cargar64(P + 72)
+                si (vec_largo(pila) > 0) {
+                    __guardar64(P + 64, vec_obtener(pila, vec_largo(pila) - 1))
+                    vec_quitar_ultimo(pila)
+                }
+            }
+        }
+    }
+    __guardar64(P + 8, ar_pos(P) + 1)
+    retornar 0
+}
+// Una unión de líneas: la palabra actual está en una línea posterior a la
+// anterior y aun así continúa la sentencia, fuera de paréntesis y corchetes.
+//   1 «[» índice · 2 «(» llamada · 3 valor de retornar · 4 «-» · 5 otro
+//   operador que no puede empezar una sentencia · 6 «.» (cadena de métodos)
+funcion ar_union(P, clase) {
+    si (__cargar64(P + 64) != 0) { retornar 0 }
+    si (ar_pos(P) == 0) { retornar 0 }
+    si (ar_linea_en(P, 0) <= ar_linea_en(P, 0 - 1)) { retornar 0 }
+    vec_agregar(__cargar64(P + 80), clase)
+    vec_agregar(__cargar64(P + 80), ar_pos(P))
+    retornar 0
+}
+funcion ar_tomar(P, lexema) {
+    si (ar_ver(P, lexema)) {
+        ar_avanzar(P)
+        retornar 1
+    }
+    retornar 0
+}
+funcion ar_requerir(P, lexema) {
+    si (ar_tomar(P, lexema)) { retornar 1 }
+    sea m = str_concatenar("se esperaba «", lexema)
+    str_agregar(m, "»")
+    ar_fallar(P, m)
+    retornar 0
+}
+funcion ar_ident(P) {
+    si (ar_tipo(P) != 1) {
+        ar_fallar(P, "se esperaba un nombre")
+        retornar 0
+    }
+    ar_avanzar(P)
+    retornar 1
+}
+funcion ar_dinamico(P) { retornar __cargar64(P + 32) >= 2 }
+
+// Un tramo de palabras tal cual, desde ini hasta la posición actual.
+funcion ar_opaco(P, ini) { retornar ar_n(P, 46, 0, 0, ini) }
+
+// Avanza hasta después del cierre de la apertura en la que está parado.
+funcion ar_saltar_pareja(P, abre, cierra) {
+    sea nivel = 0
+    sea seguir = 1
+    mientras (seguir) {
+        si (ar_tipo(P) == 5) {
+            ar_fallar(P, str_concatenar("falta ", cierra))
+            seguir = 0
+        } sino {
+            si (ar_ver(P, abre)) { nivel = nivel + 1 }
+            si (ar_ver(P, cierra)) { nivel = nivel - 1 }
+            ar_avanzar(P)
+            si (nivel == 0) { seguir = 0 }
+        }
+    }
+    retornar 0
+}
+
+// [: [?][*] Nombre [<…>] [?] {[]}]  — como saltar_tipo. 0 si no hay tipo.
+// Con las marcas de propiedad: «: &T», «: &mut T».
+funcion ar_tipo_anotado(P) {
+    si (ar_ver(P, ":") == 0) { retornar 0 }
+    sea ini = ar_pos(P)
+    ar_avanzar(P)
+    si (ar_tomar(P, "&")) { ar_tomar(P, "mut") }
+    ar_tomar(P, "?")
+    ar_tomar(P, "*")
+    si (ar_tomar(P, "&")) { ar_tomar(P, "mut") }
+    si (ar_ident(P) == 0) { retornar 0 }
+    si (ar_ver(P, "<")) {
+        sea fg = fin_genericos(__cargar64(P), ar_pos(P))
+        si (fg >= 0) { __guardar64(P + 8, fg + 1) }
+    }
+    ar_tomar(P, "?")
+    mientras (ar_ver(P, "[") y ar_ver_en(P, 1, "]")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+    }
+    retornar ar_opaco(P, ini)
+}
+
+// ── Expresiones ──────────────────────────────────────────────────────────
+
+funcion ar_argumentos(P) {
+    sea v = vec_nuevo()
+    ar_requerir(P, "(")
+    si (ar_ver(P, ")") == 0) {
+        vec_agregar(v, ar_expresion(P))
+        mientras (ar_fallo(P) == 0 y ar_tomar(P, ",")) { vec_agregar(v, ar_expresion(P)) }
+    }
+    ar_requerir(P, ")")
+    retornar v
+}
+
+// ¿x[a..b]? Parado en «[»: hay un «..» (dos puntos pegados) al nivel del corchete.
+funcion ar_es_vista(P) {
+    sea toks = __cargar64(P)
+    sea n = vec_largo(toks)
+    sea j = ar_pos(P) + 1
+    sea nivel = 0
+    mientras (j + 1 < n) {
+        sea t = vec_obtener(toks, j)
+        si (__cargar64(t) == 4) {
+            sea lex = __cargar64(t + 8)
+            sea b = str_byte(lex, 0)
+            si (b == 40 o b == 91 o b == 123) { nivel = nivel + 1 }
+            si (b == 41 o b == 93 o b == 125) {
+                si (nivel == 0) { retornar 0 }
+                nivel = nivel - 1
+            }
+            si (nivel == 0 y b == 46 y str_largo(lex) == 1) {
+                sea u = vec_obtener(toks, j + 1)
+                si (__cargar64(u) == 4 y str_igual(__cargar64(u + 8), ".") y __cargar64(u + 16) == __cargar64(t + 16) y __cargar64(u + 24) == __cargar64(t + 24) + 1) { retornar 1 }
+            }
+        }
+        si (__cargar64(t) == 5) { retornar 0 }
+        j = j + 1
+    }
+    retornar 0
+}
+
+// Como fin_de_expresion_tras: tras el «?» la expresión termina.
+funcion ar_fin_tras(P) {
+    sea sig = ar_tok(P, ar_pos(P) + 1)
+    si (__cargar64(sig) == 5) { retornar 1 }
+    si (__cargar64(sig + 16) > ar_linea_en(P, 0)) { retornar 1 }
+    retornar es_simbolo(sig, ")") o es_simbolo(sig, ",") o es_simbolo(sig, "]") o es_simbolo(sig, "}") o es_simbolo(sig, ";")
+}
+
+funcion ar_sufijos(P, e, ini) {
+    sea seguir = 1
+    mientras (seguir y ar_fallo(P) == 0) {
+        sea hecho = 0
+        si (ar_ver(P, "?") y ar_ver_en(P, 1, ".")) {
+            ar_union(P, 6)
+            ar_avanzar(P)
+            ar_avanzar(P)
+            sea pn = ar_pos(P)
+            ar_ident(P)
+            e = ar_n(P, 17, e, 0, ini)
+            __guardar64(e + 24, pn)
+            si (ar_ver(P, "(")) { e = ar_n(P, 8, e, ar_argumentos(P), ini) }
+            ar_cerrar(P, e)
+            hecho = 1
+        }
+        si (hecho == 0 y ar_ver(P, "?") y ar_ver_en(P, 1, "?") == 0 y ar_fin_tras(P)) {
+            ar_avanzar(P)
+            e = ar_n(P, 16, e, 0, ini)
+            hecho = 1
+        }
+        si (hecho == 0 y ar_ver(P, "(") y ar_linea_en(P, 0) == ar_linea_en(P, 0 - 1)) {
+            sea args = ar_argumentos(P)
+            e = ar_n(P, 8, e, args, ini)
+            hecho = 1
+        }
+        si (hecho == 0 y ar_ver(P, "[")) {
+            ar_union(P, 1)
+            si (ar_es_vista(P)) {
+                ar_avanzar(P)
+                sea desde = 0
+                sea hasta = 0
+                si (ar_ver(P, ".") == 0) { desde = ar_expresion(P) }
+                ar_requerir(P, ".")
+                ar_requerir(P, ".")
+                si (ar_ver(P, "]") == 0) { hasta = ar_expresion(P) }
+                ar_requerir(P, "]")
+                e = ar_n(P, 18, e, desde, ini)
+                __guardar64(e + 24, hasta)
+            } sino {
+                ar_avanzar(P)
+                sea idx = ar_expresion(P)
+                ar_requerir(P, "]")
+                e = ar_n(P, 9, e, idx, ini)
+            }
+            hecho = 1
+        }
+        si (hecho == 0 y ar_ver(P, ".") y ar_tipo_en(P, 1) == 1) {
+            ar_union(P, 6)
+            ar_avanzar(P)
+            sea pn = ar_pos(P)
+            ar_avanzar(P)
+            e = ar_n(P, 10, e, 0, ini)
+            __guardar64(e + 24, pn)
+            si (ar_ver(P, "(")) {
+                sea args = ar_argumentos(P)
+                e = ar_n(P, 8, e, args, ini)
+            }
+            hecho = 1
+        }
+        si (hecho == 0) { seguir = 0 }
+    }
+    retornar e
+}
+
+funcion ar_parametro(P) {
+    sea ini = ar_pos(P)
+    sea marca = 0
+    sea forma = 0
+    si (ar_ver(P, ".") y ar_ver_en(P, 1, ".")) {
+        ar_requerir(P, ".")
+        ar_requerir(P, ".")
+        ar_requerir(P, ".")
+        forma = 1
+    }
+    si (ar_ver(P, "comptime") y ar_tipo_en(P, 1) == 1) {
+        ar_avanzar(P)
+        forma = 2
+    }
+    si (ar_tomar(P, "&")) {
+        marca = 1
+        si (ar_tomar(P, "mut")) { marca = 2 }
+    }
+    si ((ar_ver(P, "mover") o ar_ver(P, "move")) y ar_tipo_en(P, 1) == 1) {
+        ar_avanzar(P)
+        marca = 3
+    }
+    ar_ident(P)
+    sea tipo = ar_tipo_anotado(P)
+    sea valor = 0
+    si (ar_tomar(P, "=")) { valor = ar_expresion(P) }
+    sea n = ar_n(P, 53, valor, forma, ini)
+    __guardar64(n + 24, tipo)
+    __guardar64(n + 32, marca)
+    retornar n
+}
+
+funcion ar_parametros(P) {
+    sea v = vec_nuevo()
+    ar_requerir(P, "(")
+    si (ar_ver(P, ")") == 0) {
+        vec_agregar(v, ar_parametro(P))
+        mientras (ar_fallo(P) == 0 y ar_tomar(P, ",")) { vec_agregar(v, ar_parametro(P)) }
+    }
+    ar_requerir(P, ")")
+    retornar v
+}
+
+// «funcion» ya consumida; ini apunta a la primera palabra (marca incluida).
+funcion ar_anonima(P, ini, marca) {
+    sea ps = ar_parametros(P)
+    sea tipo = ar_tipo_anotado(P)
+    sea cuerpo = ar_bloque(P)
+    sea n = ar_n(P, 13, ps, cuerpo, ini)
+    __guardar64(n + 24, tipo)
+    __guardar64(n + 32, marca)
+    retornar n
+}
+
+// coincidir ya consumido.
+funcion ar_coincidir(P, ini) {
+    sea sujeto = ar_expresion(P)
+    ar_requerir(P, "{")
+    sea ramas = vec_nuevo()
+    mientras (ar_fallo(P) == 0 y ar_ver(P, "}") == 0) {
+        si (ar_tipo(P) == 5) { ar_fallar(P, "coincidir: falta }") } sino {
+            // el patrón: todo hasta «=>», tal cual (variantes, valores, comodín)
+            sea pi = ar_pos(P)
+            sea patron = 0
+            // un valor (número, texto, lista…): como lo lee el generador, con unaria
+            si (ar_tipo(P) != 1) { patron = ar_unaria(P) } sino {
+                sea nivel = 0
+                sea seguir = 1
+                mientras (seguir) {
+                    si (ar_tipo(P) == 5) {
+                        ar_fallar(P, "coincidir: falta =>")
+                        seguir = 0
+                    } sino {
+                        si (nivel == 0 y ar_ver(P, "=") y ar_ver_en(P, 1, ">")) { seguir = 0 } sino {
+                            si (nivel == 0 y ar_ver(P, "=>")) { seguir = 0 } sino {
+                                si (ar_ver(P, "(") o ar_ver(P, "[")) { nivel = nivel + 1 }
+                                si (ar_ver(P, ")") o ar_ver(P, "]")) { nivel = nivel - 1 }
+                                ar_avanzar(P)
+                            }
+                        }
+                    }
+                }
+                patron = ar_opaco(P, pi)
+            }
+            si (ar_tomar(P, "=>") == 0) {
+                ar_requerir(P, "=")
+                ar_requerir(P, ">")
+            }
+            sea cuerpo = 0
+            si (ar_ver(P, "{")) { cuerpo = ar_bloque(P) } sino { cuerpo = ar_expresion(P) }
+            sea rama = ar_n(P, 24, patron, cuerpo, pi)
+            si (ar_tomar(P, ",")) { __guardar64(rama + 32, 1) }
+            ar_cerrar(P, rama)
+            vec_agregar(ramas, rama)
+        }
+    }
+    ar_requerir(P, "}")
+    retornar ar_n(P, 19, sujeto, ramas, ini)
+}
+
+funcion ar_primaria(P) {
+    sea ini = ar_pos(P)
+    sea tipo = ar_tipo(P)
+    sea e = 0
+    si (ar_fallo(P)) { retornar 0 }
+    si (tipo == 2) {
+        ar_avanzar(P)
+        sea frac = 0
+        si (ar_ver(P, ".") y ar_tipo_en(P, 1) == 2) {
+            ar_avanzar(P)
+            ar_avanzar(P)
+            frac = 1
+        }
+        retornar ar_sufijos(P, ar_n(P, 1, frac, 0, ini), ini)
+    }
+    si (tipo == 3) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_n(P, 2, 0, 0, ini), ini)
+    }
+    si (tipo != 1 y tipo != 4) {
+        ar_fallar(P, "expresión inválida")
+        retornar 0
+    }
+    si (ar_ver(P, "verdadero") o ar_ver(P, "falso") o ar_ver(P, "nulo")) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_n(P, 4, 0, 0, ini), ini)
+    }
+    si (ar_dinamico(P) y (ar_ver(P, "coincidir") o ar_ver(P, "match"))) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_coincidir(P, ini), ini)
+    }
+    si (ar_ver(P, "Ninguno") y ar_ver_en(P, 1, "(") == 0 y ar_dinamico(P)) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_n(P, 4, 0, 0, ini), ini)
+    }
+    si (ar_dinamico(P) y ar_ver(P, "si") y ar_ver_en(P, 1, "(")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        sea c0 = ar_expresion(P)
+        ar_requerir(P, ",")
+        sea c1 = ar_expresion(P)
+        ar_requerir(P, ",")
+        sea c2 = ar_expresion(P)
+        ar_requerir(P, ")")
+        e = ar_n(P, 20, c0, c1, ini)
+        __guardar64(e + 24, c2)
+        retornar ar_sufijos(P, e, ini)
+    }
+    si (ar_dinamico(P) y ar_ver(P, "super") y ar_ver_en(P, 1, ".")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        ar_ident(P)
+        sea sargs = ar_argumentos(P)
+        retornar ar_sufijos(P, ar_n(P, 22, 0, sargs, ini), ini)
+    }
+    si (ar_tomar(P, "[")) {
+        sea elems = vec_nuevo()
+        sea sigue = ar_ver(P, "]") == 0
+        mientras (sigue y ar_fallo(P) == 0) {
+            vec_agregar(elems, ar_expresion(P))
+            sigue = ar_tomar(P, ",")
+            si (sigue) { __guardar64(vec_obtener(elems, vec_largo(elems) - 1) + 56, __o_bits(__cargar64(vec_obtener(elems, vec_largo(elems) - 1) + 56), 2)) }
+            si (ar_ver(P, "]")) { sigue = 0 }
+        }
+        ar_requerir(P, "]")
+        retornar ar_sufijos(P, ar_n(P, 11, elems, 0, ini), ini)
+    }
+    si (ar_tomar(P, "{")) {
+        sea pares = vec_nuevo()
+        sea sigue = ar_ver(P, "}") == 0
+        mientras (sigue y ar_fallo(P) == 0) {
+            sea clave = 0
+            si (ar_tipo(P) == 3 y ar_ver_en(P, 1, ":")) {
+                sea ki = ar_pos(P)
+                ar_avanzar(P)
+                clave = ar_n(P, 2, 0, 0, ki)
+            } sino { clave = ar_expresion(P) }
+            ar_requerir(P, ":")
+            sea valor = ar_expresion(P)
+            sea par = ar_n(P, 7, clave, valor, __cargar64(clave + 40))
+            __guardar64(par + 24, 0 - 1)
+            vec_agregar(pares, par)
+            sigue = ar_tomar(P, ",")
+            si (sigue) { __guardar64(par + 56, 2) }
+            si (ar_ver(P, "}")) { sigue = 0 }
+        }
+        ar_requerir(P, "}")
+        retornar ar_sufijos(P, ar_n(P, 12, pares, 0, ini), ini)
+    }
+    si (ar_tomar(P, "(")) {
+        e = ar_expresion(P)
+        ar_requerir(P, ")")
+        retornar ar_sufijos(P, ar_n(P, 5, e, 0, ini), ini)
+    }
+    si (ar_ver(P, "funcion") y ar_ver_en(P, 1, "(")) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_anonima(P, ini, 0), ini)
+    }
+    // comptime { … }: un bloque que se evalúa al compilar (el generador ya ve su valor)
+    si (ar_dinamico(P) y ar_ver(P, "comptime") y ar_ver_en(P, 1, "{")) {
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_n(P, 25, ar_bloque(P), 0, ini), ini)
+    }
+    si (tipo != 1) {
+        ar_fallar(P, "expresión inválida")
+        retornar 0
+    }
+    ar_avanzar(P)
+    e = ar_n(P, 3, 0, 0, ini)
+    // Nombre<T, U>(…): los genéricos se saltan si después viene «(»
+    si (ar_ver(P, "<")) {
+        sea fg = fin_genericos(__cargar64(P), ar_pos(P))
+        si (fg >= 0) {
+            si (es_simbolo(ar_tok(P, fg + 1), "(")) {
+                __guardar64(P + 8, fg + 1)
+                e = ar_n(P, 23, e, 0, ini)
+            }
+        }
+    }
+    si (ar_ver(P, "(")) {
+        ar_union(P, 2)
+        sea args = ar_argumentos(P)
+        e = ar_n(P, 8, e, args, ini)
+    }
+    retornar ar_sufijos(P, e, ini)
+}
+
+funcion ar_es_marca_mover(P) {
+    si ((ar_ver(P, "mover") o ar_ver(P, "move")) == 0) { retornar 0 }
+    si (ar_tipo_en(P, 1) != 1) { retornar 0 }
+    retornar ar_linea_en(P, 1) == ar_linea_en(P, 0)
+}
+
+funcion ar_unaria(P) {
+    sea ini = ar_pos(P)
+    sea n = 0
+    si (ar_fallo(P)) { retornar 0 }
+    si (ar_ver(P, "&")) {
+        ar_avanzar(P)
+        sea m = 1
+        si (ar_tomar(P, "mut")) { m = 2 }
+        n = ar_n(P, 21, ar_unaria(P), 0, ini)
+        __guardar64(n + 32, m)
+        retornar ar_cerrar(P, n)
+    }
+    si (ar_ver(P, "mut") y ar_ver_en(P, 1, "funcion") y ar_ver_en(P, 2, "(")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        retornar ar_sufijos(P, ar_anonima(P, ini, 2), ini)
+    }
+    si (ar_es_marca_mover(P)) {
+        si (ar_ver_en(P, 1, "funcion") y ar_ver_en(P, 2, "(")) {
+            ar_avanzar(P)
+            ar_avanzar(P)
+            retornar ar_sufijos(P, ar_anonima(P, ini, 1), ini)
+        }
+        ar_avanzar(P)
+        n = ar_n(P, 21, ar_unaria(P), 0, ini)
+        __guardar64(n + 32, 3)
+        retornar ar_cerrar(P, n)
+    }
+    si (ar_dinamico(P) y (ar_ver(P, "await") o ar_ver(P, "aguardar")) y ar_ver_en(P, 1, "(") == 0) {
+        ar_avanzar(P)
+        n = ar_n(P, 6, ar_unaria(P), 0, ini)
+        retornar ar_cerrar(P, n)
+    }
+    si (ar_ver(P, "-") o ar_ver(P, "no") o (ar_dinamico(P) y (ar_ver(P, "@") o ar_ver(P, "*")))) {
+        ar_avanzar(P)
+        n = ar_n(P, 6, ar_unaria(P), 0, ini)
+        retornar ar_cerrar(P, n)
+    }
+    retornar ar_primaria(P)
+}
+
+funcion ar_bin(P, izq, der, pos_op) {
+    sea n = ar_n(P, 7, izq, der, __cargar64(izq + 40))
+    __guardar64(n + 24, pos_op)
+    retornar n
+}
+
+funcion ar_producto(P) {
+    sea e = ar_unaria(P)
+    mientras (ar_fallo(P) == 0 y (ar_ver(P, "*") o ar_ver(P, "/") o ar_ver(P, "%"))) {
+        sea po = ar_pos(P)
+        ar_union(P, 5)
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_unaria(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_suma(P) {
+    sea e = ar_producto(P)
+    mientras (ar_fallo(P) == 0 y (ar_ver(P, "+") o ar_ver(P, "-"))) {
+        sea po = ar_pos(P)
+        si (ar_ver(P, "-")) { ar_union(P, 4) } sino { ar_union(P, 5) }
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_producto(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_comparacion(P) {
+    sea e = ar_suma(P)
+    mientras (ar_fallo(P) == 0 y (ar_ver(P, "<") o ar_ver(P, "<=") o ar_ver(P, ">") o ar_ver(P, ">="))) {
+        sea po = ar_pos(P)
+        ar_union(P, 5)
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_suma(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_igualdad(P) {
+    sea e = ar_comparacion(P)
+    mientras (ar_fallo(P) == 0 y (ar_ver(P, "==") o ar_ver(P, "!="))) {
+        sea po = ar_pos(P)
+        ar_union(P, 5)
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_comparacion(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_conjuncion(P) {
+    sea e = ar_igualdad(P)
+    mientras (ar_fallo(P) == 0 y ar_ver(P, "y")) {
+        sea po = ar_pos(P)
+        ar_union(P, 5)
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_igualdad(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_disyuncion(P) {
+    sea e = ar_conjuncion(P)
+    mientras (ar_fallo(P) == 0 y ar_ver(P, "o")) {
+        sea po = ar_pos(P)
+        ar_union(P, 5)
+        ar_avanzar(P)
+        e = ar_bin(P, e, ar_conjuncion(P), po)
+        ar_cerrar(P, e)
+    }
+    retornar e
+}
+funcion ar_expresion(P) {
+    sea ini = ar_pos(P)
+    sea e = ar_disyuncion(P)
+    mientras (ar_fallo(P) == 0 y ar_dinamico(P) y ar_ver(P, "?") y ar_ver_en(P, 1, "?")) {
+        ar_union(P, 5)
+        ar_avanzar(P)
+        ar_avanzar(P)
+        e = ar_n(P, 15, e, ar_disyuncion(P), ini)
+        ar_cerrar(P, e)
+    }
+    si (ar_fallo(P) == 0 y ar_dinamico(P) y ar_ver(P, "?") y ar_ver_en(P, 1, "?") == 0) {
+        ar_union(P, 5)
+        ar_avanzar(P)
+        sea si_v = ar_expresion(P)
+        ar_union(P, 5)
+        ar_requerir(P, ":")
+        sea si_f = ar_expresion(P)
+        e = ar_n(P, 14, e, si_v, ini)
+        __guardar64(e + 24, si_f)
+    }
+    retornar e
+}
+
+// ── Sentencias ───────────────────────────────────────────────────────────
+
+funcion ar_bloque(P) {
+    sea ini = ar_pos(P)
+    sea v = vec_nuevo()
+    ar_requerir(P, "{")
+    mientras (ar_fallo(P) == 0 y ar_ver(P, "}") == 0) {
+        si (ar_tipo(P) == 5) { ar_fallar(P, "falta }") } sino { vec_agregar(v, ar_sentencia(P)) }
+    }
+    ar_requerir(P, "}")
+    retornar ar_n(P, 43, v, 0, ini)
+}
+
+funcion ar_punto_y_coma(P, n) {
+    si (n != 0) {
+        si (ar_tomar(P, ";")) { __guardar64(n + 56, __o_bits(__cargar64(n + 56), 1)) }
+        ar_cerrar(P, n)
+    }
+    retornar n
+}
+
+// Como es_asignacion_indice: nombre seguido de [..] o .campo (no .metodo()),
+// una o más veces, y después «=» u «op=».
+funcion ar_es_asignacion_indice(P) {
+    sea toks = __cargar64(P)
+    sea n = vec_largo(toks)
+    sea j = ar_pos(P) + 1
+    sea grupos = 0
+    sea seguir = 1
+    mientras (seguir) {
+        si (j + 2 >= n) { retornar 0 }
+        sea t = vec_obtener(toks, j)
+        si (es_simbolo(t, "[")) {
+            sea nivel = 1
+            j = j + 1
+            mientras (nivel > 0) {
+                si (j >= n) { retornar 0 }
+                sea u = vec_obtener(toks, j)
+                si (__cargar64(u) == 5) { retornar 0 }
+                si (es_simbolo(u, "[")) { nivel = nivel + 1 }
+                si (es_simbolo(u, "]")) { nivel = nivel - 1 }
+                j = j + 1
+            }
+            grupos = grupos + 1
+        } sino {
+            si (es_simbolo(t, ".") y __cargar64(vec_obtener(toks, j + 1)) == 1 y es_simbolo(vec_obtener(toks, j + 2), "(") == 0) {
+                j = j + 2
+                grupos = grupos + 1
+            } sino { seguir = 0 }
+        }
+    }
+    si (grupos == 0) { retornar 0 }
+    sea t = vec_obtener(toks, j)
+    si (es_simbolo(t, "=")) { retornar 1 }
+    si (j + 1 >= n) { retornar 0 }
+    retornar ar_es_op_compuesto(t) y es_simbolo(vec_obtener(toks, j + 1), "=")
+}
+funcion ar_es_op_compuesto(t) {
+    retornar es_simbolo(t, "+") o es_simbolo(t, "-") o es_simbolo(t, "*") o es_simbolo(t, "/") o es_simbolo(t, "%")
+}
+
+// El destino de una asignación con índices o campos: nombre y sus [..] y .campo.
+funcion ar_destino(P) {
+    sea ini = ar_pos(P)
+    ar_avanzar(P)
+    sea e = ar_n(P, 3, 0, 0, ini)
+    sea seguir = 1
+    mientras (seguir y ar_fallo(P) == 0) {
+        si (ar_ver(P, "[")) {
+            ar_avanzar(P)
+            sea idx = ar_expresion(P)
+            ar_requerir(P, "]")
+            e = ar_n(P, 9, e, idx, ini)
+        } sino {
+            si (ar_ver(P, ".") y ar_tipo_en(P, 1) == 1) {
+                ar_avanzar(P)
+                sea pn = ar_pos(P)
+                ar_avanzar(P)
+                e = ar_n(P, 10, e, 0, ini)
+                __guardar64(e + 24, pn)
+            } sino { seguir = 0 }
+        }
+    }
+    retornar e
+}
+
+// [prefijos] funcion nombre [<…>] (params) [: tipo] { … }   — ini: la primera palabra
+funcion ar_funcion(P, ini) {
+    mientras (ar_ver(P, "funcion") == 0 y ar_ver(P, "metodo") == 0 y ar_fallo(P) == 0) {
+        si (ar_tipo(P) == 5) { ar_fallar(P, "se esperaba funcion") } sino { ar_avanzar(P) }
+    }
+    ar_avanzar(P)
+    ar_ident(P)
+    si (ar_ver(P, "<")) {
+        sea fg = fin_genericos(__cargar64(P), ar_pos(P))
+        si (fg >= 0) { __guardar64(P + 8, fg + 1) }
+    }
+    sea prefijo = ar_opaco(P, ini)
+    sea ps = ar_parametros(P)
+    sea tipo = ar_tipo_anotado(P)
+    sea cuerpo = 0
+    si (ar_ver(P, "{")) { cuerpo = ar_bloque(P) }
+    sea n = ar_n(P, 44, ps, cuerpo, ini)
+    __guardar64(n + 24, tipo)
+    __guardar64(n + 32, prefijo)
+    retornar n
+}
+
+funcion ar_es_inicio_funcion(P) {
+    // funcion nombre(   ·   funcion nombre<
+    si (ar_ver(P, "funcion") y ar_tipo_en(P, 1) == 1) { retornar ar_ver_en(P, 2, "(") o ar_ver_en(P, 2, "<") }
+    // prefijos de una palabra: asincrona, comptime, mut, mover, publico, privado, estatico
+    si (ar_tipo(P) == 1 y ar_ver_en(P, 1, "funcion") y ar_tipo_en(P, 2) == 1) {
+        si (ar_ver(P, "asincrona") o ar_ver(P, "async") o ar_ver(P, "comptime") o ar_ver(P, "mut") o ar_ver(P, "mover") o ar_ver(P, "move")) { retornar ar_ver_en(P, 3, "(") o ar_ver_en(P, 3, "<") }
+    }
+    retornar 0
+}
+
+funcion ar_clase(P) {
+    sea ini = ar_pos(P)
+    ar_tomar(P, "abstracto")
+    si (ar_ver(P, "interfaz")) {
+        mientras (ar_ver(P, "{") == 0 y ar_fallo(P) == 0) {
+            si (ar_tipo(P) == 5) { ar_fallar(P, "falta { en la interfaz") } sino { ar_avanzar(P) }
+        }
+        ar_saltar_pareja(P, "{", "}")
+        retornar ar_opaco(P, ini)
+    }
+    mientras (ar_ver(P, "{") == 0 y ar_fallo(P) == 0) {
+        si (ar_tipo(P) == 5) { ar_fallar(P, "falta { en la clase") } sino { ar_avanzar(P) }
+    }
+    sea cabecera = ar_opaco(P, ini)
+    ar_requerir(P, "{")
+    sea miembros = vec_nuevo()
+    mientras (ar_fallo(P) == 0 y ar_ver(P, "}") == 0) {
+        si (ar_tipo(P) == 5) { ar_fallar(P, "falta } en la clase") } sino {
+            sea mi = ar_pos(P)
+            mientras (ar_ver(P, "privado") o ar_ver(P, "publico") o ar_ver(P, "estatico") o ((ar_ver(P, "mut") o ar_ver(P, "mover") o ar_ver(P, "move") o ar_ver(P, "asincrona") o ar_ver(P, "async")) y (ar_ver_en(P, 1, "funcion") o ar_ver_en(P, 1, "metodo")))) { ar_avanzar(P) }
+            si (ar_ver(P, "funcion") o ar_ver(P, "metodo")) {
+                vec_agregar(miembros, ar_funcion(P, mi))
+            } sino {
+                sea con_sea = 0
+                si (ar_tomar(P, "sea") o ar_tomar(P, "campo")) { con_sea = 1 }
+                sea prefijo = ar_opaco(P, mi)
+                ar_ident(P)
+                sea tipo = ar_tipo_anotado(P)
+                sea valor = 0
+                si (ar_tomar(P, "=")) { valor = ar_expresion(P) }
+                sea m = ar_n(P, 52, valor, con_sea, mi)
+                __guardar64(m + 24, tipo)
+                __guardar64(m + 32, prefijo)
+                si (ar_tomar(P, ";")) { __guardar64(m + 56, 1) } sino {
+                    si (ar_tomar(P, ",")) { __guardar64(m + 56, 4) }
+                }
+                ar_cerrar(P, m)
+                vec_agregar(miembros, m)
+            }
+        }
+    }
+    ar_requerir(P, "}")
+    sea n = ar_n(P, 45, miembros, 0, ini)
+    __guardar64(n + 32, cabecera)
+    retornar n
+}
+
+funcion ar_sentencia(P) {
+    sea ini = ar_pos(P)
+    sea n = 0
+    si (ar_fallo(P)) { retornar 0 }
+    si (ar_tomar(P, ";")) { retornar ar_n(P, 50, 0, 0, ini) }
+    si (ar_ver(P, "__dialecto")) {
+        ar_avanzar(P)
+        sea d = 0
+        sea lx = ar_lex(P)
+        sea i = 0
+        mientras (i < str_largo(lx)) {
+            d = d * 10 + str_byte(lx, i) - 48
+            i = i + 1
+        }
+        __guardar64(P + 32, d)
+        ar_avanzar(P)
+        retornar ar_n(P, 51, 0, 0, ini)
+    }
+    si (ar_ver(P, "importar") y ar_tipo_en(P, 1) == 3) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        retornar ar_punto_y_coma(P, ar_n(P, 47, 0, 0, ini))
+    }
+    si (ar_ver(P, "sea") y ar_tipo_en(P, 1) == 1) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        sea tipo = ar_tipo_anotado(P)
+        ar_requerir(P, "=")
+        n = ar_n(P, 30, ar_expresion(P), tipo, ini)
+        retornar ar_punto_y_coma(P, n)
+    }
+    si (ar_ver(P, "si")) {
+        ar_avanzar(P)
+        sea cond = ar_expresion(P)
+        sea con_nombre = 0
+        si (ar_dinamico(P) y ar_ver(P, "|")) {
+            ar_avanzar(P)
+            ar_ident(P)
+            ar_requerir(P, "|")
+            con_nombre = 1
+        }
+        sea entonces = ar_bloque(P)
+        sea otro = 0
+        si (ar_tomar(P, "sino")) {
+            si (ar_ver(P, "si")) { otro = ar_sentencia(P) } sino { otro = ar_bloque(P) }
+        }
+        n = ar_n(P, 34, cond, entonces, ini)
+        __guardar64(n + 24, otro)
+        __guardar64(n + 32, con_nombre)
+        retornar n
+    }
+    si (ar_tomar(P, "mientras")) {
+        sea cond = ar_expresion(P)
+        retornar ar_n(P, 35, cond, ar_bloque(P), ini)
+    }
+    si (ar_dinamico(P) y ar_ver(P, "#") y ar_ver_en(P, 1, "[")) {
+        ar_avanzar(P)
+        ar_saltar_pareja(P, "[", "]")
+        retornar ar_opaco(P, ini)
+    }
+    si (ar_dinamico(P) y ar_ver(P, "inseguro") y ar_ver_en(P, 1, "{")) {
+        ar_avanzar(P)
+        retornar ar_n(P, 48, ar_bloque(P), 0, ini)
+    }
+    si (ar_dinamico(P) y ar_ver(P, "*")) {
+        ar_avanzar(P)
+        sea dest = ar_unaria(P)
+        ar_requerir(P, "=")
+        n = ar_n(P, 49, dest, ar_expresion(P), ini)
+        retornar ar_punto_y_coma(P, n)
+    }
+    si (ar_ver(P, "extern") y (ar_tipo_en(P, 1) == 3 o ar_ver_en(P, 1, "estructura") o ar_ver_en(P, 1, "funcion"))) {
+        ar_avanzar(P)
+        si (ar_tipo(P) == 3) { ar_avanzar(P) }
+        si (ar_ver(P, "estructura")) {
+            mientras (ar_ver(P, "{") == 0 y ar_fallo(P) == 0) {
+                si (ar_tipo(P) == 5) { ar_fallar(P, "falta {") } sino { ar_avanzar(P) }
+            }
+            ar_saltar_pareja(P, "{", "}")
+            retornar ar_opaco(P, ini)
+        }
+        ar_requerir(P, "funcion")
+        ar_ident(P)
+        ar_saltar_pareja(P, "(", ")")
+        si (ar_tomar(P, ":")) { ar_ident(P) }
+        si (ar_tomar(P, "como") o ar_tomar(P, "as")) { ar_avanzar(P) }
+        ar_tomar(P, ";")
+        retornar ar_opaco(P, ini)
+    }
+    si (ar_dinamico(P) y (ar_ver(P, "enum") o ar_ver(P, "enumeracion")) y ar_tipo_en(P, 1) == 1 y ar_ver_en(P, 2, "{")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        ar_saltar_pareja(P, "{", "}")
+        retornar ar_opaco(P, ini)
+    }
+    si (ar_dinamico(P) y (ar_ver(P, "clase") o ar_ver(P, "estructura") o ar_ver(P, "interfaz") o ar_ver(P, "abstracto")) y ar_tipo_en(P, 1) == 1) {
+        retornar ar_clase(P)
+    }
+    si (ar_es_inicio_funcion(P)) { retornar ar_funcion(P, ini) }
+    si (ar_ver(P, "para") y ar_tipo_en(P, 1) == 1) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        ar_requerir(P, "en")
+        sea marca = 0
+        si (ar_ver(P, "mover") y ar_tipo_en(P, 1) == 1) { marca = 0 }
+        sea col = ar_expresion(P)
+        retornar ar_n(P, 36, col, ar_bloque(P), ini)
+    }
+    si (ar_tomar(P, "romper")) { retornar ar_punto_y_coma(P, ar_n(P, 37, 0, 0, ini)) }
+    si (ar_tomar(P, "continuar")) { retornar ar_punto_y_coma(P, ar_n(P, 38, 0, 0, ini)) }
+    si (ar_tomar(P, "retornar")) {
+        sea valor = 0
+        si (ar_ver(P, "}") == 0 y ar_ver(P, ";") == 0) {
+            ar_union(P, 3)
+            valor = ar_expresion(P)
+        }
+        retornar ar_punto_y_coma(P, ar_n(P, 39, valor, 0, ini))
+    }
+    si (ar_dinamico(P) y ar_ver(P, "intentar") y ar_ver_en(P, 1, "{")) {
+        ar_avanzar(P)
+        sea cuerpo = ar_bloque(P)
+        sea cap = 0
+        sea forma = 0
+        sea fin = 0
+        si (ar_tomar(P, "capturar")) {
+            forma = 2
+            si (ar_tomar(P, "(")) { forma = 1 }
+            ar_ident(P)
+            si (forma == 1) { ar_requerir(P, ")") }
+            cap = ar_bloque(P)
+        }
+        si (ar_tomar(P, "finalmente")) { fin = ar_bloque(P) }
+        n = ar_n(P, 40, cuerpo, cap, ini)
+        __guardar64(n + 24, fin)
+        __guardar64(n + 32, forma)
+        retornar n
+    }
+    si (ar_dinamico(P) y ar_tomar(P, "lanzar")) {
+        retornar ar_punto_y_coma(P, ar_n(P, 41, ar_expresion(P), 0, ini))
+    }
+    si (ar_ver(P, "{") y ar_dinamico(P) == 0) { retornar ar_bloque(P) }
+    si (ar_tipo(P) == 1 y ar_ver_en(P, 1, "=")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        retornar ar_punto_y_coma(P, ar_n(P, 31, ar_expresion(P), 0, ini))
+    }
+    si (ar_tipo(P) == 1 y ar_tipo_en(P, 1) == 4 y ar_es_op_compuesto(ar_tok(P, ar_pos(P) + 1)) y ar_ver_en(P, 2, "=")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        ar_avanzar(P)
+        retornar ar_punto_y_coma(P, ar_n(P, 32, ar_expresion(P), 0, ini))
+    }
+    si (ar_dinamico(P) y ar_tipo(P) == 1) { si (ar_es_asignacion_indice(P)) {
+        sea dest = ar_destino(P)
+        sea comp = 0
+        si (ar_ver(P, "=") == 0) {
+            ar_avanzar(P)
+            comp = 1
+        }
+        ar_requerir(P, "=")
+        n = ar_n(P, 33, dest, ar_expresion(P), ini)
+        __guardar64(n + 24, comp)
+        retornar ar_punto_y_coma(P, n)
+    } }
+    n = ar_n(P, 42, ar_expresion(P), 0, ini)
+    retornar ar_punto_y_coma(P, n)
+}
+
+// ── Ida y vuelta: del árbol, otra vez las palabras ───────────────────────
+// Cada nodo escribe sus palabras por su estructura (no por su tramo): si el
+// árbol perdió u ordenó mal algo, lo escrito no coincide con el original.
+
+funcion ar_w(P, out, lexema) {
+    vec_agregar(out, lexema)
+    retornar 0
+}
+funcion ar_w_tramo(P, out, a, b) {
+    sea k = a
+    mientras (k < b) {
+        vec_agregar(out, __cargar64(ar_tok(P, k) + 8))
+        k = k + 1
+    }
+    retornar 0
+}
+funcion ar_w_lista(P, out, v) {
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        si (i > 0) { ar_w(P, out, ",") }
+        ar_escribir(P, out, vec_obtener(v, i))
+        i = i + 1
+    }
+    retornar 0
+}
+funcion ar_w_marca(P, out, m) {
+    si (m == 1) { ar_w(P, out, "&") }
+    si (m == 2) {
+        ar_w(P, out, "&")
+        ar_w(P, out, "mut")
+    }
+    si (m == 3) { ar_w_tramo(P, out, 0, 0) }
+    retornar 0
+}
+funcion ar_escribir(P, out, n) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea c = __cargar64(n + 24)
+    sea d = __cargar64(n + 32)
+    sea ini = __cargar64(n + 40)
+    sea i = 0
+    si (k == 1) {
+        ar_w_tramo(P, out, ini, ini + 1)
+        si (a) { ar_w_tramo(P, out, ini + 1, ini + 3) }
+    }
+    si (k == 2 o k == 3 o k == 4) { ar_w_tramo(P, out, ini, ini + 1) }
+    si (k == 5) {
+        ar_w(P, out, "(")
+        ar_escribir(P, out, a)
+        ar_w(P, out, ")")
+    }
+    si (k == 6) {
+        ar_w_tramo(P, out, ini, ini + 1)
+        ar_escribir(P, out, a)
+    }
+    si (k == 7) {
+        ar_escribir(P, out, a)
+        si (c < 0) { ar_w(P, out, ":") } sino { ar_w_tramo(P, out, c, c + 1) }
+        ar_escribir(P, out, b)
+    }
+    si (k == 8) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "(")
+        ar_w_lista(P, out, b)
+        ar_w(P, out, ")")
+    }
+    si (k == 9) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "[")
+        ar_escribir(P, out, b)
+        ar_w(P, out, "]")
+    }
+    si (k == 10) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, ".")
+        ar_w_tramo(P, out, c, c + 1)
+    }
+    si (k == 11) {
+        ar_w(P, out, "[")
+        i = 0
+        mientras (i < vec_largo(a)) {
+            ar_escribir(P, out, vec_obtener(a, i))
+            si (__y_bits(__cargar64(vec_obtener(a, i) + 56), 2)) { ar_w(P, out, ",") }
+            i = i + 1
+        }
+        ar_w(P, out, "]")
+    }
+    si (k == 12) {
+        ar_w(P, out, "{")
+        i = 0
+        mientras (i < vec_largo(a)) {
+            ar_escribir(P, out, vec_obtener(a, i))
+            si (__y_bits(__cargar64(vec_obtener(a, i) + 56), 2)) { ar_w(P, out, ",") }
+            i = i + 1
+        }
+        ar_w(P, out, "}")
+    }
+    si (k == 13) {
+        si (d != 0) { ar_w_tramo(P, out, ini, ini + 1) }
+        ar_w(P, out, "funcion")
+        ar_w(P, out, "(")
+        ar_w_lista(P, out, a)
+        ar_w(P, out, ")")
+        ar_escribir(P, out, c)
+        ar_escribir(P, out, b)
+    }
+    si (k == 14) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "?")
+        ar_escribir(P, out, b)
+        ar_w(P, out, ":")
+        ar_escribir(P, out, c)
+    }
+    si (k == 15) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "?")
+        ar_w(P, out, "?")
+        ar_escribir(P, out, b)
+    }
+    si (k == 16) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "?")
+    }
+    si (k == 17) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "?")
+        ar_w(P, out, ".")
+        ar_w_tramo(P, out, c, c + 1)
+    }
+    si (k == 18) {
+        ar_escribir(P, out, a)
+        ar_w(P, out, "[")
+        ar_escribir(P, out, b)
+        ar_w(P, out, ".")
+        ar_w(P, out, ".")
+        ar_escribir(P, out, c)
+        ar_w(P, out, "]")
+    }
+    si (k == 19) {
+        ar_w_tramo(P, out, ini, ini + 1)
+        ar_escribir(P, out, a)
+        ar_w(P, out, "{")
+        i = 0
+        mientras (i < vec_largo(b)) {
+            ar_escribir(P, out, vec_obtener(b, i))
+            i = i + 1
+        }
+        ar_w(P, out, "}")
+    }
+    si (k == 20) {
+        ar_w(P, out, "si")
+        ar_w(P, out, "(")
+        ar_escribir(P, out, a)
+        ar_w(P, out, ",")
+        ar_escribir(P, out, b)
+        ar_w(P, out, ",")
+        ar_escribir(P, out, c)
+        ar_w(P, out, ")")
+    }
+    si (k == 21) {
+        si (d == 3) { ar_w_tramo(P, out, ini, ini + 1) } sino { ar_w_marca(P, out, d) }
+        ar_escribir(P, out, a)
+    }
+    si (k == 22) {
+        ar_w(P, out, "super")
+        ar_w(P, out, ".")
+        ar_w_tramo(P, out, ini + 2, ini + 3)
+        ar_w(P, out, "(")
+        ar_w_lista(P, out, b)
+        ar_w(P, out, ")")
+    }
+    si (k == 23) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
+    si (k == 25) {
+        ar_w(P, out, "comptime")
+        ar_escribir(P, out, a)
+    }
+    si (k == 24) {
+        ar_escribir(P, out, a)
+        // «=>» puede venir como una palabra o como «=» y «>»
+        sea fp = __cargar64(a + 48)
+        si (str_igual(__cargar64(ar_tok(P, fp) + 8), "=>")) { ar_w(P, out, "=>") } sino {
+            ar_w(P, out, "=")
+            ar_w(P, out, ">")
+        }
+        ar_escribir(P, out, b)
+        si (d) { ar_w(P, out, ",") }
+    }
+    si (k == 30) {
+        ar_w(P, out, "sea")
+        ar_w_tramo(P, out, ini + 1, ini + 2)
+        ar_escribir(P, out, b)
+        ar_w(P, out, "=")
+        ar_escribir(P, out, a)
+    }
+    si (k == 31) {
+        ar_w_tramo(P, out, ini, ini + 1)
+        ar_w(P, out, "=")
+        ar_escribir(P, out, a)
+    }
+    si (k == 32) {
+        ar_w_tramo(P, out, ini, ini + 2)
+        ar_w(P, out, "=")
+        ar_escribir(P, out, a)
+    }
+    si (k == 33) {
+        ar_escribir(P, out, a)
+        si (c) { ar_w_tramo(P, out, __cargar64(a + 48), __cargar64(a + 48) + 1) }
+        ar_w(P, out, "=")
+        ar_escribir(P, out, b)
+    }
+    si (k == 34) {
+        ar_w(P, out, "si")
+        ar_escribir(P, out, a)
+        si (d) {
+            ar_w(P, out, "|")
+            ar_w_tramo(P, out, __cargar64(a + 48) + 1, __cargar64(a + 48) + 2)
+            ar_w(P, out, "|")
+        }
+        ar_escribir(P, out, b)
+        si (c != 0) {
+            ar_w(P, out, "sino")
+            ar_escribir(P, out, c)
+        }
+    }
+    si (k == 35) {
+        ar_w(P, out, "mientras")
+        ar_escribir(P, out, a)
+        ar_escribir(P, out, b)
+    }
+    si (k == 36) {
+        ar_w(P, out, "para")
+        ar_w_tramo(P, out, ini + 1, ini + 2)
+        ar_w(P, out, "en")
+        ar_escribir(P, out, a)
+        ar_escribir(P, out, b)
+    }
+    si (k == 37) { ar_w(P, out, "romper") }
+    si (k == 38) { ar_w(P, out, "continuar") }
+    si (k == 39) {
+        ar_w(P, out, "retornar")
+        ar_escribir(P, out, a)
+    }
+    si (k == 40) {
+        ar_w(P, out, "intentar")
+        ar_escribir(P, out, a)
+        si (d != 0) {
+            ar_w(P, out, "capturar")
+            sea pc = __cargar64(a + 48) + 1
+            si (d == 1) {
+                ar_w(P, out, "(")
+                ar_w_tramo(P, out, pc + 1, pc + 2)
+                ar_w(P, out, ")")
+            } sino { ar_w_tramo(P, out, pc, pc + 1) }
+            ar_escribir(P, out, b)
+        }
+        si (c != 0) {
+            ar_w(P, out, "finalmente")
+            ar_escribir(P, out, c)
+        }
+    }
+    si (k == 41) {
+        ar_w(P, out, "lanzar")
+        ar_escribir(P, out, a)
+    }
+    si (k == 42) { ar_escribir(P, out, a) }
+    si (k == 43) {
+        ar_w(P, out, "{")
+        i = 0
+        mientras (i < vec_largo(a)) {
+            ar_escribir(P, out, vec_obtener(a, i))
+            i = i + 1
+        }
+        ar_w(P, out, "}")
+    }
+    si (k == 44) {
+        ar_escribir(P, out, d)
+        ar_w(P, out, "(")
+        ar_w_lista(P, out, a)
+        ar_w(P, out, ")")
+        ar_escribir(P, out, c)
+        ar_escribir(P, out, b)
+    }
+    si (k == 45) {
+        ar_escribir(P, out, d)
+        ar_w(P, out, "{")
+        i = 0
+        mientras (i < vec_largo(a)) {
+            ar_escribir(P, out, vec_obtener(a, i))
+            i = i + 1
+        }
+        ar_w(P, out, "}")
+    }
+    si (k == 46) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
+    si (k == 47) { ar_w_tramo(P, out, ini, ini + 2) }
+    si (k == 48) {
+        ar_w(P, out, "inseguro")
+        ar_escribir(P, out, a)
+    }
+    si (k == 49) {
+        ar_w(P, out, "*")
+        ar_escribir(P, out, a)
+        ar_w(P, out, "=")
+        ar_escribir(P, out, b)
+    }
+    si (k == 50) { ar_w(P, out, ";") }
+    si (k == 51) { ar_w_tramo(P, out, ini, ini + 2) }
+    si (k == 52) {
+        ar_escribir(P, out, d)
+        ar_w_tramo(P, out, __cargar64(d + 48), __cargar64(d + 48) + 1)
+        ar_escribir(P, out, c)
+        si (a != 0) {
+            ar_w(P, out, "=")
+            ar_escribir(P, out, a)
+        }
+        si (__y_bits(__cargar64(n + 56), 4)) { ar_w(P, out, ",") }
+    }
+    si (k == 53) {
+        sea pn = ini
+        si (b == 1) {
+            ar_w(P, out, ".")
+            ar_w(P, out, ".")
+            ar_w(P, out, ".")
+            pn = pn + 3
+        }
+        si (b == 2) {
+            ar_w(P, out, "comptime")
+            pn = pn + 1
+        }
+        si (d == 1) {
+            ar_w(P, out, "&")
+            pn = pn + 1
+        }
+        si (d == 2) {
+            ar_w(P, out, "&")
+            ar_w(P, out, "mut")
+            pn = pn + 2
+        }
+        si (d == 3) {
+            ar_w_tramo(P, out, pn, pn + 1)
+            pn = pn + 1
+        }
+        ar_w_tramo(P, out, pn, pn + 1)
+        ar_escribir(P, out, c)
+        si (a != 0) {
+            ar_w(P, out, "=")
+            ar_escribir(P, out, a)
+        }
+    }
+    si (k == 54) {
+        i = 0
+        mientras (i < vec_largo(a)) {
+            ar_escribir(P, out, vec_obtener(a, i))
+            i = i + 1
+        }
+    }
+    si (k >= 30 y k != 34 y k != 35 y k != 36 y k != 40 y k != 43 y k != 44 y k != 45 y k != 46 y k != 48 y k != 50 y k != 51 y k != 52 y k != 53 y k != 54) {
+        si (__y_bits(__cargar64(n + 56), 1)) { ar_w(P, out, ";") }
+    }
+    si (k == 52) { si (__y_bits(__cargar64(n + 56), 1)) { ar_w(P, out, ";") } }
+    retornar 0
+}
+
+// ── Entrada ──────────────────────────────────────────────────────────────
+
+// El árbol de todo el programa. Devuelve P; el árbol queda en P + 48 (0 si
+// hubo un error: el mensaje está en P + 16 y su posición en P + 24).
+funcion ar_analizar(toks) {
+    sea P = mem_reservar(96)
+    mem_llenar(P, 0, 96)
+    __guardar64(P, toks)
+    __guardar64(P + 72, vec_nuevo())
+    __guardar64(P + 80, vec_nuevo())
+    sea v = vec_nuevo()
+    mientras (ar_fallo(P) == 0 y ar_tipo(P) != 5) { vec_agregar(v, ar_sentencia(P)) }
+    si (ar_fallo(P) == 0) { __guardar64(P + 48, ar_n(P, 54, v, 0, 0)) }
+    retornar P
+}
+
+// ── Comparación con el generador de código ───────────────────────────────
+// La ida y vuelta prueba que el árbol no pierde palabras, no que las agrupe
+// como el generador. Para eso, con CFORGE_ARBOL=1 el generador anota dónde
+// empieza cada sentencia que compila y de dónde a dónde llega cada
+// expresión; al terminar se comprueba que el árbol tiene una sentencia que
+// empieza ahí y una expresión con ese mismo tramo.
+
+// Los nodos hijos de n, en out.
+funcion ar_hijos(n, out) {
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea c = __cargar64(n + 24)
+    sea d = __cargar64(n + 32)
+    // campos que son un nodo: bits 1 (a) 2 (b) 4 (c) 8 (d); que son una lista: 16 (a) 32 (b)
+    sea f = 0
+    si (k == 5 o k == 6 o k == 16 o k == 17 o k == 10 o k == 21 o k == 23 o k == 25 o k == 39 o k == 41 o k == 42 o k == 48 o k == 31 o k == 32 o k == 53 o k == 52) { f = 1 }
+    si (k == 7 o k == 9 o k == 15 o k == 24 o k == 33 o k == 35 o k == 36 o k == 49 o k == 30) { f = 3 }
+    si (k == 14 o k == 18 o k == 20 o k == 34 o k == 40) { f = 7 }
+    si (k == 8) { f = 1 + 32 }
+    si (k == 22) { f = 32 }
+    si (k == 11 o k == 12 o k == 43 o k == 54 o k == 45) { f = 16 }
+    si (k == 13 o k == 44) { f = 16 + 2 }
+    si (k == 19) { f = 1 + 32 }
+    si (__y_bits(f, 1)) { si (a != 0) { vec_agregar(out, a) } }
+    si (__y_bits(f, 2)) { si (b != 0) { vec_agregar(out, b) } }
+    si (__y_bits(f, 4)) { si (c != 0) { vec_agregar(out, c) } }
+    si (__y_bits(f, 16)) {
+        sea i = 0
+        mientras (i < vec_largo(a)) {
+            si (vec_obtener(a, i) != 0) { vec_agregar(out, vec_obtener(a, i)) }
+            i = i + 1
+        }
+    }
+    si (__y_bits(f, 32)) {
+        sea j = 0
+        mientras (j < vec_largo(b)) {
+            si (vec_obtener(b, j) != 0) { vec_agregar(out, vec_obtener(b, j)) }
+            j = j + 1
+        }
+    }
+    retornar 0
+}
+
+funcion ar_registrar(c, reg, clase, ini) {
+    sea P = __cargar64(cf_estado() + 280)
+    si (P == 0) { retornar 0 }
+    si (__cargar64(c) != __cargar64(P + 56)) { retornar 0 }
+    vec_agregar(reg, clase)
+    vec_agregar(reg, ini)
+    vec_agregar(reg, __cargar64(c + 8))
+    retornar 0
+}
+
+funcion ar_mismo_token(g, o) {
+    si (g == o) { retornar 1 }
+    retornar __cargar64(g) == __cargar64(o) y __cargar64(g + 16) == __cargar64(o + 16) y __cargar64(g + 24) == __cargar64(o + 24) y __cargar64(g + 24) != 0
+}
+
+funcion ar_comparar(c) {
+    sea reg = __cargar64(cf_estado() + 272)
+    sea P = __cargar64(cf_estado() + 280)
+    __guardar64(cf_estado() + 272, 0)
+    __guardar64(cf_estado() + 280, 0)
+    si (P == 0 o reg == 0) { retornar 0 }
+    si (__cargar64(c) != __cargar64(P + 56)) { retornar 0 }
+    sea gen = __cargar64(c)
+    sea orig = __cargar64(P)
+    sea ng = vec_largo(gen)
+    sea n_orig = vec_largo(orig)
+    // a qué palabra original corresponde cada palabra del generador (-1: ninguna)
+    sea mapa = vec_nuevo()
+    sea en_gen = vec_nuevo()
+    sea i = 0
+    mientras (i < n_orig) {
+        vec_agregar(en_gen, 0)
+        i = i + 1
+    }
+    sea pos_o = 0
+    sea g = 0
+    mientras (g < ng) {
+        sea tg = vec_obtener(gen, g)
+        sea j = pos_o
+        sea tope = pos_o + 20000
+        si (tope > n_orig) { tope = n_orig }
+        sea hallado = 0 - 1
+        mientras (j < tope y hallado < 0) {
+            si (ar_mismo_token(tg, vec_obtener(orig, j))) { hallado = j }
+            j = j + 1
+        }
+        vec_agregar(mapa, hallado)
+        si (hallado >= 0) {
+            vec_fijar(en_gen, hallado, 1)
+            pos_o = hallado + 1
+        }
+        g = g + 1
+    }
+    // norma[i]: la primera palabra original desde i que el generador también ve
+    sea norma = vec_nuevo()
+    i = 0
+    mientras (i <= n_orig) {
+        vec_agregar(norma, n_orig)
+        i = i + 1
+    }
+    i = n_orig - 1
+    mientras (i >= 0) {
+        si (vec_obtener(en_gen, i)) { vec_fijar(norma, i, i) } sino { vec_fijar(norma, i, vec_obtener(norma, i + 1)) }
+        i = i - 1
+    }
+    // del árbol: dónde empieza una sentencia, y las expresiones por su inicio
+    sea es_sent = vec_nuevo()
+    sea primera = vec_nuevo()
+    i = 0
+    mientras (i <= n_orig) {
+        vec_agregar(es_sent, 0)
+        vec_agregar(primera, 0 - 1)
+        i = i + 1
+    }
+    sea exprs = vec_nuevo()                     // [fin normalizado][siguiente con el mismo inicio]
+    sea pila = vec_nuevo()
+    vec_agregar(pila, __cargar64(P + 48))
+    mientras (vec_largo(pila) > 0) {
+        sea n = vec_obtener(pila, vec_largo(pila) - 1)
+        vec_quitar_ultimo(pila)
+        sea k = __cargar64(n)
+        sea ni = vec_obtener(norma, __cargar64(n + 40))
+        si (k >= 30 y k != 52 y k != 53 y k != 54) { si (ni < n_orig) { vec_fijar(es_sent, ni, 1) } }
+        si (k < 30 y k != 24 y ni < n_orig) {
+            vec_agregar(exprs, vec_obtener(norma, __cargar64(n + 48)))
+            vec_agregar(exprs, vec_obtener(primera, ni))
+            vec_fijar(primera, ni, vec_largo(exprs) - 2)
+        }
+        ar_hijos(n, pila)
+    }
+    // lo que anotó el generador
+    sea sentencias = 0
+    sea expresiones = 0
+    sea sin_mapa = 0
+    sea mal = 0
+    sea m = str_nuevo(0)
+    i = 0
+    mientras (i + 2 < vec_largo(reg)) {
+        sea clase = vec_obtener(reg, i)
+        sea gi = vec_obtener(reg, i + 1)
+        sea gf = vec_obtener(reg, i + 2)
+        sea oi = 0 - 1
+        sea of = n_orig
+        si (gi < ng) { oi = vec_obtener(mapa, gi) }
+        si (gf < ng) { of = vec_obtener(mapa, gf) }
+        si (oi < 0 o of < 0) { sin_mapa = sin_mapa + 1 } sino {
+            sea bien = 0
+            si (clase == 1) {
+                sentencias = sentencias + 1
+                bien = vec_obtener(es_sent, oi)
+                // «;» suelto y lo que el generador trata como sentencia sin serlo en el árbol
+                si (bien == 0 y gf == gi) { bien = 1 }
+            } sino {
+                expresiones = expresiones + 1
+                sea e = vec_obtener(primera, oi)
+                mientras (e >= 0 y bien == 0) {
+                    si (vec_obtener(exprs, e) == of) { bien = 1 }
+                    e = vec_obtener(exprs, e + 1)
+                }
+            }
+            si (bien == 0) {
+                mal = mal + 1
+                si (mal <= 5) {
+                    si (clase == 1) { str_agregar(m, "arbol: el generador empieza una sentencia en la línea ") } sino { str_agregar(m, "arbol: el generador ve una expresión en la línea ") }
+                    str_agregar(m, str_desde_entero(__cargar64(vec_obtener(orig, oi) + 16)))
+                    str_agregar(m, " («")
+                    sea w = oi
+                    mientras (w < of y w < oi + 12) {
+                        str_agregar(m, __cargar64(vec_obtener(orig, w) + 8))
+                        str_agregar(m, " ")
+                        w = w + 1
+                    }
+                    str_agregar(m, "») que el árbol no tiene\n")
+                }
+            }
+        }
+        i = i + 3
+    }
+    si (mal > 0) {
+        str_agregar(m, "arbol: generador distinto en ")
+        str_agregar(m, str_desde_entero(mal))
+        str_agregar(m, " de ")
+        str_agregar(m, str_desde_entero(sentencias + expresiones))
+        str_agregar(m, "\n")
+    } sino {
+        str_agregar(m, "arbol: generador ok ")
+        str_agregar(m, str_desde_entero(sentencias))
+        str_agregar(m, " sentencias ")
+        str_agregar(m, str_desde_entero(expresiones))
+        str_agregar(m, " expresiones ")
+        str_agregar(m, str_desde_entero(sin_mapa))
+        str_agregar(m, " sin comparar\n")
+    }
+    rt_escribir_texto(2, m)
+    retornar mal
+}
+
+// CFORGE_ARBOL=1: arma el árbol del programa, lo vuelve a escribir y compara
+// con las palabras originales. Escribe una línea por stderr:
+//   arbol: ok N palabras M nodos
+//   arbol: error LÍNEA: mensaje (cerca de «palabra»)
+//   arbol: distinto en la palabra K (línea L): se esperaba «x» y salió «y»
+// CFORGE_ARBOL=uniones: una línea por cada unión de líneas del programa,
+//   arbol: union CLASE archivo:línea
+funcion ar_uniones(toks, archivos) {
+    sea P = ar_analizar(toks)
+    si (ar_fallo(P)) { retornar 0 }
+    sea u = __cargar64(P + 80)
+    sea m = str_nuevo(0)
+    sea i = 0
+    mientras (i + 1 < vec_largo(u)) {
+        sea linea = __cargar64(ar_tok(P, vec_obtener(u, i + 1)) + 16)
+        sea a = vec_largo(archivos) - 1
+        sea hecho = 0
+        mientras (a >= 0 y hecho == 0) {
+            sea reg = vec_obtener(archivos, a)
+            si (__cargar64(reg) <= linea) {
+                str_agregar(m, "arbol: union ")
+                str_agregar(m, str_desde_entero(vec_obtener(u, i)))
+                str_agregar(m, " ")
+                str_agregar(m, __cargar64(reg + 8))
+                str_agregar(m, ":")
+                str_agregar(m, str_desde_entero(linea - __cargar64(reg) + 1))
+                str_agregar(m, "\n")
+                hecho = 1
+            }
+            a = a - 1
+        }
+        i = i + 2
+    }
+    rt_escribir_texto(2, m)
+    retornar 0
+}
+
+funcion ar_comprobar(gen) {
+    sea toks = __cargar64(cf_estado() + 80)
+    si (toks == 0) { retornar 0 }
+    sea P = ar_analizar(toks)
+    sea m = str_nuevo(0)
+    si (ar_fallo(P)) {
+        sea t = ar_tok(P, __cargar64(P + 24))
+        str_agregar(m, "arbol: error ")
+        str_agregar(m, str_desde_entero(__cargar64(t + 16)))
+        str_agregar(m, ": ")
+        str_agregar(m, __cargar64(P + 16))
+        str_agregar(m, " (cerca de «")
+        str_agregar(m, __cargar64(t + 8))
+        str_agregar(m, "»; antes «")
+        sea kk = __cargar64(P + 24) - 8
+        si (kk < 0) { kk = 0 }
+        mientras (kk < __cargar64(P + 24)) {
+            str_agregar(m, __cargar64(ar_tok(P, kk) + 8))
+            str_agregar(m, " ")
+            kk = kk + 1
+        }
+        str_agregar(m, "»)\n")
+        rt_escribir_texto(2, m)
+        retornar 1
+    }
+    sea out = vec_nuevo()
+    ar_escribir(P, out, __cargar64(P + 48))
+    sea n = vec_largo(toks) - 1
+    sea i = 0
+    sea mal = 0 - 1
+    mientras (i < n y mal < 0) {
+        si (i >= vec_largo(out)) { mal = i } sino {
+            si (str_igual(vec_obtener(out, i), __cargar64(vec_obtener(toks, i) + 8)) == 0) { mal = i }
+        }
+        i = i + 1
+    }
+    si (mal < 0 y vec_largo(out) != n) { mal = n }
+    si (mal >= 0) {
+        str_agregar(m, "arbol: distinto en la palabra ")
+        str_agregar(m, str_desde_entero(mal))
+        str_agregar(m, " (línea ")
+        str_agregar(m, str_desde_entero(__cargar64(ar_tok(P, mal) + 16)))
+        str_agregar(m, "): se esperaba «")
+        str_agregar(m, __cargar64(ar_tok(P, mal) + 8))
+        str_agregar(m, "» y salió «")
+        si (mal < vec_largo(out)) { str_agregar(m, vec_obtener(out, mal)) }
+        str_agregar(m, "»\n")
+        rt_escribir_texto(2, m)
+        retornar 1
+    }
+    // desde aquí el generador anota lo que analiza, y ar_comparar lo coteja al final
+    __guardar64(P + 56, gen)
+    __guardar64(cf_estado() + 280, P)
+    __guardar64(cf_estado() + 272, vec_nuevo())
+    str_agregar(m, "arbol: ok ")
+    str_agregar(m, str_desde_entero(n))
+    str_agregar(m, " palabras ")
+    str_agregar(m, str_desde_entero(__cargar64(P + 40)))
+    str_agregar(m, " nodos\n")
+    rt_escribir_texto(2, m)
+    retornar 0
+}

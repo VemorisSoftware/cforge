@@ -2,7 +2,7 @@
 
 English: [`migrar-a-7.en.md`](migrar-a-7.en.md).
 
-**C-Forge 7.0 sale el 16 de junio de 2027** (ver
+**C-Forge 7.0 no tiene fecha; no sale antes de junio de 2027 por la regla de aviso de 6 meses** (ver
 [`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). Cambia cómo se maneja la
 memoria: cada valor tiene un dueño, se libera cuando el dueño termina y ya
 no hay recolector. Es el único cambio grande de la 7.0, y esta guía dice qué
@@ -47,8 +47,8 @@ vueltas (marcar un parámetro obliga a marcar las llamadas), y responde:
 ```
 
 - **automático:** el compilador sabe el arreglo. Con `--detalle` los ves
-  uno por uno (archivo, línea, columna y qué insertar). `cforge migrar` los
-  aplicará por ti en la 6.30; hasta entonces puedes escribirlos a mano.
+  uno por uno (archivo, línea, columna y qué insertar). Desde la 6.30,
+  `cforge migrar` los escribe por ti (ver el paso 2).
 - **a mano:** no hay un arreglo que sirva siempre. El mensaje dice qué
   choca y qué puedes hacer.
 - **sin tipo:** valores que el revisor trata como dueños porque no sabe
@@ -58,7 +58,24 @@ Con `--json` sale el mismo informe para tu CI. Código de salida: 0 si no
 hay nada que cambiar, 1 si solo hay cambios automáticos y 2 si hay algo a
 mano o un archivo no compila.
 
-### 2. Prueba el modelo nuevo
+### 2. Deja que `cforge migrar` escriba lo automático (6.30)
+
+```sh
+cforge migrar --diff     # muestra las líneas que cambian, sin escribir
+cforge migrar            # las escribe
+```
+
+Antes de escribir compila y corre tu programa original y el migrado, y
+compara la salida y el código de salida. **Si cambian, no escribe nada.**
+Eso pasa cuando un `copiar(…)` rompe algo que contaba con que dos variables
+fueran la misma lista: `--diff` te muestra cuál. Cada `copiar` nuevo queda
+con un comentario `// migrar:` para que lo revises.
+
+Si no puede comparar (no hay `principal.cfv` ni `main.cfv`, el programa no
+termina solo, o tu sistema no es Linux, que por ahora es el único donde se
+puede capturar la salida), tampoco escribe; `--sin-comparar` lo fuerza.
+
+### 2b. Prueba el modelo nuevo
 
 En un archivo:
 
@@ -127,7 +144,7 @@ Desde la 6.28, `cforge build` y `cforge check` avisan en una línea si tu
 programa va a necesitar cambios:
 
 ```text
-[C-Forge] aviso: en la 7.0 (16 de junio de 2027) la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
+[C-Forge] aviso: en la 7.0 la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
 ```
 
 No sale si el programa ya pasa el revisor. Para no verlo:
@@ -139,8 +156,8 @@ No sale si el programa ya pasa el revisor. Para no verlo:
 |---|---|
 | 6.27 | Vista previa: `--propiedad` |
 | 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
-| 6.30 | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
-| 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
+| 6.30 (en curso) | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida); el revisor sigue `l[i]` y `o.campo` |
+| 7.0 (sin fecha; no antes de junio de 2027) | Propiedad obligatoria, sin recolector |
 
 ## Lo que todavía no hace la vista previa
 

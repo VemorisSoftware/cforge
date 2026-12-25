@@ -18,7 +18,7 @@ grep -q '^Signo de x como texto.' "$T/doc.md"
 grep -q '^## `async funcion doble(x)`' "$T/doc.md"
 ! grep -q '_privada' "$T/doc.md"
 "$C" doc stdlib -o "$T/doc.html" >/dev/null
-grep -q '<h2><code>funcion db_abrir(ruta)</code></h2>' "$T/doc.html"
+grep -q '<h2><code>funcion db_abrir(ruta' "$T/doc.html"
 # cforge bindgen: cabecera con macros, extern "C", enum, typedef, include
 # local, variádica, float e inline.
 CFORGE_STDLIB=stdlib "$C" bindgen "$D/ejemplo.cabecera" --lib c -o "$T/ej.cfv" | grep -q '6 funciones, 7 constantes; 2 omitidas'

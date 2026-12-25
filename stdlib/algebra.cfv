@@ -36,7 +36,7 @@ funcion algebra_identidad(n) {
     retornar m
 }
 
-funcion algebra_diagonal(v) {
+funcion algebra_diagonal(&mut v) {
     sea m = algebra_ceros(longitud(v), longitud(v))
     sea i = 0
     mientras (i < longitud(v)) { m[i][i] = v[i]  i = i + 1 }
@@ -53,13 +53,13 @@ funcion algebra_copia(a) {
     retornar r
 }
 
-funcion algebra_filas(a) { retornar longitud(a) }
-funcion algebra_columnas(a) {
+funcion algebra_filas(a): numero { retornar longitud(a) }
+funcion algebra_columnas(a): numero {
     si (longitud(a) == 0) { retornar 0 }
     retornar longitud(a[0])
 }
 
-funcion algebra_transpuesta(a) {
+funcion algebra_transpuesta(&mut a) {
     sea f = algebra_filas(a)
     sea c = algebra_columnas(a)
     sea r = algebra_ceros(c, f)
@@ -127,7 +127,7 @@ funcion algebra_punto(u, v) {
     retornar s
 }
 
-funcion algebra_traza(a) {
+funcion algebra_traza(a): numero {
     sea s = 0
     sea i = 0
     mientras (i < minimo(algebra_filas(a), algebra_columnas(a))) { s = s + a[i][i]  i = i + 1 }
@@ -136,7 +136,7 @@ funcion algebra_traza(a) {
 
 /// Normas: "fro" (Frobenius, por defecto), 1, "inf", 2 (mayor valor
 /// singular). Para vectores: 2 (euclidiana), 1 o "inf".
-funcion algebra_norma(a, tipo_ = nulo) {
+funcion algebra_norma(&mut a, tipo_ = nulo): numero {
     sea t = tipo_ ?? "fro"
     si (longitud(a) > 0 y tipo(a[0]) != "lista") {
         sea s = 0
@@ -148,7 +148,7 @@ funcion algebra_norma(a, tipo_ = nulo) {
         si (t == 1 o t == "inf") { retornar s }
         retornar raiz(s)
     }
-    si (t == 2) { retornar algebra_svd(a)["s"][0] }
+    si (t == 2) { retornar algebra_svd(&mut a)["s"][0] }
     si (t == 1) {
         sea mejor = 0
         sea j = 0
@@ -198,7 +198,7 @@ funcion algebra_lu(a) {
             sea t = lu[k]
             lu[k] = lu[piv]
             lu[piv] = t
-            sea tp = p[k]
+            sea tp: numero = p[k]
             p[k] = p[piv]
             p[piv] = tp
             signo = -signo
@@ -220,7 +220,7 @@ funcion algebra_lu(a) {
     retornar {"lu": lu, "p": p, "signo": signo}
 }
 
-funcion _al_singular(lu, tol) {
+funcion _al_singular(lu, tol): booleano {
     sea escala = 0
     para f en lu { para x en f { escala = maximo(escala, absoluto(x)) } }
     sea i = 0
@@ -254,19 +254,19 @@ funcion _al_lu_resolver(d, b) {
 }
 
 /// Resuelve a·x = b (b vector o matriz). Lanza si a es singular.
-funcion algebra_resolver(a, b) {
+funcion algebra_resolver(a, &mut b) {
     sea d = algebra_lu(a)
     si (_al_singular(d["lu"], 1e-13)) { lanzar "algebra: la matriz es singular" }
     si (longitud(b) > 0 y tipo(b[0]) == "lista") {
-        sea bt = algebra_transpuesta(b)
+        sea bt = algebra_transpuesta(&mut b)
         sea r = []
         para col en bt { r.agregar(_al_lu_resolver(d, col)) }
-        retornar algebra_transpuesta(r)
+        retornar algebra_transpuesta(&mut r)
     }
     retornar _al_lu_resolver(d, b)
 }
 
-funcion algebra_determinante(a) {
+funcion algebra_determinante(a): numero {
     sea d = algebra_lu(a)
     sea r = d["signo"]
     sea i = 0
@@ -389,7 +389,7 @@ funcion algebra_qr(a) {
 
 /// Mínimos cuadrados: x que minimiza |a·x − b| (por SVD, también con
 /// rango deficiente: da la solución de norma mínima).
-funcion algebra_minimos_cuadrados(a, b) { retornar algebra_mul(algebra_pseudoinversa(a), b) }
+funcion algebra_minimos_cuadrados(&mut a, b) { retornar algebra_mul(algebra_pseudoinversa(&mut a), b) }
 
 // ══ Valores propios ════════════════════════════════════════════════════════
 
@@ -679,11 +679,11 @@ funcion algebra_propios(a) {
 
 /// Descomposición en valores singulares A = U·diag(s)·Vᵀ (Jacobi de un lado).
 /// {"u" (m×k), "s" (k, descendentes), "v" (n×k)} con k = min(m, n).
-funcion algebra_svd(a) {
+funcion algebra_svd(&mut a) {
     sea m = algebra_filas(a)
     sea n = algebra_columnas(a)
     si (m < n) {
-        sea t = algebra_svd(algebra_transpuesta(a))
+        sea t = algebra_svd(algebra_transpuesta(&mut a))
         retornar {"u": t["v"], "s": t["s"], "v": t["u"]}
     }
     sea u = algebra_copia(a)
@@ -776,14 +776,14 @@ funcion algebra_svd(a) {
     retornar {"u": uu, "s": ss, "v": vv}
 }
 
-funcion _al_tol(s, m, n) {
+funcion _al_tol(s, m, n): numero {
     si (longitud(s) == 0) { retornar 0 }
     retornar s[0] * maximo(m, n) * 2.220446049250313e-16
 }
 
 /// Rango numérico.
-funcion algebra_rango(a) {
-    sea d = algebra_svd(a)
+funcion algebra_rango(&mut a): numero {
+    sea d = algebra_svd(&mut a)
     sea tol = _al_tol(d["s"], algebra_filas(a), algebra_columnas(a))
     sea r = 0
     para x en d["s"] { si (x > tol) { r = r + 1 } }
@@ -791,8 +791,8 @@ funcion algebra_rango(a) {
 }
 
 /// Pseudoinversa de Moore-Penrose.
-funcion algebra_pseudoinversa(a) {
-    sea d = algebra_svd(a)
+funcion algebra_pseudoinversa(&mut a) {
+    sea d = algebra_svd(&mut a)
     sea m = algebra_filas(a)
     sea n = algebra_columnas(a)
     sea tol = _al_tol(d["s"], m, n)
@@ -815,10 +815,10 @@ funcion algebra_pseudoinversa(a) {
 }
 
 /// Base ortonormal del núcleo (vectores x con a·x = 0), como lista.
-funcion algebra_nucleo(a) {
+funcion algebra_nucleo(&mut a) {
     sea n = algebra_columnas(a)
     // SVD de AᵀA (n×n) para tener todos los vectores de V.
-    sea d = algebra_svd(algebra_mul(algebra_transpuesta(a), a))
+    sea d = algebra_svd(algebra_mul(algebra_transpuesta(&mut a), a))
     sea tol = maximo(_al_tol(d["s"], n, n), 1e-10 * maximo(1, d["s"][0] ?? 0))
     sea r = []
     sea k = 0
@@ -835,17 +835,17 @@ funcion algebra_nucleo(a) {
 }
 
 /// Número de condición (norma 2).
-funcion algebra_condicion(a) {
-    sea s = algebra_svd(a)["s"]
+funcion algebra_condicion(&mut a) {
+    sea s = algebra_svd(&mut a)["s"]
     si (s[longitud(s) - 1] == 0) { retornar 1e308 * 10 }
     retornar s[0] / s[longitud(s) - 1]
 }
 
 /// Exponencial de una matriz (Padé 13 con escalado y cuadrados, como
 /// scipy.linalg.expm).
-funcion algebra_exp(a) {
+funcion algebra_exp(&mut a) {
     sea n = longitud(a)
-    sea norma = algebra_norma(a, 1)
+    sea norma = algebra_norma(&mut a, 1)
     sea s = 0
     si (norma > 5.371920351148152) { s = maximo(0, techo(logaritmo(norma / 5.371920351148152) / logaritmo(2))) }
     sea esc = 1
@@ -871,7 +871,7 @@ funcion _al_suma3(a, ka, b, kb, c, kc) { retornar algebra_sumar(_al_comb(a, b, k
 funcion _al_suma4(a, ka, b, kb, c, kc, d, kd) { retornar algebra_sumar(_al_comb(a, b, ka, kb), _al_comb(c, d, kc, kd)) }
 
 /// ¿Iguales con tolerancia? (matrices o vectores).
-funcion algebra_casi_igual(a, b, tol = nulo) {
+funcion algebra_casi_igual(a, b, tol = nulo): booleano {
     sea t = tol ?? 1e-9
     si (longitud(a) != longitud(b)) { retornar falso }
     sea i = 0

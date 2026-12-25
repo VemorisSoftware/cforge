@@ -117,12 +117,12 @@ funcion _oid_fft(re, im) {
 
 // ---------- mel ----------
 
-funcion _oid_hz_mel(f) {
+funcion _oid_hz_mel(f): numero {
     si (f >= 1000) { retornar 15 + logaritmo(f / 1000) / (logaritmo(6.4) / 27) }
     retornar f / (200 / 3)
 }
 
-funcion _oid_mel_hz(m) {
+funcion _oid_mel_hz(m): numero {
     si (m >= 15) { retornar 1000 * exponencial(logaritmo(6.4) / 27 * (m - 15)) }
     retornar m * 200 / 3
 }
@@ -151,7 +151,7 @@ funcion oido_filtros_mel(n_mels) {
 
 /// Espectrograma log-mel de Whisper: lista de n_mels filas de n_cuadros
 /// (3000 = 30 s por defecto). filtros: los del modelo o oido_filtros_mel.
-funcion oido_mel(muestras, filtros, n_cuadros = nulo) {
+funcion oido_mel(muestras, &mut filtros, n_cuadros = nulo) {
     sea nm = longitud(filtros)
     si (n_cuadros == nulo) { n_cuadros = 3000 }
     sea n = longitud(muestras)
@@ -204,11 +204,11 @@ funcion oido_mel(muestras, filtros, n_cuadros = nulo) {
     retornar r
 }
 
-funcion _oid_log10(x) { retornar logaritmo(x) / 2.302585092994046 }
+funcion _oid_log10(x): numero { retornar logaritmo(x) / 2.302585092994046 }
 
 // ---------- modelo ggml ----------
 
-funcion _oid_f32(b, i) {
+funcion _oid_f32(b, i): numero {
     sea bits = bytes_leer_entero(b, i, 4, 1)
     sea signo = si(bits >= 2147483648, -1, 1)
     sea e = cociente(bits, 8388608) % 256
@@ -217,7 +217,7 @@ funcion _oid_f32(b, i) {
     retornar signo * (1 + m / 8388608) * potencia(2, e - 127)
 }
 
-funcion _oid_i32(b, i) {
+funcion _oid_i32(b, i): numero {
     sea v = bytes_leer_entero(b, i, 4, 1)
     retornar si(v >= 2147483648, v - 4294967296, v)
 }
@@ -294,7 +294,7 @@ funcion oido_desde_bytes(d) {
 funcion oido_cargar(ruta) { retornar oido_desde_bytes(leer_archivo(ruta)) }
 
 /// Hiperparámetros y tokens especiales.
-funcion oido_info(m) {
+funcion oido_info(&mut m) {
     sea r = {}
     para k en claves(m["hparams"]) { r[k] = m["hparams"][k] }
     r["multilingue"] = m["multilingue"]
@@ -345,7 +345,7 @@ funcion _oid_ln(m, p, x) {
     retornar r
 }
 
-funcion _oid_erf(x) {
+funcion _oid_erf(x): numero {
     si (x < 0) { retornar 0 - _oid_erf(0 - x) }
     si (x > 6) { retornar 1.0 }
     si (x < 2.5) {
@@ -564,12 +564,12 @@ funcion oido_decodificar(m, &mut estado, token) {
     retornar r
 }
 
-funcion _oid_mel_modelo(m, muestras) { retornar oido_mel(muestras, m["filtros"], 2 * m["hparams"]["n_audio_ctx"]) }
+funcion _oid_mel_modelo(&mut m, muestras) { retornar oido_mel(muestras, &mut m["filtros"], 2 * m["hparams"]["n_audio_ctx"]) }
 
 /// Detecta el idioma: {"idioma", "probabilidades": {código: p}}.
-funcion oido_detectar_idioma(m, muestras) {
+funcion oido_detectar_idioma(&mut m, muestras) {
     si (m["multilingue"] == falso) { retornar {"idioma": "en", "probabilidades": {"en": 1.0}} }
-    sea est = oido_estado(m, oido_codificar(m, _oid_mel_modelo(m, muestras)))
+    sea est = oido_estado(m, oido_codificar(m, _oid_mel_modelo(&mut m, muestras)))
     sea lg = oido_decodificar(m, &mut est, m["sot"])
     sea n = minimo(m["n_idiomas"], longitud(_OID_IDIOMAS))
     sea mx = -1e308
@@ -587,7 +587,7 @@ funcion oido_detectar_idioma(m, muestras) {
     retornar {"idioma": _OID_IDIOMAS[mejor], "probabilidades": pr}
 }
 
-funcion _oid_azar(&mut e) {
+funcion _oid_azar(&mut e): numero {
     e["s"] = (e["s"] * 1103515245 + 12345) % 2147483648
     retornar e["s"] / 2147483648
 }
@@ -596,9 +596,9 @@ funcion _oid_azar(&mut e) {
 /// "idioma" (código o "auto"), "tarea" ("transcribir" | "traducir"),
 /// "max_tokens" (224), "temperatura" (0), "semilla".
 /// Devuelve {"texto", "tokens", "idioma"}.
-funcion oido_transcribir(m, muestras, opciones = nulo) {
+funcion oido_transcribir(&mut m, muestras, opciones = nulo) {
     sea op = opciones ?? {}
-    sea cod = oido_codificar(m, _oid_mel_modelo(m, muestras))
+    sea cod = oido_codificar(m, _oid_mel_modelo(&mut m, muestras))
     sea idioma = op["idioma"] ?? "auto"
     sea prompt = [m["sot"]]
     si (m["multilingue"]) {
@@ -657,7 +657,7 @@ funcion oido_transcribir(m, muestras, opciones = nulo) {
 }
 
 /// Texto de una lista de tokens (sin especiales).
-funcion oido_texto(m, tokens) {
+funcion oido_texto(m, tokens): texto {
     sea partes = []
     para t en tokens {
         si (t < m["eot"] y t < longitud(m["vocab"])) { partes.agregar(m["vocab"][t]) }

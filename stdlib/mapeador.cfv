@@ -24,7 +24,7 @@ importar "json"
 
 // ---------- utilidades ----------
 
-funcion _ma_ident(n) {
+funcion _ma_ident(n): texto {
     sea ok = longitud(n) > 0
     para ch en texto_dividir(n, "") {
         si (contiene("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", ch) == falso) { ok = falso }
@@ -35,7 +35,7 @@ funcion _ma_ident(n) {
 
 sea _MA_TIPOS_SQL = {"entero": "INTEGER", "real": "REAL", "texto": "TEXT", "booleano": "INTEGER", "fecha": "TEXT", "json": "TEXT", "bytes": "BLOB"}
 
-funcion _ma_snake(n) {
+funcion _ma_snake(n): texto {
     sea r = []
     sea i = 0
     para ch en texto_dividir(n, "") {
@@ -96,7 +96,7 @@ funcion _ma_columnas(m) {
     retornar r
 }
 
-funcion _ma_def_columna(orm, m, c) {
+funcion _ma_def_columna(orm, m, c): texto {
     sea f = m["campos"][c]
     sea t = _MA_TIPOS_SQL[f["tipo"] ?? "texto"]
     sea d = _ma_ident(c) + " " + t
@@ -132,7 +132,7 @@ funcion _ma_indices_db(orm, tabla) {
     retornar r
 }
 
-funcion _ma_nombre_indice(m, campos) { retornar "ix_" + m["tabla"] + "_" + unir(campos, "_") }
+funcion _ma_nombre_indice(m, campos): texto { retornar "ix_" + m["tabla"] + "_" + unir(campos, "_") }
 
 /// Pasos SQL para llevar la base al modelo: [{"descripcion", "sql": [...]}].
 funcion mapeador_plan(orm) {
@@ -279,7 +279,7 @@ funcion _ma_lanzar_validacion(nombre, errores) {
 }
 
 /// Crea y guarda una entidad. Devuelve la entidad con su clave.
-funcion mapeador_crear(orm, nombre, datos) {
+funcion mapeador_crear(orm, nombre, &mut datos) {
     sea m = _ma_modelo(orm, nombre)
     sea e = {"__modelo": nombre, "__original": nulo}
     para c en claves(datos) { e[c] = datos[c] }
@@ -447,7 +447,7 @@ funcion mapeador_incluir(&mut q, relacion) {
     retornar q
 }
 
-funcion _ma_cond(f, &mut vals) {
+funcion _ma_cond(f, &mut vals): texto {
     si (tiene_clave(f, "o")) {
         sea p = []
         para g en f["o"] { p.agregar(_ma_cond(g, &mut vals)) }
@@ -478,7 +478,7 @@ funcion _ma_cond(f, &mut vals) {
     retornar c + " " + op + " ?" + longitud(vals)
 }
 
-funcion _ma_where(q, &mut vals) {
+funcion _ma_where(q, &mut vals): texto {
     si (longitud(q["filtros"]) == 0) { retornar "" }
     sea p = []
     para f en q["filtros"] { p.agregar(_ma_cond(f, &mut vals)) }
@@ -517,7 +517,7 @@ funcion mapeador_primero(&mut q) {
     retornar l[0]
 }
 
-funcion mapeador_contar(q) {
+funcion mapeador_contar(q): numero {
     sea vals = []
     retornar db_valor(q["orm"]["db"], "SELECT COUNT(*) FROM " + _ma_ident(q["m"]["tabla"]) + _ma_where(q, &mut vals), vals)
 }
@@ -525,7 +525,7 @@ funcion mapeador_contar(q) {
 funcion mapeador_existe(q) { retornar mapeador_contar(q) > 0 }
 
 /// Agregado: "suma", "promedio", "minimo" o "maximo" de un campo.
-funcion mapeador_agregado(q, funcion_ag, campo) {
+funcion mapeador_agregado(q, funcion_ag, campo): numero {
     sea fs = {"suma": "SUM", "promedio": "AVG", "minimo": "MIN", "maximo": "MAX"}
     si (tiene_clave(fs, funcion_ag) == falso) { lanzar "mapeador: agregado desconocido " + funcion_ag }
     si (tiene_clave(q["m"]["campos"], campo) == falso) { lanzar "mapeador: " + q["m"]["nombre"] + " no tiene el campo " + campo }
@@ -546,7 +546,7 @@ funcion mapeador_agrupar(q, campo) {
 }
 
 /// Actualiza en bloque lo que cumple la consulta; devuelve cuántas filas.
-funcion mapeador_actualizar_donde(q, datos) {
+funcion mapeador_actualizar_donde(q, datos): numero {
     sea vals = []
     sea sets = []
     para c en ordenar(claves(datos)) {

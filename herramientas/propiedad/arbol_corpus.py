@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+"""Prueba de cierre de la etapa 1 del revisor «Flujo»: el árbol de cada
+archivo .cfv del repositorio, y su ida y vuelta.
+
+    python3 herramientas/propiedad/arbol_corpus.py [--check] [--lista] [--cforge RUTA] [carpetas…]
+
+Además compila las fuentes del propio compilador (las listas del Makefile
+para Linux, Windows y macOS) con CFORGE_ARBOL=1: bootstrap/nativo/ y
+runtime/ no son programas sueltos y solo se analizan así.
+
+Para cada archivo corre «cforge check» con CFORGE_ARBOL=1: el compilador
+arma el árbol de todo el programa (el archivo, lo que importa y el runtime),
+lo vuelve a escribir desde el árbol y compara palabra por palabra.
+
+  ok         el árbol se armó y la ida y vuelta es idéntica
+  rechazado  el analizador no aceptó el archivo
+  distinto   lo que se escribe desde el árbol no es igual al original
+  generador  el generador de código agrupa alguna sentencia o expresión de
+             otra forma que el árbol
+  sin árbol  el compilador se detuvo antes de armar el árbol (el archivo no
+             es un programa: le falta algo que el propio «cforge» exige)
+
+Un archivo «rechazado» que el compilador tampoco acepta (las pruebas de
+errores de sintaxis) no cuenta como falla. --check termina con 1 si hay
+alguno rechazado que el compilador sí acepta, o alguno distinto.
+"""
+import concurrent.futures, os, subprocess, sys
+try: sys.stdout.reconfigure(encoding="utf-8")      # la consola de Windows no es UTF-8
+except Exception: pass
+RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CFORGE = os.path.join(RAIZ, "cforge.exe" if os.name == "nt" else "cforge")
+if "--cforge" in sys.argv:
+    CFORGE = os.path.abspath(sys.argv[sys.argv.index("--cforge") + 1])
+
+def variables_makefile():
+    """Las listas de fuentes del Makefile, con sus $(VARIABLES) resueltas."""
+    import re
+    texto = open(os.path.join(RAIZ, "Makefile"), encoding="utf-8").read().replace("\\\n", " ")
+    v = {}
+    for m in re.finditer(r"^([A-Z_0-9]+) *:= *(.*)$", texto, re.M): v.setdefault(m.group(1), m.group(2))
+    def resolver(t, n=0):
+        return re.sub(r"\$\(([A-Z_0-9]+)\)", lambda m: resolver(v.get(m.group(1), ""), n + 1) if n < 8 else "", t)
+    return {k: resolver(x).split() for k, x in v.items()}
+
+def fuentes_del_compilador():
+    """[(nombre, estado, línea)] de compilar el compilador con CFORGE_ARBOL=1 para cada plataforma."""
+    import tempfile
+    v = variables_makefile()
+    r = []
+    for nombre, var, destino in (("compilador para Linux", "FUENTES_CFORGE", None), ("compilador para Windows", "FUENTES_CFORGE_WINDOWS", "windows"), ("compilador para macOS", "FUENTES_CFORGE_MACOS", "macos")):
+        lista = [a for a in v.get(var, []) if a.endswith(".cfv") or a.startswith("--")]
+        if not lista:
+            r.append((nombre, "sin lista", var)); continue
+        with tempfile.TemporaryDirectory() as t:
+            orden = [CFORGE, "-o", os.path.join(t, "salida")] + (["--target", destino] if destino else []) + lista
+            env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
+            try:
+                p = subprocess.run(orden, cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=600)
+            except subprocess.TimeoutExpired:
+                r.append((nombre, "límite de tiempo", "")); continue
+        lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ")]
+        malas = [l for l in lineas if not (l.startswith("arbol: ok") or l.startswith("arbol: generador ok"))]
+        if malas: r.append((nombre, "falla", malas[0]))
+        elif not lineas: r.append((nombre, "sin árbol", (p.stderr.strip().splitlines() or [""])[0][:160]))
+        else: r.append((nombre, "ok", " · ".join(l[7:] for l in lineas)))
+    return r
+
+def archivos(carpetas):
+    sal = subprocess.run(["git", "ls-files", "*.cfv"] , cwd=RAIZ, capture_output=True, text=True, timeout=120).stdout.split("\n")
+    r = [a for a in sal if a]
+    if carpetas: r = [a for a in r if any(a.startswith(c) for c in carpetas)]
+    return sorted(r)
+
+def uno(ruta):
+    env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
+    try:
+        r = subprocess.run([CFORGE, "check", ruta], cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=120)
+    except subprocess.TimeoutExpired:
+        return ruta, "límite de tiempo", "", 1, 0, 0
+    lineas = [l for l in r.stderr.splitlines() if l.startswith("arbol: ")]
+    for l in lineas:
+        if l.startswith("arbol: error"): return ruta, "rechazado", l, r.returncode, 0, 0
+    for l in lineas:
+        if l.startswith("arbol: distinto"): return ruta, "distinto", l, r.returncode, 0, 0
+    for l in lineas:
+        if l.startswith("arbol: el generador") or l.startswith("arbol: generador distinto"): return ruta, "generador", l, r.returncode, 0, 0
+    if lineas:
+        s_, e_ = 0, 0
+        for l in lineas:
+            p = l.split()
+            if l.startswith("arbol: generador ok"): s_ += int(p[3]); e_ += int(p[5])
+        return ruta, "ok", lineas[-1], r.returncode, s_, e_
+    return ruta, "sin árbol", (r.stderr.strip().splitlines() or [""])[0][:160], r.returncode, 0, 0
+
+def main():
+    args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--cforge"]
+    lista = archivos(args)
+    cuenta, mal, detalle = {}, [], []
+    sent = expr = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get("ARBOL_TRABAJOS", "2"))) as ex:
+        for ruta, estado, linea, rc, ns, ne in ex.map(uno, lista):
+            sent += ns; expr += ne
+            if estado == "rechazado" and rc != 0 and "--estricto" not in sys.argv: estado = "rechazado (el compilador tampoco lo acepta)"
+            cuenta[estado] = cuenta.get(estado, 0) + 1
+            if estado in ("rechazado", "distinto", "generador", "límite de tiempo"): mal.append((ruta, estado, linea))
+            if estado != "ok": detalle.append((ruta, estado, linea))
+    if "--lista" in sys.argv:
+        for ruta, estado, linea in detalle: print("%-12s %s  %s" % (estado[:12], ruta, linea))
+    resumen = " · ".join("%s: %d" % (k, v) for k, v in sorted(cuenta.items()))
+    if not args:
+        for nombre, estado, linea in fuentes_del_compilador():
+            if estado == "ok": print("  ✓ árbol, %s: %s" % (nombre, linea))
+            else:
+                print("  ✗ árbol, %s: %s  %s" % (nombre, estado, linea))
+                mal.append((nombre, estado, linea))
+    if mal:
+        for ruta, estado, linea in mal[:40]: print("  ✗ %s: %s  %s" % (estado, ruta, linea))
+        print("  ✗ árbol: %d archivos · %s" % (len(lista), resumen))
+        return 1 if "--check" in sys.argv else 0
+    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales" % (len(lista), resumen, sent, expr))
+    return 0
+sys.exit(main())

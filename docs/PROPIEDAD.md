@@ -7,7 +7,8 @@
 - vistas e iteradores sin copiar, con lifetimes deducidos por dentro (§4.1);
 - un constructor de textos mutable, `ConstructorTexto` (§2.1).
 
-La 7.0 sale el 16 de junio de 2027. Antes, la propiedad se publica como
+La 7.0 no tiene fecha; no sale antes de junio de 2027 por la regla de aviso
+de 6 meses (`COMPATIBILIDAD.md`, `HOJA-DE-RUTA.md`). Antes, la propiedad se publica como
 vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
 su código empieza el 18 de diciembre de 2026. Decisión del 16 de diciembre
 de 2026: la 7.0 adopta propiedad y préstamos obligatorios y elimina el
@@ -128,6 +129,12 @@ mostrar(p)
 ```
 
 ## 4. Lifetimes: deducidos, sin anotaciones
+
+> **Reemplazado el 24 de diciembre de 2026.** La decisión 3A (sin sintaxis
+> de lifetimes, sin préstamos en clases) se cambia por las **vidas por
+> nombre** (`de x, y`) y las firmas obligatorias: ver §18 y
+> [`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Lo de abajo describe la vista
+> previa de la 6.27 a la 6.29.
 
 En la 7.0 **no hay sintaxis de lifetimes**. El compilador deduce cuánto
 dura cada préstamo con tres reglas:
@@ -562,3 +569,178 @@ dinámicos. Llegar a 1,2× de Rust necesita el optimizador del bloque 4 y
 vistas que no reserven memoria: **la meta de 1,2× pasa al bloque 4**
 (decisión del 18 de diciembre de 2026), y la 6.27 se publica con estos
 números.
+
+## 16. Decisiones del 20 de diciembre de 2026 (pensadas para la 6.29; van en la 6.30)
+
+Tomadas el 20 de diciembre de 2026 con el criterio «elegir la recomendación,
+anotarla y seguir»:
+
+1. **`l[i]`, `o.campo` y `m["clave"]` ya no se suponen escalares.** Si se
+   sabe que guardan un número o un texto, se copian; si se sabe que guardan
+   una lista, un mapa o un objeto, es E0043 (el arreglo es `&` o `&mut`); si
+   no se sabe, la variable que los recibe queda como un préstamo de donde
+   salieron. Dos claves literales distintas no chocan.
+2. **Tipos de retorno declarados en la stdlib** (2.760 funciones). Se
+   propusieron observando qué devuelve cada función en las pruebas y se
+   confirmaron así: el módulo compila con el tipo; el revisor no ve un
+   `retornar` que devuelva una lista, un mapa o un objeto (E0044); ningún
+   `retornar` depende de lo que la función recibe (un elemento de un
+   parámetro podría ser de otro tipo con otros datos); y el tipo se
+   comprueba al ejecutar, con las pruebas de la stdlib pasando. Son parte
+   de la API: [`STDLIB-TIPOS.md`](STDLIB-TIPOS.md), protegido por el gate.
+   Las 3.502 funciones que ninguna prueba ejercita no tienen tipo
+   (`tests/propiedad/stdlib_sin_observar.txt`).
+3. **Lo mismo para variables locales** que nacen de un elemento y después
+   chocan (`sea s: texto = p["s"]`): 64 declaradas.
+4. **Resultado medido:** los tipos quitaron solo una parte de los errores
+   (de 1.818 a 1.609). De 226 declaraciones observadas donde nace un
+   préstamo que después choca, 64 eran un número o un texto y 145 eran una
+   lista, un mapa o un objeto: **la mayoría de los choques son reales**. El
+   código de la stdlib comparte y modifica las mismas estructuras desde
+   varias variables, y eso hay que reescribirlo módulo por módulo.
+5. **E0044** (nuevo): el tipo de retorno declarado no coincide con lo que
+   se devuelve.
+
+## 17. Decisión A (24 de diciembre de 2026): revisor completo, sin contador en cada valor
+
+Al empezar a quitar el recolector se encontró que el revisor dejaba pasar
+la mayoría de las formas de tener un mismo valor en dos lugares. Las
+opciones eran un revisor completo como el de Rust (A) o un contador en
+cada valor que el revisor quitara donde probara un solo dueño (B). **Se
+eligió A.**
+
+- **Regla de oro:** el recolector no se quita mientras exista un solo hueco
+  conocido o posible en el revisor. Si cerrarlos lleva más de una versión,
+  quitar el recolector espera.
+- **Los huecos están contados** en
+  [`AUDITORIA-REVISOR.md`](AUDITORIA-REVISOR.md): 114 casos, cada uno con
+  un programa que debe fallar y otro que debe compilar
+  (`tests/propiedad/auditoria/`). El 24 de diciembre de 2026 había 37
+  cerrados y 77 abiertos, por ocho causas.
+- **El código dinámico (§9)** no se deja pasar «por si acaso»: lo que el
+  revisor no pueda demostrar se rechaza, con el arreglo (`copiar`,
+  `mover`, `compartido` o declarar el tipo).
+- **Antes de quitar el recolector** tienen que dar cero, en todas las
+  plataformas: la tabla de la auditoría, el motor de propiedad de Fuzz
+  Lab, el modo de verificación del runtime (marca lo liberado y detiene el
+  programa si se vuelve a usar) y un detector de memoria sobre los
+  binarios.
+- **La stdlib se porta después** de cerrar los huecos, porque al cerrarlos
+  aparecen errores nuevos. Estado al tomar la decisión: 1.618 errores en
+  151 módulos.
+- **Funciones nuevas** para sacar un valor con su propiedad:
+  `intercambiar(lista, i, j)` y `sacar_clave(mapa, clave)`. `quitar_clave`
+  no contaba como modificación; ahora sí. Ese hueco escondía errores
+  reales: por eso la línea base de `make propiedad-check` subió en `senal`
+  (de 1 a 3) y en `veloz` (de 20 a 21).
+- **No se dice «igual que Rust»** hasta que esté demostrado.
+
+## 18. Decisiones del 24 de diciembre de 2026: el revisor nuevo, las firmas y «C-Forge no contiene C»
+
+Regla general de Vemoris: en lo que haga falta, C-Forge se hace como Rust,
+y donde se pueda, más fácil sin perder seguridad. Todo lo que rompa código
+es aviso con `--propiedad` y error en la 7.0, tiene su entrada en
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) y arreglo en `cforge migrar` donde
+se pueda.
+
+### 18.1 El revisor se reescribe sobre un árbol («Flujo»)
+
+El revisor de la 6.27 a la 6.29 lee la lista de palabras del programa. El
+nuevo arma un árbol, lo baja a un grafo de bloques como la MIR de Rust y
+revisa sobre ese grafo: movimientos, préstamos sin alcance léxico (NLL) y
+puntos de liberación explícitos. Diseño:
+[`DISENO-REVISOR-ARBOL.md`](DISENO-REVISOR-ARBOL.md).
+
+- **Regla segura:** lo que no se sabe si es un número se trata como lista
+  u objeto.
+- Los dos revisores corren en paralelo (`CFORGE_REVISOR=viejo`, `nuevo`,
+  `ambos`) hasta que el nuevo cierre todo; después se borra el viejo.
+- **`--verificar-memoria`** (`--verify-memory`): con el recolector todavía
+  funcionando, cada punto de liberación marca el objeto como muerto en vez
+  de liberarlo, y el programa se detiene con un mensaje si algo lo vuelve a
+  usar.
+- La regla de oro (§17) no cambia.
+
+### 18.2 Firmas obligatorias y vidas por nombre
+
+Aprobado; detalle y ejemplos contra Rust en
+[`PROPUESTA-TIPOS.md`](PROPUESTA-TIPOS.md). Reemplaza la decisión 3A.
+
+- **La firma es el contrato.** Toda función declara los tipos de sus
+  parámetros y de su retorno, y cómo recibe cada parámetro: `x: T` lo
+  presta para leer, `x: &mut T` para modificar y `mover x: T` se lo queda.
+  Números, booleanos y textos se copian. El retorno se escribe con `:`.
+- **El revisor no deduce entre funciones:** revisa cada cuerpo contra su
+  firma y cada llamada contra la firma del llamado. Dentro de una función y
+  en las funciones anónimas sí se deduce.
+- **Vidas:** si un solo parámetro puede ser el origen del préstamo que se
+  retorna, viene de él; en un método, viene de `esto`. Si no, se escribe
+  `de x, y` (en inglés, `from x, y`). `de siempre` (`from always`) es lo que
+  vive todo el programa.
+- **Clases con préstamos:** `clase Lector { datos: &Datos }` no lleva nada
+  más. Con dos orígenes que deben vivir distinto: `clase Cruce de izq, der`.
+- **Métodos:** `funcion` presta `esto` para leer, `mut funcion` para
+  modificar y `mover funcion` lo consume.
+- **Interfaces y tipos de función** llevan la firma completa.
+- **Cotas entre vidas (6.33):** `donde x sobrevive a y` (en inglés,
+  `where x outlives y`) dice que un préstamo dura al menos tanto como otro.
+- **Limitaciones conocidas hasta la 6.33:** esas cotas y los tipos asociados
+  con vida. Cada una da un error (E0047, E0048) que dice la limitación, la
+  versión donde se resuelve y, cuando se puede, cómo escribir el código hoy. La varianza no se elige
+  a mano porque el valor por defecto es el de Rust.
+- **Transición:** con `--propiedad`, una firma incompleta es aviso; en la
+  7.0, error. `cforge migrar` escribe las firmas.
+
+### 18.3 Globales, `destruir()` y memoria de C
+
+Las tres propuestas de
+[`PROPUESTA-GLOBALES-DESTRUIR-C.md`](PROPUESTA-GLOBALES-DESTRUIR-C.md),
+aprobadas:
+
+- **Globales:** en la 6.30 el revisor sabe qué globales modifica cada
+  función y las que llama; una llamada cuyo destino no se conoce puede
+  modificar cualquiera. En la 7.0, las globales que se modifican pasan a
+  `celda` o `protegido`.
+- **`destruir()`**, como `Drop` en Rust: no se llama a mano; recibe `esto`
+  prestado (puede leerlo y modificarlo, pero ni `esto` ni sus campos se
+  guardan ni se devuelven; sí se pueden copiar). **`soltar(x)`** cierra el
+  objeto en ese momento, una sola vez, y después `x` no se puede usar.
+- **Memoria de C y punteros:** en la 7.0, `c_reservar`, `c_liberar`,
+  `c_leer*`, `c_escribir*` y `*p` solo dentro de `inseguro`. El tipo dueño
+  **`MemoriaC`** es la forma normal: se libera solo al salir del bloque, no
+  se copia y comprueba límites.
+
+### 18.4 «C-Forge no contiene C»
+
+> C-Forge no contiene C: ni una línea de C, ni bibliotecas de C de terceros,
+> ni libc donde el sistema permite evitarla. En macOS y Windows habla con el
+> sistema por la única puerta estable que el sistema ofrece (libSystem,
+> kernel32 y ws2_32), y solo desde `runtime/sys_*.cfv`.
+
+- En Linux, un programa de C-Forge es un ELF estático que habla directo con
+  el kernel. Rust usa libc ahí.
+- **Estado hoy:** el compilador y el runtime no tienen C. Quedan 36
+  declaraciones `extern` en 31 módulos de la stdlib hacia bibliotecas que
+  no son la puerta del sistema, y el HTTPS del runtime usa OpenSSL o
+  Schannel. Se quitan después de la 6.30, en el orden de
+  [`INVENTARIO-C.md`](INVENTARIO-C.md).
+- **Se comprueba:** `python3 herramientas/sin_c.py --check` (parte de
+  `make propiedad-check`) falla si aparece un `extern` nuevo fuera de la
+  puerta del sistema, un archivo de C distribuido o un programa de Linux
+  que pida libc.
+- **Para los usuarios** nada se prohíbe: llamar a una biblioteca de C sigue
+  siendo posible, dentro de `inseguro` y con `MemoriaC`.
+- `sqlite`, `lua`, `java`, `dotnet` y `puente` pasan a paquetes aparte.
+  `cforge install` y `cforge publicar` siguen con el TLS del sistema hasta
+  que `blindaje` tenga auditoría externa; los paquetes ya van firmados
+  (Ed25519 y sha256 en el lock), así que su integridad no depende solo del
+  TLS.
+
+### 18.5 Sin sistema operativo
+
+Después de la 6.30. La stdlib se divide en tres capas, como `core`, `alloc`
+y `std` de Rust: **núcleo** (sin memoria dinámica ni sistema), **memoria**
+(necesita un asignador) y **estándar** (necesita sistema). Usar algo de
+estándar en un programa sin sistema es error al compilar (E0050), con la
+cadena completa de llamadas. Diseño:
+[`INVENTARIO-SISTEMA.md`](INVENTARIO-SISTEMA.md).

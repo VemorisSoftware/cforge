@@ -2,7 +2,7 @@
 
 Español: [`migrar-a-7.md`](migrar-a-7.md).
 
-**C-Forge 7.0 ships on June 16, 2027** (see
+**C-Forge 7.0 has no date; it ships no earlier than June 2027 because of the 6-month notice rule** (see
 [`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). It changes how memory is
 managed: every value has an owner, it is freed when the owner ends, and the
 garbage collector goes away. It is the one big change in 7.0, and this guide
@@ -46,8 +46,8 @@ It touches no file. It tries the changes on a temporary copy, in rounds
 ```
 
 - **automatic:** the compiler knows the fix. `--details` lists them one by
-  one (file, line, column and what to insert). `cforge migrate` will apply
-  them for you in 6.30; until then you can type them in.
+  one (file, line, column and what to insert). Since 6.30, `cforge migrate`
+  writes them for you (see step 2).
 - **by hand:** no fix works every time. The message says what clashes and
   what you can do.
 - **untyped:** values the checker treats as owners because it doesn't
@@ -57,7 +57,25 @@ It touches no file. It tries the changes on a temporary copy, in rounds
 nothing to change, 1 if there are only automatic changes, 2 if something
 needs you or a file doesn't build.
 
-### 2. Try the new model
+### 2. Let `cforge migrate` write the automatic part (6.30)
+
+```sh
+cforge migrate --diff     # shows the lines that change, writes nothing
+cforge migrate            # writes them
+```
+
+Before writing it builds and runs your original program and the migrated
+one, and compares the output and the exit code. **If they differ, it writes
+nothing.** That happens when a `copiar(…)` breaks code that relied on two
+variables being the same list: `--diff` shows which one. Every new `copiar`
+gets a `// migrar:` comment so you can review it.
+
+If it cannot compare (no `principal.cfv` or `main.cfv`, the program doesn't
+finish on its own, or your system isn't Linux, for now the only one where a
+program's output can be captured), it doesn't write either; `--no-compare`
+forces it.
+
+### 2b. Try the new model
 
 For one file:
 
@@ -128,7 +146,7 @@ Since 6.28, `cforge build` and `cforge check` warn in one line if your
 program will need changes:
 
 ```text
-[C-Forge] warning: in 7.0 (June 16, 2027) ownership becomes mandatory and the garbage collector goes away. This program needs at least 3 changes (3 automatic). …
+[C-Forge] warning: in 7.0 ownership becomes mandatory and the garbage collector goes away. This program needs at least 3 changes (3 automatic). …
 ```
 
 It doesn't appear if the program already passes the checker. To silence
@@ -140,8 +158,8 @@ it: `CFORGE_AVISOS_7=0`.
 |---|---|
 | 6.27 | Preview: `--propiedad` |
 | 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, inferred types |
-| 6.30 | `cforge migrate` writes the changes (after checking the program prints the same output) |
-| 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector |
+| 6.30 (in progress) | `cforge migrate` writes the changes (after checking the program prints the same output); the checker tracks `l[i]` and `o.campo` |
+| 7.0 (no date; no earlier than June 2027) | Mandatory ownership, no garbage collector |
 
 ## What the preview doesn't do yet
 
