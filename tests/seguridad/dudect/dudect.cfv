@@ -69,7 +69,7 @@ sea NOMBRE = QUE
 si (ORACULO) { NOMBRE = "cbc-heredado" }
 si (N == 0) {
     N = 700
-    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "control" o QUE == "nada" o QUE == "copia" o QUE == "sha") { N = 20000 }
+    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "comparar" o QUE == "gcm-etiqueta" o QUE == "gcm-valido" o QUE == "control" o QUE == "nada" o QUE == "copia" o QUE == "sha") { N = 20000 }
     si (QUE == "gcm") { N = 4000 }
 }
 // operaciones por medición
@@ -116,9 +116,25 @@ funcion cbc_alterado(pos_hex) {
     si (ch == "5") { otro = "a" }
     retornar subtexto(CBC, 0, pos_hex) + otro + subtexto(CBC, pos_hex + 1, longitud(CBC))
 }
+// gcm-etiqueta: AES-GCM con la etiqueta mala en su primer byte contra mala
+// en el último. gcm-valido: un cifrado que descifra contra uno con la
+// etiqueta mala (que se acepte o no un dato no es secreto: es informativa).
+// comparar: comparar_seguro con la diferencia al principio contra al final.
+sea GCM_HEX = hex_de_bytes(aes_gcm_cifrar(CLAVE_AES, NONCE, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", nulo))
+sea REF_HEX = hex_de_bytes(sha256_bytes("referencia de dudect"))
+funcion hex_alterado(h, pos) {
+    sea ch = subtexto(h, pos, pos + 1)
+    sea otro = "5"
+    si (ch == "5") { otro = "a" }
+    retornar bytes_de_hex(subtexto(h, 0, pos) + otro + subtexto(h, pos + 1, longitud(h)))
+}
+sea REF = bytes_de_hex(REF_HEX)
 sea DATOS = QUE == "aes" o QUE == "gcm"
 // La entrada fija (clases A y A').
 funcion fija() {
+    si (QUE == "gcm-etiqueta") { retornar hex_alterado(GCM_HEX, longitud(GCM_HEX) - 32) }
+    si (QUE == "gcm-valido") { retornar bytes_de_hex(GCM_HEX) }
+    si (QUE == "comparar") { retornar hex_alterado(REF_HEX, 0) }
     si (ORACULO) { retornar CBC }
     si (QUE == "cbc") { retornar cbc_alterado(33 + 32 + 31) }
     sea h = ""
@@ -131,6 +147,8 @@ funcion fija() {
 }
 // La entrada distinta (clase B).
 funcion distinta() {
+    si (QUE == "gcm-etiqueta" o QUE == "gcm-valido") { retornar hex_alterado(GCM_HEX, longitud(GCM_HEX) - 1) }
+    si (QUE == "comparar") { retornar hex_alterado(REF_HEX, longitud(REF_HEX) - 1) }
     si (ORACULO) { retornar cbc_alterado(33 + 32 + 31) }
     si (QUE == "cbc") { retornar cbc_alterado(33 + 32 + 1) }
     si (DATOS) { retornar azar_bytes(LARGO) }
@@ -143,6 +161,12 @@ funcion operar(s) {
     si (QUE == "hmac") { retornar hmac_sha256_bytes(s, "un mensaje de prueba para dudect") }
     si (QUE == "hkdf") { retornar hkdf_sha256(s, "sal de dudect", "info de dudect", 32) }
     si (QUE == "cbc") { retornar aes_descifrar_heredado("clave dudect", s) }
+    si (QUE == "gcm-etiqueta" o QUE == "gcm-valido") {
+        sea r = nulo
+        intentar { r = aes_gcm_descifrar(CLAVE_AES, NONCE, s, nulo) } capturar (e) { }
+        retornar r
+    }
+    si (QUE == "comparar") { retornar comparar_seguro(REF, s) }
     si (QUE == "p256") { retornar _bl_ecdh(_bl_curva("P-256"), s, G256) }
     si (QUE == "p384") { retornar _bl_ecdh(_bl_curva("P-384"), s, G384) }
     si (QUE == "secp256k1") { retornar curva_publica(s) }

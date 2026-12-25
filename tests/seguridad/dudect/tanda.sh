@@ -25,6 +25,7 @@ PREFIJO=""
 for v in a b c; do
     for q in aes hmac copia sha gcm; do una "principal-$v" "$D/dudect-$v$SUF" $q; done
     una "principal-$v" "$D/dudect-$v$SUF" cbc-heredado 60000
+    for q in gcm-etiqueta comparar; do una "principal-$v" "$D/dudect-$v$SUF" $q; done
 done
 export DUDECT_RESPALDO=1
 for q in aes sha hmac; do una "respaldo-a" "$D/dudect-a$SUF" $q; done

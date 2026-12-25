@@ -28,7 +28,7 @@ case "$linea" in
     "[FUGA]"*) anotar "[OK] control: el arnés detecta una diferencia puesta a propósito" ;;
     *) anotar "[FALLA] control: el arnés no detectó la diferencia puesta a propósito: $linea"; mal=1 ;;
 esac
-for q in ${DUDECT_QUE:-aes gcm cbc cbc-heredado hmac hkdf p256 p384 secp256k1 rsa x25519 ed25519}; do
+for q in ${DUDECT_QUE:-aes gcm gcm-etiqueta cbc cbc-heredado hmac comparar hkdf p256 p384 secp256k1 rsa x25519 ed25519}; do
     n=""
     case "$q" in cbc*) n="${DUDECT_CBC_N:-100000}" ;; esac
     intento=1

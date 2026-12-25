@@ -3048,14 +3048,36 @@ funcion aes_clave_de(clave) {
     retornar aes_expandir(str_datos(k))
 }
 
+// Agrega a r los n bytes de p en hexadecimal (minúsculas). De a cuatro
+// bytes por vuelta, con operaciones de 64 bits: cada byte se abre en sus
+// dos mitades y las ocho letras se calculan juntas, sin tablas, saltos ni
+// divisiones sobre el dato.
 funcion hex_de_memoria(r, p, n) {
+    sea largo = __cargar64(r)
+    str_asegurar(r, largo + 2 * n + 8)
+    sea d = __cargar64(r + 16) + largo
     sea i = 0
+    mientras (i + 4 <= n) {
+        sea x = 0
+        sea k = 0
+        mientras (k < 4) {
+            sea b = __cargar8(p + i + k)
+            x = __o_bits(x, __desplazar_izq(__o_bits(__desplazar_der(b, 4), __desplazar_izq(__y_bits(b, 15), 8)), 16 * k))
+            k = k + 1
+        }
+        // letra = mitad + 48, y 39 más si la mitad pasa de 9
+        sea t = __y_bits(__desplazar_der(x + 434041037028460038, 4), 72340172838076673)
+        __guardar64(d + 2 * i, x + 3472328296227680304 + __desplazar_izq(t, 5) + __desplazar_izq(t, 2) + __desplazar_izq(t, 1) + t)
+        i = i + 4
+    }
     mientras (i < n) {
         sea b = __cargar8(p + i)
-        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
+        __guardar8(d + 2 * i, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        __guardar8(d + 2 * i + 1, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
+    __guardar8(d + 2 * n, 0)
+    __guardar64(r, largo + 2 * n)
     retornar 0
 }
 
@@ -5002,12 +5024,8 @@ funcion bytes_de_hex(h) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(h, "bytes_
 
 funcion hex_de_bytes(t) {
     sea s = dyn_a_str(t)
-    sea r = str_nuevo(str_largo(s) * 2)
-    sea i = 0
-    mientras (i < str_largo(s)) {
-        hex_agregar(r, str_byte(s, i), 1, 0)
-        i = i + 1
-    }
+    sea r = str_nuevo(str_largo(s) * 2 + 8)
+    hex_de_memoria(r, str_datos(s), str_largo(s))
     retornar dyn_texto(r)
 }
 
