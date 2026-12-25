@@ -1503,62 +1503,92 @@ funcion byte_en(t, i) {
 
 // ── Base64 y URL ──────────────────────────────────────────────────────────
 
+// Sin saltos ni tablas sobre el dato: lo que pasa por base64 puede ser
+// secreto (claves en PEM, tokens). Cada comparación es una máscara de bits.
 funcion base64_simbolo(n) {
-    si (n < 26) { retornar 65 + n }
-    si (n < 52) { retornar 97 + n - 26 }
-    si (n < 62) { retornar 48 + n - 52 }
-    si (n == 62) { retornar 43 }
-    retornar 47
+    sea ge26 = __y_bits(__desplazar_der(25 - n, 63), 1)
+    sea ge52 = __y_bits(__desplazar_der(51 - n, 63), 1)
+    sea ge62 = __y_bits(__desplazar_der(61 - n, 63), 1)
+    sea ge63 = __y_bits(__desplazar_der(62 - n, 63), 1)
+    retornar 65 + n + 6 * ge26 - 75 * ge52 - 15 * ge62 + 3 * ge63
 }
 
+// Todos los bits en 1 si desde <= b <= hasta; si no, 0.
+funcion base64_entre(b, desde, hasta) {
+    retornar 0 - __y_bits(__desplazar_der(__y_bits(desde - 1 - b, b - hasta - 1), 63), 1)
+}
+
+// El valor (0 a 63) de un símbolo, del alfabeto normal o del de URL; -1 si
+// no es un símbolo (relleno, saltos de línea).
 funcion base64_valor(b) {
-    si (b >= 65 y b <= 90) { retornar b - 65 }
-    si (b >= 97 y b <= 122) { retornar b - 97 + 26 }
-    si (b >= 48 y b <= 57) { retornar b - 48 + 52 }
-    si (b == 43 o b == 45) { retornar 62 }
-    si (b == 47 o b == 95) { retornar 63 }
-    retornar 0 - 1
+    sea v = __y_bits(base64_entre(b, 65, 90), b - 64)
+    v = v + __y_bits(base64_entre(b, 97, 122), b - 70)
+    v = v + __y_bits(base64_entre(b, 48, 57), b + 5)
+    v = v + __y_bits(__o_bits(base64_entre(b, 43, 43), base64_entre(b, 45, 45)), 63)
+    v = v + __y_bits(__o_bits(base64_entre(b, 47, 47), base64_entre(b, 95, 95)), 64)
+    retornar v - 1
 }
 
 funcion cfv_base64_codificar(t) {
     sea s = dyn_a_str(t)
     sea n = str_largo(s)
-    sea r = str_nuevo(n * 4 / 3 + 4)
+    sea r = str_nuevo(n * 4 / 3 + 12)
+    sea p = str_datos(s)
+    sea d = str_datos(r)
     sea i = 0
-    mientras (i < n) {
-        sea b0 = str_byte(s, i)
-        sea b1 = 0
-        sea b2 = 0
-        si (i + 1 < n) { b1 = str_byte(s, i + 1) }
-        si (i + 2 < n) { b2 = str_byte(s, i + 2) }
-        sea grupo = b0 * 65536 + b1 * 256 + b2
-        str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 18), 63)))
-        str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 12), 63)))
-        si (i + 1 < n) { str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 6), 63))) } sino { str_agregar_byte(r, 61) }
-        si (i + 2 < n) { str_agregar_byte(r, base64_simbolo(__y_bits(grupo, 63))) } sino { str_agregar_byte(r, 61) }
+    sea sal = 0
+    // de a tres bytes enteros; lo que sobra (1 o 2 bytes) va al final
+    mientras (i + 3 <= n) {
+        sea grupo = __cargar8(p + i) * 65536 + __cargar8(p + i + 1) * 256 + __cargar8(p + i + 2)
+        __guardar8(d + sal, base64_simbolo(__y_bits(__desplazar_der(grupo, 18), 63)))
+        __guardar8(d + sal + 1, base64_simbolo(__y_bits(__desplazar_der(grupo, 12), 63)))
+        __guardar8(d + sal + 2, base64_simbolo(__y_bits(__desplazar_der(grupo, 6), 63)))
+        __guardar8(d + sal + 3, base64_simbolo(__y_bits(grupo, 63)))
         i = i + 3
+        sal = sal + 4
     }
+    si (i < n) {
+        sea b1 = 0
+        si (i + 1 < n) { b1 = __cargar8(p + i + 1) }
+        sea resto = __cargar8(p + i) * 65536 + b1 * 256
+        __guardar8(d + sal, base64_simbolo(__y_bits(__desplazar_der(resto, 18), 63)))
+        __guardar8(d + sal + 1, base64_simbolo(__y_bits(__desplazar_der(resto, 12), 63)))
+        si (i + 1 < n) { __guardar8(d + sal + 2, base64_simbolo(__y_bits(__desplazar_der(resto, 6), 63))) } sino { __guardar8(d + sal + 2, 61) }
+        __guardar8(d + sal + 3, 61)
+        sal = sal + 4
+    }
+    __guardar8(d + sal, 0)
+    __guardar64(r, sal)
     retornar dyn_texto(r)
 }
 
+// Qué bytes son símbolos y cuáles relleno o saltos de línea no es secreto
+// (es la forma del texto); el valor de cada símbolo sí puede serlo.
 funcion cfv_base64_decodificar(t) {
     sea s = dyn_texto_de(t, "base64_decodificar")
-    sea r = str_nuevo(str_largo(s))
+    sea n = str_largo(s)
+    sea r = str_nuevo(n + 8)
+    sea p = str_datos(s)
+    sea d = str_datos(r)
     sea acumulado = 0
     sea bits = 0
     sea i = 0
-    mientras (i < str_largo(s)) {
-        sea v = base64_valor(str_byte(s, i))
+    sea sal = 0
+    mientras (i < n) {
+        sea v = base64_valor(__cargar8(p + i))
         si (v >= 0) {
             acumulado = __y_bits(acumulado * 64 + v, 16777215)
             bits = bits + 6
             si (bits >= 8) {
                 bits = bits - 8
-                str_agregar_byte(r, __y_bits(__desplazar_der(acumulado, bits), 255))
+                __guardar8(d + sal, __y_bits(__desplazar_der(acumulado, bits), 255))
+                sal = sal + 1
             }
         }
         i = i + 1
     }
+    __guardar8(d + sal, 0)
+    __guardar64(r, sal)
     retornar dyn_texto(r)
 }
 
@@ -1618,31 +1648,6 @@ funcion cfv_url_decodificar(t) {
 }
 
 // ── SHA-256 y MD5 (aritmética de 32 bits sobre enteros de 64) ─────────────
-
-// ── Camino de error de tiempo constante ────────────────────────────────
-// Una función de criptografía que puede fallar según un dato secreto (un
-// relleno, una etiqueta, una firma) hace siempre el mismo trabajo, crea su
-// error ANTES de saber si lo va a usar (cripto_error_nuevo) y arma también
-// su resultado; recién al final cripto_entregar decide cuál sale. El error
-// es genérico: un texto fijo, sin pila de llamadas y sin nada del dato.
-//   bueno = todos los bits en 1 (sale el resultado) o 0 (sale el error)
-funcion cripto_error_nuevo(mensaje) { retornar dyn_texto(mensaje) }
-funcion cripto_entregar(bueno, resultado, error) {
-    sea h = dyn_manejadores()
-    si (vec_largo(h) == 0) {
-        si (bueno != 0) { retornar resultado }
-        rt_panico(dyn_a_str(error))
-    }
-    // Todo lo que no depende del dato se resuelve antes de mirar «bueno».
-    sea sin_captura = 0
-    si (__y_bits(vec_obtener(h, vec_largo(h) - 2), 1) != 0) {
-        si (dyn_hay_captura(h) == 0) { sin_captura = 1 }
-    }
-    si (bueno != 0) { retornar resultado }
-    si (sin_captura != 0) { dyn_informar_si_nadie_captura(h, dyn_a_str(error)) }
-    dyn_saltar_al_manejador(h, error)
-    retornar 0
-}
 
 // Instrucciones del procesador para criptografía. Se decide una vez por
 // proceso: bit 1 = AES · bit 2 = SHA-256 (el bit 8 solo marca "ya decidido").
@@ -3187,18 +3192,6 @@ funcion aes_descifrar_heredado(clave, cifrado) {
     sea v = __y_bits(__cargar64(bueno), dyn_texto(r))
     mem_liberar(bueno)
     retornar v
-}
-
-funcion aes_descifrar(clave, cifrado) {
-    sea c = dyn_texto_de(cifrado, "aes_descifrar")
-    si (str_largo(c) < 33 o str_byte(c, 32) != 58) { dyn_error("aes_descifrar: formato invalido (usar salida de aes_cifrar)") }
-    si (aes_cbc_forma(c) == 0) { dyn_error("aes_descifrar: clave incorrecta o datos corruptos") }
-    sea error = cripto_error_nuevo("aes_descifrar: clave incorrecta o datos corruptos")
-    sea bueno = mem_reservar(8)
-    sea r = aes_cbc_descifrar_crudo(clave, c, bueno)
-    sea b = __cargar64(bueno)
-    mem_liberar(bueno)
-    retornar cripto_entregar(b, dyn_texto(r), error)
 }
 
 // Clave de AES-256-GCM a partir de la clave de texto, separada de la de

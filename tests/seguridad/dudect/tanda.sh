@@ -25,7 +25,8 @@ PREFIJO=""
 for v in a b c; do
     for q in aes hmac copia sha gcm; do una "principal-$v" "$D/dudect-$v$SUF" $q; done
     una "principal-$v" "$D/dudect-$v$SUF" cbc-heredado 60000
-    for q in gcm-etiqueta comparar; do una "principal-$v" "$D/dudect-$v$SUF" $q; done
+    una "principal-$v" "$D/dudect-$v$SUF" cbc-relleno 60000
+    for q in gcm-etiqueta comparar base64 hex pem chacha sha512 hmac512 pbkdf2 blake3 argon2; do una "principal-$v" "$D/dudect-$v$SUF" $q; done
 done
 export DUDECT_RESPALDO=1
 for q in aes sha hmac; do una "respaldo-a" "$D/dudect-a$SUF" $q; done
@@ -37,6 +38,7 @@ if [ -n "$TANDA_SIN_REENVIO" ]; then
     PREFIJO=""
 fi
 unset DUDECT_RESPALDO
+una "principal-a" "$D/dudect-a$SUF" ecdsa
 [ -n "$TANDA_LARGA" ] && { REPS=1; una "principal-a-600k" "$D/dudect-a$SUF" cbc-heredado 600000; }
 if [ "$mal" = "0" ]; then echo "tanda: pasó"; else echo "tanda: no pasó"; fi
 if [ -n "$CI" ]; then sh "$AQUI/sellar.sh" "$DET"; else cat "$DET"; fi

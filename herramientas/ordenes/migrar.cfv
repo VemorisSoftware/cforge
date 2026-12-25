@@ -28,13 +28,14 @@ sea args = argumentos()
 sea INGLES = args[0] == "migrate"
 sea EXE = args[1]
 sea REVISAR = falso
+sea RETIRADAS = falso
 sea JSON = falso
 sea DETALLE = falso
 sea DESTINO = "."
 sea i = 4
 mientras (i < longitud(args)) {
     sea a = args[i]
-    si (a == "--revisar" o a == "--check") { REVISAR = verdadero } sino si (a == "--json") { JSON = verdadero } sino si (a == "--detalle" o a == "--details") { DETALLE = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
+    si (a == "--retiradas" o a == "--retired") { RETIRADAS = verdadero } sino si (a == "--revisar" o a == "--check") { REVISAR = verdadero } sino si (a == "--json") { JSON = verdadero } sino si (a == "--detalle" o a == "--details") { DETALLE = verdadero } sino si ((a == "--idioma" o a == "--lang") y i + 1 < longitud(args)) {
         INGLES = args[i + 1] == "en"
         i = i + 1
     } sino si (texto_empieza_con(a, "--") == falso) { DESTINO = a }
@@ -45,6 +46,123 @@ funcion t(es, en) {
     retornar es
 }
 funcion decir(x) { mostrar("[C-Forge] " + x) }
+
+
+// ── cforge migrar --retiradas [carpeta|archivo] ──────────────────────────
+// Cambia las funciones retiradas en la 6.29.1 por su reemplazo:
+//   aes_descifrar(…) y crypto_descifrar_heredado(…) → aes_descifrar_heredado(…)
+// La nueva entrega nulo en vez de lanzar un error. Donde el resultado se
+// guarda en una variable recién creada («sea x = …» en una sola línea),
+// agrega debajo la comprobación de nulo, que conserva lo que hacía el
+// programa. Los demás usos quedan cambiados y se listan para revisarlos.
+// Sale con 0 si no quedó nada para revisar a mano, y con 2 si quedó.
+funcion es_letra_nombre(b) {
+    retornar (b >= 48 y b <= 57) o (b >= 65 y b <= 90) o (b >= 97 y b <= 122) o b == 95 o b >= 128
+}
+// Posición de «nombre(» como llamada en la línea, desde «desde» (-1 si no hay).
+funcion buscar_llamada(linea, nombre, desde) {
+    sea p = desde
+    mientras (p + longitud(nombre) < longitud(linea)) {
+        sea k = texto_buscar(subtexto(linea, p, longitud(linea)), nombre + "(")
+        si (k < 0) { retornar 0 - 1 }
+        sea q = p + k
+        sea libre = verdadero
+        si (q > 0) {
+            sea antes = byte_en(linea, q - 1)
+            si (es_letra_nombre(antes) o antes == 46) { libre = falso }
+        }
+        sea previo = texto_recortar(subtexto(linea, 0, q))
+        si (texto_termina_con(previo, "funcion") o texto_termina_con(previo, "function")) { libre = falso }
+        si (libre) { retornar q }
+        p = q + 1
+    }
+    retornar 0 - 1
+}
+funcion parentesis_cerrados(linea) {
+    sea n = 0
+    sea i = 0
+    mientras (i < longitud(linea)) {
+        sea b = byte_en(linea, i)
+        si (b == 40) { n = n + 1 }
+        si (b == 41) { n = n - 1 }
+        i = i + 1
+    }
+    retornar n == 0
+}
+funcion migrar_retiradas() {
+    sea archivos = []
+    si (es_carpeta(DESTINO)) { reunir(DESTINO, archivos, 0) } sino { archivos.agregar(DESTINO) }
+    sea cambios = 0
+    sea a_mano = []
+    para ruta en archivos {
+        sea original = leer_archivo(ruta)
+        sea lineas = texto_dividir(original, "\n")
+        sea salida = []
+        sea tocado = falso
+        sea n = 0
+        para linea en lineas {
+            n = n + 1
+            sea nueva = linea
+            sea hubo = falso
+            si (texto_empieza_con(texto_recortar(linea), "//") == falso) {
+                para viejo en ["aes_descifrar", "crypto_descifrar_heredado"] {
+                    sea q = buscar_llamada(nueva, viejo, 0)
+                    mientras (q >= 0) {
+                        nueva = subtexto(nueva, 0, q) + "aes_descifrar_heredado" + subtexto(nueva, q + longitud(viejo), longitud(nueva))
+                        hubo = verdadero
+                        cambios = cambios + 1
+                        q = buscar_llamada(nueva, viejo, q + 22)
+                    }
+                }
+            }
+            salida.agregar(nueva)
+            si (hubo) {
+                tocado = verdadero
+                sea limpia_l = texto_recortar(nueva)
+                sea sangria = subtexto(nueva, 0, longitud(nueva) - longitud(texto_recortar(nueva + "|")) + 1)
+                sea palabra = ""
+                si (texto_empieza_con(limpia_l, "sea ")) { palabra = "sea " }
+                si (texto_empieza_con(limpia_l, "let ")) { palabra = "let " }
+                sea simple = falso
+                si (palabra != "" y texto_termina_con(limpia_l, ")") y parentesis_cerrados(limpia_l)) {
+                    sea igual = texto_buscar(limpia_l, " = aes_descifrar_heredado(")
+                    si (igual > 4) {
+                        sea nombre = texto_recortar(subtexto(limpia_l, 4, igual))
+                        sea bien = longitud(nombre) > 0
+                        sea j = 0
+                        mientras (j < longitud(nombre)) {
+                            si (es_letra_nombre(byte_en(nombre, j)) == falso) { bien = falso }
+                            j = j + 1
+                        }
+                        si (bien) {
+                            simple = verdadero
+                            si (palabra == "let ") {
+                                salida.agregar(sangria + "if (" + nombre + " == null) { throw \"aes_descifrar_heredado: wrong key or corrupted data\" }")
+                            } sino {
+                                salida.agregar(sangria + "si (" + nombre + " == nulo) { lanzar \"aes_descifrar_heredado: clave incorrecta o datos corruptos\" }")
+                            }
+                        }
+                    }
+                }
+                si (simple == falso) { a_mano.agregar(ruta + ":" + n) }
+            }
+        }
+        si (tocado) { escribir_archivo(ruta, unir(salida, "\n")) }
+    }
+    decir(t("migrar --retiradas: ", "migrate --retired: ") + plural(longitud(archivos), t("archivo", "file"), t("archivos", "files")) + ", " + plural(cambios, t("cambio", "change"), t("cambios", "changes")))
+    si (cambios == 0) {
+        mostrar(t("  ✓ nada que cambiar: no se usan funciones retiradas", "  ✓ nothing to change: no retired functions are used"))
+        salir(0)
+    }
+    si (longitud(a_mano) == 0) {
+        mostrar(t("  ✓ todos los usos quedaron con su comprobación de nulo", "  ✓ every use now has its null check"))
+        salir(0)
+    }
+    mostrar(t("  Revisa a mano estos usos: aes_descifrar_heredado entrega nulo si no descifra (antes se lanzaba un error).", "  Review these uses by hand: aes_descifrar_heredado returns null when it cannot decrypt (it used to throw an error)."))
+    para u en a_mano { mostrar("    " + u) }
+    salir(2)
+}
+si (RETIRADAS) { migrar_retiradas() }
 
 si (REVISAR == falso) {
     decir(t("migrar: por ahora solo revisa. Usa «cforge migrar --revisar [carpeta]».", "migrate: for now it only checks. Use «cforge migrate --check [folder]»."))

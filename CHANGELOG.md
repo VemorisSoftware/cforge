@@ -2,6 +2,51 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.29.1 — (fecha de publicación)
+
+<!-- web
+fix | Mantenimiento de la criptografía | AES y SHA-256 usan las instrucciones del procesador en x86-64; aes_descifrar y crypto_descifrar_heredado se retiran y las reemplaza aes_descifrar_heredado. | Cryptography maintenance | AES and SHA-256 use the processor's instructions on x86-64; aes_descifrar and crypto_descifrar_heredado are retired, replaced by aes_descifrar_heredado.
+-->
+
+> **Retiradas en esta versión: `aes_descifrar` y `crypto_descifrar_heredado`.**
+> Usarlas es ahora un error al compilar. Reemplazo para migrar datos
+> guardados: `aes_descifrar_heredado(clave, cifrado)`, que entrega el texto
+> o `nulo`. `cforge migrar --retiradas [carpeta]` hace el cambio. Lo ya
+> cifrado se sigue abriendo: el formato no cambió. Regla aplicada:
+> `docs/COMPATIBILIDAD.md`, «Seguridad».
+>
+> *Retired in this release: `aes_descifrar` and `crypto_descifrar_heredado`.
+> Using them is now a compile error. Replacement to migrate stored data:
+> `aes_descifrar_heredado(key, ciphertext)`, which returns the text or
+> `null`. `cforge migrate --retired [folder]` applies the change. Existing
+> ciphertexts still open: the format did not change. Rule applied:
+> `docs/COMPATIBILIDAD.md`, "Security".*
+
+Después de actualizar, **recompila y redistribuye tus programas**: cada
+programa compilado lleva el runtime adentro.
+*After updating, **rebuild and redistribute your programs**: every compiled
+program embeds the runtime.*
+
+### Criptografía
+
+- AES (bloque y expansión de clave) y SHA-256 usan las instrucciones del
+  procesador (AES-NI y SHA) en x86-64 cuando existen; el código anterior
+  queda de respaldo. Mismas salidas. SHA-256 de 1,28 MB: 1,1 ms contra
+  54,7 ms con el respaldo (una máquina, una medición).
+- La conversión a hexadecimal y los bloques de clave de HMAC trabajan con
+  operaciones de 64 bits.
+- Función nueva `aes_descifrar_heredado`. Se retiran `aes_descifrar` y
+  `crypto_descifrar_heredado`.
+- `cforge migrar --retiradas` / `cforge migrate --retired`.
+
+### Pruebas
+
+- Arnés de mediciones nuevo (`tests/seguridad/dudect/`), obligatorio en CI
+  en Linux x86-64 y ARM64, macOS Intel y Apple Silicon y Windows x64.
+- Wycheproof (5.740 vectores) por los dos caminos de AES y SHA-256.
+- `aes_descifrar_heredado` abre datos cifrados con las versiones 6.11.5,
+  6.15.0, 6.24.2, 6.27.0, 6.27.3 y 6.29.0.
+
 ## 6.29.0 — 2026-12-22
 
 <!-- web
