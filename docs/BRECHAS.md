@@ -31,11 +31,11 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 | 4. Plataformas | 1 | 1 | 4 | 2 | 6 plataformas en CI. WASM sin cambios en la 6.25. |
 | 5. Interoperabilidad | 2 | 2 | 2 | 0 | Structs anidados y arreglos en todas las ABI. Callbacks solo en x86-64. `--lib` con varios hilos si no hay estado modificable. Puente de C++ y Rust también en Windows x64. |
 | 6. Herramientas | 1 | 2 | 7 | 0 | Linter (10 reglas) y profiler (Linux x86-64) nuevos, los dos 🟡. Registro de paquetes vacío. |
-| 7. Biblioteca estándar | 1 | 1 | 1 | 2 | Sin cambios, salvo Unicode en las funciones básicas. |
+| 7. Biblioteca estándar | 1 | 1 | 2 | 1 | Unicode en las funciones básicas. Corrección (20 dic 2026): las zonas horarias estaban marcadas ❌ aunque `agenda` ya las tiene; pasan a 🟡. |
 | 8. Mensajes de error | 2 | 0 | 0 | 0 | Sin cambios. |
 | 9. Ecosistema | 0 | 0 | 2 | 2 | Política de compatibilidad escrita y aprobada; guías y plantillas para contribuir. 0 paquetes de terceros. |
 | 10. Seguridad del proyecto | 2 | 0 | 2 | 1 | Atestaciones de Sigstore y SBOM, por estrenar con esta publicación. |
-| **Total** | **17** | **16** | **31** | **11** | |
+| **Total** | **17** | **16** | **32** | **10** | |
 
 **Queda para la 6.26.0** (con los números de hoy; nada de esto se anuncia como hecho):
 
@@ -147,7 +147,7 @@ Categoría por categoría, con lo medido en esta versión (la salida real está 
 |---|---|---|---|---|
 | Amplitud | ✅ | 487 módulos en `stdlib/`: HTTP/HTTPS, WebSocket, TCP/UDP/DNS, SQLite y Postgres, JSON, CSV, XML, regex, criptografía propia, imágenes, audio, GUI, hilos y procesos. El `std` de Rust y el de C++ no traen red, JSON, regex (Rust) ni base de datos. | — | alto |
 | Calidad pareja | 🟡 | Límite `stdlib-pruebas`: algunas pruebas cubren solo lo principal. Muchos módulos envuelven bibliotecas de C que hay que instalar aparte (opencv, llamacpp…). | grande | medio |
-| Zonas horarias | ❌ | `stdlib/fecha.cfv` (10 funciones) no tiene zonas horarias. C++20 sí (`chrono::zoned_time`). | chico | medio |
+| Zonas horarias | 🟡 | `stdlib/agenda.cfv` lee la base de zonas del sistema (TZif versiones 1 a 4, con la regla POSIX para fechas futuras), convierte entre UTC y hora local con horas que faltan o se repiten, y calcula cron respetando el cambio de hora (17 aserciones). Falta frente a C++20 (`chrono::zoned_time`) y a `jiff` de Rust: tipos de fecha con zona en el núcleo (`fecha.cfv` sigue sin zonas), RFC 9557, pruebas contra todas las zonas de la base IANA y una base de zonas propia en Windows y en el navegador (hoy ahí hay que dar la regla POSIX a mano). | chico | medio |
 | Atómicos | ❌ | Ver punto 2. | chico | medio |
 | Unicode en las funciones básicas | 🟰 (6.25) | Ver punto 1: textos por caracteres. | chico | medio |
 
@@ -324,7 +324,7 @@ says **not measured**.
 |---|---|---|---|---|
 | Breadth | ✅ | 487 modules: HTTP/HTTPS, WebSocket, TCP/UDP/DNS, SQLite and Postgres, JSON, CSV, XML, regex, in-house crypto, images, audio, GUI, threads and processes. Rust's and C++'s `std` have no networking, JSON, regex (Rust) or databases. | — | high |
 | Even quality | 🟡 | Limit `stdlib-pruebas`: some tests cover only the main cases. Many modules wrap C libraries that must be installed separately (opencv, llamacpp…). | large | medium |
-| Time zones | ❌ | `stdlib/fecha.cfv` (10 functions) has no time zones. C++20 does (`chrono::zoned_time`). | small | medium |
+| Time zones | 🟡 | `stdlib/agenda.cfv` reads the system time-zone database (TZif versions 1 to 4, with the POSIX rule for future dates), converts between UTC and local time including missing and repeated hours, and computes DST-aware cron (17 assertions). Missing vs C++20 (`chrono::zoned_time`) and Rust's `jiff`: zoned date types in the core (`fecha.cfv` still has no zones), RFC 9557, tests against every zone in the IANA database, and a bundled zone database on Windows and in the browser (there the POSIX rule has to be given by hand today). Corrected on Dec 20, 2026: this row said ❌ although `agenda` already had zones. | small | medium |
 | Atomics | ❌ | See section 2. | small | medium |
 | Unicode in the basic functions | 🟰 (6.25) | See section 1: strings by characters. | small | medium |
 
