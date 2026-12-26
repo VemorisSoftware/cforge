@@ -2,7 +2,7 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## 6.29.1 — (fecha de publicación)
+## 6.29.1 — 2026-12-26
 
 <!-- web
 fix | Mantenimiento de la criptografía | AES y SHA-256 usan las instrucciones del procesador en x86-64; aes_descifrar y crypto_descifrar_heredado se retiran y las reemplaza aes_descifrar_heredado. | Cryptography maintenance | AES and SHA-256 use the processor's instructions on x86-64; aes_descifrar and crypto_descifrar_heredado are retired, replaced by aes_descifrar_heredado.
@@ -35,6 +35,8 @@ program embeds the runtime.*
   54,7 ms con el respaldo (una máquina, una medición).
 - La conversión a hexadecimal y los bloques de clave de HMAC trabajan con
   operaciones de 64 bits.
+- `base64_codificar` y `base64_decodificar` calculan cada símbolo con
+  máscaras de bits. Mismas salidas.
 - Función nueva `aes_descifrar_heredado`. Se retiran `aes_descifrar` y
   `crypto_descifrar_heredado`.
 - `cforge migrar --retiradas` / `cforge migrate --retired`.
@@ -46,6 +48,7 @@ program embeds the runtime.*
 - Wycheproof (5.740 vectores) por los dos caminos de AES y SHA-256.
 - `aes_descifrar_heredado` abre datos cifrados con las versiones 6.11.5,
   6.15.0, 6.24.2, 6.27.0, 6.27.3 y 6.29.0.
+- Fuzz Lab de 30 minutos: 0 fallas (`docs/fuzz/6.29.1.md`).
 
 ## 6.29.0 — 2026-12-22
 
