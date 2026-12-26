@@ -37,11 +37,8 @@ jobs:
               (cd $1 && CFORGE_PRUEBA_ARMADO=37 CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-c$s) || true
             done
           }
-          # B: esta versión. A: la anterior.
           timeout 900 make build
-          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv B "linux windows linux-arm64"
-          git worktree add -q /tmp/vA 75e69e570b03c2a9c4c95c78371bea37fff2669c && (cd /tmp/vA && timeout 900 make build)
-          armar /tmp/vA tests/seguridad/dudect/dudect.cfv A "linux windows linux-arm64"
+          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv F "linux windows linux-arm64"
           # La 6.29.0 publicada, con el mismo arnés adaptado a sus funciones.
           git worktree add -q /tmp/v6290 v6.29.0 && (cd /tmp/v6290 && timeout 900 make build)
           sed -e '/cripto_respaldo_para_pruebas/d' -e 's/aes_descifrar_heredado("clave dudect", s)/cbc_anterior(s)/' tests/seguridad/dudect/dudect.cfv > /tmp/v6290/dudect_6290.cfv
@@ -51,13 +48,6 @@ jobs:
             [ $t = windows ] && s=".exe"
             [ $t = linux-arm64 ] && dest="$RAIZ/arm"
             (cd /tmp/v6290 && CFORGE_STDLIB=/tmp/v6290/stdlib timeout 300 ./cforge build dudect_6290.cfv --target $t -o $dest/dudect-v6290$s)
-          done
-          # Versiones intermedias de esta rama, para ARM64.
-          for par in "h1 b7731d1" "h2 2011ac3" "h3 789fb11"; do
-            set -- $par
-            git worktree add -q /tmp/$1 $2 && (cd /tmp/$1 && timeout 900 make build)
-            (cd /tmp/$1 && CFORGE_STDLIB=/tmp/$1/stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target linux-arm64 -o $RAIZ/arm/dudect-$1-a)
-            (cd /tmp/$1 && CFORGE_STDLIB=/tmp/$1/stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target linux-arm64 --release -o $RAIZ/arm/dudect-$1-b)
           done
           ls -la bin arm
       - uses: actions/upload-artifact@v4
@@ -74,7 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         nombre: ["Linux x86-64", "Windows x64"]
-        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         include:
           - { nombre: "Linux x86-64", runner: ubuntu-latest, suf: "", openssl: "1" }
           - { nombre: "Windows x64", runner: windows-latest, suf: ".exe", openssl: "" }
@@ -91,6 +81,7 @@ jobs:
         run: |
           chmod +x art/bin/* || true
           if [ -n "${{ matrix.openssl }}" ]; then timeout 300 python3 -m pip install --quiet cryptography >/dev/null 2>&1 && export TANDA_OPENSSL=1 || true; fi
+          [ "${{ matrix.copia }}" = "1" ] && export TANDA_LARGA=1
           sh tests/seguridad/dudect/tanda.sh ./art/bin "${{ matrix.suf }}" 2 x86
 
   medir-arm:
