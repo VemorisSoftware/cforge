@@ -1,9 +1,13 @@
 name: Fuzz Lab nocturno (3 horas sobre main)
 
-# Cada noche ataca main con Fuzz Lab durante 3 horas, guarda REPORTE.md y los
-# reproductores como artefacto y, solo si hay fallas, abre un issue con la
-# semilla de cada una (o comenta en el issue abierto). Los 30 minutos antes
-# de cada publicación siguen siendo obligatorios (release.yml).
+# Cada noche ataca main con Fuzz Lab durante 3 horas. El repositorio es
+# público: el registro, el resumen y el issue dicen solo que la corrida
+# terminó y si requiere revisión. El reporte, el registro de Fuzz Lab y los
+# reproductores se guardan cifrados para la llave pública de
+# .github/claves/fuzz-nocturno.pub.pem (la privada no está en el
+# repositorio). Si no se puede cifrar, el flujo falla y no sube nada.
+# Los 30 minutos antes de cada publicación siguen siendo obligatorios
+# (release.yml).
 
 on:
   schedule:
@@ -69,57 +73,64 @@ jobs:
         id: fuzz
         run: |
           MIN="${{ inputs.minutos || '180' }}"
-          CFORGE_DIR="$PWD" sh .fuzzlab/objetivos/cforge/fuzzlab.sh "$MIN" fuzz-salida || true
+          # Nada de lo que imprime Fuzz Lab va al registro.
+          CFORGE_DIR="$PWD" sh .fuzzlab/objetivos/cforge/fuzzlab.sh "$MIN" fuzz-salida > fuzz-registro.txt 2>&1 || true
           R=fuzz-salida/REPORTE.md
-          [ -f "$R" ] || { echo "::error::Fuzz Lab no dejó REPORTE.md"; exit 1; }
-          cat "$R" >> "$GITHUB_STEP_SUMMARY"
+          [ -f "$R" ] || { echo "::error::la corrida no dejó su reporte"; exit 1; }
           N=$(sed -n 's/^- \*\*Fallas únicas:\*\* \([0-9]*\)$/\1/p' "$R")
-          echo "fallas=${N:-?}" >> "$GITHUB_OUTPUT"
-          echo "version=$(./cforge --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-          echo "Fallas únicas: ${N:-?}"
+          if [ "$N" = "0" ]; then echo "revisar=no" >> "$GITHUB_OUTPUT"; else echo "revisar=si" >> "$GITHUB_OUTPUT"; fi
+          echo "La corrida terminó."
 
-      - name: Guardar el reporte y los reproductores
-        if: always()
+      - name: Cifrar el reporte y los reproductores
+        id: cifrar
+        run: |
+          set -e
+          P=.github/claves/fuzz-nocturno.pub.pem
+          [ -s "$P" ] || { echo "::error::falta la llave pública: no se guarda nada"; exit 1; }
+          mkdir -p cifrado
+          mv fuzz-registro.txt fuzz-salida/registro.txt
+          tar -czf reporte.tar.gz fuzz-salida
+          K=$(openssl rand -hex 32)
+          printf '%s' "$K" | openssl pkeyutl -encrypt -pubin -inkey "$P" -pkeyopt rsa_padding_mode:oaep -out cifrado/clave.enc
+          printf '%s' "$K" | openssl enc -aes-256-ctr -pbkdf2 -pass stdin -in reporte.tar.gz -out cifrado/reporte.tar.gz.enc
+          unset K
+          [ -s cifrado/clave.enc ] && [ -s cifrado/reporte.tar.gz.enc ]
+          # Lo que no está cifrado se borra antes de cualquier subida.
+          rm -rf fuzz-salida reporte.tar.gz
+          echo "Guardado cifrado."
+
+      - name: Guardar (solo lo cifrado)
+        if: steps.cifrar.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: fuzz-nocturno-${{ github.run_id }}
-          path: fuzz-salida/
+          path: cifrado/
           retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: error
 
-      - name: Abrir issue si hay fallas
-        if: steps.fuzz.outputs.fallas != '0'
+      - name: Resumen y aviso
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          FALLAS: ${{ steps.fuzz.outputs.fallas }}
-          VERSION: ${{ steps.fuzz.outputs.version }}
+          REVISAR: ${{ steps.fuzz.outputs.revisar }}
+          CIFRADO: ${{ steps.cifrar.outcome }}
         run: |
-          R=fuzz-salida/REPORTE.md
           RUN="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          # Por falla: tipo, motor, semilla y reproductor. El detalle y el
-          # programa reducido quedan solo en el artefacto.
-          awk '
-            /^### / { if (t != "") print linea(); t = substr($0, 5); s = ""; a = ""; next }
-            /^- \*\*Detalle:\*\*/ { if (match($0, /semilla [0-9]+/)) s = substr($0, RSTART + 8, RLENGTH - 8) }
-            /^- \*\*Ejemplos guardados:\*\*/ { if (match($0, /`[^`]+`/)) a = substr($0, RSTART, RLENGTH) }
-            /^## / && t != "" { print linea(); t = "" }
-            function linea() { return "| " t " | " (s == "" ? "—" : "`" s "`") " | " (a == "" ? "—" : a) " |" }
-            END { if (t != "") print linea() }
-          ' "$R" > filas.md
+          if [ "$REVISAR" = "no" ] && [ "$CIFRADO" = "success" ]; then
+            echo "Fuzz Lab nocturno: la corrida terminó. No requiere revisión." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Fuzz Lab nocturno: la corrida terminó. Requiere revisión." >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "Fuzz Lab nocturno encontró **${FALLAS} fallas únicas** en C-Forge ${VERSION} (\`${GITHUB_SHA::7}\`, main)."
+            echo "La corrida nocturna de Fuzz Lab del $(date -u +%Y-%m-%d) requiere revisión."
             echo
-            echo "| Falla · motor | Semilla | Reproductor |"
-            echo "|---|---|---|"
-            cat filas.md
-            echo
-            echo "**Reproducir:** descarga el artefacto \`fuzz-nocturno-${GITHUB_RUN_ID}\` de [esta corrida]($RUN) (REPORTE.md completo y \`casos/\`, ya reducidos) y corre \`cforge casos/…cfv\`; para la stdlib, \`ataques --archivo OBJETIVO casos/…bin\`. Con la semilla, el mismo motor de Fuzz Lab vuelve a generar el caso."
+            echo "Corrida: $RUN"
           } > cuerpo.md
-          ABIERTO=$(gh issue list --label fuzz-nocturno --state open --json number --jq '.[0].number' || true)
+          ABIERTO=$(gh api "repos/$GITHUB_REPOSITORY/issues?labels=fuzz-nocturno&state=open&per_page=1" --jq '.[0].number // empty' || true)
           if [ -n "$ABIERTO" ]; then
-            gh issue comment "$ABIERTO" --body-file cuerpo.md
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ABIERTO/comments" -F body=@cuerpo.md >/dev/null
           else
-            gh label create fuzz-nocturno --color B60205 --description "Fallas de Fuzz Lab nocturno" 2>/dev/null || true
-            gh issue create --title "Fuzz Lab nocturno: ${FALLAS} fallas en ${VERSION} ($(date -u +%Y-%m-%d))" --label fuzz-nocturno --body-file cuerpo.md
+            gh api "repos/$GITHUB_REPOSITORY/labels" -f name=fuzz-nocturno -f color=B60205 -f description="Fuzz Lab nocturno" >/dev/null 2>&1 || true
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="Fuzz Lab nocturno: una corrida requiere revisión" -f "labels[]=fuzz-nocturno" -F body=@cuerpo.md >/dev/null
           fi
           exit 1
