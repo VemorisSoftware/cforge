@@ -1,6 +1,6 @@
 # Seguridad de C-Forge
 
-Sitio oficial: **[c-forge.org](https://c-forge.org)**
+Sitio oficial: **[c-forge.org](https://c-forge.org)** · English: [SECURITY.en.md](SECURITY.en.md)
 
 ## Versiones con soporte
 
@@ -71,7 +71,7 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 | Primitiva | Tiempo constante | Desde |
 |---|---|---|
-| AES (GCM, bloque y CBC) | sí, por software (sin AES-NI todavía) | 6.28.1 |
+| AES (GCM, bloque y CBC) | sí; con las instrucciones del procesador (AES-NI) cuando existen y por software si no | 6.28.1 (instrucciones: 6.29.1) |
 | GHASH, ChaCha20-Poly1305, X25519, Ed25519 | sí | 4.x |
 | P-256, P-384 y secp256k1: k·P, ECDH, firma ECDSA y Schnorr | sí; ECDSA con número de un solo uso determinista (RFC 6979) | 6.28.2 |
 | RSA con clave privada (`rsa_potencia_segura`, DKIM) | sí, con cegado y comprobación del resultado | 6.28.2 |
@@ -80,16 +80,20 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 - **Cómo se comprueba:** vectores oficiales (NIST, RFC), 5 740 vectores de
   Wycheproof en el gate (`tests/wycheproof`) y una medición estadística del
-  tiempo al estilo dudect (`make dudect`), que se corre antes de cada versión
-  que toca criptografía. La medición no es una demostración.
+  tiempo al estilo dudect (`make dudect`), que corre en la CI en cinco
+  plataformas. La medición no es una demostración.
 - **Límites:** verificar firmas no es de tiempo constante (solo usa datos
   públicos); bcrypt y Argon2 acceden a memoria según la contraseña, por
   diseño de esos algoritmos; el inverso del factor de cegado de RSA no es
   de tiempo constante (el factor es al azar y de un solo uso); el largo de
   un texto y el de una clave no se ocultan.
-- **Obsoletas:** `aes_cifrar`, `aes_descifrar` y `crypto_descifrar_heredado`
-  (AES-CBC sin autenticar) dan un aviso al compilar y se quitan en la 7.0. Usa `aes_cifrar_autenticado`,
+- **Obsoleta:** `aes_cifrar` (AES-CBC sin autenticar) da un aviso al
+  compilar y se quita en la 7.0. Usa `aes_cifrar_autenticado`,
   `aes_gcm_cifrar` o `crypto_cifrar`.
+- **Retiradas en la 6.29.1:** `aes_descifrar` y `crypto_descifrar_heredado`
+  ya no compilan. Para leer datos viejos está `aes_descifrar_heredado`;
+  `cforge migrar --retiradas` hace el cambio (regla en
+  `docs/COMPATIBILIDAD.md`).
 - No hay todavía una auditoría independiente de la criptografía.
 
 Guía: `docs/guias/criptografia.md`.

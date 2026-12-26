@@ -574,7 +574,7 @@ paquetes-ejemplo-check: build
 ## de c-forge.dev.
 argumentos-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-arg.XXXXXX); \
-	{ find ejemplos tests site benchmarks docs README.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
+	{ find ejemplos tests site benchmarks docs README.md README.en.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
 	  if [ -n "$$CFORGE_DEV" ]; then find "$$CFORGE_DEV" -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' -o -name '*.json' \) -not -path '*/.git/*' -not -path '*/assets/fragua/stdlib*'; fi; } > "$$dir/lista"; \
 	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/auditoria/argumentos.cfv stdlib "$$dir/lista" > "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ argumentos: llamadas a la biblioteca con argumentos de menos"; exit 1; }; \
 	echo "  ✓ $$(tail -1 "$$dir/salida")"; rm -rf "$$dir"

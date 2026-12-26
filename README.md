@@ -2,7 +2,7 @@
 
 ![C-Forge](assets/cforgev-logo.svg)
 
-**[c-forge.org](https://c-forge.org)** · [GitHub](https://github.com/VemorisSoftware/cforge) · [Releases](https://github.com/VemorisSoftware/cforge/releases)
+**[c-forge.org](https://c-forge.org)** · [GitHub](https://github.com/VemorisSoftware/cforge) · [Releases](https://github.com/VemorisSoftware/cforge/releases) · English: [README.en.md](README.en.md)
 
 C-Forge es un lenguaje de programación creado por Vemoris Group. Su objetivo es ofrecer una sintaxis clara, ejecución nativa y una biblioteca estándar escrita en el propio lenguaje.
 
