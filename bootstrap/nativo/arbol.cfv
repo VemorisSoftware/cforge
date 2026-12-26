@@ -161,7 +161,11 @@ funcion ar_ident(P) {
 funcion ar_dinamico(P) { retornar __cargar64(P + 32) >= 2 }
 
 // Un tramo de palabras tal cual, desde ini hasta la posición actual.
-funcion ar_opaco(P, ini) { retornar ar_n(P, 46, 0, 0, ini) }
+funcion ar_opaco(P, ini) {
+    __guardar64(P + 88, __cargar64(P + 88) + 1)
+    __guardar64(P + 96, __cargar64(P + 96) + __cargar64(P + 8) - ini)
+    retornar ar_n(P, 46, 0, 0, ini)
+}
 
 // Avanza hasta después del cierre de la apertura en la que está parado.
 funcion ar_saltar_pareja(P, abre, cierra) {
@@ -416,6 +420,113 @@ funcion ar_anonima(P, ini, marca) {
     retornar n
 }
 
+// El patrón de una rama, ya saltado (está entre pi y la posición actual).
+// Si tiene una forma conocida queda como nodo 59; si no, como tramo.
+//   _            Nombre            Enum.Variante            Variante(a, _, b)
+// Nodo 59: a = lista de posiciones de los nombres del camino (vacía en «_»)
+// · b = lista de lo que liga entre paréntesis (posición del nombre, o -1 en
+// «_»; 0 si no lleva paréntesis) · c = 1 si es el comodín «_».
+funcion ar_patron_nodo(P, pi) {
+    sea fin = ar_pos(P)
+    sea ya_fallaba = ar_fallo(P)
+    __guardar64(P + 8, pi)
+    sea camino = vec_nuevo()
+    sea ligas = 0
+    sea comodin = 0
+    sea bien = 1
+    si (ar_ver(P, "_") y pi + 1 == fin) {
+        comodin = 1
+        ar_avanzar(P)
+    } sino {
+        sea sigue = 1
+        mientras (sigue y bien) {
+            si (ar_tipo(P) != 1 o ar_pos(P) >= fin) { bien = 0 } sino {
+                vec_agregar(camino, ar_pos(P))
+                ar_avanzar(P)
+                si (ar_pos(P) < fin y ar_ver(P, ".")) { ar_avanzar(P) } sino { sigue = 0 }
+            }
+        }
+        si (bien y ar_pos(P) < fin y ar_ver(P, "(")) {
+            ar_avanzar(P)
+            ligas = vec_nuevo()
+            sea dentro = 1
+            mientras (dentro y bien) {
+                si (ar_pos(P) >= fin) { bien = 0 } sino {
+                    si (ar_ver(P, ")")) {
+                        ar_avanzar(P)
+                        dentro = 0
+                    } sino {
+                        si (ar_tipo(P) != 1) { bien = 0 } sino {
+                            si (ar_ver(P, "_")) { vec_agregar(ligas, 0 - 1) } sino { vec_agregar(ligas, ar_pos(P)) }
+                            ar_avanzar(P)
+                            si (ar_ver(P, ",")) { ar_avanzar(P) } sino { si (ar_ver(P, ")") == 0) { bien = 0 } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    si (ar_pos(P) != fin) { bien = 0 }
+    __guardar64(P + 8, fin)
+    si (ya_fallaba == 0) { __guardar64(P + 16, 0) }
+    si (bien == 0) { retornar ar_opaco(P, pi) }
+    sea n = ar_n(P, 59, camino, ligas, pi)
+    __guardar64(n + 24, comodin)
+    retornar n
+}
+
+// enum Nombre { Variante, Variante(campo, campo) … } con «enum Nombre {» por
+// leer. Nodo 57: a = posición del nombre · b = lista de variantes (nodo 58:
+// a = posición del nombre · b = lista de posiciones de sus campos, o 0).
+// Si el cuerpo tiene otra forma, queda como tramo.
+funcion ar_enum(P, ini) {
+    ar_avanzar(P)
+    sea nombre = ar_pos(P)
+    ar_avanzar(P)
+    sea abre = ar_pos(P)
+    ar_avanzar(P)
+    sea variantes = vec_nuevo()
+    sea bien = 1
+    sea sigue = 1
+    mientras (sigue y bien) {
+        si (ar_ver(P, "}")) { sigue = 0 } sino {
+            si (ar_tipo(P) != 1) { bien = 0 } sino {
+                sea vi = ar_pos(P)
+                ar_avanzar(P)
+                sea campos = 0
+                si (ar_ver(P, "(")) {
+                    ar_avanzar(P)
+                    campos = vec_nuevo()
+                    sea dentro = 1
+                    mientras (dentro y bien) {
+                        si (ar_ver(P, ")")) {
+                            ar_avanzar(P)
+                            dentro = 0
+                        } sino {
+                            si (ar_tipo(P) != 1) { bien = 0 } sino {
+                                vec_agregar(campos, ar_pos(P))
+                                ar_avanzar(P)
+                                si (ar_ver(P, ",")) { ar_avanzar(P) } sino { si (ar_ver(P, ")") == 0) { bien = 0 } }
+                            }
+                        }
+                    }
+                }
+                si (bien) {
+                    vec_agregar(variantes, ar_n(P, 58, vi, campos, vi))
+                    si (ar_ver(P, ",")) { ar_avanzar(P) } sino { si (ar_ver(P, "}") == 0) { bien = 0 } }
+                }
+            }
+        }
+    }
+    si (bien == 0) {
+        __guardar64(P + 8, abre)
+        ar_saltar_pareja(P, "{", "}")
+        retornar ar_opaco(P, ini)
+    }
+    ar_avanzar(P)
+    retornar ar_n(P, 57, nombre, variantes, ini)
+}
+
 // coincidir ya consumido.
 funcion ar_coincidir(P, ini) {
     sea sujeto = ar_expresion(P)
@@ -444,7 +555,7 @@ funcion ar_coincidir(P, ini) {
                         }
                     }
                 }
-                patron = ar_opaco(P, pi)
+                patron = ar_patron_nodo(P, pi)
             }
             si (ar_tomar(P, "=>") == 0) {
                 ar_requerir(P, "=")
@@ -823,12 +934,40 @@ funcion ar_funcion(P, ini) {
         si (ar_tipo(P) == 5) { ar_fallar(P, "se esperaba funcion") } sino { ar_avanzar(P) }
     }
     ar_avanzar(P)
+    // La cabecera es el nodo 60: a = posición del nombre · b = lista de las
+    // posiciones de los nombres entre < > (0 si no lleva) · c = marcas de
+    // lo que va antes de «funcion»: 1 mut · 2 mover · 4 estatico ·
+    // 8 privado · 16 publico · 32 otra palabra.
+    sea pos_nombre = ar_pos(P)
     ar_ident(P)
+    sea genericos = 0
     si (ar_ver(P, "<")) {
         sea fg = fin_genericos(__cargar64(P), ar_pos(P))
-        si (fg >= 0) { __guardar64(P + 8, fg + 1) }
+        si (fg >= 0) {
+            genericos = vec_nuevo()
+            sea gi = ar_pos(P) + 1
+            mientras (gi < fg) {
+                si (__cargar64(vec_obtener(__cargar64(P), gi)) == 1) { vec_agregar(genericos, gi) }
+                gi = gi + 1
+            }
+            __guardar64(P + 8, fg + 1)
+        }
     }
-    sea prefijo = ar_opaco(P, ini)
+    sea prefijo = ar_n(P, 60, pos_nombre, genericos, ini)
+    sea marcas_f = 0
+    sea mi_f = ini
+    mientras (mi_f + 1 < pos_nombre) {
+        sea lx = __cargar64(vec_obtener(__cargar64(P), mi_f) + 8)
+        sea bit = 32
+        si (str_igual(lx, "mut")) { bit = 1 }
+        si (str_igual(lx, "mover")) { bit = 2 }
+        si (str_igual(lx, "estatico")) { bit = 4 }
+        si (str_igual(lx, "privado")) { bit = 8 }
+        si (str_igual(lx, "publico")) { bit = 16 }
+        marcas_f = __o_bits(marcas_f, bit)
+        mi_f = mi_f + 1
+    }
+    __guardar64(prefijo + 24, marcas_f)
     sea ps = ar_parametros(P)
     sea tipo = ar_tipo_anotado(P)
     sea cuerpo = 0
@@ -857,12 +996,32 @@ funcion ar_clase(P) {
             si (ar_tipo(P) == 5) { ar_fallar(P, "falta { en la interfaz") } sino { ar_avanzar(P) }
         }
         ar_saltar_pareja(P, "{", "}")
-        retornar ar_opaco(P, ini)
+        // interfaz Nombre { … }: nodo 66, a = posición del nombre. Sus
+        // firmas se abren cuando las firmas sean obligatorias (etapa 5).
+        retornar ar_n(P, 66, ini + 1, 0, ini)
     }
     mientras (ar_ver(P, "{") == 0 y ar_fallo(P) == 0) {
         si (ar_tipo(P) == 5) { ar_fallar(P, "falta { en la clase") } sino { ar_avanzar(P) }
     }
-    sea cabecera = ar_opaco(P, ini)
+    // La cabecera es el nodo 61: a = posición del nombre (el primer nombre
+    // después de clase/estructura/abstracto) · b = lista de las posiciones
+    // de los demás nombres de la cabecera (de quién hereda, qué implementa,
+    // de qué toma préstamos), tal como aparecen.
+    sea pos_clase = 0
+    sea otros = vec_nuevo()
+    sea ci = ini
+    mientras (ci < ar_pos(P)) {
+        sea tk = vec_obtener(__cargar64(P), ci)
+        si (__cargar64(tk) == 1) {
+            sea lxc = __cargar64(tk + 8)
+            sea es_palabra = str_igual(lxc, "clase") o str_igual(lxc, "estructura") o str_igual(lxc, "abstracto") o str_igual(lxc, "abstracta") o str_igual(lxc, "publico") o str_igual(lxc, "privado")
+            si (es_palabra == 0) {
+                si (pos_clase == 0) { pos_clase = ci } sino { vec_agregar(otros, ci) }
+            }
+        }
+        ci = ci + 1
+    }
+    sea cabecera = ar_n(P, 61, pos_clase, otros, ini)
     ar_requerir(P, "{")
     sea miembros = vec_nuevo()
     mientras (ar_fallo(P) == 0 y ar_ver(P, "}") == 0) {
@@ -874,7 +1033,8 @@ funcion ar_clase(P) {
             } sino {
                 sea con_sea = 0
                 si (ar_tomar(P, "sea") o ar_tomar(P, "campo")) { con_sea = 1 }
-                sea prefijo = ar_opaco(P, mi)
+                // lo que va antes del nombre del campo (sea, campo, privado…): nodo 62
+                sea prefijo = ar_n(P, 62, 0, 0, mi)
                 ar_ident(P)
                 sea tipo = ar_tipo_anotado(P)
                 sea valor = 0
@@ -952,9 +1112,11 @@ funcion ar_sentencia(P) {
         retornar ar_n(P, 35, cond, ar_bloque(P), ini)
     }
     si (ar_dinamico(P) y ar_ver(P, "#") y ar_ver_en(P, 1, "[")) {
+        // atributo #[nombre(…)]: nodo 65, a = posición del primer nombre
         ar_avanzar(P)
+        sea pos_atr = ar_pos(P) + 1
         ar_saltar_pareja(P, "[", "]")
-        retornar ar_opaco(P, ini)
+        retornar ar_n(P, 65, pos_atr, 0, ini)
     }
     si (ar_dinamico(P) y ar_ver(P, "inseguro") y ar_ver_en(P, 1, "{")) {
         ar_avanzar(P)
@@ -969,27 +1131,49 @@ funcion ar_sentencia(P) {
     }
     si (ar_ver(P, "extern") y (ar_tipo_en(P, 1) == 3 o ar_ver_en(P, 1, "estructura") o ar_ver_en(P, 1, "funcion"))) {
         ar_avanzar(P)
-        si (ar_tipo(P) == 3) { ar_avanzar(P) }
+        sea pos_lib = 0 - 1
+        si (ar_tipo(P) == 3) {
+            pos_lib = ar_pos(P)
+            ar_avanzar(P)
+        }
         si (ar_ver(P, "estructura")) {
+            // extern estructura Nombre { … }: nodo 64, a = posición del nombre
+            sea pos_est = ar_pos(P) + 1
             mientras (ar_ver(P, "{") == 0 y ar_fallo(P) == 0) {
                 si (ar_tipo(P) == 5) { ar_fallar(P, "falta {") } sino { ar_avanzar(P) }
             }
             ar_saltar_pareja(P, "{", "}")
-            retornar ar_opaco(P, ini)
+            retornar ar_n(P, 64, pos_est, 0, ini)
         }
+        // extern ["biblioteca"] funcion nombre(p: tipo, …) [: tipo] [como otro]
+        // Nodo 63: a = posición del nombre · b = lista de las posiciones de
+        // los nombres de los parámetros · c = posición del tipo de retorno
+        // (0 si no declara) · d = posición de la biblioteca (-1 si no lleva).
         ar_requerir(P, "funcion")
+        sea pos_ext = ar_pos(P)
         ar_ident(P)
+        sea abre_ext = ar_pos(P)
         ar_saltar_pareja(P, "(", ")")
-        si (ar_tomar(P, ":")) { ar_ident(P) }
+        sea params_ext = vec_nuevo()
+        sea ei = abre_ext + 1
+        mientras (ei + 1 < ar_pos(P)) {
+            si (__cargar64(vec_obtener(__cargar64(P), ei)) == 1 y str_igual(__cargar64(vec_obtener(__cargar64(P), ei + 1) + 8), ":")) { vec_agregar(params_ext, ei) }
+            ei = ei + 1
+        }
+        sea ret_ext = 0
+        si (ar_tomar(P, ":")) {
+            ret_ext = ar_pos(P)
+            ar_ident(P)
+        }
         si (ar_tomar(P, "como") o ar_tomar(P, "as")) { ar_avanzar(P) }
         ar_tomar(P, ";")
-        retornar ar_opaco(P, ini)
+        sea n_ext = ar_n(P, 63, pos_ext, params_ext, ini)
+        __guardar64(n_ext + 24, ret_ext)
+        __guardar64(n_ext + 32, pos_lib)
+        retornar n_ext
     }
     si (ar_dinamico(P) y (ar_ver(P, "enum") o ar_ver(P, "enumeracion")) y ar_tipo_en(P, 1) == 1 y ar_ver_en(P, 2, "{")) {
-        ar_avanzar(P)
-        ar_avanzar(P)
-        ar_saltar_pareja(P, "{", "}")
-        retornar ar_opaco(P, ini)
+        retornar ar_enum(P, ini)
     }
     si (ar_dinamico(P) y (ar_ver(P, "clase") o ar_ver(P, "estructura") o ar_ver(P, "interfaz") o ar_ver(P, "abstracto")) y ar_tipo_en(P, 1) == 1) {
         retornar ar_clase(P)
@@ -1358,7 +1542,7 @@ funcion ar_escribir(P, out, n) {
         }
         ar_w(P, out, "}")
     }
-    si (k == 46 o k == 55 o k == 56) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
+    si (k == 46 o (k >= 55 y k <= 66)) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
     si (k == 47) { ar_w_tramo(P, out, ini, ini + 2) }
     si (k == 48) {
         ar_w(P, out, "inseguro")
@@ -1433,8 +1617,9 @@ funcion ar_escribir(P, out, n) {
 // El árbol de todo el programa. Devuelve P; el árbol queda en P + 48 (0 si
 // hubo un error: el mensaje está en P + 16 y su posición en P + 24).
 funcion ar_analizar(toks) {
-    sea P = mem_reservar(96)
-    mem_llenar(P, 0, 96)
+    // +88 tramos opacos · +96 palabras dentro de tramos opacos
+    sea P = mem_reservar(112)
+    mem_llenar(P, 0, 112)
     __guardar64(P, toks)
     __guardar64(P + 72, vec_nuevo())
     __guardar64(P + 80, vec_nuevo())
@@ -1740,7 +1925,11 @@ funcion ar_comprobar(gen) {
     str_agregar(m, str_desde_entero(n))
     str_agregar(m, " palabras ")
     str_agregar(m, str_desde_entero(__cargar64(P + 40)))
-    str_agregar(m, " nodos\n")
+    str_agregar(m, " nodos ")
+    str_agregar(m, str_desde_entero(__cargar64(P + 88)))
+    str_agregar(m, " tramos sin abrir con ")
+    str_agregar(m, str_desde_entero(__cargar64(P + 96)))
+    str_agregar(m, " palabras\n")
     rt_escribir_texto(2, m)
     retornar 0
 }
