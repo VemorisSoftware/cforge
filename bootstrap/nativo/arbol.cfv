@@ -181,27 +181,72 @@ funcion ar_saltar_pareja(P, abre, cierra) {
     retornar 0
 }
 
-// [: [?][*] Nombre [<…>] [?] {[]}]  — como saltar_tipo. 0 si no hay tipo.
-// Con las marcas de propiedad: «: &T», «: &mut T».
+// Un tipo, desde el nombre:  [&] [mut] [?] [*] Nombre [<T, …>] [?] {[]}
+// Nodo 55: a = posición del nombre · b = lista de tipos de los argumentos
+// genéricos (0 si no tiene) · c = marcas: 1 «&» · 2 «mut» · 4 «?» delante ·
+// 8 «*» · 16 «?» detrás · 64 argumentos que no se pudieron leer como tipos
+// (quedan como tramo) · d = cuántos «[]» lleva. El nodo guarda su tramo de
+// palabras, así que se escribe igual que se leyó.
+funcion ar_tipo_nodo(P) {
+    sea ini = ar_pos(P)
+    sea marcas = 0
+    si (ar_tomar(P, "&")) {
+        marcas = __o_bits(marcas, 1)
+        si (ar_tomar(P, "mut")) { marcas = __o_bits(marcas, 2) }
+    }
+    si (ar_tomar(P, "?")) { marcas = __o_bits(marcas, 4) }
+    si (ar_tomar(P, "*")) { marcas = __o_bits(marcas, 8) }
+    si (ar_tomar(P, "&")) {
+        marcas = __o_bits(marcas, 1)
+        si (ar_tomar(P, "mut")) { marcas = __o_bits(marcas, 2) }
+    }
+    sea nombre = ar_pos(P)
+    si (ar_ident(P) == 0) { retornar 0 }
+    sea args = 0
+    si (ar_ver(P, "<")) {
+        sea fg = fin_genericos(__cargar64(P), ar_pos(P))
+        si (fg >= 0) {
+            args = vec_nuevo()
+            ar_avanzar(P)
+            sea ya_fallaba = ar_fallo(P)
+            sea bien = 1
+            mientras (bien y ar_pos(P) < fg) {
+                sea antes = ar_pos(P)
+                sea empieza = ar_tipo(P) == 1 o ar_ver(P, "&") o ar_ver(P, "?") o ar_ver(P, "*")
+                si (empieza == 0) { bien = 0 } sino {
+                    sea t = ar_tipo_nodo(P)
+                    si (t == 0 o ar_pos(P) > fg o ar_pos(P) == antes) { bien = 0 } sino {
+                        vec_agregar(args, t)
+                        si (ar_pos(P) < fg) { si (ar_tomar(P, ",") == 0) { bien = 0 } }
+                    }
+                }
+            }
+            si (bien == 0 o ar_pos(P) != fg) { marcas = __o_bits(marcas, 64) }
+            __guardar64(P + 8, fg + 1)
+            si (ya_fallaba == 0) { __guardar64(P + 16, 0) }
+        }
+    }
+    si (ar_tomar(P, "?")) { marcas = __o_bits(marcas, 16) }
+    sea listas = 0
+    mientras (ar_ver(P, "[") y ar_ver_en(P, 1, "]")) {
+        ar_avanzar(P)
+        ar_avanzar(P)
+        listas = listas + 1
+    }
+    sea n = ar_n(P, 55, nombre, args, ini)
+    __guardar64(n + 24, marcas)
+    __guardar64(n + 32, listas)
+    retornar n
+}
+
+// [: tipo]. 0 si no hay tipo. Nodo 56: a = el tipo (55); su tramo incluye «:».
 funcion ar_tipo_anotado(P) {
     si (ar_ver(P, ":") == 0) { retornar 0 }
     sea ini = ar_pos(P)
     ar_avanzar(P)
-    si (ar_tomar(P, "&")) { ar_tomar(P, "mut") }
-    ar_tomar(P, "?")
-    ar_tomar(P, "*")
-    si (ar_tomar(P, "&")) { ar_tomar(P, "mut") }
-    si (ar_ident(P) == 0) { retornar 0 }
-    si (ar_ver(P, "<")) {
-        sea fg = fin_genericos(__cargar64(P), ar_pos(P))
-        si (fg >= 0) { __guardar64(P + 8, fg + 1) }
-    }
-    ar_tomar(P, "?")
-    mientras (ar_ver(P, "[") y ar_ver_en(P, 1, "]")) {
-        ar_avanzar(P)
-        ar_avanzar(P)
-    }
-    retornar ar_opaco(P, ini)
+    sea t = ar_tipo_nodo(P)
+    si (t == 0) { retornar 0 }
+    retornar ar_n(P, 56, t, 0, ini)
 }
 
 // ── Expresiones ──────────────────────────────────────────────────────────
@@ -1313,7 +1358,7 @@ funcion ar_escribir(P, out, n) {
         }
         ar_w(P, out, "}")
     }
-    si (k == 46) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
+    si (k == 46 o k == 55 o k == 56) { ar_w_tramo(P, out, ini, __cargar64(n + 48)) }
     si (k == 47) { ar_w_tramo(P, out, ini, ini + 2) }
     si (k == 48) {
         ar_w(P, out, "inseguro")
