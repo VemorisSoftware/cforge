@@ -7,6 +7,7 @@ name: dudect (tiempo constante, todas las plataformas)
 #     vive VERSION) y «C-Forge Release» espera a que todos los flujos del
 #     commit terminen en verde, este incluido.
 # [RUIDO] repetido cuenta como falla (tests/seguridad/dudect/correr.sh).
+# El registro dice solo si pasó o no; el detalle queda sellado.
 # A mano:
 #   gh api -X POST repos/VemorisSoftware/cforge/actions/workflows/dudect.yml/dispatches -f ref=RAMA
 on:
@@ -24,7 +25,7 @@ on:
       - "stdlib/certifica.cfv"
       - ".github/workflows/dudect.yml"
   push:
-    branches: [main]
+    branches: [main, "mantenimiento-*"]
     paths:
       - "tests/seguridad/dudect/**"
       - "runtime/cripto.cfv"
@@ -50,9 +51,9 @@ jobs:
           timeout 900 make build
           mkdir -p dudect-bin
           for t in linux linux-arm64 macos macos-arm64; do
-            CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
+            CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
           done
-          CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
+          CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
           ls -la dudect-bin
       - uses: actions/upload-artifact@v4
         with:
@@ -84,11 +85,3 @@ jobs:
         run: |
           chmod +x dudect-bin/${{ matrix.bin }}
           sh tests/seguridad/dudect/correr.sh ./dudect-bin/${{ matrix.bin }} resultados.txt
-      - name: Resumen
-        if: always()
-        shell: bash
-        run: |
-          echo "### dudect en ${{ matrix.nombre }}" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          cat resultados.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          echo '```' >> "$GITHUB_STEP_SUMMARY"

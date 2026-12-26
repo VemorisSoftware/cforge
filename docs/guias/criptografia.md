@@ -96,21 +96,39 @@ máquina, no una demostración. Números de la 6.28.2 (Linux x86-64):
 
 "Antes" es la 6.28.1 con 300 muestras; "ahora", 2 000 muestras.
 
-## Obsoletas: `aes_cifrar` y `aes_descifrar`
+## Obsoleta: `aes_cifrar`. Retiradas: `aes_descifrar` y `crypto_descifrar_heredado`
 
 Cifran con AES-CBC sin autenticar: si alguien altera lo cifrado, no se
-nota. Desde la 6.28.2 el compilador avisa al usarlas (`cforge build` y
-`cforge check`) y se quitan en la 7.0. Lo ya cifrado se sigue descifrando
-igual: el formato no cambió.
+nota. `aes_cifrar` da un aviso desde la 6.28.2 y se quita en la 7.0.
+`aes_descifrar` y `crypto_descifrar_heredado` se retiraron en la 6.29.1:
+usarlas es un error al compilar.
 
 | Escribías | Escribe ahora |
 |---|---|
 | `aes_cifrar(clave, texto)` | `aes_cifrar_autenticado(clave, texto)` |
-| `aes_descifrar(clave, cifrado)` | `aes_descifrar_autenticado(clave, cifrado)` |
+| `aes_descifrar(clave, cifrado)` | `aes_descifrar_autenticado(clave, cifrado)` para datos nuevos |
 
-Para pasar datos viejos: descífralos con `aes_descifrar` y vuelve a
-cifrarlos con `aes_cifrar_autenticado`. `CFORGE_AVISOS_OBSOLETAS=0` apaga
-el aviso mientras tanto.
+### Pasar datos viejos: `aes_descifrar_heredado`
+
+`aes_descifrar_heredado(clave, cifrado)` abre lo que cifraron `aes_cifrar`
+y el formato anterior a `cf2:` en cualquier versión. Entrega el texto, o
+`nulo` si no descifra (no lanza un error). Úsala una vez por dato y vuelve
+a cifrar:
+
+```
+sea texto = aes_descifrar_heredado(clave, viejo)
+si (texto != nulo) { guardar(aes_cifrar_autenticado(clave, texto)) }
+```
+
+`cforge migrar --retiradas [carpeta]` cambia las llamadas y agrega la
+comprobación de `nulo` donde puede; lista las que hay que revisar a mano.
+
+Es solo para datos guardados por el propio programa. Con datos que llegan
+de fuera no es segura: el texto y `nulo` salen por el mismo camino, pero si
+el programa responde distinto, o tarda distinto, cuando recibe `nulo`,
+quien envía los datos puede distinguir los dos casos. AES-CBC sin
+autenticar no se vuelve seguro con esto; para datos de fuera, la solución
+es `aes_descifrar_autenticado` (AES-256-GCM).
 
 ## `crypto_descifrar` solo acepta `cf2:` (6.28.2)
 

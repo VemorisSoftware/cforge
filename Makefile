@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.29.0
+VERSION  := 6.29.1
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
@@ -20,7 +20,7 @@ export CFORGE_AVISOS_7 ?= 0
 # anterior en macOS, Linux y Windows) se publica como Latest.
 # VERSION_ESTABLE es la última versión publicada: la usan el sitio y el
 # README, y la actualiza el workflow de release al publicar.
-VERSION_ESTABLE := 6.29.0
+VERSION_ESTABLE := 6.29.1
 UNAME    := $(shell uname -s)
 ARCH     := $(shell uname -m)
 
@@ -299,7 +299,9 @@ stdlib-check: build
 	echo "  ✓ gráficos: PNG/JPEG/BMP, zlib, TrueType, render 2D/3D y audio idénticos bit a bit"; \
 	echo "  ✓ juego: física 2D/3D, colisiones, entrada y partículas"; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - || { echo "  ✗ tests/seguridad"; exit 1; }; \
-	(cd tests/wycheproof && CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof"; exit 1; }; \
+	(cd tests/wycheproof && CFORGE_PRUEBAS_INTERNAS=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof"; exit 1; }; \
+	(cd tests/wycheproof && CFORGE_PRUEBAS_INTERNAS=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv respaldo) | grep '^\[OK\]' | sed 's/^\[OK\]/  ✓ (camino de respaldo)/' | sed 's/ ·.*//' | grep . || { echo "  ✗ tests/wycheproof (respaldo)"; exit 1; }; \
+	sh tests/cripto_hw/prueba.sh ./$(TARGET) || exit 1; \
 	(cd tests/seguridad && CFORGE_GC_ESTRES=1 CFORGE_STDLIB=../../stdlib ../../$(TARGET) prueba.cfv) | diff -u tests/seguridad/prueba.salida - >/dev/null || { echo "  ✗ tests/seguridad (GC en estrés)"; exit 1; }; \
 	(cd tests/seguridad && CFORGE_STDLIB=../../stdlib ../../$(TARGET) fuzzlab_regresiones.cfv) | diff -u tests/seguridad/fuzzlab_regresiones.salida - || { echo "  ✗ tests/seguridad (regresiones del Fuzz Lab)"; exit 1; }; \
 	printf 'mostrar("antes")\nretornar 5\n' > /tmp/cforge_retornar.cfv; \
@@ -651,5 +653,5 @@ help:
 # en el gate: se corre a mano y antes de cada versión que toque criptografía.
 .PHONY: dudect
 dudect: $(TARGET)
-	@CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./$(TARGET) build tests/seguridad/dudect/dudect.cfv -o /tmp/cforge-dudect >/dev/null
+	@CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 CFORGE_STDLIB=stdlib timeout 300 ./$(TARGET) build tests/seguridad/dudect/dudect.cfv -o /tmp/cforge-dudect >/dev/null
 	@sh tests/seguridad/dudect/correr.sh /tmp/cforge-dudect
