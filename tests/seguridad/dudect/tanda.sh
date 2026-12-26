@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
 # Una tanda de mediciones repetidas en una máquina, con varios ejecutables
 # del mismo arnés armados de forma distinta. El registro dice solo si todo
-# pasó; el detalle queda sellado (sellar.sh).
+# pasó; el detalle queda sellado (sellar.sh). Tanda 4.
 #   sh tanda.sh carpeta-de-ejecutables sufijo repeticiones
 D="$1"; SUF="$2"; REPS="${3:-3}"
 AQUI="$(dirname "$0")"

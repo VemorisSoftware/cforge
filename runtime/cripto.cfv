@@ -79,13 +79,7 @@ funcion sha512_crudo(m, es384) {
     mientras (bloque < str_largo(s)) {
         i = 0
         mientras (i < 16) {
-            sea v = 0
-            sea j = 0
-            mientras (j < 8) {
-                v = __o_bits(__desplazar_izq(v, 8), str_byte(s, bloque + i * 8 + j))
-                j = j + 1
-            }
-            __guardar64(w + i * 8, v)
+            __guardar64(w + i * 8, cr_voltear64(__cargar64(str_datos(s) + bloque + i * 8)))
             i = i + 1
         }
         mientras (i < 80) {
@@ -134,12 +128,14 @@ funcion sha512_crudo(m, es384) {
     }
     sea largo = 64
     si (es384) { largo = 48 }
-    sea r = str_nuevo(64)
+    sea r = str_nuevo(72)
     i = 0
-    mientras (i < largo) {
-        str_agregar_byte(r, __y_bits(__desplazar_der(__cargar64(h + (i / 8) * 8), (7 - i % 8) * 8), 255))
+    mientras (i < 8) {
+        __guardar64(str_datos(r) + i * 8, cr_voltear64(__cargar64(h + i * 8)))
         i = i + 1
     }
+    __guardar8(str_datos(r) + largo, 0)
+    __guardar64(r, largo)
     cr_liberar(w)
     cr_liberar(h)
     retornar r
@@ -159,6 +155,14 @@ funcion cr_resumen(alg, m) {
 funcion cr_bloque(alg) {
     si (alg == 384 o alg == 512) { retornar 128 }
     retornar 64
+}
+
+// Los 8 bytes de una palabra en el orden contrario (para leer y escribir
+// números de 64 bits con el byte más alto primero), sin pasar por bytes.
+funcion cr_voltear64(x) {
+    x = __o_bits(__desplazar_izq(__y_bits(x, 71777214294589695), 8), __y_bits(__desplazar_der(x, 8), 71777214294589695))
+    x = __o_bits(__desplazar_izq(__y_bits(x, 281470681808895), 16), __y_bits(__desplazar_der(x, 16), 281470681808895))
+    retornar __o_bits(__desplazar_izq(__y_bits(x, 4294967295), 32), __y_bits(__desplazar_der(x, 32), 4294967295))
 }
 
 funcion cr_hex(s) {
@@ -1511,30 +1515,44 @@ funcion chacha_bloque(clave, contador, nonce) {
         i = i + 1
     }
     chacha_rondas(w)
-    sea r = str_nuevo(64)
+    sea r = str_nuevo(72)
     i = 0
     mientras (i < 16) {
-        agregar_le32(r, m32(w, i) + m32(x, i))
-        i = i + 1
+        sea bajo = __y_bits(m32(w, i) + m32(x, i), 4294967295)
+        sea alto = __y_bits(m32(w, i + 1) + m32(x, i + 1), 4294967295)
+        __guardar64(str_datos(r) + i * 4, __o_bits(bajo, __desplazar_izq(alto, 32)))
+        i = i + 2
     }
+    __guardar8(str_datos(r) + 64, 0)
+    __guardar64(r, 64)
     cr_liberar(w)
     cr_liberar(x)
     retornar r
 }
 
 funcion chacha20_xor(clave, contador, nonce, texto) {
-    sea r = str_nuevo(str_largo(texto))
+    sea n = str_largo(texto)
+    sea r = str_nuevo(n + 8)
+    sea p = str_datos(texto)
+    sea d = str_datos(r)
     sea i = 0
-    mientras (i < str_largo(texto)) {
+    mientras (i < n) {
         sea flujo = chacha_bloque(clave, contador, nonce)
+        sea q = str_datos(flujo)
         sea k = 0
-        mientras (k < 64 y i + k < str_largo(texto)) {
-            str_agregar_byte(r, __xo_bits(str_byte(texto, i + k), str_byte(flujo, k)))
+        mientras (k + 8 <= 64 y i + k + 8 <= n) {
+            __guardar64(d + i + k, __xo_bits(__cargar64(p + i + k), __cargar64(q + k)))
+            k = k + 8
+        }
+        mientras (k < 64 y i + k < n) {
+            __guardar8(d + i + k, __xo_bits(__cargar8(p + i + k), __cargar8(q + k)))
             k = k + 1
         }
         contador = contador + 1
         i = i + 64
     }
+    __guardar8(d + n, 0)
+    __guardar64(r, n)
     retornar r
 }
 
@@ -1587,23 +1605,19 @@ funcion poly1305_crudo(clave, m) {
     sea h4 = 0
     sea i = 0
     mientras (i < str_largo(m)) {
-        sea b = str_nuevo(17)
-        sea k = 0
-        mientras (k < 16 y i + k < str_largo(m)) {
-            str_agregar_byte(b, str_byte(m, i + k))
-            k = k + 1
-        }
+        sea b = str_nuevo(32)
+        sea pb = str_datos(b)
+        __guardar64(pb, 0)
+        __guardar64(pb + 8, 0)
+        __guardar64(pb + 16, 0)
+        sea k = str_largo(m) - i
+        si (k > 16) { k = 16 }
+        mem_copiar(pb, str_datos(m) + i, k)
+        __guardar64(b, 17)
         sea alto = 16777216
         si (k < 16) {
-            str_agregar_byte(b, 1)
-            k = k + 1
-            mientras (k < 17) {
-                str_agregar_byte(b, 0)
-                k = k + 1
-            }
+            __guardar8(pb + k, 1)
             alto = 0
-        } sino {
-            str_agregar_byte(b, 0)
         }
         h0 = h0 + __y_bits(le32(b, 0), 67108863)
         h1 = h1 + __y_bits(__desplazar_der(le32(b, 3), 2), 67108863)
