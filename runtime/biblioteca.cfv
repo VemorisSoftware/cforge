@@ -1503,62 +1503,109 @@ funcion byte_en(t, i) {
 
 // ── Base64 y URL ──────────────────────────────────────────────────────────
 
+// Sin saltos ni tablas sobre el dato: lo que pasa por base64 puede ser
+// secreto (claves en PEM, tokens). Cada comparación es una máscara de bits.
 funcion base64_simbolo(n) {
-    si (n < 26) { retornar 65 + n }
-    si (n < 52) { retornar 97 + n - 26 }
-    si (n < 62) { retornar 48 + n - 52 }
-    si (n == 62) { retornar 43 }
-    retornar 47
+    sea ge26 = __y_bits(__desplazar_der(25 - n, 63), 1)
+    sea ge52 = __y_bits(__desplazar_der(51 - n, 63), 1)
+    sea ge62 = __y_bits(__desplazar_der(61 - n, 63), 1)
+    sea ge63 = __y_bits(__desplazar_der(62 - n, 63), 1)
+    retornar 65 + n + 6 * ge26 - 75 * ge52 - 15 * ge62 + 3 * ge63
 }
 
+// Todos los bits en 1 si desde <= b <= hasta; si no, 0.
+funcion base64_entre(b, desde, hasta) {
+    retornar 0 - __y_bits(__desplazar_der(__y_bits(desde - 1 - b, b - hasta - 1), 63), 1)
+}
+
+// El valor (0 a 63) de un símbolo, del alfabeto normal o del de URL; -1 si
+// no es un símbolo (relleno, saltos de línea).
 funcion base64_valor(b) {
-    si (b >= 65 y b <= 90) { retornar b - 65 }
-    si (b >= 97 y b <= 122) { retornar b - 97 + 26 }
-    si (b >= 48 y b <= 57) { retornar b - 48 + 52 }
-    si (b == 43 o b == 45) { retornar 62 }
-    si (b == 47 o b == 95) { retornar 63 }
-    retornar 0 - 1
+    sea v = __y_bits(base64_entre(b, 65, 90), b - 64)
+    v = v + __y_bits(base64_entre(b, 97, 122), b - 70)
+    v = v + __y_bits(base64_entre(b, 48, 57), b + 5)
+    v = v + __y_bits(__o_bits(base64_entre(b, 43, 43), base64_entre(b, 45, 45)), 63)
+    v = v + __y_bits(__o_bits(base64_entre(b, 47, 47), base64_entre(b, 95, 95)), 64)
+    retornar v - 1
 }
 
 funcion cfv_base64_codificar(t) {
     sea s = dyn_a_str(t)
     sea n = str_largo(s)
-    sea r = str_nuevo(n * 4 / 3 + 4)
+    sea r = str_nuevo(n * 4 / 3 + 12)
+    sea p = str_datos(s)
+    sea d = str_datos(r)
     sea i = 0
-    mientras (i < n) {
-        sea b0 = str_byte(s, i)
-        sea b1 = 0
-        sea b2 = 0
-        si (i + 1 < n) { b1 = str_byte(s, i + 1) }
-        si (i + 2 < n) { b2 = str_byte(s, i + 2) }
-        sea grupo = b0 * 65536 + b1 * 256 + b2
-        str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 18), 63)))
-        str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 12), 63)))
-        si (i + 1 < n) { str_agregar_byte(r, base64_simbolo(__y_bits(__desplazar_der(grupo, 6), 63))) } sino { str_agregar_byte(r, 61) }
-        si (i + 2 < n) { str_agregar_byte(r, base64_simbolo(__y_bits(grupo, 63))) } sino { str_agregar_byte(r, 61) }
-        i = i + 3
+    sea sal = 0
+    // De a seis bytes: los ocho símbolos se calculan juntos en una palabra
+    // de 64 bits (un símbolo por byte) y se escriben de una vez.
+    mientras (i + 6 <= n) {
+        sea g1 = __cargar8(p + i) * 65536 + __cargar8(p + i + 1) * 256 + __cargar8(p + i + 2)
+        sea g2 = __cargar8(p + i + 3) * 65536 + __cargar8(p + i + 4) * 256 + __cargar8(p + i + 5)
+        sea x1 = __o_bits(__o_bits(__y_bits(__desplazar_der(g1, 18), 63), __desplazar_izq(__y_bits(__desplazar_der(g1, 12), 63), 8)), __o_bits(__desplazar_izq(__y_bits(__desplazar_der(g1, 6), 63), 16), __desplazar_izq(__y_bits(g1, 63), 24)))
+        sea x2 = __o_bits(__o_bits(__y_bits(__desplazar_der(g2, 18), 63), __desplazar_izq(__y_bits(__desplazar_der(g2, 12), 63), 8)), __o_bits(__desplazar_izq(__y_bits(__desplazar_der(g2, 6), 63), 16), __desplazar_izq(__y_bits(g2, 63), 24)))
+        sea x = __o_bits(x1, __desplazar_izq(x2, 32))
+        // por cada byte: 1 si el valor es >= 26, 52, 62 y 63
+        sea t26 = __y_bits(__desplazar_der(x + 7378697629483820646, 7), 72340172838076673)
+        sea t52 = __y_bits(__desplazar_der(x + 5497853135693827148, 7), 72340172838076673)
+        sea t62 = __y_bits(__desplazar_der(x + 4774451407313060418, 7), 72340172838076673)
+        sea t63 = __y_bits(__desplazar_der(x + 4702111234474983745, 7), 72340172838076673)
+        __guardar64(d + sal, x + 4702111234474983745 + 6 * t26 + 3 * t63 - 75 * t52 - 15 * t62)
+        i = i + 6
+        sal = sal + 8
     }
+    // de a tres bytes enteros; lo que sobra (1 o 2 bytes) va al final
+    mientras (i + 3 <= n) {
+        sea grupo = __cargar8(p + i) * 65536 + __cargar8(p + i + 1) * 256 + __cargar8(p + i + 2)
+        __guardar8(d + sal, base64_simbolo(__y_bits(__desplazar_der(grupo, 18), 63)))
+        __guardar8(d + sal + 1, base64_simbolo(__y_bits(__desplazar_der(grupo, 12), 63)))
+        __guardar8(d + sal + 2, base64_simbolo(__y_bits(__desplazar_der(grupo, 6), 63)))
+        __guardar8(d + sal + 3, base64_simbolo(__y_bits(grupo, 63)))
+        i = i + 3
+        sal = sal + 4
+    }
+    si (i < n) {
+        sea b1 = 0
+        si (i + 1 < n) { b1 = __cargar8(p + i + 1) }
+        sea resto = __cargar8(p + i) * 65536 + b1 * 256
+        __guardar8(d + sal, base64_simbolo(__y_bits(__desplazar_der(resto, 18), 63)))
+        __guardar8(d + sal + 1, base64_simbolo(__y_bits(__desplazar_der(resto, 12), 63)))
+        si (i + 1 < n) { __guardar8(d + sal + 2, base64_simbolo(__y_bits(__desplazar_der(resto, 6), 63))) } sino { __guardar8(d + sal + 2, 61) }
+        __guardar8(d + sal + 3, 61)
+        sal = sal + 4
+    }
+    __guardar8(d + sal, 0)
+    __guardar64(r, sal)
     retornar dyn_texto(r)
 }
 
+// Qué bytes son símbolos y cuáles relleno o saltos de línea no es secreto
+// (es la forma del texto); el valor de cada símbolo sí puede serlo.
 funcion cfv_base64_decodificar(t) {
     sea s = dyn_texto_de(t, "base64_decodificar")
-    sea r = str_nuevo(str_largo(s))
+    sea n = str_largo(s)
+    sea r = str_nuevo(n + 8)
+    sea p = str_datos(s)
+    sea d = str_datos(r)
     sea acumulado = 0
     sea bits = 0
     sea i = 0
-    mientras (i < str_largo(s)) {
-        sea v = base64_valor(str_byte(s, i))
+    sea sal = 0
+    mientras (i < n) {
+        sea v = base64_valor(__cargar8(p + i))
         si (v >= 0) {
             acumulado = __y_bits(acumulado * 64 + v, 16777215)
             bits = bits + 6
             si (bits >= 8) {
                 bits = bits - 8
-                str_agregar_byte(r, __y_bits(__desplazar_der(acumulado, bits), 255))
+                __guardar8(d + sal, __y_bits(__desplazar_der(acumulado, bits), 255))
+                sal = sal + 1
             }
         }
         i = i + 1
     }
+    __guardar8(d + sal, 0)
+    __guardar64(r, sal)
     retornar dyn_texto(r)
 }
 
@@ -1590,8 +1637,8 @@ funcion cfv_url_codificar(t) {
         sea b = str_byte(s, i)
         si (url_reservado(b)) {
             str_agregar_byte(r, 37)
-            str_agregar_byte(r, hex_digito(b / 16))
-            str_agregar_byte(r, hex_digito(b % 16))
+            str_agregar_byte(r, hex_digito(__desplazar_der(b, 4)))
+            str_agregar_byte(r, hex_digito(__y_bits(b, 15)))
         } sino {
             str_agregar_byte(r, b)
         }
@@ -1619,6 +1666,37 @@ funcion cfv_url_decodificar(t) {
 
 // ── SHA-256 y MD5 (aritmética de 32 bits sobre enteros de 64) ─────────────
 
+// Instrucciones del procesador para criptografía. Se decide una vez por
+// proceso: bit 1 = AES · bit 2 = SHA-256 (el bit 8 solo marca "ya decidido").
+// En las arquitecturas sin estas operaciones __cpu_x86 entrega 0 y queda
+// el código de respaldo. Nada de fuera del programa (variables de entorno,
+// argumentos) puede cambiar esta decisión.
+funcion cripto_hw() {
+    sea v = mem_global(15)
+    si (v != 0) { retornar v }
+    v = 8
+    si (__cpu_x86(0) >= 7) {
+        sea c1 = __cpu_x86(1)
+        sea c7 = __cpu_x86(7)
+        si (__y_bits(__desplazar_der(c1, 25), 1) != 0) { v = __o_bits(v, 1) }
+        si (__y_bits(__desplazar_der(c7, 61), 1) != 0) {
+            // SHA, más SSSE3 y SSE4.1, que la rutina también usa
+            si (__y_bits(__desplazar_der(c1, 9), 1) != 0) { si (__y_bits(__desplazar_der(c1, 19), 1) != 0) { v = __o_bits(v, 2) } }
+        }
+    }
+    mem_fijar_global(15, v)
+    retornar v
+}
+
+/// Solo para las pruebas de C-Forge: con verdadero, este proceso usa el
+/// código de respaldo de AES y SHA-256 aunque el procesador tenga las
+/// instrucciones; con falso, vuelve a decidir. Sirve para comprobar que
+/// los dos caminos dan lo mismo. No la uses en un programa.
+funcion cripto_respaldo_para_pruebas(activo) {
+    si (activo == 4) { mem_fijar_global(15, 8) } sino { mem_fijar_global(15, 0) }
+    retornar 0
+}
+
 funcion u32(x) { retornar __y_bits(x, 4294967295) }
 funcion rotd32(x, n) { retornar u32(__o_bits(__desplazar_der(x, n), __desplazar_izq(x, 32 - n))) }
 funcion roti32(x, n) { retornar u32(__o_bits(__desplazar_izq(x, n), __desplazar_der(x, 32 - n))) }
@@ -1629,8 +1707,8 @@ funcion hex_agregar(r, valor, bytes, invertido) {
         sea desplazamiento = (bytes - 1 - i) * 8
         si (invertido) { desplazamiento = i * 8 }
         sea b = __y_bits(__desplazar_der(valor, desplazamiento), 255)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
     retornar 0
@@ -1694,6 +1772,46 @@ funcion sha256_nativo(s) {
     sea w = mem_reservar(512)
     sea i = 0
     sea bloque = 0
+    si (__y_bits(cripto_hw(), 2) != 0) {
+        // Con las instrucciones SHA del procesador: el estado como 8 palabras
+        // de 32 bits en w, y en b el bloque, la tabla K y la máscara de bytes.
+        sea b = mem_reservar(336)
+        i = 0
+        mientras (i < 8) {
+            sea hv = __cargar64(h + i * 8)
+            __guardar8(w + i * 4, __y_bits(hv, 255))
+            __guardar8(w + i * 4 + 1, __y_bits(__desplazar_der(hv, 8), 255))
+            __guardar8(w + i * 4 + 2, __y_bits(__desplazar_der(hv, 16), 255))
+            __guardar8(w + i * 4 + 3, __y_bits(__desplazar_der(hv, 24), 255))
+            i = i + 1
+        }
+        i = 0
+        mientras (i < 64) {
+            sea kv = vec_obtener(k, i)
+            __guardar8(b + 64 + i * 4, __y_bits(kv, 255))
+            __guardar8(b + 64 + i * 4 + 1, __y_bits(__desplazar_der(kv, 8), 255))
+            __guardar8(b + 64 + i * 4 + 2, __y_bits(__desplazar_der(kv, 16), 255))
+            __guardar8(b + 64 + i * 4 + 3, __y_bits(__desplazar_der(kv, 24), 255))
+            i = i + 1
+        }
+        i = 0
+        mientras (i < 16) {
+            __guardar8(b + 320 + i, i + 3 - 2 * __y_bits(i, 3))
+            i = i + 1
+        }
+        mientras (bloque < str_largo(m)) {
+            mem_copiar(b, str_datos(m) + bloque, 64)
+            __sha256_hw(w, b)
+            bloque = bloque + 64
+        }
+        i = 0
+        mientras (i < 8) {
+            __guardar64(h + i * 8, __cargar8(w + i * 4) + __cargar8(w + i * 4 + 1) * 256 + __cargar8(w + i * 4 + 2) * 65536 + __cargar8(w + i * 4 + 3) * 16777216)
+            i = i + 1
+        }
+        mem_borrar_seguro(b, 336)
+        mem_liberar(b)
+    }
     mientras (bloque < str_largo(m)) {
         i = 0
         mientras (i < 16) {
@@ -2679,8 +2797,8 @@ funcion crypto_rand_bytes(n) {
     sea i = 0
     mientras (i < k) {
         sea b = __cargar8(buf + i)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        str_agregar_byte(r, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
     mem_liberar(buf)
@@ -2801,6 +2919,24 @@ funcion aes_expandir_n(clave, nbytes) {
         i = i + 1
     }
     sea rcon = 1
+    si (__y_bits(cripto_hw(), 1) != 0) {
+        // Con AES-NI: la caja S de las cuatro posiciones a la vez, en el procesador.
+        mientras (i < total) {
+            sea x = __cargar8(w + i - 4) + __cargar8(w + i - 3) * 256 + __cargar8(w + i - 2) * 65536 + __cargar8(w + i - 1) * 16777216
+            si (i % nbytes == 0) {
+                x = __y_bits(__o_bits(__desplazar_der(x, 8), __desplazar_izq(x, 24)), 4294967295)
+                x = __xo_bits(__aes_hw_sub(x), rcon)
+                rcon = aes_xtime(rcon)
+            } sino {
+                si (nbytes == 32 y i % 32 == 16) { x = __aes_hw_sub(x) }
+            }
+            __guardar8(w + i, __xo_bits(__cargar8(w + i - nbytes), __y_bits(x, 255)))
+            __guardar8(w + i + 1, __xo_bits(__cargar8(w + i - nbytes + 1), __y_bits(__desplazar_der(x, 8), 255)))
+            __guardar8(w + i + 2, __xo_bits(__cargar8(w + i - nbytes + 2), __y_bits(__desplazar_der(x, 16), 255)))
+            __guardar8(w + i + 3, __xo_bits(__cargar8(w + i - nbytes + 3), __y_bits(__desplazar_der(x, 24), 255)))
+            i = i + 4
+        }
+    }
     mientras (i < total) {
         sea a = __cargar8(w + i - 4)
         sea b = __cargar8(w + i - 3)
@@ -2897,6 +3033,10 @@ funcion aes_bloque_cifrar(e, w) { retornar aes_bloque_cifrar_r(e, w, 14) }
 
 // Cifra un bloque con nr rondas (10 para AES-128, 14 para AES-256).
 funcion aes_bloque_cifrar_r(e, w, nr) {
+    si (__y_bits(cripto_hw(), 1) != 0) {
+        si (nr == 14) { retornar __aes_hw_cifrar14(e, w) }
+        si (nr == 10) { retornar __aes_hw_cifrar10(e, w) }
+    }
     aes_sumar_clave(e, w, 0)
     sea r = 1
     mientras (r < nr) {
@@ -2911,6 +3051,7 @@ funcion aes_bloque_cifrar_r(e, w, nr) {
 }
 
 funcion aes_bloque_descifrar(e, w) {
+    si (__y_bits(cripto_hw(), 1) != 0) { retornar __aes_hw_descifrar14(e, w) }
     aes_sumar_clave(e, w, 14)
     sea r = 13
     mientras (r > 0) {
@@ -2929,14 +3070,36 @@ funcion aes_clave_de(clave) {
     retornar aes_expandir(str_datos(k))
 }
 
+// Agrega a r los n bytes de p en hexadecimal (minúsculas). De a cuatro
+// bytes por vuelta, con operaciones de 64 bits: cada byte se abre en sus
+// dos mitades y las ocho letras se calculan juntas, sin tablas, saltos ni
+// divisiones sobre el dato.
 funcion hex_de_memoria(r, p, n) {
+    sea largo = __cargar64(r)
+    str_asegurar(r, largo + 2 * n + 8)
+    sea d = __cargar64(r + 16) + largo
     sea i = 0
+    mientras (i + 4 <= n) {
+        sea x = 0
+        sea k = 0
+        mientras (k < 4) {
+            sea b = __cargar8(p + i + k)
+            x = __o_bits(x, __desplazar_izq(__o_bits(__desplazar_der(b, 4), __desplazar_izq(__y_bits(b, 15), 8)), 16 * k))
+            k = k + 1
+        }
+        // letra = mitad + 48, y 39 más si la mitad pasa de 9
+        sea t = __y_bits(__desplazar_der(x + 434041037028460038, 4), 72340172838076673)
+        __guardar64(d + 2 * i, x + 3472328296227680304 + __desplazar_izq(t, 5) + __desplazar_izq(t, 2) + __desplazar_izq(t, 1) + t)
+        i = i + 4
+    }
     mientras (i < n) {
         sea b = __cargar8(p + i)
-        str_agregar_byte(r, __o_bits(hex_digito(b / 16), 32))
-        str_agregar_byte(r, __o_bits(hex_digito(b % 16), 32))
+        __guardar8(d + 2 * i, __o_bits(hex_digito(__desplazar_der(b, 4)), 32))
+        __guardar8(d + 2 * i + 1, __o_bits(hex_digito(__y_bits(b, 15)), 32))
         i = i + 1
     }
+    __guardar8(d + 2 * n, 0)
+    __guardar64(r, largo + 2 * n)
     retornar 0
 }
 
@@ -2980,20 +3143,17 @@ funcion aes_cifrar(clave, texto) {
     retornar dyn_texto(r)
 }
 
-funcion aes_descifrar(clave, cifrado) {
-    sea c = dyn_texto_de(cifrado, "aes_descifrar")
-    si (str_largo(c) < 33 o str_byte(c, 32) != 58) { dyn_error("aes_descifrar: formato invalido (usar salida de aes_cifrar)") }
+// El descifrado de AES-256-CBC, por un solo camino: descifra, comprueba el
+// relleno sin saltos y arma siempre el resultado completo. Entrega el texto
+// (con el largo ajustado sin saltos) y deja en *bueno todos los bits en 1
+// si descifró, o 0 si no.
+funcion aes_cbc_descifrar_crudo(clave, c, bueno_en) {
     sea iv = hex_a_bytes(str_rebanar(c, 0, 32))
     sea ct = hex_a_bytes(str_rebanar(c, 33, str_largo(c)))
     sea total = str_largo(ct)
-    si (total == 0 o total % 16 != 0) { dyn_error("aes_descifrar: clave incorrecta o datos corruptos") }
     sea w = aes_clave_de(clave)
     sea datos = mem_reservar(total)
-    sea i = 0
-    mientras (i < total) {
-        __guardar8(datos + i, str_byte(ct, i))
-        i = i + 1
-    }
+    mem_copiar(datos, str_datos(ct), total)
     sea b = total - 16
     mientras (b >= 0) {
         aes_bloque_descifrar(datos + b, w)
@@ -3006,30 +3166,49 @@ funcion aes_descifrar(clave, cifrado) {
         }
         b = b - 16
     }
-    // El relleno se comprueba sin ramas ni salidas tempranas: siempre los
-    // 16 últimos bytes, y un solo error para todo lo que no descifra.
     sea relleno = __cargar8(datos + total - 1)
     sea malo = __o_bits(__desplazar_der(relleno - 1, 63), __desplazar_der(16 - relleno, 63))
-    i = 0
+    sea i = 0
     mientras (i < 16) {
         sea dentro = 0 - __y_bits(__desplazar_der(i - relleno, 63), 1)
         malo = __o_bits(malo, __y_bits(dentro, __xo_bits(__cargar8(datos + total - 1 - i), relleno)))
         i = i + 1
     }
-    sea valido = malo == 0
-    mem_liberar(w)
-    si (valido == 0) {
-        mem_liberar(datos)
-        dyn_error("aes_descifrar: clave incorrecta o datos corruptos")
-    }
+    sea bueno = __desplazar_der(__o_bits(malo, 0 - malo), 63) - 1
     sea r = str_nuevo(total)
-    i = 0
-    mientras (i < total - relleno) {
-        str_agregar_byte(r, __cargar8(datos + i))
-        i = i + 1
-    }
+    mem_copiar(str_datos(r), datos, total)
+    __guardar64(r, __y_bits(bueno, total - relleno))
+    mem_borrar_seguro(datos, total)
     mem_liberar(datos)
-    retornar dyn_texto(r)
+    mem_borrar_seguro(w, 240)
+    mem_liberar(w)
+    __guardar64(bueno_en, bueno)
+    retornar r
+}
+
+// ¿Tiene la forma de lo que entrega aes_cifrar? (iv en hexadecimal, ":" y
+// bloques enteros). Solo mira largos y el separador, que no son secretos.
+funcion aes_cbc_forma(c) {
+    si (str_largo(c) < 33 + 32) { retornar 0 }
+    si (str_byte(c, 32) != 58) { retornar 0 }
+    si ((str_largo(c) - 33) % 32 != 0) { retornar 0 }
+    retornar 1
+}
+
+/// Solo para migrar datos guardados con el formato antiguo ("iv:datos",
+/// AES-256-CBC sin autenticar): entrega el texto, o nulo si no descifra.
+/// Los dos resultados salen por el mismo camino. Si el programa responde
+/// distinto, o tarda distinto, cuando recibe nulo, quien envía los datos
+/// puede volver a distinguirlos: para datos que llegan de fuera usa
+/// aes_descifrar_autenticado.
+funcion aes_descifrar_heredado(clave, cifrado) {
+    sea c = dyn_texto_de(cifrado, "aes_descifrar_heredado")
+    si (aes_cbc_forma(c) == 0) { retornar 0 }
+    sea bueno = mem_reservar(8)
+    sea r = aes_cbc_descifrar_crudo(clave, c, bueno)
+    sea v = __y_bits(__cargar64(bueno), dyn_texto(r))
+    mem_liberar(bueno)
+    retornar v
 }
 
 // Clave de AES-256-GCM a partir de la clave de texto, separada de la de
@@ -4855,12 +5034,8 @@ funcion bytes_de_hex(h) { retornar dyn_texto(hex_a_bytes(dyn_texto_de(h, "bytes_
 
 funcion hex_de_bytes(t) {
     sea s = dyn_a_str(t)
-    sea r = str_nuevo(str_largo(s) * 2)
-    sea i = 0
-    mientras (i < str_largo(s)) {
-        hex_agregar(r, str_byte(s, i), 1, 0)
-        i = i + 1
-    }
+    sea r = str_nuevo(str_largo(s) * 2 + 8)
+    hex_de_memoria(r, str_datos(s), str_largo(s))
     retornar dyn_texto(r)
 }
 

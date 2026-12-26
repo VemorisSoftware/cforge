@@ -41,8 +41,17 @@ Marcado como obsoleto hoy:
 
 | Qué | Desde | Se quita | Reemplazo |
 |---|---|---|---|
-| `aes_cifrar`, `aes_descifrar` (AES-CBC sin autenticar) | 6.28.2 | 7.0 | `aes_cifrar_autenticado` y `aes_descifrar_autenticado` (mismos argumentos), o `aes_gcm_cifrar` y `aes_gcm_descifrar` |
-| `crypto_descifrar_heredado` (el formato anterior a `cf2:`; solo para migrar datos) | 6.28.2 | 7.0 | Descifrar una vez y volver a cifrar con `crypto_cifrar` |
+| `aes_cifrar` (AES-CBC sin autenticar) | 6.28.2 | 7.0 | `aes_cifrar_autenticado` (mismos argumentos), o `aes_gcm_cifrar` |
+
+Retirado antes de plazo (ver «Seguridad», más abajo):
+
+| Qué | Obsoleta desde | Retirada en | Reemplazo |
+|---|---|---|---|
+| `aes_descifrar` (AES-CBC sin autenticar) | 6.28.2 | 6.29.1 | Para migrar datos guardados, `aes_descifrar_heredado` (entrega el texto o `nulo`); para datos nuevos, `aes_descifrar_autenticado` |
+| `crypto_descifrar_heredado` (el formato anterior a `cf2:`) | 6.28.2 | 6.29.1 | `aes_descifrar_heredado`, y volver a cifrar con `crypto_cifrar` |
+
+Usarlas es un error al compilar que dice el reemplazo; `cforge migrar
+--retiradas` hace el cambio.
 
 El aviso sale en `cforge build` y `cforge check`, con archivo y línea, y se
 apaga con `CFORGE_AVISOS_OBSOLETAS=0`.
@@ -105,12 +114,17 @@ recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
 ## Seguridad
 
 - **Qué versiones reciben arreglos de seguridad:** la versión menor actual
-  y la anterior (hoy, 6.25 y 6.24). Las más viejas, no: hay que actualizar.
+  y la anterior (hoy, 6.29 y 6.28). Las más viejas, no: hay que actualizar.
 - El arreglo sale como versión de parche de cada una (por ejemplo `6.25.1`
   y `6.24.3`).
 - Una corrección de seguridad puede cambiar el comportamiento en una
   versión de parche. Se explica en el changelog y en el aviso
   (`SECURITY.md`).
+- Una función ya marcada como obsoleta puede retirarse en una versión de
+  parche, sin esperar las dos versiones menores, cuando no se puede
+  corregir un problema de seguridad sin cambiar lo que entrega. El error
+  de compilación dice el motivo y el reemplazo, y `cforge migrar` hace el
+  cambio. El retiro se anuncia en el changelog y en el aviso de seguridad.
 
 ---
 
@@ -126,8 +140,15 @@ recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
   standard library already migrated.
 - Nothing is removed without being deprecated, with a compiler notice, for
   at least two minor releases.
+- A function already marked as deprecated may be retired in a patch
+  release, without waiting two minor releases, when a security problem
+  cannot be fixed without changing what the function returns. The compile
+  error states the reason and the replacement, and `cforge migrate` applies
+  the change. The retirement is announced in the changelog and in the
+  security advisory. Retired this way in 6.29.1: `aes_descifrar` and
+  `crypto_descifrar_heredado` (replacement: `aes_descifrar_heredado`).
 - **Security support:** the current minor release and the previous one
-  receive security fixes (today 6.25 and 6.24), as patch releases.
+  receive security fixes (today 6.29 and 6.28), as patch releases.
 - **Major release (7.0):** the only place where stable things may break
   (removing deprecated features, changing stable syntax, functions or
   formats, dropping a platform). Announced at least 6 months and two minor

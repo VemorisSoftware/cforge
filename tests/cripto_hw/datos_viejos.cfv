@@ -1,0 +1,25 @@
+// Nadie se queda sin abrir sus datos viejos: aes_descifrar_heredado abre lo
+// que cifraron aes_cifrar y el formato anterior de crypto en versiones
+// anteriores (datos_viejos.txt: versión|origen|clave|texto en hexadecimal|cifrado),
+// y entrega nulo, sin error, con la clave equivocada o el dato alterado.
+importar "crypto"
+sea abiertos = 0
+para linea en texto_dividir(leer_archivo("datos_viejos.txt"), "\n") {
+    si (linea != "") {
+        sea p = texto_dividir(linea, "|")
+        sea r = aes_descifrar_heredado(p[2], p[4])
+        afirmar(r != nulo y hex_de_bytes(r) == p[3], "no abre un dato de la " + p[0])
+        afirmar(aes_descifrar_heredado(p[2] + "x", p[4]) != r, "clave equivocada en un dato de la " + p[0])
+        sea k = longitud(p[4]) - 1
+        sea otro = "0"
+        si (subtexto(p[4], k, k + 1) == "0") { otro = "f" }
+        sea alterado = aes_descifrar_heredado(p[2], subtexto(p[4], 0, k) + otro)
+        afirmar(alterado == nulo o alterado != r, "dato alterado de la " + p[0])
+        // el camino de migración: abrir una vez y volver a cifrar
+        afirmar(crypto_descifrar("frase", crypto_cifrar("frase", r)) == r, "migración de un dato de la " + p[0])
+        abiertos = abiertos + 1
+    }
+}
+afirmar(aes_descifrar_heredado("clave", "no es un cifrado") == nulo, "un texto cualquiera da nulo")
+afirmar(aes_descifrar_heredado("clave", crypto_cifrar("clave", "x")) == nulo, "el formato nuevo (cf2:) da nulo")
+mostrar("datos viejos abiertos: " + abiertos)
