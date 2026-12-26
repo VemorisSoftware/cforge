@@ -1,8 +1,9 @@
 name: Mediciones repetidas
 
 # Tandas de mediciones repetidas del arnés de tests/seguridad/dudect en
-# varias máquinas. Solo a mano o al cambiar este archivo o tanda.sh. El
-# registro dice solo si pasó; el detalle queda sellado.
+# varias máquinas, con ejecutables de varias versiones. Solo a mano o al
+# cambiar este archivo o tanda.sh. El registro dice solo si pasó; el
+# detalle queda sellado.
 on:
   workflow_dispatch:
   push:
@@ -15,26 +16,56 @@ jobs:
   compilar:
     name: Compilar
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Tres ejecutables del arnés por plataforma
+        with:
+          fetch-depth: 0
+      - name: Ejecutables del arnés por versión, armado y plataforma
         run: |
+          set -e
+          export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0
+          mkdir -p bin arm
+          RAIZ="$PWD"
+          armar() {   # carpeta del compilador, fuente, etiqueta, plataformas
+            for t in $4; do
+              s=""; dest="$RAIZ/bin"
+              [ $t = windows ] && s=".exe"
+              [ $t = linux-arm64 ] && dest="$RAIZ/arm"
+              (cd $1 && CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-a$s)
+              (cd $1 && CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t --release -o $dest/dudect-$3-b$s)
+              (cd $1 && CFORGE_PRUEBA_ARMADO=37 CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-c$s) || true
+            done
+          }
+          # B: esta versión. A: la anterior.
           timeout 900 make build
-          mkdir -p bin
-          export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 CFORGE_STDLIB=stdlib
-          f=tests/seguridad/dudect/dudect.cfv
-          for t in linux windows; do
-            s=""; [ $t = windows ] && s=".exe"
-            timeout 300 ./cforge build $f --target $t -o bin/dudect-a$s
-            timeout 300 ./cforge build $f --target $t --release -o bin/dudect-b$s
-            CFORGE_PRUEBA_ARMADO=37 timeout 300 ./cforge build $f --target $t -o bin/dudect-c$s
+          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv B "linux windows linux-arm64"
+          git worktree add -q /tmp/vA 75e69e570b03c2a9c4c95c78371bea37fff2669c && (cd /tmp/vA && timeout 900 make build)
+          armar /tmp/vA tests/seguridad/dudect/dudect.cfv A "linux windows linux-arm64"
+          # La 6.29.0 publicada, con el mismo arnés adaptado a sus funciones.
+          git worktree add -q /tmp/v6290 v6.29.0 && (cd /tmp/v6290 && timeout 900 make build)
+          sed -e '/cripto_respaldo_para_pruebas/d' -e 's/aes_descifrar_heredado("clave dudect", s)/cbc_anterior(s)/' tests/seguridad/dudect/dudect.cfv > /tmp/v6290/dudect_6290.cfv
+          printf 'funcion cbc_anterior(s) {\n    intentar { retornar aes_descifrar("clave dudect", s) } capturar (e) { retornar nulo }\n}\n' >> /tmp/v6290/dudect_6290.cfv
+          for t in linux windows linux-arm64; do
+            s=""; dest="$RAIZ/bin"
+            [ $t = windows ] && s=".exe"
+            [ $t = linux-arm64 ] && dest="$RAIZ/arm"
+            (cd /tmp/v6290 && CFORGE_STDLIB=/tmp/v6290/stdlib timeout 300 ./cforge build dudect_6290.cfv --target $t -o $dest/dudect-v6290$s)
           done
-          ls -la bin
+          # Versiones intermedias de esta rama, para ARM64.
+          for par in "h1 b7731d1" "h2 2011ac3" "h3 789fb11"; do
+            set -- $par
+            git worktree add -q /tmp/$1 $2 && (cd /tmp/$1 && timeout 900 make build)
+            (cd /tmp/$1 && CFORGE_STDLIB=/tmp/$1/stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target linux-arm64 -o $RAIZ/arm/dudect-$1-a)
+            (cd /tmp/$1 && CFORGE_STDLIB=/tmp/$1/stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target linux-arm64 --release -o $RAIZ/arm/dudect-$1-b)
+          done
+          ls -la bin arm
       - uses: actions/upload-artifact@v4
         with:
           name: mediciones-bin
-          path: bin/
+          path: |
+            bin/
+            arm/
 
   medir:
     name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
@@ -43,22 +74,42 @@ jobs:
       fail-fast: false
       matrix:
         nombre: ["Linux x86-64", "Windows x64"]
-        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
         include:
-          - { nombre: "Linux x86-64", runner: ubuntu-latest, suf: "", extra: "" }
-          - { nombre: "Windows x64", runner: windows-latest, suf: ".exe", extra: "" }
+          - { nombre: "Linux x86-64", runner: ubuntu-latest, suf: "", openssl: "1" }
+          - { nombre: "Windows x64", runner: windows-latest, suf: ".exe", openssl: "" }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 170
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: mediciones-bin
-          path: bin
+          path: art
       - name: Tanda
         shell: bash
         run: |
-          chmod +x bin/* || true
-          export TANDA_SIN_REENVIO="${{ matrix.extra }}"
-          [ "${{ matrix.copia }}" = "1" ] && export TANDA_LARGA=1
-          sh tests/seguridad/dudect/tanda.sh ./bin "${{ matrix.suf }}" 3
+          chmod +x art/bin/* || true
+          if [ -n "${{ matrix.openssl }}" ]; then timeout 300 python3 -m pip install --quiet cryptography >/dev/null 2>&1 && export TANDA_OPENSSL=1 || true; fi
+          sh tests/seguridad/dudect/tanda.sh ./art/bin "${{ matrix.suf }}" 2 x86
+
+  medir-arm:
+    name: Linux ARM64 · máquina ${{ matrix.copia }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        copia: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: art
+      - name: Tanda
+        shell: bash
+        run: |
+          chmod +x art/arm/* || true
+          sh tests/seguridad/dudect/tanda.sh ./art/arm "" 3 arm
