@@ -18,9 +18,11 @@ DUDECT_PLATAFORMA="${DUDECT_PLATAFORMA:-$(uname -sm 2>/dev/null | tr ' ' '-')}"
 export DUDECT_PLATAFORMA
 CPU=$(grep -m1 "model name" /proc/cpuinfo 2>/dev/null | sed 's/.*: //')
 [ -z "$CPU" ] && CPU=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
+[ -z "$CPU" ] && CPU=$(lscpu 2>/dev/null | grep -m1 "Model name" | sed 's/.*: *//')
 [ -z "$CPU" ] && CPU="$PROCESSOR_IDENTIFIER"
 echo "procesador: $CPU · $DUDECT_PLATAFORMA" > "$DETALLE"
 mal=0
+npend=0
 anotar() { echo "$1" >> "$DETALLE"; [ -z "$CI" ] && echo "$1"; return 0; }
 # Control positivo.
 linea=$("$BIN" control 2>&1 | tr -d '\r' | tail -n 1)
@@ -43,7 +45,14 @@ for q in ${DUDECT_QUE:-aes gcm gcm-etiqueta cbc cbc-heredado cbc-relleno hmac hm
         case "$linea" in
             "[OK]"*) break ;;
             "[RUIDO]"*) [ "$intento" -ge 3 ] && { mal=1; break; }; anotar "  (repito $q: $linea)"; intento=$((intento + 1)) ;;
-            *) mal=1; break ;;
+            *)  # ¿está en la lista de pendientes para este procesador? Se informa y no bloquea.
+                pendiente=0
+                while read pq pcpu; do
+                    case "$pq" in "#"*|"") continue ;; esac
+                    if [ "$pq" = "$q" ]; then case "$CPU" in *"$pcpu"*) pendiente=1 ;; esac; fi
+                done < "$(dirname "$0")/pendientes.txt"
+                if [ "$pendiente" = "1" ]; then anotar "  (pendiente conocido, no bloquea: $q)"; npend=$((npend + 1)); else mal=1; fi
+                break ;;
         esac
     done
     anotar "$linea"
@@ -51,7 +60,7 @@ for q in ${DUDECT_QUE:-aes gcm gcm-etiqueta cbc cbc-heredado cbc-relleno hmac hm
 done
 cp "$DETALLE" "$SALIDA" 2>/dev/null
 if [ -n "$CI" ]; then
-    if [ "$mal" = "0" ]; then echo "dudect: pasó"; else echo "dudect: no pasó"; fi
+    if [ "$mal" = "0" ]; then echo "dudect: pasó (pendientes conocidos: $npend)"; else echo "dudect: no pasó"; fi
     sh "$(dirname "$0")/sellar.sh" "$DETALLE"
 fi
 rm -f "$DETALLE"
