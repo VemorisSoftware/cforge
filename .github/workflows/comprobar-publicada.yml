@@ -1,0 +1,88 @@
+name: Comprobar la versión publicada
+
+# Instala la versión anterior con el instalador oficial, la actualiza con
+# «cforge actualizar» y hace además una instalación limpia de la última,
+# en macOS, Windows y Linux reales. Solo en la rama comprobar-publicada o a mano.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["comprobar-publicada"]
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.nombre }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: "Linux x64", runner: ubuntu-latest }
+          - { nombre: "Linux ARM64", runner: ubuntu-24.04-arm }
+          - { nombre: "macOS Apple Silicon", runner: macos-latest }
+          - { nombre: "macOS Intel", runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Anterior, actualizar y limpia
+        env:
+          ANTERIOR: "6.29.0"
+          ESPERADA: "6.29.1"
+        run: |
+          set -e
+          A="$RUNNER_TEMP/a"; L="$RUNNER_TEMP/l"
+          CFORGE_VERSION=$ANTERIOR CFORGE_PREFIX="$A" CFORGE_SIN_ICONOS=1 sh install.sh
+          "$A/bin/cforge" --version | grep -q "C-Forge $ANTERIOR" || { echo "::error::no quedó la anterior"; exit 1; }
+          PATH="$A/bin:$PATH" "$A/bin/cforge" actualizar | tee act.txt
+          grep -q "firma verificada" act.txt || { echo "::error::actualizar no comprobó la firma"; exit 1; }
+          grep -q "SHA-256 verificado" act.txt || { echo "::error::actualizar no comprobó el SHA-256"; exit 1; }
+          "$A/bin/cforge" --version | grep -q "C-Forge $ESPERADA" || { echo "::error::actualizar no dejó la esperada"; exit 1; }
+          CFORGE_PREFIX="$L" CFORGE_SIN_ICONOS=1 sh install.sh | tee inst.txt
+          "$L/bin/cforge" --version | grep -q "C-Forge $ESPERADA" || { echo "::error::la instalación limpia no dejó la esperada"; exit 1; }
+          printf 'importar "crypto"\nmostrar(aes_descifrar_heredado("k", aes_cifrar("k", "hola")))\nmostrar(sha256("abc"))\n' > p.cfv
+          CFORGE_AVISOS_OBSOLETAS=0 "$L/bin/cforge" p.cfv | tr '\n' ' ' | grep -q "hola ba7816bf" || { echo "::error::el programa de prueba no dio lo esperado"; exit 1; }
+          echo "✓ anterior → actualizar → $ESPERADA, e instalación limpia"
+
+  windows:
+    name: ${{ matrix.nombre }} · ${{ matrix.modo }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Windows x64", "Windows ARM64"]
+        modo: ["actualizar", "limpia"]
+        include:
+          - { nombre: "Windows x64", runner: windows-latest }
+          - { nombre: "Windows ARM64", runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:CFORGE_SIN_ICONOS = "1"
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\cforge\cforge.exe"
+          if ("${{ matrix.modo }}" -eq "actualizar") {
+            $env:CFORGE_VERSION = "6.29.0"
+            ./install.ps1
+            if (-not (Test-Path $exe)) { $exe = (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Programs\cforge") -Recurse -Filter cforge.exe | Select-Object -First 1).FullName }
+            $v = & $exe --version | Select-Object -First 1
+            if ($v -notmatch "C-Forge 6\.29\.0") { throw "no quedó la anterior: $v" }
+            $env:PATH = "$(Split-Path $exe);$env:PATH"
+            $salida = (& $exe actualizar 2>&1 | Out-String)
+            Write-Host $salida
+            if ($salida -notmatch "firma verificada") { throw "actualizar no comprobó la firma" }
+            if ($salida -notmatch "SHA-256 verificado") { throw "actualizar no comprobó el SHA-256" }
+          } else {
+            ./install.ps1
+            if (-not (Test-Path $exe)) { $exe = (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Programs\cforge") -Recurse -Filter cforge.exe | Select-Object -First 1).FullName }
+          }
+          $v = & $exe --version | Select-Object -First 1
+          if ($v -notmatch "C-Forge 6\.29\.1") { throw "no quedó la esperada: $v" }
+          Set-Content -Path p.cfv -Value 'mostrar(sha256("abc"))' -Encoding utf8
+          $r = (& $exe p.cfv | Out-String)
+          if ($r -notmatch "ba7816bf") { throw "el programa de prueba no dio lo esperado: $r" }
+          Write-Host "OK ${{ matrix.modo }}: $v"
