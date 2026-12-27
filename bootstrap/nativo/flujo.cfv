@@ -8,11 +8,16 @@
 // 24 bloque actual (índice) · 32 el analizador P · 40 [pos de la
 // declaración, local]* · 48 bucles abiertos [bloque de continuar, bloque de
 // salir, locales vivos al entrar]* · 56 locales vivos, en orden (vec) ·
-// 64 [sentencias bajadas, sin bajar] (vec) · 72 bloque de error (-1: no hay).
+// 64 [sentencias bajadas, sin bajar] (vec) · 72 a dónde va un error cuando
+// ya se soltó todo hasta el piso (-1: sigue lanzando fuera de la función) ·
+// 80 el local de «esto» (-1: no es un método) · 88 piso: cuántos locales
+// vivos había al entrar al «intentar» que envuelve · 96 bloques de limpieza
+// ya hechos [cuántos vivos, último local, bloque]*.
 // Local (vec): [nombre o 0, clase, tipo: 1 parámetro 2 variable 3 temporal
 // 4 retorno].
 // Bloque (vec): [sentencias (vec), terminador o 0].
-// Lugar (vec): [local, (tipo, dato)*]: 1 .campo · 2 [k] constante · 3 [*].
+// Lugar (vec): [local, (tipo, dato)*]: 1 .campo · 2 [k] constante · 3 [*] ·
+// 4 lo que señala (*a).
 // Operando (vec): [1 copiar · 2 mover · 4 prestar para leer · 5 prestar
 // para modificar, lugar] o [3 constante, texto].
 // Sentencia (vec): [1 asignar, lugar, valor] · [2 nace, local] ·
@@ -65,9 +70,40 @@ funcion fl_sin_bajar(F, n) {
     fl_contar(F, 1)
     retornar fl_v2(3, "?")
 }
+// La palabra donde el nodo d declara «nombre»: además de lo que sabe
+// cl_pos_declara, «si a |n|», «capturar n» y lo que liga un patrón.
+funcion fl_pos_declara(F, d, nombre) {
+    sea k = __cargar64(d)
+    sea b = __cargar64(d + 16)
+    sea i = 0
+    si (k == 34) { retornar __cargar64(b + 40) - 2 }
+    si (k == 40) {
+        si (b == 0 o __cargar64(d + 32) == 0) { retornar 0 - 1 }
+        si (__cargar64(d + 32) == 1) { retornar __cargar64(b + 40) - 2 }
+        retornar __cargar64(b + 40) - 1
+    }
+    si (k == 59) {
+        si (b == 0) { retornar 0 - 1 }
+        mientras (i < vec_largo(b)) {
+            si (vec_obtener(b, i) >= 0) { si (str_igual(fl_lex(F, vec_obtener(b, i)), nombre)) { retornar vec_obtener(b, i) } }
+            i = i + 1
+        }
+        retornar 0 - 1
+    }
+    retornar cl_pos_declara(d)
+}
+funcion fl_copia(v) {
+    sea r = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        vec_agregar(r, vec_obtener(v, i))
+        i = i + 1
+    }
+    retornar r
+}
 // El local de la variable que declara el nodo d, o -1.
-funcion fl_local_de(F, d) {
-    sea pos = cl_pos_declara(d)
+funcion fl_local_de(F, d, nombre) {
+    sea pos = fl_pos_declara(F, d, nombre)
     sea m = __cargar64(F + 40)
     sea i = vec_largo(m) - 2
     mientras (i >= 0) {
@@ -76,9 +112,32 @@ funcion fl_local_de(F, d) {
     }
     retornar 0 - 1
 }
-funcion fl_clase_local(F, l) { retornar cl_base(vec_obtener(vec_obtener(__cargar64(F + 8), l), 1)) }
+funcion fl_clase_local(F, l) {
+    sea c = cl_base(vec_obtener(vec_obtener(__cargar64(F + 8), l), 1))
+    si (c == 0) { retornar 3 }
+    retornar c
+}
 funcion fl_temporal(F, clase) { retornar fl_local(F, 0, clase, 3) }
 
+// Una variable que no es de esta función: un global, o una variable de la
+// función de afuera que esta función anónima captura. Tiene su local (tipo
+// 5 global, 6 captura), que no nace ni muere aquí. -1 si no es ninguna.
+funcion fl_de_afuera(F, n, pos) {
+    sea clase = __cargar64(n + 64)
+    si (clase != 3 y clase != 4) { retornar 0 - 1 }
+    sea tipo = 6
+    si (clase == 4) { tipo = 5 }
+    sea nombre = fl_lex(F, pos)
+    sea locales = __cargar64(F + 8)
+    sea i = 0
+    sea r = 0
+    mientras (i < vec_largo(locales)) {
+        r = vec_obtener(locales, i)
+        si (vec_obtener(r, 2) == tipo y vec_obtener(r, 0) != 0) { si (str_igual(vec_obtener(r, 0), nombre)) { retornar i } }
+        i = i + 1
+    }
+    retornar fl_local(F, nombre, 3, tipo)
+}
 // El lugar que nombra la expresión n, o 0 si no es un lugar.
 funcion fl_lugar(F, n) {
     si (n == 0) { retornar 0 }
@@ -89,21 +148,22 @@ funcion fl_lugar(F, n) {
     sea base = 0
     si (k == 5) { retornar fl_lugar(F, a) }
     si (k == 3) {
+        si (__cargar64(n + 64) == 10 y __cargar64(F + 80) >= 0) { retornar fl_v1(__cargar64(F + 80)) }
+        si (__cargar64(n + 64) == 4) { retornar fl_v1(fl_de_afuera(F, n, __cargar64(n + 40))) }
         si (__cargar64(n + 64) < 1 o __cargar64(n + 64) > 3 o __cargar64(n + 72) == 0) { retornar 0 }
-        l = fl_local_de(F, __cargar64(n + 72))
+        l = fl_local_de(F, __cargar64(n + 72), fl_lex(F, __cargar64(n + 40)))
+        si (l < 0) { l = fl_de_afuera(F, n, __cargar64(n + 40)) }
         si (l < 0) { retornar 0 }
         retornar fl_v1(l)
     }
     si (k == 10) {
-        base = fl_lugar(F, a)
-        si (base == 0) { retornar 0 }
+        base = fl_base(F, a)
         vec_agregar(base, 1)
         vec_agregar(base, fl_lex(F, __cargar64(n + 24)))
         retornar base
     }
     si (k == 9) {
-        base = fl_lugar(F, a)
-        si (base == 0) { retornar 0 }
+        base = fl_base(F, a)
         si (__cargar64(b) == 1 o __cargar64(b) == 2) {
             vec_agregar(base, 2)
             vec_agregar(base, fl_lex(F, __cargar64(b + 40)))
@@ -116,6 +176,18 @@ funcion fl_lugar(F, n) {
         retornar base
     }
     retornar 0
+}
+// El lugar de la base de «a.campo» o «a[k]»: el de a si es un lugar; si no
+// (una llamada, un literal), un temporal que guarda su valor.
+funcion fl_base(F, a) {
+    sea base = fl_lugar(F, a)
+    si (base != 0) { retornar base }
+    sea v = fl_valor(F, a, 1)
+    si (vec_obtener(v, 0) != 3) { retornar fl_copia(vec_obtener(v, 1)) }
+    sea t = fl_temporal(F, 3)
+    fl_emitir(F, fl_v2(2, t))
+    fl_emitir(F, fl_v3(1, fl_v1(t), fl_v2(1, v)))
+    retornar fl_v1(t)
 }
 // Cómo se usa un lugar de clase «clase»: consumir = 1, se toma el valor
 // (un Dueño se mueve, lo demás se copia); consumir = 0, solo se mira (un
@@ -132,17 +204,159 @@ funcion fl_a_temporal(F, valor, clase, consumir) {
     fl_emitir(F, fl_v3(1, fl_v1(t), valor))
     retornar fl_usar(fl_v1(t), cl_base(clase), 1)
 }
-// El bloque de error de la función: suelta lo vivo y sigue lanzando. (Por
-// ahora uno solo por función; «intentar» pondrá el suyo.)
-funcion fl_bloque_error(F) {
-    si (__cargar64(F + 72) < 0) {
-        sea actual = __cargar64(F + 24)
-        sea e = fl_bloque(F)
-        __guardar64(F + 72, e)
-        vec_fijar(vec_obtener(__cargar64(F + 16), e), 1, fl_v2(5, fl_v2(3, "el error")))
-        __guardar64(F + 24, actual)
+// A dónde va un error cuando hay n locales vivos: una cadena de bloques
+// que suelta lo vivo del último al primero, hasta el piso, y ahí sigue
+// lanzando o entra al «capturar» que envuelve. Los bloques se comparten
+// entre llamadas con los mismos locales vivos.
+funcion fl_error_con(F, n) {
+    sea actual = __cargar64(F + 24)
+    sea e = 0
+    sea vivos = __cargar64(F + 56)
+    sea hechos = __cargar64(F + 96)
+    sea i = 0
+    sea l = 0
+    si (n <= __cargar64(F + 88)) {
+        si (__cargar64(F + 72) < 0) {
+            e = fl_bloque(F)
+            __guardar64(F + 72, e)
+            vec_fijar(vec_obtener(__cargar64(F + 16), e), 1, fl_v3(5, fl_v2(3, "el error"), 0 - 1))
+        }
+        retornar __cargar64(F + 72)
     }
-    retornar __cargar64(F + 72)
+    l = vec_obtener(vivos, n - 1)
+    mientras (i + 2 < vec_largo(hechos)) {
+        si (vec_obtener(hechos, i) == n y vec_obtener(hechos, i + 1) == l) { retornar vec_obtener(hechos, i + 2) }
+        i = i + 3
+    }
+    sea sigue = fl_error_con(F, n - 1)
+    e = fl_bloque(F)
+    sea b = vec_obtener(__cargar64(F + 16), e)
+    si (fl_clase_local(F, l) == 3) { vec_agregar(vec_obtener(b, 0), fl_v2(4, fl_v1(l))) }
+    vec_agregar(vec_obtener(b, 0), fl_v2(3, l))
+    vec_fijar(b, 1, fl_v2(1, sigue))
+    vec_agregar(hechos, n)
+    vec_agregar(hechos, l)
+    vec_agregar(hechos, e)
+    __guardar64(F + 24, actual)
+    retornar e
+}
+funcion fl_bloque_error(F) { retornar fl_error_con(F, vec_largo(__cargar64(F + 56))) }
+// Las variables de afuera que usa la función anónima n, sin repetir: lo
+// que captura. marca: 0 las presta para leer · 1 mover · 2 mut.
+funcion fl_capturas(F, n, marca, vistos, ops) {
+    si (n == 0) { retornar 0 }
+    sea l = 0
+    sea i = 0
+    si (__cargar64(n) == 3 y __cargar64(n + 64) == 3 y __cargar64(n + 72) != 0) {
+        l = fl_local_de(F, __cargar64(n + 72), fl_lex(F, __cargar64(n + 40)))
+        si (l >= 0) {
+            mientras (i < vec_largo(vistos)) {
+                si (vec_obtener(vistos, i) == l) { retornar 0 }
+                i = i + 1
+            }
+            vec_agregar(vistos, l)
+            si (marca == 1) { vec_agregar(ops, fl_usar(fl_v1(l), fl_clase_local(F, l), 1)) } sino {
+                si (marca == 2) { vec_agregar(ops, fl_v2(5, fl_v1(l))) } sino { vec_agregar(ops, fl_usar(fl_v1(l), fl_clase_local(F, l), 0)) }
+            }
+        }
+        retornar 0
+    }
+    sea hijos = vec_nuevo()
+    ar_hijos(n, hijos)
+    mientras (i < vec_largo(hijos)) {
+        fl_capturas(F, vec_obtener(hijos, i), marca, vistos, ops)
+        i = i + 1
+    }
+    retornar 0
+}
+// Un temporal que recibe uno de dos valores: «a ? b : c», «si(a, b, c)».
+funcion fl_elegir(F, n, cond, si_n, no_n, consumir) {
+    sea P = __cargar64(F + 32)
+    sea clase = cl_expr(P, n)
+    sea t = fl_temporal(F, clase)
+    fl_emitir(F, fl_v2(2, t))
+    sea v = fl_valor(F, cond, 0)
+    sea b1 = fl_bloque(F)
+    sea b2 = fl_bloque(F)
+    sea b3 = fl_bloque(F)
+    fl_terminar(F, fl_si(v, b1, b2))
+    __guardar64(F + 24, b1)
+    fl_emitir(F, fl_v3(1, fl_v1(t), fl_v2(1, fl_valor(F, si_n, 1))))
+    fl_terminar(F, fl_v2(1, b3))
+    __guardar64(F + 24, b2)
+    fl_emitir(F, fl_v3(1, fl_v1(t), fl_v2(1, fl_valor(F, no_n, 1))))
+    fl_terminar(F, fl_v2(1, b3))
+    __guardar64(F + 24, b3)
+    retornar fl_usar(fl_v1(t), cl_base(clase), 1)
+}
+// coincidir a { ramas }: prueba cada patrón en orden; lo que liga un
+// patrón es un préstamo de lo que se mira. Devuelve el operando con el
+// valor (el de la rama que coincide, o nulo).
+funcion fl_coincidir(F, n) {
+    sea ramas = __cargar64(n + 16)
+    sea base = fl_base(F, __cargar64(n + 8))
+    sea r = fl_temporal(F, 3)
+    fl_emitir(F, fl_v2(2, r))
+    sea fin = fl_bloque(F)
+    sea i = 0
+    sea rama = 0
+    sea pat = 0
+    sea cuerpo = 0
+    sea ops = 0
+    sea t = 0
+    sea b1 = 0
+    sea b2 = 0
+    sea marca = 0
+    sea ligas = 0
+    sea j = 0
+    sea l = 0
+    sea lugar = 0
+    mientras (i < vec_largo(ramas)) {
+        rama = vec_obtener(ramas, i)
+        pat = __cargar64(rama + 8)
+        cuerpo = __cargar64(rama + 16)
+        ops = vec_nuevo()
+        vec_agregar(ops, fl_v2(4, fl_copia(base)))
+        si (__cargar64(pat) != 59 y __cargar64(pat) != 46) { vec_agregar(ops, fl_valor(F, pat, 0)) }
+        t = fl_temporal(F, 1 + 16)
+        fl_emitir(F, fl_v2(2, t))
+        fl_emitir(F, fl_v3(1, fl_v1(t), fl_v3(2, "coincide", ops)))
+        b1 = fl_bloque(F)
+        b2 = fl_bloque(F)
+        fl_terminar(F, fl_si(fl_v2(1, fl_v1(t)), b1, b2))
+        __guardar64(F + 24, b1)
+        marca = vec_largo(__cargar64(F + 56))
+        si (__cargar64(pat) == 59) {
+            ligas = __cargar64(pat + 16)
+            j = 0
+            si (ligas != 0) {
+                mientras (j < vec_largo(ligas)) {
+                    si (vec_obtener(ligas, j) >= 0) {
+                        l = fl_declarar(F, vec_obtener(ligas, j), 4 + 16, 2)
+                        fl_emitir(F, fl_v2(2, l))
+                        lugar = fl_copia(base)
+                        vec_agregar(lugar, 3)
+                        vec_agregar(lugar, 0)
+                        fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, fl_v2(4, lugar))))
+                    }
+                    j = j + 1
+                }
+            }
+        }
+        si (__cargar64(cuerpo) == 43) {
+            fl_sentencia(F, cuerpo)
+            fl_emitir(F, fl_v3(1, fl_v1(r), fl_v2(1, fl_v2(3, "nulo"))))
+        } sino { fl_emitir(F, fl_v3(1, fl_v1(r), fl_v2(1, fl_valor(F, cuerpo, 1)))) }
+        fl_cerrar_vivos(F, marca, 1)
+        fl_terminar(F, fl_v2(1, fin))
+        __guardar64(F + 24, b2)
+        i = i + 1
+    }
+    // ningún patrón coincide
+    fl_emitir(F, fl_v3(1, fl_v1(r), fl_v2(1, fl_v2(3, "nulo"))))
+    fl_terminar(F, fl_v2(1, fin))
+    __guardar64(F + 24, fin)
+    retornar fl_usar(fl_v1(r), 3, 1)
 }
 // Baja la expresión n y devuelve el operando con su valor.
 funcion fl_valor(F, n, consumir) {
@@ -199,7 +413,11 @@ funcion fl_valor(F, n, consumir) {
     }
     si (k == 8) {
         // a quién se llama: una función por su nombre, o un valor
-        si (__cargar64(a) == 3 y fl_lugar(F, a) == 0) { t = fl_v2(3, fl_lex(F, __cargar64(a + 40))) } sino { t = fl_valor(F, a, 0) }
+        t = 0
+        si (__cargar64(a) == 3) { si (fl_lugar(F, a) == 0) { t = fl_v2(3, fl_lex(F, __cargar64(a + 40))) } }
+        // Nombre<T>(…): la función genérica por su nombre
+        si (__cargar64(a) == 23) { t = fl_v2(3, fl_lex(F, __cargar64(a + 40))) }
+        si (t == 0) { t = fl_valor(F, a, 0) }
         ops = vec_nuevo()
         mientras (i < vec_largo(b)) {
             // sin marca, un argumento se presta para leer; &mut y mover lo dicen
@@ -214,6 +432,66 @@ funcion fl_valor(F, n, consumir) {
         fl_terminar(F, fl_llamar(t, ops, lugar, sig, fl_bloque_error(F)))
         __guardar64(F + 24, sig)
         retornar fl_usar(lugar, cl_base(clase), 1)
+    }
+    si (k == 14 o k == 20) { retornar fl_elegir(F, n, a, b, __cargar64(n + 24), consumir) }
+    si (k == 15) {
+        // a ?? b: el valor de a, o el de b si a es nulo
+        lugar = fl_base(F, a)
+        t = fl_temporal(F, 1 + 16)
+        fl_emitir(F, fl_v2(2, t))
+        fl_emitir(F, fl_v3(1, fl_v1(t), fl_v3(2, "es nulo", fl_v1(fl_v2(4, fl_copia(lugar))))))
+        clase = fl_temporal(F, 3)
+        fl_emitir(F, fl_v2(2, clase))
+        i = fl_bloque(F)
+        sig = fl_bloque(F)
+        ops = fl_bloque(F)
+        fl_terminar(F, fl_si(fl_v2(1, fl_v1(t)), i, sig))
+        __guardar64(F + 24, i)
+        fl_emitir(F, fl_v3(1, fl_v1(clase), fl_v2(1, fl_valor(F, b, 1))))
+        fl_terminar(F, fl_v2(1, ops))
+        __guardar64(F + 24, sig)
+        fl_emitir(F, fl_v3(1, fl_v1(clase), fl_v2(1, fl_v2(2, fl_copia(lugar)))))
+        fl_terminar(F, fl_v2(1, ops))
+        __guardar64(F + 24, ops)
+        retornar fl_usar(fl_v1(clase), 3, 1)
+    }
+    si (k == 16 o k == 17 o k == 18) {
+        // a?, a?.nombre y a[b..c]: una operación sobre a prestado
+        ops = vec_nuevo()
+        vec_agregar(ops, fl_v2(4, fl_base(F, a)))
+        si (k == 18) {
+            si (b != 0) { vec_agregar(ops, fl_valor(F, b, 0)) }
+            si (__cargar64(n + 24) != 0) { vec_agregar(ops, fl_valor(F, __cargar64(n + 24), 0)) }
+        }
+        si (k == 16) { t = "?" } sino { si (k == 17) { t = "?." } sino { t = "rebanada" } }
+        retornar fl_a_temporal(F, fl_v3(2, t, ops), 3, consumir)
+    }
+    si (k == 13) {
+        // una función anónima: un valor que lleva adentro lo que captura
+        ops = vec_nuevo()
+        fl_capturas(F, b, __cargar64(n + 32), vec_nuevo(), ops)
+        vec_agregar(__cargar64(F + 64), n)
+        retornar fl_a_temporal(F, fl_v3(3, "funcion", ops), 3 + 16, consumir)
+    }
+    si (k == 19) { retornar fl_coincidir(F, n) }
+    si (k == 22) {
+        ops = vec_nuevo()
+        mientras (i < vec_largo(b)) {
+            vec_agregar(ops, fl_valor(F, vec_obtener(b, i), 0))
+            i = i + 1
+        }
+        lugar = fl_v1(fl_temporal(F, 3))
+        fl_emitir(F, fl_v2(2, vec_obtener(lugar, 0)))
+        sig = fl_bloque(F)
+        fl_terminar(F, fl_llamar(fl_v2(3, "super"), ops, lugar, sig, fl_bloque_error(F)))
+        __guardar64(F + 24, sig)
+        retornar fl_usar(lugar, 3, 1)
+    }
+    si (k == 25) { retornar fl_valor(F, a, consumir) }
+    si (k == 43) {
+        // un bloque donde va un valor: corre y entrega nulo
+        fl_sentencia(F, n)
+        retornar fl_v2(3, "nulo")
     }
     retornar fl_sin_bajar(F, n)
 }
@@ -289,10 +567,10 @@ funcion fl_sentencia(F, n) {
     si (k == 31 o k == 32 o k == 33) {
         si (k == 33) { lugar = fl_lugar(F, a) } sino {
             lugar = 0
-            si (__cargar64(n + 64) >= 1 y __cargar64(n + 64) <= 3 y __cargar64(n + 72) != 0) {
-                l = fl_local_de(F, __cargar64(n + 72))
-                si (l >= 0) { lugar = fl_v1(l) }
-            }
+            l = 0 - 1
+            si (__cargar64(n + 64) >= 1 y __cargar64(n + 64) <= 3 y __cargar64(n + 72) != 0) { l = fl_local_de(F, __cargar64(n + 72), fl_lex(F, ini)) }
+            si (l < 0) { l = fl_de_afuera(F, n, ini) }
+            si (l >= 0) { lugar = fl_v1(l) }
         }
         si (lugar == 0) {
             fl_sin_bajar(F, n)
@@ -326,8 +604,124 @@ funcion fl_sentencia(F, n) {
     }
     si (k == 41) {
         v = fl_valor(F, a, 1)
-        fl_cerrar_vivos(F, 0, 0)
-        fl_terminar(F, fl_v2(5, v))
+        // dentro de un «intentar» el error va a su «capturar»
+        fl_terminar(F, fl_v3(5, v, fl_bloque_error(F)))
+        retornar fl_contar(F, 0)
+    }
+    si (k == 48) {
+        fl_sentencia(F, a)
+        retornar 0
+    }
+    si (k == 49) {
+        // *a = b: se escribe en lo que a señala
+        lugar = fl_base(F, a)
+        vec_agregar(lugar, 4)
+        vec_agregar(lugar, 0)
+        v = fl_valor(F, b, 1)
+        fl_emitir(F, fl_v3(1, lugar, fl_v2(1, v)))
+        retornar fl_contar(F, 0)
+    }
+    si (k == 44 o k == 45) { retornar 0 }
+    si (k == 36) {
+        // para x en lo_que_sea: x es un préstamo de cada elemento (con
+        // «mover», el elemento mismo)
+        lugar = fl_base(F, a)
+        b1 = fl_bloque(F)
+        b2 = fl_bloque(F)
+        b3 = fl_bloque(F)
+        fl_terminar(F, fl_v2(1, b1))
+        __guardar64(F + 24, b1)
+        l = fl_temporal(F, 1 + 16)
+        fl_emitir(F, fl_v2(2, l))
+        fl_emitir(F, fl_v3(1, fl_v1(l), fl_v3(2, "quedan", fl_v1(fl_v2(4, fl_copia(lugar))))))
+        fl_terminar(F, fl_si(fl_v2(1, fl_v1(l)), b2, b3))
+        ops = __cargar64(F + 48)
+        vec_agregar(ops, b1)
+        vec_agregar(ops, b3)
+        vec_agregar(ops, vec_largo(__cargar64(F + 56)))
+        __guardar64(F + 24, b2)
+        marca = vec_largo(__cargar64(F + 56))
+        v = fl_copia(lugar)
+        vec_agregar(v, 3)
+        vec_agregar(v, 0)
+        si (__cargar64(a) == 21 y __cargar64(a + 32) == 3) {
+            l = fl_declarar(F, ini + 1, 3, 2)
+            fl_emitir(F, fl_v2(2, l))
+            fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, fl_v2(2, v))))
+        } sino {
+            l = fl_declarar(F, ini + 1, 4 + 16, 2)
+            fl_emitir(F, fl_v2(2, l))
+            fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, fl_v2(4, v))))
+        }
+        fl_sentencia(F, b)
+        fl_cerrar_vivos(F, marca, 1)
+        fl_terminar(F, fl_v2(1, b1))
+        vec_quitar_ultimo(ops)
+        vec_quitar_ultimo(ops)
+        vec_quitar_ultimo(ops)
+        __guardar64(F + 24, b3)
+        retornar fl_contar(F, 0)
+    }
+    si (k == 34 y __cargar64(n + 32) == 1) {
+        // si a |n| …: n recibe el valor de a cuando no es nulo
+        lugar = fl_base(F, a)
+        l = fl_temporal(F, 1 + 16)
+        fl_emitir(F, fl_v2(2, l))
+        fl_emitir(F, fl_v3(1, fl_v1(l), fl_v3(2, "no es nulo", fl_v1(fl_v2(4, fl_copia(lugar))))))
+        b1 = fl_bloque(F)
+        b2 = fl_bloque(F)
+        b3 = b2
+        si (c != 0) { b3 = fl_bloque(F) }
+        fl_terminar(F, fl_si(fl_v2(1, fl_v1(l)), b1, b2))
+        __guardar64(F + 24, b1)
+        marca = vec_largo(__cargar64(F + 56))
+        l = fl_declarar(F, __cargar64(b + 40) - 2, 4 + 16, 2)
+        fl_emitir(F, fl_v2(2, l))
+        fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, fl_v2(4, fl_copia(lugar)))))
+        fl_sentencia(F, b)
+        fl_cerrar_vivos(F, marca, 1)
+        fl_terminar(F, fl_v2(1, b3))
+        si (c != 0) {
+            __guardar64(F + 24, b2)
+            fl_sentencia(F, c)
+            fl_terminar(F, fl_v2(1, b3))
+        }
+        __guardar64(F + 24, b3)
+        retornar fl_contar(F, 0)
+    }
+    si (k == 40) {
+        // intentar a [capturar n b] [finalmente c]: los errores de a van a
+        // b (o a c y siguen); c corre también al terminar bien
+        b1 = fl_bloque(F)
+        b3 = fl_bloque(F)
+        marca = __cargar64(F + 72)
+        b2 = __cargar64(F + 88)
+        ops = __cargar64(F + 96)
+        __guardar64(F + 72, b1)
+        __guardar64(F + 88, vec_largo(__cargar64(F + 56)))
+        __guardar64(F + 96, vec_nuevo())
+        fl_sentencia(F, a)
+        fl_terminar(F, fl_v2(1, b3))
+        __guardar64(F + 72, marca)
+        __guardar64(F + 88, b2)
+        __guardar64(F + 96, ops)
+        __guardar64(F + 24, b1)
+        si (b != 0) {
+            marca = vec_largo(__cargar64(F + 56))
+            si (__cargar64(n + 32) != 0) {
+                l = fl_declarar(F, fl_pos_declara(F, n, 0), 3, 2)
+                fl_emitir(F, fl_v2(2, l))
+                fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, fl_v2(3, "el error"))))
+            }
+            fl_sentencia(F, b)
+            fl_cerrar_vivos(F, marca, 1)
+            fl_terminar(F, fl_v2(1, b3))
+        } sino {
+            fl_sentencia(F, c)
+            fl_terminar(F, fl_v3(5, fl_v2(3, "el error"), fl_bloque_error(F)))
+        }
+        __guardar64(F + 24, b3)
+        si (c != 0) { fl_sentencia(F, c) }
         retornar fl_contar(F, 0)
     }
     si (k == 34 y __cargar64(n + 32) == 0) {
@@ -380,7 +774,11 @@ funcion fl_sentencia(F, n) {
         si (k == 37) { fl_terminar(F, fl_v2(1, vec_obtener(ops, vec_largo(ops) - 2))) } sino { fl_terminar(F, fl_v2(1, vec_obtener(ops, vec_largo(ops) - 3))) }
         retornar fl_contar(F, 0)
     }
-    // para, intentar, coincidir, funciones anónimas, si |n|: todavía no
+    si (k < 30) {
+        // una expresión en lugar de sentencia (el cuerpo de una rama)
+        fl_valor(F, n, 0)
+        retornar fl_contar(F, 0)
+    }
     fl_sin_bajar(F, n)
     retornar 0
 }
@@ -390,12 +788,16 @@ funcion fl_si(v, b1, b2) {
     retornar t
 }
 
-// Baja la función del nodo n (44). Devuelve F.
-funcion fl_funcion(P, n, cuenta) {
-    sea F = mem_reservar(80)
+// Baja la función del nodo n: con nombre (44) o anónima (13). metodo = 1:
+// es un método y tiene «esto». Devuelve F.
+funcion fl_funcion(P, n, cuenta, metodo) {
+    sea F = mem_reservar(104)
+    __guardar64(F + 80, 0 - 1)
+    __guardar64(F + 88, 0)
+    __guardar64(F + 96, vec_nuevo())
     sea d = __cargar64(n + 32)
-    sea nombre = "(sin nombre)"
-    si (d != 0) { si (__cargar64(d) == 60) { nombre = __cargar64(ar_tok(P, __cargar64(d + 8)) + 8) } }
+    sea nombre = "(anónima)"
+    si (__cargar64(n) == 44 y d != 0) { si (__cargar64(d) == 60) { nombre = __cargar64(ar_tok(P, __cargar64(d + 8)) + 8) } }
     __guardar64(F, nombre)
     __guardar64(F + 8, vec_nuevo())
     __guardar64(F + 16, vec_nuevo())
@@ -408,10 +810,14 @@ funcion fl_funcion(P, n, cuenta) {
     __guardar64(F + 72, 0 - 1)
     // el local 0 es el valor de retorno
     sea tipo = cl_de_tipo(P, __cargar64(n + 24))
-    si (tipo == 0) { tipo = __cargar64(n + 64) }
+    si (tipo == 0 y __cargar64(n) == 44) { tipo = __cargar64(n + 64) }
     si (tipo == 0) { tipo = 3 }
     fl_local(F, 0, tipo, 4)
     fl_bloque(F)
+    si (metodo) {
+        __guardar64(F + 80, fl_local(F, "esto", 4 + 16, 1))
+        vec_agregar(__cargar64(F + 56), __cargar64(F + 80))
+    }
     sea params = __cargar64(n + 8)
     sea i = 0
     sea p = 0
@@ -424,6 +830,40 @@ funcion fl_funcion(P, n, cuenta) {
     si (cuerpo != 0) {
         si (__cargar64(cuerpo) == 43) { fl_lista(F, __cargar64(cuerpo + 8)) } sino { fl_sentencia(F, cuerpo) }
     }
+    fl_cerrar_funcion(F)
+    retornar F
+}
+// El código suelto de lo más alto del programa, como una función más.
+funcion fl_suelto(P, tops, cuenta) {
+    sea F = mem_reservar(104)
+    __guardar64(F + 80, 0 - 1)
+    __guardar64(F + 88, 0)
+    __guardar64(F + 96, vec_nuevo())
+    __guardar64(F, "(programa)")
+    __guardar64(F + 8, vec_nuevo())
+    __guardar64(F + 16, vec_nuevo())
+    __guardar64(F + 24, 0)
+    __guardar64(F + 32, P)
+    __guardar64(F + 40, vec_nuevo())
+    __guardar64(F + 48, vec_nuevo())
+    __guardar64(F + 56, vec_nuevo())
+    __guardar64(F + 64, cuenta)
+    __guardar64(F + 72, 0 - 1)
+    fl_local(F, 0, 1 + 16, 4)
+    fl_bloque(F)
+    sea i = 0
+    sea n = 0
+    sea k = 0
+    mientras (i < vec_largo(tops)) {
+        n = vec_obtener(tops, i)
+        k = __cargar64(n)
+        si (k != 44 y k != 45) { fl_sentencia(F, n) }
+        i = i + 1
+    }
+    fl_cerrar_funcion(F)
+    retornar F
+}
+funcion fl_cerrar_funcion(F) {
     // llegar al final sin «retornar»: entrega nulo
     sea ultimo = vec_obtener(__cargar64(F + 16), __cargar64(F + 24))
     si (vec_obtener(ultimo, 1) == 0) {
@@ -431,7 +871,7 @@ funcion fl_funcion(P, n, cuenta) {
         fl_cerrar_vivos(F, 0, 0)
         fl_terminar(F, fl_v1(4))
     }
-    retornar F
+    retornar 0
 }
 
 // ── Volcado legible ──────────────────────────────────────────────────────
@@ -469,6 +909,7 @@ funcion fl_t_lugar(F, m, lugar) {
             str_agregar(m, "]")
         }
         si (vec_obtener(lugar, i) == 3) { str_agregar(m, "[*]") }
+        si (vec_obtener(lugar, i) == 4) { str_agregar(m, ".*") }
         i = i + 2
     }
     retornar 0
@@ -514,6 +955,8 @@ funcion fl_volcar(F, m) {
         k = vec_obtener(vec_obtener(locales, i), 2)
         si (k == 1) { str_agregar(m, ", parámetro") }
         si (k == 3) { str_agregar(m, ", temporal") }
+        si (k == 5) { str_agregar(m, ", global") }
+        si (k == 6) { str_agregar(m, ", captura") }
         str_agregar(m, "\n")
         i = i + 1
     }
@@ -589,6 +1032,10 @@ funcion fl_volcar(F, m) {
             si (k == 5) {
                 str_agregar(m, "lanzar ")
                 fl_t_operando(F, m, vec_obtener(s, 1))
+                si (vec_largo(s) > 2) { si (vec_obtener(s, 2) >= 0) {
+                    str_agregar(m, " → b")
+                    str_agregar(m, str_desde_entero(vec_obtener(s, 2)))
+                } }
             }
         }
         str_agregar(m, "\n")
@@ -607,6 +1054,10 @@ funcion fl_programa() {
     si (ar_fallo(P)) { retornar 1 }
     nm_resolver(P, 0)
     cl_clasificar(P)
+    retornar fl_bajar(P)
+}
+// Baja todo el programa de P (con nombres y clases ya puestos).
+funcion fl_bajar(P) {
     sea cual = sys_variable_entorno("CFORGE_FLUJO")
     sea tops = __cargar64(__cargar64(P + 48) + 8)
     sea cuenta = fl_v2(0, 0)
@@ -617,18 +1068,50 @@ funcion fl_programa() {
     sea n = 0
     sea F = 0
     sea m = str_nuevo(0)
+    sea miembros = 0
+    sea j = 0
+    sea pendientes = vec_nuevo()
+    // primero el código suelto, después cada función y cada método; las
+    // funciones anónimas que aparecen quedan en la cuenta (de 2 en adelante)
+    // y se bajan al final de cada una
+    vec_agregar(pendientes, 0)
+    vec_agregar(pendientes, 0)
     mientras (i < vec_largo(tops)) {
         n = vec_obtener(tops, i)
         si (__cargar64(n) == 44 y __cargar64(n + 16) != 0) {
-            antes = vec_obtener(cuenta, 1)
-            F = fl_funcion(P, n, cuenta)
-            funciones = funciones + 1
-            si (vec_obtener(cuenta, 1) == antes) { completas = completas + 1 }
-            si (cual != 0) {
-                si (str_igual(cual, "*") o str_igual(cual, __cargar64(F))) { fl_volcar(F, m) }
+            vec_agregar(pendientes, n)
+            vec_agregar(pendientes, 0)
+        }
+        si (__cargar64(n) == 45) {
+            miembros = __cargar64(n + 8)
+            j = 0
+            mientras (j < vec_largo(miembros)) {
+                si (__cargar64(vec_obtener(miembros, j)) == 44) { si (__cargar64(vec_obtener(miembros, j) + 16) != 0) {
+                    vec_agregar(pendientes, vec_obtener(miembros, j))
+                    vec_agregar(pendientes, 1)
+                } }
+                j = j + 1
             }
         }
         i = i + 1
+    }
+    i = 0
+    mientras (i < vec_largo(pendientes)) {
+        n = vec_obtener(pendientes, i)
+        antes = vec_obtener(cuenta, 1)
+        si (n == 0) { F = fl_suelto(P, tops, cuenta) } sino { F = fl_funcion(P, n, cuenta, vec_obtener(pendientes, i + 1)) }
+        funciones = funciones + 1
+        si (vec_obtener(cuenta, 1) == antes) { completas = completas + 1 }
+        si (cual != 0) {
+            si (str_igual(cual, "*") o str_igual(cual, __cargar64(F))) { fl_volcar(F, m) }
+        }
+        // las funciones anónimas que aparecieron: capturan, no son métodos
+        mientras (vec_largo(cuenta) > 2) {
+            vec_agregar(pendientes, vec_obtener(cuenta, vec_largo(cuenta) - 1))
+            vec_agregar(pendientes, 0)
+            vec_quitar_ultimo(cuenta)
+        }
+        i = i + 2
     }
     str_agregar(m, "flujo: ok ")
     str_agregar(m, str_desde_entero(funciones))

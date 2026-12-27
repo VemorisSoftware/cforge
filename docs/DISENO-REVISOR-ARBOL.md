@@ -444,22 +444,37 @@ terminadores `ir`, `si`, `llamar` (con su salida normal y su salida de
 error), `retornar` y `lanzar`. Con `CFORGE_ARBOL=flujo CFORGE_FLUJO=nombre`
 se vuelca legible; `tests/flujo/basico.cfv` lo comprueba por construcción.
 
-Ya baja: `sea`, asignaciones (también a campos y elementos), `op=`,
-expresiones, llamadas, literales de lista y de mapa, `si`/`sino`,
-`mientras`, `romper`, `continuar`, `retornar`, `lanzar` y bloques.
+Baja todas las formas del lenguaje: `sea`, asignaciones (también a campos,
+elementos y `*a`), `op=`, llamadas, literales, `si`/`sino`, `si |n|`,
+`mientras`, `para` (la variable es un préstamo de cada elemento; con `mover`,
+el elemento), `romper`, `continuar`, `retornar`, `lanzar`,
+`intentar`/`capturar`/`finalmente`, `coincidir` (lo que liga un patrón es un
+préstamo de lo que se mira), `??`, `? :`, `si(a, b, c)`, rebanadas y
+funciones anónimas (un valor que lleva lo que captura, y su cuerpo como una
+función más). También los métodos (con `esto`), el código suelto del
+programa, los globales y las capturas como lugares. Un error en una llamada
+va a una cadena de bloques que suelta lo vivo y sigue lanzando, o entra al
+`capturar` que envuelve.
 
-Todavía no baja (queda marcado «SIN BAJAR» en el grafo y se cuenta): `para`,
-`??`, índice sobre algo que no es un lugar, funciones anónimas, `si(a, b,
-c)`, `intentar`, `coincidir`, `si |n|` y el operador `? :`. Tampoco los
-métodos de las clases ni el código suelto de lo más alto del programa. El
-bloque de error todavía no suelta lo vivo, los temporales no mueren y no hay
-banderas de soltado.
+**Medido** (27 de diciembre de 2026): en los 486 módulos de `stdlib/`, sin
+el preludio, 33.790 funciones y 358.197 sentencias bajadas, 0 sin bajar. En
+ejemplos, pruebas, benchmarks y sitio, 985 archivos con 0 sin bajar (otros
+14 no llegan a compilar por otras razones). `arbol_corpus.py --check` lo
+exige: falla si algo queda «SIN BAJAR».
 
-Medido sobre los 486 módulos de `stdlib/` (sin el preludio; un módulo que
-importa a otro lo vuelve a contar): 32.158 funciones, 20.880 bajadas
-completas (65 %); 283.927 sentencias bajadas y 25.655 sin bajar. Lo que más
-falta: `para` (10.464), `??` (8.840), índices (2.633) y funciones anónimas
-(1.362).
+**Lo que «0 sin bajar» no dice.** Dice que cada forma tiene su bajada, no
+que la bajada ya esté completa en el detalle. Falta, antes de cerrar la
+etapa: que los temporales mueran; las banderas de soltado; que `retornar`,
+`romper` y `continuar` dentro de un `intentar` pasen por su `finalmente`;
+que un error dentro de un `intentar` suelte lo que nació adentro antes de
+entrar al `capturar`; la orden `cforge flujo`; y más pruebas por
+construcción (hoy hay dos).
+
+**Tiempo y memoria** (mismo programa y máquina): 0,480 s contra 0,241 s
+(+99 %) y 221 MB contra 76 MB (+145 MB). Está en el límite propuesto con
+solo tres etapas. La mayor parte es bajar las 1.400 funciones del runtime en
+dialecto nativo, que el revisor no necesita: hay que bajar solo el código
+del lenguaje y soltar cada grafo al terminar de revisarlo.
 
 ---
 
@@ -907,18 +922,33 @@ constant), `nace`, `muere`, explicit `soltar`, and the terminators `ir`,
 `lanzar`. `CFORGE_ARBOL=flujo CFORGE_FLUJO=name` dumps it in readable form;
 `tests/flujo/basico.cfv` checks it by construction.
 
-Already lowered: `sea`, assignments (also to fields and elements), `op=`,
-expressions, calls, list and map literals, `si`/`sino`, `mientras`,
-`romper`, `continuar`, `retornar`, `lanzar` and blocks.
+It lowers every form of the language: `sea`, assignments (also to fields,
+elements and `*a`), `op=`, calls, literals, `si`/`sino`, `si |n|`,
+`mientras`, `para` (the variable is a borrow of each element; with `mover`,
+the element), `romper`, `continuar`, `retornar`, `lanzar`,
+`intentar`/`capturar`/`finalmente`, `coincidir` (what a pattern binds is a
+borrow of the scrutinee), `??`, `? :`, `si(a, b, c)`, slices and anonymous
+functions (a value carrying what it captures, with its body as one more
+function). Also methods (with `esto`), loose top-level code, and globals and
+captures as places. An error in a call goes to a chain of blocks that drops
+what is alive and keeps throwing, or enters the enclosing `capturar`.
 
-Not lowered yet (marked "SIN BAJAR" in the graph and counted): `para`, `??`,
-indexing something that is not a place, anonymous functions, `si(a, b, c)`,
-`intentar`, `coincidir`, `si |n|` and the `? :` operator. Class methods and
-loose top-level code are not lowered either. The error block does not drop
-what is alive yet, temporaries do not die and there are no drop flags.
+**Measured** (December 27, 2026): over the 486 modules in `stdlib/`, without
+the prelude, 33,790 functions and 358,197 statements lowered, 0 not lowered.
+In examples, tests, benchmarks and site, 985 files with 0 not lowered (14
+more do not compile for other reasons). `arbol_corpus.py --check` requires
+it: it fails if anything is left "SIN BAJAR".
 
-Measured over the 486 modules in `stdlib/` (without the prelude; a module
-that imports another counts it again): 32,158 functions, 20,880 fully
-lowered (65%); 283,927 statements lowered and 25,655 not lowered. What is
-missing most: `para` (10,464), `??` (8,840), indexing (2,633) and anonymous
-functions (1,362).
+**What "0 not lowered" does not say.** It says every form has a lowering,
+not that the lowering is complete in detail. Still missing before closing
+the stage: temporaries dying; drop flags; `retornar`, `romper` and
+`continuar` inside an `intentar` going through its `finalmente`; an error
+inside an `intentar` dropping what was born inside before entering the
+`capturar`; the `cforge flujo` command; and more tests by construction
+(there are two today).
+
+**Time and memory** (same program and machine): 0.480 s against 0.241 s
+(+99%) and 221 MB against 76 MB (+145 MB). That is at the proposed limit
+with only three stages. Most of it is lowering the 1,400 native-dialect
+runtime functions, which the checker does not need: only the language's code
+should be lowered, and each graph dropped once it has been checked.

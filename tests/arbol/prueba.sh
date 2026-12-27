@@ -27,6 +27,8 @@ coteja=$(CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv
 # el grafo de tests/flujo/basico.cfv tiene que ser el de basico.esperado.
 flujo=$(CFORGE_ARBOL=flujo CFORGE_FLUJO=resumen CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/../flujo/basico.cfv" 2>&1 | tr -d '\r' | grep '^flujo:' | grep -v '^flujo: ok')
 if [ "$flujo" != "$(tr -d '\r' < "$D/../flujo/basico.esperado")" ]; then echo "  ✗ tests/flujo/basico.cfv: la bajada a Flujo no es la de basico.esperado"; mal=1; fi
+flujo=$(CFORGE_ARBOL=flujo CFORGE_FLUJO=recorrer CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/../flujo/control.cfv" 2>&1 | tr -d '\r' | grep '^flujo:' | grep -v '^flujo: ok')
+if [ "$flujo" != "$(tr -d '\r' < "$D/../flujo/control.esperado")" ]; then echo "  ✗ tests/flujo/control.cfv: la bajada a Flujo no es la de control.esperado"; mal=1; fi
 # Etapa 2: la clase de cada valor (bootstrap/nativo/clases.cfv), y que el
 # revisor viejo no diga «dueña» donde la pasada nueva dice que se copia.
 clases=$(CFORGE_PROPIEDAD=1 CFORGE_PROPIEDAD_STDLIB=1 CFORGE_PROPIEDAD_TODOS=1 CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/clases.cfv" 2>&1 | tr -d '\r' | grep -c '^clases: revisor viejo .* dueña que aquí se copia 0$')
@@ -42,7 +44,7 @@ if command -v python3 >/dev/null 2>&1 && [ "$(uname -s 2>/dev/null | cut -c1-5)"
     printf '#!/bin/sh\nif [ -n "$CFORGE_ARBOL" ]; then echo "arbol: ok 10 palabras 5 nodos 0 tramos sin abrir con 0 palabras" >&2; echo "nombres: ok 3 usos" >&2; echo "error: se detuvo" >&2; exit 1; fi\nexit 0\n' > "$falso/dos"
     chmod +x "$falso/uno" "$falso/dos"
     for f in uno dos; do
-        ve=$(timeout 300 python3 "$D/../../herramientas/propiedad/arbol_corpus.py" --check --cforge "$falso/$f" tests/arbol 2>&1 | grep -c '✗ \(nombres\|detenido\): tests/arbol/nombres.cfv')
+        ve=$(timeout 300 python3 "$D/../../herramientas/propiedad/arbol_corpus.py" --check --cforge "$falso/$f" tests/arbol 2>&1 | grep -c '✗ \(nombres\|detenido\|flujo\): tests/arbol/nombres.cfv')
         if [ "$ve" != "1" ]; then echo "  ✗ arbol_corpus.py no marca como falla un compilador que se detiene antes de comparar ($f)"; mal=1; fi
     done
     rm -f "$falso/uno" "$falso/dos"; rmdir "$falso"

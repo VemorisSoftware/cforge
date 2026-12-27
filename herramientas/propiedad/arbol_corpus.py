@@ -20,6 +20,7 @@ lo vuelve a escribir desde el árbol y compara palabra por palabra.
              otra forma que el árbol
   nombres    la pasada de nombres no terminó, o el generador resuelve algún
              nombre de otra forma, o queda alguno sin cotejar
+  flujo      la bajada a Flujo no terminó o dejó algo «SIN BAJAR»
   detenido   hubo árbol pero falta la comparación con el generador, y el
              archivo sí compila sin CFORGE_ARBOL
   no compila el archivo tiene un error de compilación de verdad (las pruebas
@@ -80,6 +81,7 @@ def archivos(carpetas):
     return sorted(r)
 
 NOMBRES = [0, 0]   # iguales al generador, sin pareja
+FLUJO = [0]        # sentencias bajadas a Flujo
 
 def uno(ruta):
     """Un archivo. Si solo no llega al generador, se intenta con el revisor
@@ -123,6 +125,12 @@ def uno_con(ruta, programa, extra):
     # si hubo árbol, la pasada de nombres tiene que haber terminado
     if any(l.startswith("arbol: ok") for l in lineas) and not any(l.startswith("nombres: ok") for l in r.stderr.splitlines()):
         return ruta, "nombres", "la pasada de nombres no terminó: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
+    # etapa 3: todo el programa tiene que bajar a Flujo, sin nada «SIN BAJAR»
+    if any(l.startswith("nombres: ok") for l in r.stderr.splitlines()):
+        fl = [l for l in r.stderr.splitlines() if l.startswith("flujo: ok")]
+        if not fl: return ruta, "flujo", "la bajada a Flujo no terminó: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
+        if not fl[-1].rstrip().endswith("sin bajar 0"): return ruta, "flujo", fl[-1], r.returncode, 0, 0
+        FLUJO[0] += int(fl[-1].split("sentencias bajadas ")[1].split()[0])
     for l in r.stderr.splitlines():
         if l.startswith("nombres: generador distinto") or l.startswith("nombres: línea") or l.startswith("nombres: sin cotejar"): return ruta, "nombres", l, r.returncode, 0, 0
     for l in r.stderr.splitlines():
@@ -158,7 +166,7 @@ def main():
             sent += ns; expr += ne
             if estado == "rechazado" and rc != 0 and "--estricto" not in sys.argv: estado = "rechazado (el compilador tampoco lo acepta)"
             cuenta[estado] = cuenta.get(estado, 0) + 1
-            if estado in ("rechazado", "distinto", "generador", "nombres", "detenido", "reescrito", "límite de tiempo"): mal.append((ruta, estado, linea))
+            if estado in ("rechazado", "distinto", "generador", "nombres", "flujo", "detenido", "reescrito", "límite de tiempo"): mal.append((ruta, estado, linea))
             if estado != "ok": detalle.append((ruta, estado, linea))
     if "--lista" in sys.argv:
         for ruta, estado, linea in detalle: print("%-12s %s  %s" % (estado[:12], ruta, linea))
@@ -173,6 +181,6 @@ def main():
         for ruta, estado, linea in mal[:40]: print("  ✗ %s: %s  %s" % (estado, ruta, linea))
         print("  ✗ árbol: %d archivos · %s" % (len(lista), resumen))
         return 1 if "--check" in sys.argv else 0
-    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales · nombres resueltos igual que el generador: %d (sin cotejar: %d) · módulos de stdlib comparados al importarlos: %d" % (len(lista), resumen, sent, expr, NOMBRES[0], NOMBRES[1], IMPORTADOS[0]))
+    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales · nombres resueltos igual que el generador: %d (sin cotejar: %d) · módulos de stdlib comparados al importarlos: %d · sentencias bajadas a Flujo: %d, sin bajar: 0" % (len(lista), resumen, sent, expr, NOMBRES[0], NOMBRES[1], IMPORTADOS[0], FLUJO[0]))
     return 0
 sys.exit(main())
