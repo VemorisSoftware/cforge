@@ -1,16 +1,16 @@
 name: Mediciones repetidas
 
 # Tandas de mediciones repetidas del arnés de tests/seguridad/dudect en
-# varias máquinas, con ejecutables de varias versiones. Solo a mano. El registro dice solo si pasó; el
-# detalle queda sellado.
+# varias máquinas, con ejecutables de varias versiones. Solo a mano. El
+# registro dice solo si pasó; el detalle queda sellado.
 on:
   # A mano: la versión publicada, esta rama y OpenSSL en las mismas máquinas.
-  # «ensayo» corre todo el flujo en una sola máquina, con pocas muestras:
+  # «ensayo» corre todo el flujo en una máquina de cada clase, con pocas muestras:
   # comprueba que funciona y sus números no se usan.
   workflow_dispatch:
     inputs:
       alcance:
-        description: "Una máquina de ensayo o la tanda completa"
+        description: "Ensayo (una máquina de cada clase) o la tanda completa"
         type: choice
         default: ensayo
         options: [ensayo, completa]
@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        nombre: ${{ fromJSON(inputs.alcance == 'ensayo' && '["Linux x86-64"]' || '["Linux x86-64", "Windows x64"]') }}
+        nombre: ${{ fromJSON('["Linux x86-64", "Windows x64"]') }}
         copia: ${{ fromJSON(inputs.alcance == 'ensayo' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]') }}
     runs-on: ${{ matrix.nombre == 'Windows x64' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 330
@@ -83,16 +83,18 @@ jobs:
           [ "${{ inputs.alcance }}" = "ensayo" ] && { TANDA_N=2000; VUELTAS=1; }
           sh tests/seguridad/dudect/tanda.sh ./art/bin "$SUF" "$VUELTAS" x86
 
+  # RSA de la versión publicada con sus tres armados (este código no cambia en
+  # esta rama) y las demás funciones, en ARM64. Una potencia RSA tarda miles de
+  # veces más que un resumen: va con 700 muestras, como en las tandas de antes.
   medir-arm:
     name: Linux ARM64 · máquina ${{ matrix.copia }}
     needs: compilar
-    if: inputs.alcance == 'completa'
     strategy:
       fail-fast: false
       matrix:
-        copia: [1, 2, 3, 4, 5]
+        copia: ${{ fromJSON(inputs.alcance == 'ensayo' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -103,4 +105,12 @@ jobs:
         shell: bash
         run: |
           chmod +x art/arm/* || true
-          sh tests/seguridad/dudect/tanda.sh ./art/arm "" 3 arm
+          timeout 300 python3 -m pip install --quiet cryptography || timeout 300 python3 -m pip install --quiet --break-system-packages cryptography
+          python3 -c "import cryptography"
+          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000
+          export TANDA_MUESTRAS_RSA=700
+          VUELTAS=5
+          [ "${{ inputs.alcance }}" = "ensayo" ] && { TANDA_N=2000; TANDA_MUESTRAS_RSA=20; VUELTAS=1; }
+          sh tests/seguridad/dudect/tanda.sh ./art/arm "" "$VUELTAS" arm
+          mkdir -p solo && mv art/arm/dudect-V-* solo/
+          TANDA_QUE=rsa TANDA_N=$TANDA_MUESTRAS_RSA sh tests/seguridad/dudect/tanda.sh ./solo "" $((VUELTAS * 2)) arm

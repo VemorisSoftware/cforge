@@ -94,7 +94,7 @@ def revisar(nombre, objeto):
             else: (s.add if v else s.discard)(reg(o[0]))
             if op in BANDERAS: (s.add if v else s.discard)("banderas")
         else:
-            una(i, "instrucción fuera de la lista"); 
+            una(i, "instrucción fuera de la lista")
         for j in siguientes:
             nuevo = entrada.get(j, None)
             junto = frozenset(s) | (nuevo or frozenset())
