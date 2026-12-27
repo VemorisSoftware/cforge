@@ -23,7 +23,17 @@ una() {   # etiqueta, ejecutable, qué, [n]
         i=$((i + 1))
     done
 }
-if [ "$TANDA" = "modelos" ] && [ "$MODO" != "arm" ]; then
+if [ "$TANDA" = "controles" ] && [ "$MODO" != "arm" ]; then
+    # Controles: las mismas clases con operaciones que no son criptografía
+    # (nada, copia), y los modelos «fi» (mismo dato) y «f2» (dos fijos sin ceros).
+    for m in ff fi f2; do
+        DUDECT_MODELO="$m"; export DUDECT_MODELO
+        for q in nada copia sha sha512 hmac512 chacha; do
+            una "F-a·$m" "$D/dudect-F-a$SUF" $q
+            una "6.29.0·$m" "$D/dudect-v6290$SUF" $q
+        done
+    done
+elif [ "$TANDA" = "modelos" ] && [ "$MODO" != "arm" ]; then
     # Tres funciones con los tres modelos de clases, en la versión de esta
     # rama (tres armados) y en la 6.29.0.
     for m in "" ff fz; do
