@@ -41,6 +41,20 @@ def main():
         mensaje = b"un mensaje de prueba para dudect"
         def operar(e):
             return hmac.new(e, mensaje, hashlib.sha256).digest()
+    elif que == "sha512":
+        # los mismos dos datos fijos sin ceros del arnés (DUDECT_MODELO=f2), o el
+        # mismo dato en las dos clases (fi)
+        def sin_ceros(nombre):
+            m = b"".join(hashlib.sha512((nombre + x).encode()).digest() for x in ("", " 2", " 3", " 4"))[:32]
+            m = bytes(0x5a if c == 0 else c for c in m)
+            return b"\x7f" + m[1:]
+        uno = sin_ceros("dudect fija"); dos = sin_ceros("dudect otra")
+        modelo = os.environ.get("DUDECT_MODELO", "f2")
+        fija = lambda: uno
+        distinta = (lambda: uno) if modelo == "fi" else (lambda: dos)
+        por = 64
+        def operar(e):
+            return hashlib.sha512(e).digest()
     elif que == "cbc":
         clave = hashlib.sha256(b"clave dudect").digest()
         iv = bytes(azar.getrandbits(8) for _ in range(16))

@@ -23,7 +23,30 @@ una() {   # etiqueta, ejecutable, qué, [n]
         i=$((i + 1))
     done
 }
-if [ "$TANDA" = "controles" ] && [ "$MODO" != "arm" ]; then
+if [ "$TANDA" = "piezas" ] && [ "$MODO" != "arm" ]; then
+    # SHA-512 por piezas (p1 lectura · p2 expansión · p3 rondas · p4 suma final
+    # · p5 escritura) y entero, con dos datos fijos sin ceros (f2) y con el
+    # mismo dato en las dos clases (fi). Después, con los mismos dos modelos,
+    # las funciones que se recomiendan en los procesadores con diferencia.
+    for m in f2 fi; do
+        DUDECT_MODELO="$m"; export DUDECT_MODELO
+        for q in p1 p2 p3 p4 p5 sha512; do
+            for v in a b c; do una "F-$v·$m" "$D/dudect-F-$v$SUF" $q 3000; done
+        done
+        for q in aes gcm sha hmac hkdf pbkdf2 chacha hmac512; do
+            una "F-a·$m" "$D/dudect-F-a$SUF" $q
+        done
+        if [ -n "$TANDA_OPENSSL" ]; then
+            i=1
+            while [ "$i" -le 6 ]; do
+                linea=$(timeout 900 python3 "$AQUI/control_externo.py" sha512 2>&1 | tail -n 1)
+                echo "openssl·$m · sha512 · $linea" >> "$DET"
+                i=$((i + 1))
+            done
+        fi
+    done
+    DUDECT_MODELO=""; export DUDECT_MODELO
+elif [ "$TANDA" = "controles" ] && [ "$MODO" != "arm" ]; then
     # Controles: las mismas clases con operaciones que no son criptografía
     # (nada, copia), y los modelos «fi» (mismo dato) y «f2» (dos fijos sin ceros).
     for m in ff fi f2; do

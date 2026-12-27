@@ -225,6 +225,155 @@ funcion hkdf_crudo(alg, ikm, sal, info, largo) {
 }
 
 // ── Funciones del lenguaje (hash y MAC) ──
+// Solo para medir (tests/seguridad/dudect): una pieza de SHA-512 por separado,
+// repetida, sobre 128 bytes de datos. 1 lectura del bloque y orden de bytes ·
+// 2 expansión del mensaje · 3 las 80 rondas · 4 suma final al estado ·
+// 5 escritura del resultado. El código de cada pieza es el de sha512_crudo.
+funcion sha512_pieza_cruda(m, cual) {
+    sea s = str_nuevo(144)
+    str_agregar(s, m)
+    mientras (str_largo(s) < 128) { str_agregar_byte(s, 90) }
+    sea datos = str_datos(s)
+    sea k = sha512_k()
+    sea w = mem_reservar(80 * 8)
+    sea h = mem_reservar(64)
+    sea r = str_nuevo(64)
+    sea vez = 0
+    sea i = 0
+    sea j = 0
+    sea v = 0
+    sea a = 0
+    sea b = 0
+    sea c = 0
+    sea d = 0
+    sea e = 0
+    sea f = 0
+    sea g = 0
+    sea hh = 0
+    sea w15 = 0
+    sea w2 = 0
+    sea s0 = 0
+    sea s1 = 0
+    sea S0 = 0
+    sea S1 = 0
+    sea ch = 0
+    sea t1 = 0
+    sea t2 = 0
+    sea mayoria = 0
+    // el estado y las palabras salen de los datos, sin pasar por las otras piezas
+    i = 0
+    mientras (i < 16) {
+        __guardar64(w + i * 8, __cargar64(datos + i * 8))
+        i = i + 1
+    }
+    mientras (i < 80) {
+        __guardar64(w + i * 8, __cargar64(datos + (i % 16) * 8) + i)
+        i = i + 1
+    }
+    i = 0
+    mientras (i < 8) {
+        __guardar64(h + i * 8, __cargar64(datos + 64 + i * 8))
+        i = i + 1
+    }
+    si (cual == 1) {
+        mientras (vez < 24) {
+            i = 0
+            mientras (i < 16) {
+                v = 0
+                j = 0
+                mientras (j < 8) {
+                    v = __o_bits(__desplazar_izq(v, 8), str_byte(s, i * 8 + j))
+                    j = j + 1
+                }
+                __guardar64(w + i * 8, v)
+                i = i + 1
+            }
+            vez = vez + 1
+        }
+    }
+    si (cual == 2) {
+        mientras (vez < 6) {
+            i = 16
+            mientras (i < 80) {
+                w15 = __cargar64(w + (i - 15) * 8)
+                w2 = __cargar64(w + (i - 2) * 8)
+                s0 = __xo_bits(__xo_bits(rotd64(w15, 1), rotd64(w15, 8)), __desplazar_der(w15, 7))
+                s1 = __xo_bits(__xo_bits(rotd64(w2, 19), rotd64(w2, 61)), __desplazar_der(w2, 6))
+                __guardar64(w + i * 8, __cargar64(w + (i - 16) * 8) + s0 + __cargar64(w + (i - 7) * 8) + s1)
+                i = i + 1
+            }
+            vez = vez + 1
+        }
+    }
+    si (cual == 3) {
+        mientras (vez < 2) {
+            a = __cargar64(h)
+            b = __cargar64(h + 8)
+            c = __cargar64(h + 16)
+            d = __cargar64(h + 24)
+            e = __cargar64(h + 32)
+            f = __cargar64(h + 40)
+            g = __cargar64(h + 48)
+            hh = __cargar64(h + 56)
+            i = 0
+            mientras (i < 80) {
+                S1 = __xo_bits(__xo_bits(rotd64(e, 14), rotd64(e, 18)), rotd64(e, 41))
+                ch = __xo_bits(__y_bits(e, f), __y_bits(__xo_bits(e, 0 - 1), g))
+                t1 = hh + S1 + ch + __cargar64(k + i * 8) + __cargar64(w + i * 8)
+                S0 = __xo_bits(__xo_bits(rotd64(a, 28), rotd64(a, 34)), rotd64(a, 39))
+                mayoria = __xo_bits(__xo_bits(__y_bits(a, b), __y_bits(a, c)), __y_bits(b, c))
+                t2 = S0 + mayoria
+                hh = g
+                g = f
+                f = e
+                e = d + t1
+                d = c
+                c = b
+                b = a
+                a = t1 + t2
+                i = i + 1
+            }
+            vez = vez + 1
+        }
+        __guardar64(h, a)
+    }
+    si (cual == 4) {
+        a = __cargar64(datos)
+        b = __cargar64(datos + 8)
+        c = __cargar64(datos + 16)
+        d = __cargar64(datos + 24)
+        e = __cargar64(datos + 32)
+        f = __cargar64(datos + 40)
+        g = __cargar64(datos + 48)
+        hh = __cargar64(datos + 56)
+        mientras (vez < 400) {
+            __guardar64(h, __cargar64(h) + a)
+            __guardar64(h + 8, __cargar64(h + 8) + b)
+            __guardar64(h + 16, __cargar64(h + 16) + c)
+            __guardar64(h + 24, __cargar64(h + 24) + d)
+            __guardar64(h + 32, __cargar64(h + 32) + e)
+            __guardar64(h + 40, __cargar64(h + 40) + f)
+            __guardar64(h + 48, __cargar64(h + 48) + g)
+            __guardar64(h + 56, __cargar64(h + 56) + hh)
+            vez = vez + 1
+        }
+    }
+    si (cual == 5) {
+        mientras (vez < 48) {
+            r = str_nuevo(64)
+            i = 0
+            mientras (i < 64) {
+                str_agregar_byte(r, __y_bits(__desplazar_der(__cargar64(h + (i / 8) * 8), (7 - i % 8) * 8), 255))
+                i = i + 1
+            }
+            vez = vez + 1
+        }
+    }
+    cr_liberar(w)
+    cr_liberar(h)
+    retornar r
+}
+funcion sha512_pieza(t, cual) { retornar dyn_texto(sha512_pieza_cruda(dyn_a_str(t), dyn_entero_arg(cual))) }
 funcion sha512(t) { retornar dyn_texto(cr_hex(sha512_crudo(dyn_a_str(t), 0))) }
 funcion sha384(t) { retornar dyn_texto(cr_hex(sha512_crudo(dyn_a_str(t), 1))) }
 funcion sha512_bytes(t) { retornar dyn_texto(sha512_crudo(dyn_a_str(t), 0)) }
