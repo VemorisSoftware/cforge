@@ -16,6 +16,7 @@
 // abiertos (vec de nodos), del de más afuera al de más adentro.
 // Un temporal también está en la lista de vivos mientras dura su sentencia;
 // tipo 3: guarda un valor · 7: ya se entregó (se movió): solo muere.
+// 104: bloques abiertos (0 en lo más alto del programa: ahí un «sea» es un global).
 // Local (vec): [nombre o 0, clase, tipo: 1 parámetro 2 variable 3 temporal
 // 4 retorno].
 // Bloque (vec): [sentencias (vec), terminador o 0].
@@ -170,6 +171,7 @@ funcion fl_de_afuera(F, n, pos) {
     sea tipo = 6
     si (clase == 4) { tipo = 5 }
     sea nombre = fl_lex(F, pos)
+    si (tipo == 5) { retornar fl_global(F, nombre) }
     sea locales = __cargar64(F + 8)
     sea i = 0
     sea r = 0
@@ -179,6 +181,17 @@ funcion fl_de_afuera(F, n, pos) {
         i = i + 1
     }
     retornar fl_local(F, nombre, 3, tipo)
+}
+funcion fl_global(F, nombre) {
+    sea locales = __cargar64(F + 8)
+    sea i = 0
+    sea r = 0
+    mientras (i < vec_largo(locales)) {
+        r = vec_obtener(locales, i)
+        si (vec_obtener(r, 2) == 5) { si (str_igual(vec_obtener(r, 0), nombre)) { retornar i } }
+        i = i + 1
+    }
+    retornar fl_local(F, nombre, 3, 5)
 }
 // El lugar que nombra la expresión n, o 0 si no es un lugar.
 funcion fl_lugar(F, n) {
@@ -586,16 +599,30 @@ funcion fl_sentencia(F, n) {
     retornar 0
 }
 // Corre los «finalmente» abiertos, del de más adentro hasta el número
-// «desde»: lo que hace un retornar, un romper o un continuar al salir.
+// «desde»: lo que hace un retornar, un romper o un continuar al salir. Cada
+// uno va en la pila con a dónde iban los errores fuera de su «intentar»
+// [nodo, bloque de error, piso, bloques de limpieza]: un error dentro del
+// «finalmente» sale hacia afuera, no vuelve a entrar a su propio «intentar».
 funcion fl_finales(F, desde) {
     sea pila = __cargar64(F + 112)
     sea copia = fl_copia(pila)
-    sea i = vec_largo(copia) - 1
+    sea e72 = __cargar64(F + 72)
+    sea e88 = __cargar64(F + 88)
+    sea e96 = __cargar64(F + 96)
+    sea i = vec_largo(copia) / 4 - 1
     mientras (i >= desde) {
-        mientras (vec_largo(pila) > i) { vec_quitar_ultimo(pila) }
-        fl_sentencia(F, vec_obtener(copia, i))
+        mientras (vec_largo(pila) > i * 4) { vec_quitar_ultimo(pila) }
+        __guardar64(F + 72, vec_obtener(copia, i * 4 + 1))
+        __guardar64(F + 88, vec_obtener(copia, i * 4 + 2))
+        __guardar64(F + 96, vec_obtener(copia, i * 4 + 3))
+        fl_sentencia(F, vec_obtener(copia, i * 4))
+        // (si el «finalmente» hizo nacer el bloque de error de afuera, queda)
+        vec_fijar(copia, i * 4 + 1, __cargar64(F + 72))
         i = i - 1
     }
+    __guardar64(F + 72, e72)
+    __guardar64(F + 88, e88)
+    __guardar64(F + 96, e96)
     mientras (vec_largo(pila) > 0) { vec_quitar_ultimo(pila) }
     i = 0
     mientras (i < vec_largo(copia)) {
@@ -623,8 +650,18 @@ funcion fl_sentencia_1(F, n) {
     si (k == 50 o k == 51 o k == 47 o k >= 55) { retornar 0 }
     si (k == 43) {
         marca = vec_largo(__cargar64(F + 56))
+        __guardar64(F + 104, __cargar64(F + 104) + 1)
         fl_lista(F, a)
+        __guardar64(F + 104, __cargar64(F + 104) - 1)
         retornar fl_cerrar_vivos(F, marca, 1)
+    }
+    si (k == 30 y __cargar64(F + 104) == 0) {
+        // un «sea» de lo más alto del programa es un global: su lugar es el
+        // mismo que usan las funciones, y no muere al terminar el arranque
+        v = fl_valor(F, a, 1)
+        l = fl_global(F, fl_lex(F, ini + 1))
+        fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, v)))
+        retornar fl_contar(F, 0)
     }
     si (k == 30) {
         v = fl_valor(F, a, 1)
@@ -709,7 +746,7 @@ funcion fl_sentencia_1(F, n) {
         vec_agregar(ops, b1)
         vec_agregar(ops, b3)
         vec_agregar(ops, vec_largo(__cargar64(F + 56)))
-        vec_agregar(ops, vec_largo(__cargar64(F + 112)))
+        vec_agregar(ops, vec_largo(__cargar64(F + 112)) / 4)
         __guardar64(F + 24, b2)
         marca = vec_largo(__cargar64(F + 56))
         v = fl_copia(lugar)
@@ -772,7 +809,12 @@ funcion fl_sentencia_1(F, n) {
         __guardar64(F + 72, b1)
         __guardar64(F + 88, vec_largo(__cargar64(F + 56)))
         __guardar64(F + 96, vec_nuevo())
-        si (c != 0) { vec_agregar(__cargar64(F + 112), c) }
+        si (c != 0) {
+            vec_agregar(__cargar64(F + 112), c)
+            vec_agregar(__cargar64(F + 112), marca)
+            vec_agregar(__cargar64(F + 112), b2)
+            vec_agregar(__cargar64(F + 112), ops)
+        }
         fl_sentencia(F, a)
         fl_terminar(F, fl_v2(1, b3))
         __guardar64(F + 72, marca)
@@ -789,9 +831,9 @@ funcion fl_sentencia_1(F, n) {
             fl_sentencia(F, b)
             fl_cerrar_vivos(F, marca, 1)
             fl_terminar(F, fl_v2(1, b3))
-            si (c != 0) { vec_quitar_ultimo(__cargar64(F + 112)) }
+            si (c != 0) { fl_quitar4(__cargar64(F + 112)) }
         } sino {
-            vec_quitar_ultimo(__cargar64(F + 112))
+            fl_quitar4(__cargar64(F + 112))
             fl_sentencia(F, c)
             fl_terminar(F, fl_v3(5, fl_v2(3, "el error"), fl_bloque_error(F)))
         }
@@ -829,7 +871,7 @@ funcion fl_sentencia_1(F, n) {
         vec_agregar(ops, b1)
         vec_agregar(ops, b3)
         vec_agregar(ops, vec_largo(__cargar64(F + 56)))
-        vec_agregar(ops, vec_largo(__cargar64(F + 112)))
+        vec_agregar(ops, vec_largo(__cargar64(F + 112)) / 4)
         __guardar64(F + 24, b2)
         fl_sentencia(F, b)
         fl_terminar(F, fl_v2(1, b1))
@@ -861,6 +903,13 @@ funcion fl_sentencia_1(F, n) {
     fl_sin_bajar(F, n)
     retornar 0
 }
+funcion fl_quitar4(v) {
+    vec_quitar_ultimo(v)
+    vec_quitar_ultimo(v)
+    vec_quitar_ultimo(v)
+    vec_quitar_ultimo(v)
+    retornar 0
+}
 funcion fl_si(v, b1, b2) {
     sea t = fl_v3(2, v, b1)
     vec_agregar(t, b2)
@@ -879,6 +928,7 @@ funcion fl_funcion(P, n, cuenta, metodo) {
     sea nombre = "(anónima)"
     si (__cargar64(n) == 44 y d != 0) { si (__cargar64(d) == 60) { nombre = __cargar64(ar_tok(P, __cargar64(d + 8)) + 8) } }
     __guardar64(F, nombre)
+    __guardar64(F + 104, 1)
     __guardar64(F + 8, vec_nuevo())
     __guardar64(F + 16, vec_nuevo())
     __guardar64(F + 24, 0)
@@ -921,6 +971,7 @@ funcion fl_suelto(P, tops, cuenta) {
     __guardar64(F + 88, 0)
     __guardar64(F + 96, vec_nuevo())
     __guardar64(F, "(programa)")
+    __guardar64(F + 104, 0)
     __guardar64(F + 8, vec_nuevo())
     __guardar64(F + 16, vec_nuevo())
     __guardar64(F + 24, 0)

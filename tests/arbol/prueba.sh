@@ -34,6 +34,10 @@ orden=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" flujo "$D/../flujo/control.cfv" area 
 if [ "$orden" != "$(tr -d '\r' < "$D/../flujo/area.esperado")" ]; then echo "  ✗ cforge flujo tests/flujo/control.cfv area: no es area.esperado"; mal=1; fi
 orden_en=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" flow "$D/../flujo/control.cfv" area 2>&1 | tr -d '\r')
 if [ "$orden_en" != "$orden" ]; then echo "  ✗ cforge flow no da lo mismo que cforge flujo"; mal=1; fi
+# Un método con esto, un global, finalmente con retornar adentro y una
+# captura con mover: el archivo entero.
+orden=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" flujo "$D/../flujo/detalle.cfv" 2>&1 | tr -d '\r')
+if [ "$orden" != "$(tr -d '\r' < "$D/../flujo/detalle.esperado")" ]; then echo "  ✗ cforge flujo tests/flujo/detalle.cfv: no es detalle.esperado"; mal=1; fi
 # Etapa 2: la clase de cada valor (bootstrap/nativo/clases.cfv), y que el
 # revisor viejo no diga «dueña» donde la pasada nueva dice que se copia.
 clases=$(CFORGE_PROPIEDAD=1 CFORGE_PROPIEDAD_STDLIB=1 CFORGE_PROPIEDAD_TODOS=1 CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/clases.cfv" 2>&1 | tr -d '\r' | grep -c '^clases: revisor viejo .* dueña que aquí se copia 0$')
