@@ -34,7 +34,8 @@
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(168)
+    sea R = mem_reservar(176)
+    __guardar64(R + 168, vec_nuevo())
     __guardar64(R + 160, vec_nuevo())
     __guardar64(R + 152, 0)
     __guardar64(R + 136, 0)
@@ -645,7 +646,7 @@ funcion mv_duda(R, e, l) {
     sea v = __cargar64(R + 144)
     sea i = 0
     sea g = vec_obtener(vec_obtener(e, 1), l)
-    si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) > 0) { raiz = mv_origen(vec_obtener(vec_obtener(e, 5), l)) - 1 }
+    si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) > 0) { si (mv_origen(vec_obtener(vec_obtener(e, 5), l)) < 500000) { raiz = mv_origen(vec_obtener(vec_obtener(e, 5), l)) - 1 } }
     causa = vec_obtener(__cargar64(R + 136), raiz)
     si (causa < 0) { causa = 0 }
     si (raiz != l) { causa = causa + 10 }
@@ -686,6 +687,147 @@ funcion mv_clase_dentro(R, e, lugar) {
 funcion mv_origen(v) {
     si (v <= 0) { retornar v }
     retornar v - (v / 1000000) * 1000000
+}
+// Una función anónima mira todo lo que captura prestado: su vista es
+// 500.000 + el número de su grupo (R + 168: un vec por grupo con
+// local × 2 + 1 si lo captura para modificar).
+funcion mv_grupo(R, v) {
+    sea b = mv_origen(v)
+    si (b < 500000) { retornar 0 }
+    retornar vec_obtener(__cargar64(R + 168), b - 500000)
+}
+// ¿La vista v mira al local l?
+funcion mv_mira(R, v, l) {
+    sea b = mv_origen(v)
+    sea g = 0
+    sea i = 0
+    si (b <= 0) { retornar 0 }
+    si (b < 500000) { retornar b == l + 1 }
+    g = vec_obtener(__cargar64(R + 168), b - 500000)
+    mientras (i < vec_largo(g)) {
+        si (vec_obtener(g, i) / 2 == l) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+// El grupo de lo que captura una función anónima (ops: sus capturas), ya
+// en el estado e: los locales con dueño, y lo que miran las vistas que
+// captura. Devuelve la vista (0 si no captura nada prestado con dueño).
+funcion mv_capturas(R, e, ops) {
+    sea g = vec_nuevo()
+    sea grupos = __cargar64(R + 168)
+    sea i = 0
+    sea j = 0
+    sea k = 0
+    sea l = 0
+    sea q = 0
+    sea v = 0
+    sea otro = 0
+    sea igual = 0
+    sea mut = 0
+    mientras (i < vec_largo(ops)) {
+        k = vec_obtener(vec_obtener(ops, i), 0)
+        si (k == 4 o k == 5) {
+            l = vec_obtener(vec_obtener(vec_obtener(ops, i), 1), 0)
+            q = vec_obtener(vec_obtener(e, 1), l)
+            si (k == 5) { mut = 1 }
+            si (q == 2) { vec_agregar(g, l * 2 + (k == 5)) }
+            si (q == 4 o q == 5) {
+                v = vec_obtener(vec_obtener(e, 5), l)
+                si (mv_origen(v) > 0 y mv_origen(v) < 500000) { vec_agregar(g, (mv_origen(v) - 1) * 2 + (k == 5)) }
+                si (mv_origen(v) >= 500000) {
+                    otro = mv_grupo(R, v)
+                    j = 0
+                    mientras (j < vec_largo(otro)) {
+                        vec_agregar(g, vec_obtener(otro, j))
+                        j = j + 1
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    si (vec_largo(g) == 0) { retornar 0 }
+    // el mismo grupo no se guarda dos veces (el punto fijo repasa los bloques)
+    i = 0
+    mientras (i < vec_largo(grupos)) {
+        otro = vec_obtener(grupos, i)
+        si (vec_largo(otro) == vec_largo(g)) {
+            igual = 1
+            j = 0
+            mientras (j < vec_largo(g)) {
+                si (vec_obtener(otro, j) != vec_obtener(g, j)) { igual = 0 }
+                j = j + 1
+            }
+            si (igual) { retornar 500000 + i + 1000000 * mut }
+        }
+        i = i + 1
+    }
+    vec_agregar(grupos, g)
+    retornar 500000 + vec_largo(grupos) - 1 + 1000000 * mut
+}
+// Se lee el local l (o se presta para leer): las vistas para modificar que
+// lo miran ya no pueden usarse después (E0036 si se usan).
+funcion mv_lee(R, e, l) {
+    si (__cargar64(R + 120) == 0) { retornar 0 }
+    sea vistas = vec_obtener(e, 5)
+    sea guarda = vec_obtener(e, 1)
+    sea i = 0
+    sea n = vec_largo(vistas)
+    sea v = 0
+    sea g = 0
+    sea j = 0
+    sea toca = 0
+    mientras (i < n) {
+        v = vec_obtener(vistas, i)
+        // un &mut que todavía es un temporal es el argumento de la llamada
+        // que se está armando: leer el dueño para los otros argumentos vale
+        si (i != l y mv_es_mut(v) == 1 y vec_obtener(vec_obtener(__cargar64(__cargar64(R + 56) + 8), i), 2) != 3) {
+            toca = 0
+            si (mv_origen(v) < 500000) { toca = mv_origen(v) == l + 1 } sino {
+                g = mv_grupo(R, v)
+                j = 0
+                mientras (j < vec_largo(g)) {
+                    si (vec_obtener(g, j) == l * 2 + 1) { toca = 1 }
+                    j = j + 1
+                }
+            }
+            si (toca) {
+                si (vec_obtener(guarda, i) == 4) { vec_fijar(guarda, i, 8) }
+                si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 9) }
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+// Se llama a la función anónima que guarda el local c: lo que captura para
+// modificar se modifica, y las otras vistas de eso dejan de valer.
+funcion mv_llama_cierre(R, e, c) {
+    sea v = vec_obtener(vec_obtener(e, 5), c)
+    sea q = vec_obtener(vec_obtener(e, 1), c)
+    sea vistas = vec_obtener(e, 5)
+    sea guarda = vec_obtener(e, 1)
+    sea g = 0
+    sea i = 0
+    sea j = 0
+    si (q != 4 y q != 5) { retornar 0 }
+    si (mv_origen(v) < 500000 o mv_es_mut(v) == 0) { retornar 0 }
+    g = mv_grupo(R, v)
+    mientras (j < vec_largo(g)) {
+        si (vec_obtener(g, j) - (vec_obtener(g, j) / 2) * 2 == 1) {
+            i = 0
+            mientras (i < vec_largo(vistas)) {
+                si (i != c y vec_obtener(vistas, i) != v y mv_mira(R, vec_obtener(vistas, i), vec_obtener(g, j) / 2)) {
+                    si (vec_obtener(guarda, i) == 4) { vec_fijar(guarda, i, 8) }
+                    si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 9) }
+                }
+                i = i + 1
+            }
+        }
+        j = j + 1
+    }
+    retornar 0
 }
 funcion mv_es_mut(v) {
     si (v <= 0) { retornar 0 }
@@ -728,16 +870,20 @@ funcion mv_muta(R, F, e, l, linea, parte) {
         si (mv_es_mut(vista) == 0) {
             si (g == 4) { mv_error(R, 37, linea, mv_nombre(F, l), 0) } sino { mv_duda(R, e, l) }
         }
-        origen = mv_origen(vista) - 1
-        // a través de una vista se toca la parte que esa vista mira
-        parte = mv_parte_de(vista)
+        si (mv_origen(vista) < 500000) {
+            origen = mv_origen(vista) - 1
+            // a través de una vista se toca la parte que esa vista mira
+            parte = mv_parte_de(vista)
+        }
     }
     si (__cargar64(R + 120) == 0) { retornar 0 }
     mientras (i < n) {
         // otra parte del mismo valor (otro campo, otra clave) no choca
         otra = mv_parte_de(vec_obtener(vistas, i))
         si (parte != 0 y otra != 0 y otra != parte) { otra = 0 - 1 }
-        si (i != l y otra >= 0 y mv_origen(vec_obtener(vistas, i)) == origen + 1) {
+        // una función anónima no deja de valer porque se modifique lo que
+        // captura (llega a la variable, no a su contenido): solo si eso termina
+        si (i != l y otra >= 0 y mv_origen(vec_obtener(vistas, i)) < 500000 y mv_mira(R, vec_obtener(vistas, i), origen)) {
             si (vec_obtener(guarda, i) == 4) { vec_fijar(guarda, i, 8) }
             si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 9) }
         }
@@ -754,7 +900,7 @@ funcion mv_caducar(R, e, l, seguro) {
     sea i = 0
     sea n = vec_largo(vistas)
     mientras (i < n) {
-        si (mv_origen(vec_obtener(vistas, i)) == l + 1) {
+        si (mv_mira(R, vec_obtener(vistas, i), l)) {
             si (vec_obtener(guarda, i) == 4) { si (seguro) { vec_fijar(guarda, i, 6) } sino { vec_fijar(guarda, i, 7) } }
             si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 7) }
         }
@@ -805,11 +951,22 @@ funcion mv_operando(R, F, e, op, linea, donde) {
     sea i = 0
     sea q = 0
     sea fija = 0
+    // Pendiente para cerrar la 4b: leer el dueño mientras vive una vista para
+    // modificar (mv_lee). Hoy lo informa el revisor de hoy en la lectura; aquí
+    // se informaría en el uso posterior de la vista, y serían dos errores para
+    // el mismo problema. Se activa cuando el error salga en la lectura.
+    // si (k == 1 o k == 4) { mv_lee(R, e, l) }
     si (k == 6) {
         // un préstamo que entra a un contenedor: si lo prestado tiene dueño,
         // el mismo valor quedaría con dos dueños
         mv_revisar_uso(R, F, e, lugar, linea, 0)
         si (g >= 6 o g == 1) { retornar 0 }
+        // una función anónima que captura prestado y queda guardada en otro valor
+        si (g == 4 o g == 5) { si (mv_origen(vec_obtener(vec_obtener(e, 5), l)) >= 500000) {
+            v = mv_grupo(R, vec_obtener(vec_obtener(e, 5), l))
+            si (g == 4) { retornar mv_error(R, 145, linea, mv_nombre(F, vec_obtener(v, 0) / 2), 0) }
+            retornar mv_duda(R, e, l)
+        } }
         si (g == 4 o g == 2) { retornar mv_error(R, 43, linea, mv_nombre(F, l), 0) }
         retornar mv_duda(R, e, l)
     }
@@ -990,6 +1147,8 @@ funcion mv_sentencia(R, F, e, s, linea) {
     sea op = 0
     sea r = __cargar64(R + 72)
     sea donde = 0
+    sea grupo = 0
+    sea j = 0
     si (k == 2) {
         l = vec_obtener(s, 1)
         vec_fijar(vec_obtener(e, 0), l, 0)
@@ -1031,10 +1190,24 @@ funcion mv_sentencia(R, F, e, s, linea) {
         mv_operando(R, F, e, op, linea, donde)
         // retornar una vista de algo que termina con la función
         si (vec_largo(vec_obtener(s, 1)) == 1 y vec_obtener(vec_obtener(s, 1), 0) == 0 y (l == 4 o l == 5) y m > 0) {
-            i = mv_origen(m) - 1
-            k = vec_obtener(vec_obtener(__cargar64(F + 8), i), 2)
-            si (k == 2 o k == 3 o k == 7) {
-                si (l == 4) { mv_error(R, 38, linea, mv_nombre(F, i), 0) } sino { mv_duda(R, e, i) }
+            si (mv_origen(m) < 500000) {
+                i = mv_origen(m) - 1
+                k = vec_obtener(vec_obtener(__cargar64(F + 8), i), 2)
+                si (k == 2 o k == 3 o k == 7) {
+                    si (l == 4) { mv_error(R, 38, linea, mv_nombre(F, i), 0) } sino { mv_duda(R, e, i) }
+                }
+            } sino {
+                // una función anónima que sale con algo prestado de aquí
+                grupo = mv_grupo(R, m)
+                j = 0
+                mientras (j < vec_largo(grupo)) {
+                    i = vec_obtener(grupo, j) / 2
+                    k = vec_obtener(vec_obtener(__cargar64(F + 8), i), 2)
+                    si (k == 2 o k == 3 o k == 7) {
+                        si (l == 4) { mv_error(R, 45, linea, mv_nombre(F, i), 0) } sino { mv_duda(R, e, i) }
+                    }
+                    j = j + 1
+                }
             }
         }
         si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
@@ -1051,12 +1224,16 @@ funcion mv_sentencia(R, F, e, s, linea) {
             dentro = mv_unir_clase(dentro, vec_obtener(r, 1))
             i = i + 1
         }
+        m = 0
         si (str_igual(vec_obtener(valor, 1), "funcion")) {
             elementos = 0
             dentro = 0
+            // lo que captura prestado: la función es una vista de eso
+            m = mv_capturas(R, e, ops)
         }
         mv_operandos(R, F, e, ops, linea, 1)
         si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
+        si (m != 0) { retornar mv_recibe(R, F, e, vec_obtener(s, 1), 4, elementos, dentro, m) }
         retornar mv_recibe(R, F, e, vec_obtener(s, 1), 2, elementos, dentro, 0)
     }
     // a + b con listas: la lista nueva tendría los mismos elementos
@@ -1141,6 +1318,14 @@ funcion mv_terminador(R, F, e, t, linea) {
     } sino {
         primero = vec_obtener(quien, 1)
         l = vec_largo(primero)
+        si (l == 1) {
+            // llamar a una función anónima es usarla: si lo que mira ya no vale, es un error
+            i = vec_obtener(vec_obtener(e, 1), vec_obtener(primero, 0))
+            si (i == 6) { mv_error(R, 38, linea, mv_nombre(F, vec_obtener(primero, 0)), 0) }
+            si (i == 8) { mv_error(R, 36, linea, mv_nombre(F, vec_obtener(primero, 0)), 0) }
+            si (i == 7 o i == 9) { mv_duda(R, e, vec_obtener(primero, 0)) }
+            mv_llama_cierre(R, e, vec_obtener(primero, 0))
+        }
         si (l >= 3) { si (vec_obtener(primero, l - 2) == 1) { si (p_es_mutador(vec_obtener(primero, l - 1))) { si (l >= 5) { mv_muta(R, F, e, vec_obtener(primero, 0), linea, mv_parte(R, primero)) } sino { mv_muta(R, F, e, vec_obtener(primero, 0), linea, 0) } } } }
     }
     // lo que recibe el destino
@@ -1358,7 +1543,7 @@ funcion mv_informe(R, m) {
     si (sys_variable_entorno("CFORGE_MOVIMIENTOS") != 0) {
         mientras (i + 5 < vec_largo(v)) {
             str_agregar(m, "movimientos: E00")
-            si (vec_obtener(v, i) == 126) { str_agregar(m, "26") } sino { str_agregar(m, str_desde_entero(vec_obtener(v, i))) }
+            si (vec_obtener(v, i) == 126) { str_agregar(m, "26") } sino { si (vec_obtener(v, i) == 145) { str_agregar(m, "45") } sino { str_agregar(m, str_desde_entero(vec_obtener(v, i))) } }
             str_agregar(m, " línea ")
             str_agregar(m, str_desde_entero(vec_obtener(v, i + 1)))
             str_agregar(m, " · ")
@@ -1451,6 +1636,18 @@ funcion mv_mensaje(c, v, i, m) {
     si (k == 41) {
         str_agregar(m, " se mueve dentro de un bucle: en la segunda vuelta ya no tiene su valor")
         retornar "mueve una copia, copiar(…), o muévelo después del bucle"
+    }
+    si (k == 145) {
+        str_agregar(m, " está prestada a una función anónima que queda guardada en otro valor y puede durar más que «")
+        str_agregar(m, vec_obtener(v, i + 2))
+        str_agregar(m, "»")
+        retornar "escribe mover funcion(…) { … } para que la función se lleve lo que usa"
+    }
+    si (k == 45) {
+        str_agregar(m, " está prestada a una función anónima que sale de aquí, y «")
+        str_agregar(m, vec_obtener(v, i + 2))
+        str_agregar(m, "» termina aquí")
+        retornar "escribe mover funcion(…) { … } para que la función se lleve lo que usa"
     }
     si (k == 38) {
         str_agregar(m, " mira un valor que no puede durar más que su dueño: el dueño cambió, se movió o terminó")
