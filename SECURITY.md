@@ -86,9 +86,10 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 - **AMD EPYC 7763 y EPYC 9V74:** el tiempo de SHA-512 depende del dato.
   Al comparar dos datos fijos distintos, con la 6.29.1, mostró diferencia
-  en 14 de 18 mediciones en EPYC 7763 y en 24 de 24 en EPYC 9V74;
-  HMAC-SHA-512, en 3 de 18 y 12 de 24; ChaCha20-Poly1305, en 0 de 18 y 4
-  de 24. Alcanza a lo que las usa por dentro: SHA-384, HKDF-SHA512,
+  en 11 de 18 mediciones en EPYC 7763 (otras 3 no fueron concluyentes) y
+  en 24 de 24 en EPYC 9V74; HMAC-SHA-512, en 3 de 18 y en 7 de 24 (otras
+  5 no concluyentes); ChaCha20-Poly1305, en 0 de 18 y en 3 de 24 (otra 1
+  no concluyente). Alcanza a lo que las usa por dentro: SHA-384, HKDF-SHA512,
   `crypto_cifrar` y los conjuntos de TLS con ChaCha20-Poly1305 o SHA-384.
   En esos dos modelos, SHA-256 y el paso a hexadecimal se midieron también
   con dos datos fijos y salieron limpios, y también AES, AES-256-GCM,

@@ -89,6 +89,28 @@ printf '{"version": "%s", "actual": {"version": "%s"}}\n' "$V" "$ESTA" > "$T/srv
 salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
 [ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && ! echo "$salida" | grep -q "hay una versión nueva" \
   && bien "en la serie nueva: sigue en ella" || mal "en la serie nueva (código $c): $salida"
+# «actual» dañado o con una versión que no es una versión: se ignora y manda «version»
+n=0
+for roto in '"actual": "99.0.0"' '"actual": 7' '"actual": null' '"actual": []' '"actual": {}' '"actual": {"version": 99}' \
+    '"actual": {"version": null}' '"actual": {"version": "99"}' '"actual": {"version": "99.0.0; rm -rf ~"}' \
+    '"actual": {"version": "../../99.0.0"}' '"actual": {"version": ""}' '"actual": {"version": "99.0.0", "aviso_es": 5, "aviso_en": ["x"]}'; do
+  printf '{"version": "%s", %s}\n' "$ESTA" "$roto" > "$T/srv/releases/latest/download/latest.json"
+  antes=$(sumar "$CF")
+  salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
+  if [ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && [ "$(sumar "$CF")" = "$antes" ]; then n=$((n + 1)); else mal "«actual» dañado ($roto) (código $c): $salida"; fi
+  case "$roto" in *aviso_es*) echo "$salida" | grep -q "hay una versión nueva, la 99.0.0" || mal "aviso que no es texto: tenía que anunciar la versión igual: $salida" ;;
+    *) if echo "$salida" | grep -q "hay una versión nueva"; then mal "«actual» dañado ($roto): no tenía que anunciar nada: $salida"; fi ;; esac
+done
+[ $n = 12 ] && bien "«actual» dañado o con versión inválida: se ignora (12 formas)"
+# con --si y una versión inválida tampoco se sale de «version»
+printf '{"version": "%s", "actual": {"version": "99.0.0; rm -rf ~"}}\n' "$ESTA" > "$T/srv/releases/latest/download/latest.json"
+salida=$(limite 120 "$CF" actualizar --si 2>&1); c=$?
+[ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && bien "versión inválida con --si: se ignora" || mal "versión inválida con --si (código $c): $salida"
+# sin el campo «actual»: como siempre
+printf '{"version": "%s"}\n' "$ESTA" > "$T/srv/releases/latest/download/latest.json"
+salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
+[ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && ! echo "$salida" | grep -q "hay una versión nueva" \
+  && bien "latest.json sin «actual»: como siempre" || mal "sin «actual» (código $c): $salida"
 printf '{"version": "%s"}\n' "$V" > "$T/srv/releases/latest/download/latest.json"
 
 # más nueva que la publicada: no se baja de versión sin pedirlo

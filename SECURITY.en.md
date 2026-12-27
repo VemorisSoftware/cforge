@@ -86,9 +86,10 @@ tables indexed by secret data and no branches on it.
 
 - **AMD EPYC 7763 and EPYC 9V74:** SHA-512 timing depends on the data.
   Comparing two different fixed inputs, with 6.29.1, it showed a difference
-  in 14 of 18 measurements on EPYC 7763 and in 24 of 24 on EPYC 9V74;
-  HMAC-SHA-512, in 3 of 18 and 12 of 24; ChaCha20-Poly1305, in 0 of 18 and
-  4 of 24. This reaches what uses them internally: SHA-384, HKDF-SHA512,
+  in 11 of 18 measurements on EPYC 7763 (3 more were inconclusive) and in
+  24 of 24 on EPYC 9V74; HMAC-SHA-512, in 3 of 18 and in 7 of 24 (5 more
+  inconclusive); ChaCha20-Poly1305, in 0 of 18 and in 3 of 24 (1 more
+  inconclusive). This reaches what uses them internally: SHA-384, HKDF-SHA512,
   `crypto_cifrar` and the TLS suites with ChaCha20-Poly1305 or SHA-384. On
   those two models, SHA-256 and hex encoding were also measured with two
   fixed inputs and came out clean, and so did AES, AES-256-GCM,
