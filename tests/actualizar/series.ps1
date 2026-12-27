@@ -53,3 +53,6 @@ try {
   Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($fallas -gt 0) { exit 1 }
+# (sin esto queda el código del último programa que se corrió, que en una
+# prueba de rechazo es distinto de cero a propósito)
+exit 0
