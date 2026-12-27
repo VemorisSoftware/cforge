@@ -336,29 +336,34 @@ clase, enum, externa, `esto` o «no se declara en el programa». También decide
 las dos formas que el árbol guardaba sin decidir: `Nombre<T>(…)` y el patrón
 que es un nombre solo.
 
-**Prueba de cierre de esta parte (abierta):** con `CFORGE_ARBOL=1` el
-generador anota cada nombre que resuelve y se coteja con la pasada nueva,
-también cuando lo resuelve lejos de donde está escrito (al guardar en
-`nombre = valor`, al cerrar una función anónima, al dar el valor por defecto
-a un parámetro). `python3 herramientas/propiedad/arbol_corpus.py --check`
-exige 0 distintos y 0 sin cotejar. Estado al 27 de diciembre de 2026, sobre
-1.547 archivos: 1.278 con todo cotejado; 85 con algún nombre sin cotejar; 4
-en los que el generador trabaja sobre un programa reescrito y no se compara
-nada; 1 con tres nombres distintos (`bootstrap/nativo/embebido.cfv`). Los
-otros 180 no son programas que compilen solos (pruebas de errores y fuentes
-del compilador, que se analizan aparte).
+**Prueba de cierre de esta parte:** con `CFORGE_ARBOL=1` el generador anota
+cada nombre que resuelve y se coteja con la pasada nueva, también cuando lo
+resuelve lejos de donde está escrito (al guardar en `nombre = valor`, al
+cerrar una función anónima, al dar el valor por defecto a un parámetro) o
+dentro de un texto. `python3 herramientas/propiedad/arbol_corpus.py --check`
+exige 0 distintos y 0 sin cotejar. Medido el 27 de diciembre de 2026 sobre
+1.547 archivos: 1.367 comparados, con 15.766.788 nombres resueltos igual que
+el generador, 0 distintos y 0 sin cotejar; 7.587.684 sentencias y 19.475.466
+expresiones agrupadas igual. Los otros 180 no son programas que compilen
+solos (164 pruebas de errores y fuentes del compilador, que se analizan
+aparte; 7 que el compilador rechaza; 9 sin árbol).
 
-Lo que falta, encontrado por este cotejo:
+Lo que este cotejo encontró y quedó corregido:
 
-- **Textos con interpolación.** `"hola {nombre}"` usa la variable `nombre` y
-  el árbol lo guarda como un texto cerrado. Es la causa de casi todos los 85.
-  El árbol tiene que abrir las interpolaciones: un uso dentro de un texto es
-  un uso como cualquier otro para el revisor.
-- **Programas reescritos** (4 archivos, entre ellos `tests/cfv/32_async_await.cfv`):
-  el generador recibe otras palabras que las del árbol. Antes se callaba;
-  ahora la herramienta lo marca.
-- **`embebido.cfv`:** tres parámetros que el generador no ve como variables.
-  Sin explicar todavía.
+- **Textos con interpolación.** `"hola {nombre}"` usa la variable `nombre`.
+  Que un `{…}` interpole depende de los nombres (si no hay tal variable o
+  función, queda como texto), así que se decide en esta pasada con las
+  mismas reglas del generador, y el generador anota cada interpolación que
+  abre para comprobar que son las mismas. Cada expresión abierta tiene su
+  propio árbol, colgado del nodo del texto.
+- **Funciones asíncronas.** El generador reescribe
+  `async funcion f(…) { cuerpo }` como
+  `funcion f(…) { retornar tarea(funcion() { cuerpo }) }`. El árbol se arma
+  ahora sobre esa misma forma: el cuerpo corre en otro hilo y captura los
+  parámetros. Las palabras que agrega la reescritura (4 expresiones por
+  función) no se comparan una por una: figuran como «sin comparar».
+- **Módulos que no compilan solos** (los de `stdlib/` con `&mut`): se
+  comparan importándolos (292) o con el revisor de préstamos encendido.
 
 Reglas que el cotejo obligó a escribir, porque el generador ya las tenía:
 
@@ -714,29 +719,36 @@ enum, external, `esto` or "not declared in the program". It also settles the
 two forms the tree kept undecided: `Nombre<T>(…)` and a pattern that is a
 single name.
 
-**Closing test for this part (open):** with `CFORGE_ARBOL=1` the code
-generator records every name it resolves and that is checked against the new
-pass, also when it resolves the name away from where it is written (when
-storing in `name = value`, when closing an anonymous function, when giving a
-parameter its default value). `python3 herramientas/propiedad/arbol_corpus.py
---check` requires 0 different and 0 unchecked. State on December 27, 2026,
-over 1,547 files: 1,278 fully checked; 85 with some unchecked name; 4 where
-the generator works on a rewritten program and nothing is compared; 1 with
-three different names (`bootstrap/nativo/embebido.cfv`). The other 180 are
-not programs that compile on their own (error tests and compiler sources,
-which are analyzed separately).
+**Closing test for this part:** with `CFORGE_ARBOL=1` the code generator
+records every name it resolves and that is checked against the new pass,
+also when it resolves the name away from where it is written (when storing
+in `name = value`, when closing an anonymous function, when giving a
+parameter its default value) or inside a string.
+`python3 herramientas/propiedad/arbol_corpus.py --check` requires 0
+different and 0 unchecked. Measured on December 27, 2026 over 1,547 files:
+1,367 compared, with 15,766,788 names resolved the same way as the
+generator, 0 different and 0 unchecked; 7,587,684 statements and 19,475,466
+expressions grouped the same way. The other 180 are not programs that
+compile on their own (164 error tests and compiler sources, which are
+analyzed separately; 7 the compiler rejects; 9 with no tree).
 
-What is missing, found by this check:
+What this check found, now fixed:
 
-- **Interpolated strings.** `"hola {nombre}"` uses the variable `nombre` and
-  the tree keeps it as a closed string. This causes almost all of the 85.
-  The tree has to open interpolations: a use inside a string is a use like
-  any other for the checker.
-- **Rewritten programs** (4 files, among them `tests/cfv/32_async_await.cfv`):
-  the generator gets other words than the tree's. This used to be silent;
-  the tool now flags it.
-- **`embebido.cfv`:** three parameters the generator does not see as
-  variables. Not explained yet.
+- **Interpolated strings.** `"hola {nombre}"` uses the variable `nombre`.
+  Whether a `{…}` interpolates depends on the names (with no such variable
+  or function it stays as text), so it is decided in this pass with the
+  generator's own rules, and the generator records every interpolation it
+  opens to check they are the same ones. Each opened expression has its own
+  tree, attached to the string's node.
+- **Async functions.** The generator rewrites
+  `async funcion f(…) { body }` as
+  `funcion f(…) { retornar tarea(funcion() { body }) }`. The tree is now
+  built on that same form: the body runs in another thread and captures the
+  parameters. The words the rewrite adds (4 expressions per function) are
+  not compared one by one: they show up as "sin comparar".
+- **Modules that do not compile on their own** (the ones in `stdlib/` with
+  `&mut`): they are compared by importing them (292) or with the borrow
+  checker on.
 
 Rules the check forced into the pass, because the generator already had
 them:

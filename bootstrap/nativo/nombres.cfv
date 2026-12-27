@@ -282,6 +282,158 @@ funcion nm_patron(N, n) {
     si (forma == 1) { __guardar64(N + 88, __cargar64(N + 88) + 1) } sino { __guardar64(N + 96, __cargar64(N + 96) + 1) }
     retornar 0
 }
+// ── Textos con interpolación ─────────────────────────────────────────────
+// "hola {nombre}" usa la variable nombre. Que un «{…}» interpole depende de
+// los nombres (cforge_self.cfv, abre_interpolacion): cada nombre tiene que
+// ser una variable o una función conocida; si no, queda como texto literal.
+// Por eso se decide aquí y no en el analizador. Estas dos funciones siguen
+// a abre_interpolacion e interpolacion_resuelve paso por paso, y el cotejo
+// con el generador comprueba que abren lo mismo.
+//
+// En el nodo del texto queda (64) un vec con el analizador de cada expresión
+// abierta (su árbol está en P + 48, con los nombres ya resueltos). En
+// P + 112, por posición: [abiertas, nombre, clase, …] con lo que se preguntó.
+funcion nm_texto_lista(N, n) {
+    sea P = __cargar64(N)
+    sea textos = __cargar64(P + 112)
+    si (textos == 0) { retornar 0 }
+    sea pos = __cargar64(n + 40)
+    sea lista = vec_obtener(textos, pos)
+    si (lista == 0) {
+        lista = vec_nuevo()
+        vec_agregar(lista, 0)
+        vec_fijar(textos, pos, lista)
+    }
+    retornar lista
+}
+funcion nm_resuelve_interpolacion(N, n, texto) {
+    sea tokens = tokenizar(texto)
+    sea i = 0
+    sea antes_operando = 0
+    sea tras_punto = 0
+    sea t = 0
+    sea tipo = 0
+    sea lex = 0
+    sea nombre = 0
+    sea a = 0
+    sea clase = 0
+    sea lista = 0
+    mientras (i < vec_largo(tokens)) {
+        t = vec_obtener(tokens, i)
+        tipo = __cargar64(t)
+        lex = __cargar64(t + 8)
+        si (tipo == 5) { retornar 1 }
+        si (tipo == 1) {
+            nombre = lex
+            a = alias_ingles(nombre)
+            si (a != 0 y tras_punto == 0) { nombre = a }
+            si (tras_punto == 0 y es_palabra_operador(nombre)) {
+                antes_operando = 0
+            } sino {
+                si (antes_operando) { retornar 0 }
+                si (tras_punto == 0 y es_palabra_valor(nombre) == 0) {
+                    clase = nm_buscar(N, nombre)
+                    lista = nm_texto_lista(N, n)
+                    si (lista != 0) {
+                        vec_agregar(lista, nombre)
+                        vec_agregar(lista, clase)
+                    }
+                    si ((clase < 1 o clase > 5) y clase != 8 y clase != 10 y alias_funcion(nombre) == 0 y nm_funcion_del_runtime(N, nombre) == 0) { retornar 0 }
+                }
+                antes_operando = 1
+            }
+            tras_punto = 0
+        } sino {
+            si (tipo == 2 o tipo == 3) {
+                si (antes_operando) { retornar 0 }
+                antes_operando = 1
+                tras_punto = 0
+            } sino {
+                tras_punto = str_igual(lex, ".")
+                antes_operando = str_igual(lex, ")") o str_igual(lex, "]")
+            }
+        }
+        i = i + 1
+    }
+    retornar 1
+}
+// (Las funciones del runtime están en el programa y ya son clase 5; queda
+// este lugar para lo que el generador conozca por otra vía.)
+funcion nm_funcion_del_runtime(N, nombre) { retornar 0 }
+funcion nm_abre_interpolacion(N, n, lexema, i) {
+    si (str_byte(lexema, i) != 123 o i + 1 >= str_largo(lexema) - 1) { retornar 0 }
+    si (str_byte(lexema, i + 1) == 123) { retornar 0 }
+    si (i > 0) { si (str_byte(lexema, i - 1) == 123 y (i < 2 o str_byte(lexema, i - 2) != 92)) { retornar 0 } }
+    sea s = str_byte(lexema, i + 1)
+    si (es_letra(s) == 0 y s != 40) { retornar 0 }
+    sea nivel = 1
+    sea parentesis = 0
+    sea k = i + 1
+    sea b = 0
+    mientras (k < str_largo(lexema) - 1) {
+        b = str_byte(lexema, k)
+        si (b == 34 o b == 92 o b == 10 o b == 58 o b == 59) { retornar 0 }
+        si (b == 40) { parentesis = parentesis + 1 }
+        si (b == 41) { parentesis = parentesis - 1 }
+        si (b == 44 y parentesis == 0) { retornar 0 }
+        si (b == 123) { nivel = nivel + 1 }
+        si (b == 125) {
+            nivel = nivel - 1
+            si (nivel == 0) { retornar nm_resuelve_interpolacion(N, n, str_rebanar(lexema, i + 1, k)) }
+        }
+        k = k + 1
+    }
+    retornar 0
+}
+funcion nm_texto(N, n) {
+    sea lexema = nm_lex(N, __cargar64(n + 40))
+    sea fin = str_largo(lexema) - 1
+    si (fin < 3) { retornar 0 }
+    si (str_byte(lexema, 0) != 34) { retornar 0 }
+    sea i = 1
+    sea b = 0
+    sea nivel = 0
+    sea inicio = 0
+    sea P = __cargar64(N)
+    sea sub = 0
+    sea lista = 0
+    sea abiertas = 0
+    mientras (i < fin) {
+        b = str_byte(lexema, i)
+        si (b == 92 y i + 1 < fin) { i = i + 2 } sino {
+            si (b == 123) {
+                si (nm_abre_interpolacion(N, n, lexema, i)) {
+                    nivel = 1
+                    inicio = i + 1
+                    i = i + 1
+                    mientras (i < fin y nivel > 0) {
+                        si (str_byte(lexema, i) == 123) { nivel = nivel + 1 }
+                        si (str_byte(lexema, i) == 125) { nivel = nivel - 1 }
+                        i = i + 1
+                    }
+                    lista = nm_texto_lista(N, n)
+                    si (lista != 0) { vec_fijar(lista, 0, vec_obtener(lista, 0) + 1) }
+                    // la expresión: su propio árbol, con los nombres resueltos
+                    // en el ámbito donde está el texto
+                    sub = ar_analizar_expresion(traducir_ingles(tokenizar(str_rebanar(lexema, inicio, i - 1))))
+                    si (ar_fallo(sub) == 0) {
+                        abiertas = __cargar64(n + 64)
+                        si (abiertas == 0) {
+                            abiertas = vec_nuevo()
+                            __guardar64(n + 64, abiertas)
+                        }
+                        vec_agregar(abiertas, sub)
+                        __guardar64(N, sub)
+                        nm_nodo(N, __cargar64(sub + 48))
+                        __guardar64(N, P)
+                    }
+                } sino { i = i + 1 }
+            } sino { i = i + 1 }
+        }
+    }
+    retornar 0
+}
+
 funcion nm_nodo(N, n) {
     si (n == 0) { retornar 0 }
     sea k = __cargar64(n)
@@ -297,7 +449,11 @@ funcion nm_nodo(N, n) {
         nm_resolver_nombre(N, n, ini)
         retornar 0
     }
-    si (k == 1 o k == 2 o k == 4) { retornar 0 }
+    si (k == 2) {
+        si (__cargar64(N + 112) >= 2) { nm_texto(N, n) }
+        retornar 0
+    }
+    si (k == 1 o k == 4) { retornar 0 }
     si (k == 5 o k == 6 o k == 10 o k == 16 o k == 17 o k == 21) { retornar nm_nodo(N, a) }
     si (k == 7 o k == 9 o k == 15) {
         nm_nodo(N, a)
@@ -357,6 +513,11 @@ funcion nm_nodo(N, n) {
         } }
         nm_nodo(N, a)
         si (m) { nm_declarar(N, ini + 1, 1, n) }
+        si (__cargar64(N + 80) == 0 y __cargar64(N + 112) >= 2) {
+            // un global: su declaración también se anota por posición
+            m = __cargar64(__cargar64(N) + 104)
+            si (m != 0) { vec_fijar(m, ini + 1, 4) }
+        }
         retornar 0
     }
     si (k == 51) {
@@ -515,6 +676,13 @@ funcion nm_resolver(P, volcado) {
         i = i + 1
     }
     __guardar64(P + 104, por_pos)
+    sea textos = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(P))) {
+        vec_agregar(textos, 0)
+        i = i + 1
+    }
+    __guardar64(P + 112, textos)
     sea programa = __cargar64(P + 48)
     nm_globales(N, programa)
     nm_nodo(N, programa)
