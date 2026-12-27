@@ -67,6 +67,28 @@ salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
 
 salida=$(limite 120 "$CF" update 2>&1); c=$?
 [ $c = 0 ] && echo "$salida" | grep -q "you already have the latest version: $ESTA" && bien "update en inglés" || mal "update en inglés (código $c): $salida"
+
+# latest.json con una versión nueva que no continúa la serie («actual»):
+# sin --si se explica y se queda en la serie; con --si va a la nueva.
+printf '{"version": "%s", "actual": {"version": "99.0.0", "aviso_es": "AVISO\\u001b[31m DE PRUEBA", "aviso_en": "TEST NOTICE"}}\n' "$ESTA" > "$T/srv/releases/latest/download/latest.json"
+antes=$(sumar "$CF")
+salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
+[ $c = 0 ] && echo "$salida" | grep -q "hay una versión nueva, la 99.0.0" && echo "$salida" | grep -q "cforge migrar --revisar" \
+  && echo "$salida" | grep -q "cforge actualizar --si" && echo "$salida" | grep -q "AVISO .31m DE PRUEBA" \
+  && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && [ "$(sumar "$CF")" = "$antes" ] \
+  && bien "versión de otra serie: explica, ofrece revisar y se queda en la serie" || mal "versión de otra serie sin --si (código $c): $salida"
+if printf '%s' "$salida" | grep -q "$(printf '\033')"; then mal "el aviso de la red llegó con caracteres de control"; else bien "el aviso de la red se muestra sin caracteres de control"; fi
+salida=$(limite 120 "$CF" update 2>&1); c=$?
+[ $c = 0 ] && echo "$salida" | grep -q "there is a new version, 99.0.0" && echo "$salida" | grep -q "TEST NOTICE" && echo "$salida" | grep -q "cforge update --yes" \
+  && bien "versión de otra serie, en inglés" || mal "versión de otra serie, en inglés (código $c): $salida"
+salida=$(limite 120 "$CF" actualizar --si 2>&1); c=$?
+[ $c = 1 ] && echo "$salida" | grep -q "99.0.0" && [ "$(sumar "$CF")" = "$antes" ] \
+  && bien "con --si va a la versión nueva (aquí no existe: falla sin tocar nada)" || mal "versión de otra serie con --si (código $c): $salida"
+# quien ya está en la serie nueva sigue en ella aunque «version» diga la anterior
+printf '{"version": "%s", "actual": {"version": "%s"}}\n' "$V" "$ESTA" > "$T/srv/releases/latest/download/latest.json"
+salida=$(limite 120 "$CF" actualizar 2>&1); c=$?
+[ $c = 0 ] && echo "$salida" | grep -q "ya tienes la última versión: $ESTA" && ! echo "$salida" | grep -q "hay una versión nueva" \
+  && bien "en la serie nueva: sigue en ella" || mal "en la serie nueva (código $c): $salida"
 printf '{"version": "%s"}\n' "$V" > "$T/srv/releases/latest/download/latest.json"
 
 # más nueva que la publicada: no se baja de versión sin pedirlo
