@@ -74,7 +74,8 @@ def medir_comando(c):
     import tempfile
     with tempfile.TemporaryDirectory() as t:
         rc, o = correr(c['comando'] + [c['id'] + '.mal.cfv', '-o', os.path.join(t, 'libsal.so' if '--lib' in c['comando'] else 'sal')])
-        if rc != 0 and c['error'] and c['error'] in o: c['estado'] = 'cerrado'; c['codigos'] = 'al-compilar'
+        # «a | b»: el programa se rechaza con cualquiera de esos errores
+        if rc != 0 and c['error'] and any(x.strip() in o for x in c['error'].split(' | ')): c['estado'] = 'cerrado'; c['codigos'] = 'al-compilar'
         elif rc == 0: c['estado'] = 'abierto'; c['codigos'] = '-'
         else: c['estado'] = 'invalido'; c['codigos'] = o.strip().split('\n')[0][:100]
         rc, o = correr(c['comando'] + [c['id'] + '.bien.cfv', '-o', os.path.join(t, 'libsal2.so' if '--lib' in c['comando'] else 'sal2')])

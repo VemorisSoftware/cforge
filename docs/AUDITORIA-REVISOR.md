@@ -57,8 +57,8 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Punteros de inseguro { } | 2 | 0 | 2 |
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
-| Bibliotecas --lib (C llama a C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **84** | **38** |
+| Bibliotecas --lib (C llama a C-Forge) | 2 | 2 | 0 |
+| **Total** | **123** | **85** | **38** |
 
 ### Asignaciones
 
@@ -315,7 +315,8 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| O03 | Una función exportada de una biblioteca --lib recibe una lista de C y la guarda | cerrado (error al compilar) | uso después de liberar o doble liberación | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+| O03 | Una función exportada de una biblioteca --lib recibe una lista de C como dueña (mover) y la guarda | cerrado (error al compilar) | uso después de liberar o doble liberación | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+| O04 | Una función exportada de una biblioteca --lib recibe una lista de C y la guarda | cerrado (error al compilar) | uso después de liberar o doble liberación | extern "C" no acepta Vec<T> (improper_ctypes) | `O04.mal.cfv` |
 
 <!-- <<< tabla-es -->
 
@@ -485,8 +486,8 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | inseguro { } pointers | 2 | 0 | 2 |
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
-| --lib libraries (C calling C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **84** | **38** |
+| --lib libraries (C calling C-Forge) | 2 | 2 | 0 |
+| **Total** | **123** | **85** | **38** |
 
 ### Assignments
 
@@ -743,7 +744,8 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| O03 | An exported function of a --lib library receives a list from C and stores it | closed (compile error) | use after free or double free | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+| O03 | An exported function of a --lib library receives a list from C as its owner (mover) and stores it | closed (compile error) | use after free or double free | extern "C" no acepta Vec<T> (improper_ctypes) | `O03.mal.cfv` |
+| O04 | An exported function of a --lib library receives a list from C and stores it | closed (compile error) | use after free or double free | extern "C" no acepta Vec<T> (improper_ctypes) | `O04.mal.cfv` |
 
 <!-- <<< tabla-en -->
 
