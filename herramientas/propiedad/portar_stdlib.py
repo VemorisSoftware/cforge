@@ -138,8 +138,9 @@ def anotar_nuevo(nuevos, total_viejo):
     with open(os.path.join(RAIZ, NUEVO), "w", encoding="utf-8") as f:
         f.write("# Errores de la stdlib que encuentra el revisor nuevo (sobre Flujo) y el revisor\n"
                 "# de hoy no, por módulo (python3 herramientas/propiedad/portar_stdlib.py --anotar-nuevo).\n"
-                "# Base aprobada una sola vez; desde ahí solo puede bajar. Si una regla nueva lo\n"
-                "# sube, se trae el motivo y los casos antes de anotar.\n"
+                "# Base PROVISIONAL (aprobada el 27-12-2026): mientras falten etapas el revisor\n"
+                "# nuevo encontrará más, y cada subida se anota con su causa y sus casos. La\n"
+                "# base definitiva se fija al cerrar la etapa 5 y desde ahí solo puede bajar.\n"
                 "# Total único al anotar: %d del revisor de hoy + %d solo del nuevo = %d.\n"
                 % (total_viejo, len(nuevos), total_viejo + len(nuevos)))
         for m in sorted(c): f.write("%s %d\n" % (m, c[m]))

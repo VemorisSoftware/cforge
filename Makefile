@@ -501,6 +501,15 @@ release-check-serie: build $(GATE)
 
 ## El revisor de préstamos (--propiedad, vista previa): casos que deben
 ## compilar y casos que deben fallar con su mensaje en español e inglés.
+# Lo que corre antes de cada commit del revisor: la compuerta rápida, las
+# pruebas de propiedad (con sus mensajes en español y en inglés), la
+# auditoría y la prueba del árbol.
+revisor-check: build
+	@$(MAKE) --no-print-directory release-check-rapido
+	@sh tests/arbol/prueba.sh ./$(TARGET)
+	@python3 herramientas/propiedad/auditoria.py --check
+	@sh tests/propiedad/prueba.sh ./$(TARGET)
+
 propiedad-check: build
 	@python3 herramientas/propiedad/tabla_runtime.py --check
 	@timeout 300 python3 herramientas/sin_c.py --check

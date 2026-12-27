@@ -32,7 +32,8 @@
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(152)
+    sea R = mem_reservar(160)
+    __guardar64(R + 152, 0)
     __guardar64(R + 136, 0)
     __guardar64(R + 144, vec_nuevo())
     __guardar64(R + 120, 0)
@@ -517,6 +518,7 @@ funcion mv_origenes(F) {
     sea op = 0
     sea lugar = 0
     sea vueltas = 0
+    sea quienes = mv_ceros(n, 0)
     mientras (i < n) {
         k = vec_obtener(vec_obtener(locales, i), 2)
         si (k == 1) { vec_fijar(r, i, 1) }
@@ -551,7 +553,11 @@ funcion mv_origenes(F) {
         t = vec_obtener(vec_obtener(bloques, b), 1)
         si (t != 0) { si (vec_obtener(t, 0) == 3) {
             d = vec_obtener(vec_obtener(t, 3), 0)
-            si (vec_obtener(r, d) == 0) { vec_fijar(r, d, 2) }
+            si (vec_obtener(r, d) == 0) {
+                vec_fijar(r, d, 2)
+                // a quién se llamó (para decir qué función no dice lo que devuelve)
+                si (vec_obtener(vec_obtener(t, 1), 0) == 3) { vec_fijar(quienes, d, vec_obtener(vec_obtener(t, 1), 1)) }
+            }
         } }
         b = b + 1
     }
@@ -560,11 +566,21 @@ funcion mv_origenes(F) {
         i = 0
         mientras (i < n) {
             k = vec_obtener(r, i)
-            si (k < 0) { si (vec_obtener(r, 0 - 1 - k) >= 0) { vec_fijar(r, i, vec_obtener(r, 0 - 1 - k)) } }
+            si (k < 0) { si (vec_obtener(r, 0 - 1 - k) >= 0) {
+                vec_fijar(r, i, vec_obtener(r, 0 - 1 - k))
+                vec_fijar(quienes, i, vec_obtener(quienes, 0 - 1 - k))
+            } }
             i = i + 1
         }
         vueltas = vueltas + 1
     }
+    // R + 152 no está a mano aquí: va pegado al final del mismo vector
+    i = 0
+    mientras (i < n) {
+        vec_agregar(r, vec_obtener(quienes, i))
+        i = i + 1
+    }
+    vec_liberar(quienes)
     retornar r
 }
 // Un «sin decidir»: se cuenta y se anota una vez por función, nombre y causa.
@@ -583,13 +599,17 @@ funcion mv_duda(R, e, l) {
     causa = vec_obtener(__cargar64(R + 136), raiz)
     si (causa < 0) { causa = 0 }
     si (raiz != l) { causa = causa + 10 }
-    mientras (i + 2 < vec_largo(v)) {
+    mientras (i + 3 < vec_largo(v)) {
         si (vec_obtener(v, i) == causa y vec_obtener(v, i + 1) == __cargar64(F)) { si (str_igual(vec_obtener(v, i + 2), mv_nombre(F, raiz))) { retornar 0 } }
-        i = i + 3
+        i = i + 4
     }
     vec_agregar(v, causa)
     vec_agregar(v, __cargar64(F))
     vec_agregar(v, mv_nombre(F, raiz))
+    // la función llamada, si el valor sale de una llamada (el vector de
+    // orígenes lleva después de los n orígenes los n nombres)
+    i = vec_largo(__cargar64(R + 136)) / 2
+    vec_agregar(v, vec_obtener(__cargar64(R + 136), i + raiz))
     retornar 0
 }
 funcion mv_es_indice(t) { retornar t == 2 o t == 3 o t == 5 }
@@ -1147,15 +1167,20 @@ funcion mv_informe(R, m) {
     v = __cargar64(R + 144)
     i = 0
     si (sys_variable_entorno("CFORGE_MOVIMIENTOS") != 0) { si (str_igual(sys_variable_entorno("CFORGE_MOVIMIENTOS"), "2")) {
-        mientras (i + 2 < vec_largo(v)) {
+        mientras (i + 3 < vec_largo(v)) {
             str_agregar(m, "movimientos: duda ")
             str_agregar(m, str_desde_entero(vec_obtener(v, i)))
             str_agregar(m, " · ")
             str_agregar(m, vec_obtener(v, i + 1))
             str_agregar(m, " · «")
             str_agregar(m, vec_obtener(v, i + 2))
-            str_agregar(m, "»\n")
-            i = i + 3
+            str_agregar(m, "»")
+            si (vec_obtener(v, i + 3) != 0) {
+                str_agregar(m, " · llama a ")
+                str_agregar(m, vec_obtener(v, i + 3))
+            }
+            str_agregar(m, "\n")
+            i = i + 4
         }
     } }
     v = __cargar64(R)
