@@ -22,7 +22,22 @@ esperado="$D/nombres.esperado"
 cuantas=$(wc -l < "$esperado" | tr -d ' ')
 sale=$(CFORGE_ARBOL=nombres CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv" 2>&1 | tr -d '\r' | grep '^nombres: [0-9]' | sed 's/^nombres: [0-9]* //' | tail -n "$cuantas")
 if [ "$sale" != "$(tr -d '\r' < "$esperado")" ]; then echo "  ✗ tests/arbol/nombres.cfv: los nombres no se resuelven como en nombres.esperado"; mal=1; fi
-coteja=$(CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv" 2>&1 | tr -d '\r' | grep -c '^nombres: generador ok, distintos 0 ')
+coteja=$(CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv" 2>&1 | tr -d '\r' | grep -c '^nombres: generador ok, distintos 0 .* sin pareja 0$')
 if [ "$coteja" != "1" ]; then echo "  ✗ tests/arbol/nombres.cfv: el generador y la pasada de nombres no coinciden"; mal=1; fi
+# La herramienta del corpus tiene que marcar como falla un archivo en el que
+# el compilador se detiene antes de la comparación. Se le pasan dos
+# compiladores de mentira: uno se detiene después del árbol y el otro después
+# de los nombres; sin CFORGE_ARBOL los dos «compilan».
+if command -v python3 >/dev/null 2>&1 && [ "$(uname -s 2>/dev/null | cut -c1-5)" != "MINGW" ]; then
+    falso=$(mktemp -d)
+    printf '#!/bin/sh\nif [ -n "$CFORGE_ARBOL" ]; then echo "arbol: ok 10 palabras 5 nodos 0 tramos sin abrir con 0 palabras" >&2; echo "error: se detuvo" >&2; exit 1; fi\nexit 0\n' > "$falso/uno"
+    printf '#!/bin/sh\nif [ -n "$CFORGE_ARBOL" ]; then echo "arbol: ok 10 palabras 5 nodos 0 tramos sin abrir con 0 palabras" >&2; echo "nombres: ok 3 usos" >&2; echo "error: se detuvo" >&2; exit 1; fi\nexit 0\n' > "$falso/dos"
+    chmod +x "$falso/uno" "$falso/dos"
+    for f in uno dos; do
+        ve=$(timeout 300 python3 "$D/../../herramientas/propiedad/arbol_corpus.py" --check --cforge "$falso/$f" tests/arbol 2>&1 | grep -c '✗ \(nombres\|detenido\): tests/arbol/nombres.cfv')
+        if [ "$ve" != "1" ]; then echo "  ✗ arbol_corpus.py no marca como falla un compilador que se detiene antes de comparar ($f)"; mal=1; fi
+    done
+    rm -f "$falso/uno" "$falso/dos"; rmdir "$falso"
+fi
 [ $mal -eq 0 ] && echo "  ✓ árbol: las 4 uniones de líneas siguen como están documentadas y los nombres se resuelven como en el generador"
 exit $mal

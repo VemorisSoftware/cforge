@@ -18,6 +18,12 @@ lo vuelve a escribir desde el árbol y compara palabra por palabra.
   distinto   lo que se escribe desde el árbol no es igual al original
   generador  el generador de código agrupa alguna sentencia o expresión de
              otra forma que el árbol
+  nombres    la pasada de nombres no terminó, o el generador resuelve algún
+             nombre de otra forma, o queda alguno sin cotejar
+  detenido   hubo árbol pero falta la comparación con el generador, y el
+             archivo sí compila sin CFORGE_ARBOL
+  no compila el archivo tiene un error de compilación de verdad (las pruebas
+             de errores): hay árbol y no hay nada más que comparar
   sin árbol  el compilador se detuvo antes de armar el árbol (el archivo no
              es un programa: le falta algo que el propio «cforge» exige)
 
@@ -59,7 +65,7 @@ def fuentes_del_compilador():
                 p = subprocess.run(orden, cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=600)
             except subprocess.TimeoutExpired:
                 r.append((nombre, "límite de tiempo", "")); continue
-        lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ") or l.startswith("nombres: generador") or l.startswith("nombres: línea")]
+        lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ") or l.startswith("nombres: generador") or l.startswith("nombres: línea") or l.startswith("nombres: sin cotejar")]
         malas = [l for l in lineas if not (l.startswith("arbol: ok") or l.startswith("arbol: generador ok") or l.startswith("nombres: generador ok"))]
         if not malas and lineas and not any(l.startswith("nombres: generador ok") for l in lineas): malas = ["la pasada de nombres no terminó"]
         if malas: r.append((nombre, "falla", malas[0]))
@@ -76,9 +82,32 @@ def archivos(carpetas):
 NOMBRES = [0, 0]   # iguales al generador, sin pareja
 
 def uno(ruta):
+    """Un archivo. Si solo no llega al generador, se intenta con el revisor
+    de préstamos encendido (los que usan &mut lo piden) y, si es un módulo de
+    stdlib/, importándolo desde un programa de una línea: así el generador
+    compila sus funciones y se comparan igual."""
+    r = uno_con(ruta, ruta, {})
+    if not r[1].startswith("no compila"): return r
+    r2 = uno_con(ruta, ruta, {"CFORGE_PROPIEDAD": "1"})
+    if r2[1] in ("ok", "distinto", "generador", "nombres", "detenido"): return r2
+    rel = os.path.relpath(os.path.abspath(ruta), RAIZ).replace(os.sep, "/")
+    if rel.startswith("stdlib/") and rel.count("/") == 1:
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            puente = os.path.join(d, "puente.cfv")
+            open(puente, "w", encoding="utf-8").write('importar "%s"\n' % os.path.basename(rel)[:-4])
+            r3 = uno_con(ruta, puente, {})
+        if r3[1] == "ok": IMPORTADOS[0] += 1
+        return r3
+    return r
+
+IMPORTADOS = [0]   # módulos de stdlib/ comparados importándolos
+
+def uno_con(ruta, programa, extra):
     env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
+    env.update(extra)
     try:
-        r = subprocess.run([CFORGE, "check", ruta], cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=120)
+        r = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=120)
     except subprocess.TimeoutExpired:
         return ruta, "límite de tiempo", "", 1, 0, 0
     lineas = [l for l in r.stderr.splitlines() if l.startswith("arbol: ")]
@@ -88,12 +117,14 @@ def uno(ruta):
         if l.startswith("arbol: distinto"): return ruta, "distinto", l, r.returncode, 0, 0
     for l in lineas:
         if l.startswith("arbol: el generador") or l.startswith("arbol: generador distinto"): return ruta, "generador", l, r.returncode, 0, 0
+    if any(l.startswith("arbol: sin comparar") for l in lineas):
+        return ruta, "reescrito", "el generador trabajó sobre otras palabras que las del árbol", r.returncode, 0, 0
     # etapa 2: cada nombre que resuelve el generador, cotejado con nombres.cfv
     # si hubo árbol, la pasada de nombres tiene que haber terminado
     if any(l.startswith("arbol: ok") for l in lineas) and not any(l.startswith("nombres: ok") for l in r.stderr.splitlines()):
         return ruta, "nombres", "la pasada de nombres no terminó: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
     for l in r.stderr.splitlines():
-        if l.startswith("nombres: generador distinto") or l.startswith("nombres: línea"): return ruta, "nombres", l, r.returncode, 0, 0
+        if l.startswith("nombres: generador distinto") or l.startswith("nombres: línea") or l.startswith("nombres: sin cotejar"): return ruta, "nombres", l, r.returncode, 0, 0
     for l in r.stderr.splitlines():
         if l.startswith("nombres: generador ok"):
             p = l.replace("·", " ").split()
@@ -103,6 +134,17 @@ def uno(ruta):
         for l in lineas:
             p = l.split()
             if l.startswith("arbol: generador ok"): s_ += int(p[3]); e_ += int(p[5])
+        # Hubo árbol pero falta la comparación con el generador: solo vale si
+        # el archivo tampoco compila sin CFORGE_ARBOL (un error de compilación
+        # de verdad). Si sin él compila, algo de estas pasadas detuvo al
+        # compilador, y eso es una falla.
+        if not any(l.startswith("arbol: generador ok") for l in lineas) or not any(l.startswith("nombres: generador ok") for l in r.stderr.splitlines()):
+            env2 = dict(env); env2.pop("CFORGE_ARBOL")
+            try: r2 = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env2, capture_output=True, text=True, errors="replace", timeout=120)
+            except subprocess.TimeoutExpired: return ruta, "límite de tiempo", "", 1, 0, 0
+            if r2.returncode == 0:
+                return ruta, "detenido", "se detuvo antes de la comparación con el generador: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
+            return ruta, "no compila (árbol ok, sin comparar)", lineas[-1], r.returncode, 0, 0
         return ruta, "ok", lineas[-1], r.returncode, s_, e_
     return ruta, "sin árbol", (r.stderr.strip().splitlines() or [""])[0][:160], r.returncode, 0, 0
 
@@ -116,7 +158,7 @@ def main():
             sent += ns; expr += ne
             if estado == "rechazado" and rc != 0 and "--estricto" not in sys.argv: estado = "rechazado (el compilador tampoco lo acepta)"
             cuenta[estado] = cuenta.get(estado, 0) + 1
-            if estado in ("rechazado", "distinto", "generador", "nombres", "límite de tiempo"): mal.append((ruta, estado, linea))
+            if estado in ("rechazado", "distinto", "generador", "nombres", "detenido", "reescrito", "límite de tiempo"): mal.append((ruta, estado, linea))
             if estado != "ok": detalle.append((ruta, estado, linea))
     if "--lista" in sys.argv:
         for ruta, estado, linea in detalle: print("%-12s %s  %s" % (estado[:12], ruta, linea))
@@ -131,6 +173,6 @@ def main():
         for ruta, estado, linea in mal[:40]: print("  ✗ %s: %s  %s" % (estado, ruta, linea))
         print("  ✗ árbol: %d archivos · %s" % (len(lista), resumen))
         return 1 if "--check" in sys.argv else 0
-    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales · nombres resueltos igual que el generador: %d (sin cotejar: %d)" % (len(lista), resumen, sent, expr, NOMBRES[0], NOMBRES[1]))
+    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales · nombres resueltos igual que el generador: %d (sin cotejar: %d) · módulos de stdlib comparados al importarlos: %d" % (len(lista), resumen, sent, expr, NOMBRES[0], NOMBRES[1], IMPORTADOS[0]))
     return 0
 sys.exit(main())

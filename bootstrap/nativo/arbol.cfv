@@ -1752,15 +1752,85 @@ funcion ar_cotejar_nombre(P, gen, mapa, gi, rec, cn, m) {
             }
         }
     }
+    // Lejos de donde está escrito: el generador pregunta con el mismo texto
+    // de la palabra (el mismo objeto, no uno igual), así que se busca hacia
+    // atrás la palabra que lo lleva. Pasa al guardar en «nombre = valor»
+    // (después del valor) y al cerrar una función anónima (lo que captura).
+    sea lejos = 0
+    si (hallado < 0) {
+        j = gi - 1
+        si (j >= vec_largo(gen)) { j = vec_largo(gen) - 1 }
+        mientras (j >= 0 y hallado < 0) {
+            // (palabras como «y» comparten el texto entre la variable y el
+            // operador: vale la más cercana que el árbol tiene como nombre)
+            si (__cargar64(vec_obtener(gen, j) + 8) == nombre) {
+                si (vec_obtener(mapa, j) >= 0) { si (vec_obtener(tabla, vec_obtener(mapa, j)) != 0) { hallado = j } }
+            }
+            j = j - 1
+        }
+        si (hallado >= 0) { lejos = 1 }
+    }
+    // Una intrínseca que mira su argumento antes de leerlo (dyn_entero_arg):
+    // el nombre está hasta tres palabras más adelante.
+    si (hallado < 0) {
+        j = gi + 1
+        mientras (j <= gi + 3 y j < vec_largo(gen) y hallado < 0) {
+            t = vec_obtener(gen, j)
+            si (__cargar64(t) == 1) { si (str_igual(__cargar64(t + 8), nombre)) { hallado = j } }
+            j = j + 1
+        }
+    }
+    // Un parámetro con valor por defecto: el generador le da el valor al
+    // entrar a la función, con una copia del nombre. Se toma la palabra
+    // igual más cercana hacia atrás, que tiene que ser un parámetro.
+    si (hallado < 0) {
+        j = gi - 1
+        si (j >= vec_largo(gen)) { j = vec_largo(gen) - 1 }
+        mientras (j >= 0 y hallado < 0) {
+            t = vec_obtener(gen, j)
+            si (__cargar64(t) == 1) { si (str_igual(__cargar64(t + 8), nombre)) { hallado = j } }
+            j = j - 1
+        }
+        si (hallado >= 0) {
+            lejos = 2
+            si (vec_obtener(mapa, hallado) >= 0) { si (vec_obtener(tabla, vec_obtener(mapa, hallado)) != 2) { hallado = 0 - 1 } }
+        }
+    }
     sea oi = 0 - 1
     si (hallado >= 0) { oi = vec_obtener(mapa, hallado) }
     sea mia = 0
     si (oi >= 0) { mia = vec_obtener(tabla, oi) }
+    si (mia == 0 y kg == 0 y hallado >= 0 y lejos == 0) {
+        // nulo, verdadero y falso: el generador pregunta si son una variable
+        // (no lo son) y el árbol los tiene como literales
+        si (str_igual(nombre, "nulo") o str_igual(nombre, "verdadero") o str_igual(nombre, "falso")) {
+            vec_fijar(cn, 0, vec_obtener(cn, 0) + 1)
+            retornar 0
+        }
+    }
+    // «esto» sin escribir: un método que usa un campo o llama a otro método
+    // sin poner «esto.»; el generador lo busca igual
+    // y «error» en un «capturar { }» sin nombre: lo declara el generador
+    si (mia == 0 y hallado < 0 y (kg == 1 o kg == 3) y (str_igual(nombre, "esto") o str_igual(nombre, "error"))) {
+        vec_fijar(cn, 0, vec_obtener(cn, 0) + 1)
+        retornar 0
+    }
     si (mia == 0) {
         vec_fijar(cn, 2, vec_obtener(cn, 2) + 1)
+        si (vec_obtener(cn, 2) <= 5) {
+            str_agregar(m, "nombres: sin cotejar «")
+            str_agregar(m, nombre)
+            str_agregar(m, "» (el generador dice ")
+            str_agregar(m, str_desde_entero(kg))
+            si (hallado < 0) { str_agregar(m, "; no está escrito antes") } sino { str_agregar(m, "; el árbol no lo resolvió") }
+            str_agregar(m, ")\n")
+        }
         retornar 0
     }
     sea bien = 0
+    // al cerrar una función anónima el generador busca lo capturado en la
+    // función de afuera: ahí es un local (o una captura de más afuera)
+    si (lejos == 1 y mia == 3 y (kg == 1 o kg == 3)) { bien = 1 }
     si (kg == 0 y mia >= 5) { bien = 1 }
     // «esto» es para el generador un parámetro más del método
     si (kg == 1 y (mia == 1 o mia == 2 o mia == 10)) { bien = 1 }
@@ -1796,7 +1866,12 @@ funcion ar_comparar(c) {
     __guardar64(cf_estado() + 272, 0)
     __guardar64(cf_estado() + 280, 0)
     si (P == 0 o reg == 0) { retornar 0 }
-    si (__cargar64(c) != __cargar64(P + 56)) { retornar 0 }
+    si (__cargar64(c) != __cargar64(P + 56)) {
+        // el generador trabajó sobre otras palabras que las del árbol (el
+        // programa se reescribió después): se dice, no se calla
+        rt_escribir_texto(2, "arbol: sin comparar, el generador trabajó sobre otras palabras\n")
+        retornar 0
+    }
     sea gen = __cargar64(c)
     sea orig = __cargar64(P)
     sea ng = vec_largo(gen)

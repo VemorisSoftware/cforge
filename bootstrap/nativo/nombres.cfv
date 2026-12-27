@@ -134,6 +134,10 @@ funcion nm_cerrar(N) {
 funcion nm_declarar(N, pos, clase, nodo) {
     vec_agregar(__cargar64(N + 16), nm_lex(N, pos))
     vec_agregar(__cargar64(N + 24), nm_registro(clase, nodo, __cargar64(N + 40)))
+    // la declaración también queda anotada por posición: el generador
+    // pregunta por ella (por ejemplo, al dar su valor por defecto a un parámetro)
+    sea por_pos = __cargar64(__cargar64(N) + 104)
+    si (por_pos != 0 y clase != 5) { vec_fijar(por_pos, pos, clase) }
     retornar 0
 }
 funcion nm_nombre_clase(k) {
@@ -267,6 +271,11 @@ funcion nm_patron(N, n) {
         si (nm_es_variable(nm_buscar(N, nm_lex(N, vec_obtener(camino, 0))))) {
             nm_resolver_nombre(N, n, vec_obtener(camino, 0))
             forma = 1
+        } sino {
+            // una variante: se anota por posición (7) para cotejarla con el
+            // generador, que pregunta si es una variable
+            sea por_pos = __cargar64(__cargar64(N) + 104)
+            si (por_pos != 0) { vec_fijar(por_pos, vec_obtener(camino, 0), 7) }
         }
     }
     __guardar64(n + 64, forma)
@@ -391,7 +400,13 @@ funcion nm_nodo(N, n) {
         nm_nodo(N, a)
         si (b != 0) {
             nm_abrir(N)
-            si (d == 1) { nm_declarar(N, __cargar64(b + 40) - 2, 1, n) } sino { nm_declarar(N, __cargar64(b + 40) - 1, 1, n) }
+            // «capturar { }» sin nombre: el error queda en «error»
+            si (d == 0) {
+                vec_agregar(__cargar64(N + 16), "error")
+                vec_agregar(__cargar64(N + 24), nm_registro(1, n, __cargar64(N + 40)))
+            }
+            si (d == 1) { nm_declarar(N, __cargar64(b + 40) - 2, 1, n) }
+            si (d == 2) { nm_declarar(N, __cargar64(b + 40) - 1, 1, n) }
             nm_nodo(N, b)
             nm_cerrar(N)
         }
