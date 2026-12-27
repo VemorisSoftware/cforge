@@ -478,8 +478,13 @@ orden. Ponerlas antes sería adivinar.
 
 **Pruebas por construcción:** `tests/flujo/basico.cfv` (bucles, movimientos,
 la cadena de error), `control.cfv` (`para`, `??`, función anónima,
-`intentar`) y `area.esperado` (`coincidir`, por la orden `cforge flujo`).
-Faltan casos de métodos, `finalmente` y globales.
+`intentar`), `area.esperado` (`coincidir`, por la orden `cforge flujo`) y
+`detalle.cfv` (un método con `esto`, un global, `finalmente` con `retornar`
+adentro y una captura con `mover`). Al revisar a mano el grafo de
+`detalle.cfv` salieron dos errores de la bajada, ya corregidos: un error
+dentro de un `finalmente` que corre por un `retornar` volvía a entrar a su
+propio `intentar`, y un global tenía un lugar en el arranque y otro distinto
+en las funciones.
 
 **Tiempo y memoria** (mismo programa y máquina): 0,478 s contra 0,269 s
 (+78 %) y 147 MB contra 76 MB (+71 MB), con los cotejos. Se baja solo el
@@ -963,9 +968,13 @@ is stage 4; Rust does the same, in that order. Adding them earlier would be
 guessing.
 
 **Tests by construction:** `tests/flujo/basico.cfv` (loops, moves, the error
-chain), `control.cfv` (`para`, `??`, anonymous function, `intentar`) and
-`area.esperado` (`coincidir`, through the `cforge flujo` command). Cases
-for methods, `finalmente` and globals are missing.
+chain), `control.cfv` (`para`, `??`, anonymous function, `intentar`), `area.esperado` (`coincidir`, through the `cforge flujo`
+command) and `detalle.cfv` (a method with `esto`, a global, `finalmente`
+with a `retornar` inside and a capture with `mover`). Reviewing the graph of
+`detalle.cfv` by hand turned up two lowering bugs, now fixed: an error
+inside a `finalmente` running because of a `retornar` went back into its own
+`intentar`, and a global had one place in the entry code and a different one
+in functions.
 
 **Time and memory** (same program and machine): 0.478 s against 0.269 s
 (+78%) and 147 MB against 76 MB (+71 MB), with the checks. Only the
