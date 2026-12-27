@@ -6,18 +6,24 @@ name: Mediciones repetidas
 on:
   # A mano: la versión publicada, esta rama y OpenSSL en las mismas máquinas.
   # «ensayo» corre todo el flujo en una máquina de cada clase, con pocas muestras:
-  # comprueba que funciona y sus números no se usan.
+  # comprueba que funciona y sus números no se usan. «escritura» compara dos
+  # formas de escribir el resumen de SHA-512, solo en EPYC 7763 y 9V74.
   workflow_dispatch:
     inputs:
       alcance:
         description: "Ensayo (una máquina de cada clase) o la tanda completa"
         type: choice
         default: ensayo
-        options: [ensayo, completa]
+        options: [ensayo, completa, escritura]
+      corrida:
+        description: "Con «escritura»: número de una corrida, para ver las huellas de sus ejecutables"
+        type: string
+        default: ""
 
 jobs:
   compilar:
     name: Compilar
+    if: inputs.alcance != 'escritura'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -54,6 +60,68 @@ jobs:
           path: |
             bin/
             arm/
+
+  # Los ejecutables de una tanda anterior, comparados con los que se rearman
+  # desde el mismo commit: deja en el registro solo sus resúmenes SHA-256.
+  huellas:
+    name: Huellas de una tanda anterior
+    if: inputs.alcance == 'escritura' && inputs.corrida != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: art
+          run-id: ${{ inputs.corrida }}
+          github-token: ${{ github.token }}
+      - run: cd art && find . -type f | sort | xargs sha256sum
+
+  escritura:
+    name: Escritura del resumen · máquina ${{ matrix.copia }}
+    if: inputs.alcance == 'escritura'
+    strategy:
+      fail-fast: false
+      matrix:
+        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: C (dentro de la rutina), A (de a un byte, después) y la publicada
+        shell: bash
+        run: |
+          grep -m1 "model name" /proc/cpuinfo | grep -qE "7763|9V74" || { echo "este procesador no es de los pedidos"; exit 0; }
+          export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0
+          RAIZ="$PWD"; mkdir -p bin
+          armar() {   # carpeta, etiqueta
+            cp tests/seguridad/dudect/dudect.cfv "$1/arnes.cfv"
+            (cd "$1"; export CFORGE_STDLIB="$1/stdlib"
+             timeout 300 ./cforge build arnes.cfv -o "$RAIZ/bin/dudect-$2-a"
+             timeout 300 ./cforge build arnes.cfv --release -o "$RAIZ/bin/dudect-$2-b"
+             CFORGE_PRUEBA_ARMADO=37 timeout 300 ./cforge build arnes.cfv -o "$RAIZ/bin/dudect-$2-c")
+          }
+          git worktree add -q /tmp/a HEAD && git worktree add -q /tmp/publicada v6.29.1
+          python3 - <<'PY'
+          p = "/tmp/a/runtime/cripto.cfv"
+          s = open(p, encoding="utf-8").read()
+          a = "    si (__y_bits(cripto_hw(), 4) != 0) {\n        __guardar64(h + 80, d)\n"
+          assert s.count(a) == 1
+          open(p, "w", encoding="utf-8").write(s.replace(a, "    si (0) {\n        __guardar64(h + 80, d)\n"))
+          PY
+          (cd /tmp/a && timeout 300 make embebido && timeout 600 make semilla) > /dev/null
+          for d in "$RAIZ" /tmp/a /tmp/publicada; do (cd $d && timeout 900 make build); done
+          armar "$RAIZ" C; armar /tmp/a A; armar /tmp/publicada V
+          test "$(ls bin | wc -l)" = 9
+          timeout 300 python3 -m pip install --quiet cryptography || timeout 300 python3 -m pip install --quiet --break-system-packages cryptography
+          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000 TANDA_CPU="7763|9V74"
+          export TANDA_QUE="sha512 hmac512" TANDA_MODELOS="f2 fi"
+          export TANDA_VERSIONES="A-a C-a V-a A-b C-b V-b A-c C-c V-c"
+          sh tests/seguridad/dudect/tanda.sh ./bin "" 12 x86
 
   medir:
     name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
