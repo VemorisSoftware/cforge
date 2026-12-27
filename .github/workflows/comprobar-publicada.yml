@@ -1,0 +1,161 @@
+name: Comprobar la versión publicada
+
+# Después de publicar una versión (o a mano, para cualquiera): en macOS,
+# Windows y Linux reales instala la versión anterior con el instalador
+# oficial, pasa a la nueva y hace además una instalación limpia de la nueva.
+# Si algo falla, termina en rojo.
+#
+#   · La última versión (Latest): «cforge actualizar» desde la anterior, que
+#     comprueba la firma y el SHA-256, y el instalador sin fijar versión.
+#   · Una versión de mantenimiento de una serie anterior (6.28.4): el
+#     instalador con CFORGE_VERSION, encima de la anterior de su serie.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión a comprobar (vacío: la última publicada)"
+        required: false
+      anterior:
+        description: "Versión desde la que se actualiza (vacío: la anterior a esa)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Qué se comprueba
+    runs-on: ubuntu-latest
+    outputs:
+      esperada: ${{ steps.v.outputs.esperada }}
+      anterior: ${{ steps.v.outputs.anterior }}
+      modo: ${{ steps.v.outputs.modo }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEDIDA: ${{ github.event.inputs.version || github.event.release.tag_name }}
+          DESDE: ${{ github.event.inputs.anterior }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          ultima=$(gh api "repos/$REPO/releases/latest" --jq .tag_name | sed 's/^v//')
+          esperada=$(echo "${PEDIDA:-$ultima}" | sed 's/^v//')
+          todas=$(gh api "repos/$REPO/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' | sed 's/^v//' | sort -V)
+          echo "$todas" | grep -qx "$esperada" || { echo "::error::la versión $esperada no está publicada"; exit 1; }
+          modo=ultima
+          [ "$esperada" = "$ultima" ] || modo=serie
+          anterior="${DESDE:-}"
+          if [ -z "$anterior" ]; then
+            serie=$(echo "$esperada" | cut -d. -f1,2)
+            anterior=$(echo "$todas" | grep "^$serie\." | awk -v e="$esperada" '$0 == e { exit } { print }' | tail -1)
+            # la primera de su serie: se actualiza desde la última de la serie anterior
+            if [ -z "$anterior" ] && [ "$modo" = "ultima" ]; then anterior=$(echo "$todas" | awk -v e="$esperada" '$0 == e { exit } { print }' | tail -1); fi
+          fi
+          [ -n "$anterior" ] || { echo "::error::no hay una versión anterior desde la que actualizar a $esperada"; exit 1; }
+          echo "esperada=$esperada" >> "$GITHUB_OUTPUT"
+          echo "anterior=$anterior" >> "$GITHUB_OUTPUT"
+          echo "modo=$modo" >> "$GITHUB_OUTPUT"
+          echo "### $anterior → $esperada ($modo)" >> "$GITHUB_STEP_SUMMARY"
+
+  unix:
+    name: ${{ matrix.nombre }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: "Linux x64", runner: ubuntu-latest }
+          - { nombre: "Linux ARM64", runner: ubuntu-24.04-arm }
+          - { nombre: "macOS Apple Silicon", runner: macos-latest }
+          - { nombre: "macOS Intel", runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Anterior, pasar a la nueva e instalación limpia
+        env:
+          ANTERIOR: ${{ needs.plan.outputs.anterior }}
+          ESPERADA: ${{ needs.plan.outputs.esperada }}
+          MODO: ${{ needs.plan.outputs.modo }}
+        run: |
+          set -e
+          A="$RUNNER_TEMP/a"; L="$RUNNER_TEMP/l"
+          CFORGE_VERSION=$ANTERIOR CFORGE_PREFIX="$A" CFORGE_SIN_ICONOS=1 sh install.sh
+          "$A/bin/cforge" --version | grep -q "C-Forge $ANTERIOR" || { echo "::error::no quedó la anterior ($ANTERIOR)"; exit 1; }
+          if [ "$MODO" = "ultima" ]; then
+            PATH="$A/bin:$PATH" "$A/bin/cforge" actualizar | tee act.txt
+            grep -q "firma verificada" act.txt || { echo "::error::actualizar no comprobó la firma"; exit 1; }
+            grep -q "SHA-256 verificado" act.txt || { echo "::error::actualizar no comprobó el SHA-256"; exit 1; }
+            CFORGE_PREFIX="$L" CFORGE_SIN_ICONOS=1 sh install.sh
+          else
+            # una serie anterior: el instalador, con la versión fijada, encima de la que había
+            CFORGE_VERSION=$ESPERADA CFORGE_PREFIX="$A" CFORGE_SIN_ICONOS=1 sh install.sh
+            CFORGE_VERSION=$ESPERADA CFORGE_PREFIX="$L" CFORGE_SIN_ICONOS=1 sh install.sh
+          fi
+          "$A/bin/cforge" --version | grep -q "C-Forge $ESPERADA" || { echo "::error::encima de la $ANTERIOR no quedó la $ESPERADA"; exit 1; }
+          "$L/bin/cforge" --version | grep -q "C-Forge $ESPERADA" || { echo "::error::la instalación limpia no dejó la $ESPERADA"; exit 1; }
+          printf 'importar "crypto"\nmostrar(sha256("abc"))\n' > p.cfv
+          for c in "$A/bin/cforge" "$L/bin/cforge"; do
+            "$c" p.cfv | grep -q "^ba7816bf" || { echo "::error::el programa de prueba no dio lo esperado con $c"; exit 1; }
+          done
+          echo "✓ $ANTERIOR → $ESPERADA ($MODO), e instalación limpia"
+
+  windows:
+    name: ${{ matrix.nombre }} · ${{ matrix.paso }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        nombre: ["Windows x64", "Windows ARM64"]
+        paso: ["encima", "limpia"]
+        include:
+          - { nombre: "Windows x64", runner: windows-latest }
+          - { nombre: "Windows ARM64", runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar
+        shell: pwsh
+        env:
+          ANTERIOR: ${{ needs.plan.outputs.anterior }}
+          ESPERADA: ${{ needs.plan.outputs.esperada }}
+          MODO: ${{ needs.plan.outputs.modo }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:CFORGE_SIN_ICONOS = "1"
+          function Instalado {
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\cforge\cforge.exe"
+            if (-not (Test-Path $exe)) { $exe = (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Programs\cforge") -Recurse -Filter cforge.exe | Select-Object -First 1).FullName }
+            return $exe
+          }
+          if ("${{ matrix.paso }}" -eq "encima") {
+            $env:CFORGE_VERSION = $env:ANTERIOR
+            ./install.ps1
+            $exe = Instalado
+            $v = & $exe --version | Select-Object -First 1
+            if ($v -notmatch [regex]::Escape("C-Forge $($env:ANTERIOR)")) { throw "no quedó la anterior: $v" }
+            if ($env:MODO -eq "ultima") {
+              $env:PATH = "$(Split-Path $exe);$env:PATH"
+              $salida = (& $exe actualizar 2>&1 | Out-String)
+              Write-Host $salida
+              if ($salida -notmatch "firma verificada") { throw "actualizar no comprobó la firma" }
+              if ($salida -notmatch "SHA-256 verificado") { throw "actualizar no comprobó el SHA-256" }
+            } else {
+              $env:CFORGE_VERSION = $env:ESPERADA
+              ./install.ps1
+            }
+          } else {
+            if ($env:MODO -eq "ultima") { Remove-Item Env:CFORGE_VERSION -ErrorAction SilentlyContinue } else { $env:CFORGE_VERSION = $env:ESPERADA }
+            ./install.ps1
+          }
+          $exe = Instalado
+          $v = & $exe --version | Select-Object -First 1
+          if ($v -notmatch [regex]::Escape("C-Forge $($env:ESPERADA)")) { throw "no quedó la esperada: $v" }
+          [IO.File]::WriteAllText("$PWD\p.cfv", "importar `"crypto`"`nmostrar(sha256(`"abc`"))`n")
+          $r = (& $exe p.cfv | Out-String)
+          if ($r -notmatch "ba7816bf") { throw "el programa de prueba no dio lo esperado: $r" }
+          Write-Host "OK ${{ matrix.paso }}: $v"
