@@ -58,5 +58,18 @@ if command -v python3 >/dev/null 2>&1 && [ "$(uname -s 2>/dev/null | cut -c1-5)"
     done
     rm -f "$falso/uno" "$falso/dos"; rmdir "$falso"
 fi
+# Etapa 4 (movimientos y préstamos sobre Flujo): lo que el análisis nuevo
+# encuentra por sí solo, sin el revisor de hoy. Cada caso dice en su última
+# línea «// nuevo: E00NN…» o «// nuevo: ninguno».
+casos=0
+for f in "$D"/../movimientos/*.cfv; do
+    esp=$(sed -n 's|^// nuevo: ||p' "$f" | tr -d '\r')
+    sale=$(CFORGE_ARBOL=1 CFORGE_MOVIMIENTOS=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check --propiedad --todos "$f" 2>&1 | tr -d '\r' | grep -a '^movimientos: E' | sed 's/^movimientos: \(E[0-9]*\).*/\1/' | sort -u | tr '\n' ' ' | sed 's/ $//')
+    [ -z "$sale" ] && sale=ninguno
+    if [ -z "$esp" ]; then echo "  ✗ tests/movimientos/$(basename "$f"): le falta la línea «// nuevo:»"; mal=1; fi
+    if [ "$sale" != "$esp" ]; then echo "  ✗ tests/movimientos/$(basename "$f"): el análisis nuevo tenía que dar $esp y dio $sale"; mal=1; fi
+    casos=$((casos + 1))
+done
+[ $casos -ge 11 ] || { echo "  ✗ tests/movimientos: faltan casos (hay $casos)"; mal=1; }
 [ $mal -eq 0 ] && echo "  ✓ árbol: las 4 uniones de líneas siguen como están documentadas y los nombres se resuelven como en el generador"
 exit $mal

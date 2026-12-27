@@ -333,6 +333,117 @@ funcion fl_capturas(F, n, marca, vistos, ops) {
     }
     retornar 0
 }
+// ¿El operando presta para modificar, o saca, algo del local c?
+funcion fl_op_muta(op, c) {
+    si (op == 0) { retornar 0 }
+    si (vec_obtener(op, 0) != 5 y vec_obtener(op, 0) != 2) { retornar 0 }
+    retornar vec_obtener(vec_obtener(op, 1), 0) == c
+}
+funcion fl_ops_mutan(ops, c) {
+    sea i = 0
+    si (ops == 0) { retornar 0 }
+    mientras (i < vec_largo(ops)) {
+        si (fl_op_muta(vec_obtener(ops, i), c)) { retornar 1 }
+        i = i + 1
+    }
+    retornar 0
+}
+// ¿La función F modifica su local c? Asignarlo o asignar algo de él,
+// prestarlo para modificar, sacarle algo, o llamar con él a algo que
+// modifica (agregar(c, v), c.agregar(v)).
+funcion fl_muta(F, c) {
+    sea bloques = __cargar64(F + 16)
+    sea i = 0
+    sea j = 0
+    sea b = 0
+    sea ss = 0
+    sea s = 0
+    sea valor = 0
+    sea t = 0
+    sea quien = 0
+    sea lugar = 0
+    sea ops = 0
+    sea n = 0
+    mientras (i < vec_largo(bloques)) {
+        b = vec_obtener(bloques, i)
+        ss = vec_obtener(b, 0)
+        j = 0
+        mientras (j < vec_largo(ss)) {
+            s = vec_obtener(ss, j)
+            si (vec_obtener(s, 0) == 1) {
+                si (vec_obtener(vec_obtener(s, 1), 0) == c) { retornar 1 }
+                valor = vec_obtener(s, 2)
+                si (vec_obtener(valor, 0) == 1) { si (fl_op_muta(vec_obtener(valor, 1), c)) { retornar 1 } } sino {
+                    si (fl_ops_mutan(vec_obtener(valor, 2), c)) { retornar 1 }
+                }
+            }
+            j = j + 1
+        }
+        t = vec_obtener(b, 1)
+        si (t != 0) {
+            si (vec_obtener(t, 0) == 2 o vec_obtener(t, 0) == 5) { si (vec_obtener(vec_obtener(t, 1), 0) != 3) { si (fl_op_muta(vec_obtener(t, 1), c)) { retornar 1 } } }
+            si (vec_obtener(t, 0) == 3) {
+                quien = vec_obtener(t, 1)
+                ops = vec_obtener(t, 2)
+                si (fl_ops_mutan(ops, c)) { retornar 1 }
+                si (vec_obtener(t, 3) != 0) { si (vec_obtener(vec_obtener(t, 3), 0) == c) { retornar 1 } }
+                si (vec_obtener(quien, 0) == 3) {
+                    si (vec_largo(ops) >= 1) { si (p_es_mutador(vec_obtener(quien, 1))) {
+                        si (vec_obtener(vec_obtener(ops, 0), 0) != 3) { si (vec_obtener(vec_obtener(vec_obtener(ops, 0), 1), 0) == c) { retornar 1 } }
+                    } }
+                } sino {
+                    lugar = vec_obtener(quien, 1)
+                    n = vec_largo(lugar)
+                    si (n >= 3 y vec_obtener(lugar, 0) == c) { si (vec_obtener(lugar, n - 2) == 1) { si (p_es_mutador(vec_obtener(lugar, n - 1))) { retornar 1 } } }
+                }
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+// Sin «mover» ni «mut», una función anónima toma prestado lo que usa: para
+// modificar si su cuerpo lo modifica, y si no para leer. Para saberlo se
+// baja su cuerpo aparte (con su propia cuenta de funciones anónimas) y se
+// mira qué hace con cada captura.
+funcion fl_capturas_mut(F, n, ops) {
+    sea i = 0
+    sea j = 0
+    sea hay = 0
+    sea A = 0
+    sea cuenta = 0
+    sea locales = 0
+    sea nombre = 0
+    sea r = 0
+    sea op = 0
+    mientras (i < vec_largo(ops)) {
+        si (vec_obtener(vec_obtener(ops, i), 0) == 4) { hay = 1 }
+        i = i + 1
+    }
+    si (hay == 0) { retornar 0 }
+    cuenta = vec_nuevo()
+    vec_agregar(cuenta, 0)
+    vec_agregar(cuenta, 0)
+    A = fl_funcion(__cargar64(F + 32), n, cuenta, 0)
+    locales = __cargar64(A + 8)
+    i = 0
+    mientras (i < vec_largo(ops)) {
+        op = vec_obtener(ops, i)
+        si (vec_obtener(op, 0) == 4) {
+            nombre = vec_obtener(vec_obtener(__cargar64(F + 8), vec_obtener(vec_obtener(op, 1), 0)), 0)
+            j = 0
+            mientras (j < vec_largo(locales)) {
+                r = vec_obtener(locales, j)
+                si (vec_obtener(r, 2) == 6 y vec_obtener(r, 0) != 0 y nombre != 0) { si (str_igual(vec_obtener(r, 0), nombre)) {
+                    si (fl_muta(A, j)) { vec_fijar(op, 0, 5) }
+                } }
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
 // Un temporal que recibe uno de dos valores: «a ? b : c», «si(a, b, c)».
 funcion fl_elegir(F, n, cond, si_n, no_n, consumir) {
     sea P = __cargar64(F + 32)
@@ -552,6 +663,7 @@ funcion fl_valor(F, n, consumir) {
         // una función anónima: un valor que lleva adentro lo que captura
         ops = vec_nuevo()
         fl_capturas(F, b, __cargar64(n + 32), vec_nuevo(), ops)
+        si (__cargar64(n + 32) == 0) { fl_capturas_mut(F, n, ops) }
         vec_agregar(__cargar64(F + 64), n)
         retornar fl_a_temporal(F, fl_v3(3, "funcion", ops), 3 + 16, consumir)
     }
