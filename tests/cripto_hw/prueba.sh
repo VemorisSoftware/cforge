@@ -12,6 +12,7 @@ timeout 240 "$CF" "$d/largos.cfv" | tr -d '\r' | diff -u "$d/largos.salida" - ||
 timeout 240 "$CF" "$d/largos.cfv" respaldo | tr -d '\r' | diff -u "$d/largos.salida" - || { echo "  ✗ cripto: todos los largos (respaldo)"; exit 1; }
 if command -v as >/dev/null 2>&1 && command -v objdump >/dev/null 2>&1 && [ "$(uname -sm)" = "Linux x86_64" ]; then
     timeout 60 python3 "$d/codigo.py" || exit 1
+    timeout 60 python3 "$d/registros.py" || exit 1
 fi
 (cd "$d" && timeout 120 "$CF_ABS" datos_viejos.cfv >/dev/null) || { echo "  ✗ cripto: datos de versiones anteriores"; exit 1; }
 echo "  ✓ cripto: aes_descifrar_heredado abre los datos de versiones anteriores (6.11.5 a 6.29.0)"

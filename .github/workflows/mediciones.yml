@@ -1,16 +1,19 @@
 name: Mediciones repetidas
 
 # Tandas de mediciones repetidas del arnés de tests/seguridad/dudect en
-# varias máquinas, con ejecutables de varias versiones. Solo a mano o al
-# cambiar este archivo o tanda.sh. El registro dice solo si pasó; el
+# varias máquinas, con ejecutables de varias versiones. Solo a mano. El registro dice solo si pasó; el
 # detalle queda sellado.
 on:
+  # A mano: la versión publicada, esta rama y OpenSSL en las mismas máquinas.
+  # «ensayo» corre todo el flujo en una sola máquina, con pocas muestras:
+  # comprueba que funciona y sus números no se usan.
   workflow_dispatch:
-  push:
-    branches: ["mantenimiento-*"]
-    paths:
-      - ".github/workflows/mediciones.yml"
-      - "tests/seguridad/dudect/tanda.sh"
+    inputs:
+      alcance:
+        description: "Una máquina de ensayo o la tanda completa"
+        type: choice
+        default: ensayo
+        options: [ensayo, completa]
 
 jobs:
   compilar:
@@ -38,17 +41,12 @@ jobs:
             done
           }
           timeout 900 make build
-          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv F "linux windows linux-arm64"
-          # La 6.29.0 publicada, con el mismo arnés adaptado a sus funciones.
-          git worktree add -q /tmp/v6290 v6.29.0 && (cd /tmp/v6290 && timeout 900 make build)
-          sed -e '/cripto_respaldo_para_pruebas/d' -e 's/aes_descifrar_heredado("clave dudect", s)/cbc_anterior(s)/' tests/seguridad/dudect/dudect.cfv > /tmp/v6290/dudect_6290.cfv
-          printf 'funcion cbc_anterior(s) {\n    intentar { retornar aes_descifrar("clave dudect", s) } capturar (e) { retornar nulo }\n}\n' >> /tmp/v6290/dudect_6290.cfv
-          for t in linux windows linux-arm64; do
-            s=""; dest="$RAIZ/bin"
-            [ $t = windows ] && s=".exe"
-            [ $t = linux-arm64 ] && dest="$RAIZ/arm"
-            (cd /tmp/v6290 && CFORGE_STDLIB=/tmp/v6290/stdlib timeout 300 ./cforge build dudect_6290.cfv --target $t -o $dest/dudect-v6290$s)
-          done
+          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv C "linux windows linux-arm64"
+          # La 6.29.1 publicada, con este mismo arnés.
+          git worktree add -q /tmp/publicada v6.29.1 && (cd /tmp/publicada && timeout 900 make build)
+          cp tests/seguridad/dudect/dudect.cfv /tmp/publicada/arnes.cfv
+          armar /tmp/publicada arnes.cfv V "linux windows linux-arm64"
+          for t in "" .exe; do for v in a b c; do test -f "bin/dudect-V-$v$t" && test -f "bin/dudect-C-$v$t"; done; done
           ls -la bin arm
       - uses: actions/upload-artifact@v4
         with:
@@ -63,12 +61,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        nombre: ["Linux x86-64", "Windows x64"]
-        copia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-        include:
-          - { nombre: "Linux x86-64", runner: ubuntu-latest, suf: "", openssl: "1" }
-          - { nombre: "Windows x64", runner: windows-latest, suf: ".exe", openssl: "" }
-    runs-on: ${{ matrix.runner }}
+        nombre: ${{ fromJSON(inputs.alcance == 'ensayo' && '["Linux x86-64"]' || '["Linux x86-64", "Windows x64"]') }}
+        copia: ${{ fromJSON(inputs.alcance == 'ensayo' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]') }}
+    runs-on: ${{ matrix.nombre == 'Windows x64' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
@@ -80,13 +75,18 @@ jobs:
         shell: bash
         run: |
           chmod +x art/bin/* || true
-          if [ -n "${{ matrix.openssl }}" ]; then timeout 300 python3 -m pip install --quiet cryptography >/dev/null 2>&1 && export TANDA_OPENSSL=1 || true; fi
-          [ "${{ matrix.copia }}" = "1" ] && export TANDA_LARGA=1
-          sh tests/seguridad/dudect/tanda.sh ./art/bin "${{ matrix.suf }}" 2 x86
+          timeout 300 python3 -m pip install --quiet cryptography || timeout 300 python3 -m pip install --quiet --break-system-packages cryptography
+          python3 -c "import cryptography"
+          SUF=""; [ "$RUNNER_OS" = "Windows" ] && SUF=".exe"
+          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000
+          VUELTAS=10
+          [ "${{ inputs.alcance }}" = "ensayo" ] && { TANDA_N=2000; VUELTAS=1; }
+          sh tests/seguridad/dudect/tanda.sh ./art/bin "$SUF" "$VUELTAS" x86
 
   medir-arm:
     name: Linux ARM64 · máquina ${{ matrix.copia }}
     needs: compilar
+    if: inputs.alcance == 'completa'
     strategy:
       fail-fast: false
       matrix:

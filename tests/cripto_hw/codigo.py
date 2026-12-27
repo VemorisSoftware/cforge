@@ -13,8 +13,12 @@
    depende de los datos guardado en la pila, o si alguno queda en un
    registro al terminar.
 
-Es una revisión de las rutinas, no de las funciones de C-Forge que las
-llaman. Necesita as, objcopy y objdump.
+3. En las funciones de C-Forge que las llaman (y en todas las que esas usan)
+   falla si una lee o escribe de a un byte algo que puede ser secreto:
+   str_byte, str_agregar_byte, __cargar8, o __guardar8 de un valor que no es
+   una constante. Las excepciones están en POR_BYTES, con su motivo.
+
+Necesita as, objcopy y objdump.
 """
 import os, re, subprocess, sys, tempfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +30,7 @@ NOMBRES = {"cpu": "__cpu_x86", "aes_sub": "__aes_hw_sub", "aes_cifrar10": "__aes
            "aes_descifrar14": "__aes_hw_descifrar14", "sha256": "__sha256_hw", "sha512": "__sha512_hw",
            "chacha20": "__chacha20_hw", "poly1305": "__poly1305_hw"}
 # Lecturas públicas de cada rutina: direcciones de los datos, cuentas y tablas.
-PUBLICO = {"sha512": r"\[rsi\+0x(40|48)\]|\[rbx(\+0x[0-9a-f]+)?\]",
+PUBLICO = {"sha512": r"\[rsi\+0x(40|48|50)\]|\[rbx(\+0x[0-9a-f]+)?\]",
            "chacha20": r"\[rax\+0x(40|48)\]",
            "poly1305": r"\[rax\+0x(20|28)\]|\[rsi\+0x30\]"}
 COPIAN = {"mov", "movabs", "movq", "movd", "movdqa", "movdqu", "pshufd", "pshuflw", "pshufhw"}
@@ -100,6 +104,62 @@ def revisar(nombre, objeto):
     if quedan: fallas.append("%s: al terminar quedan valores de los datos en %s" % (nombre, ", ".join(sorted(quedan))))
     return len(ins)
 
+# ── Las funciones de C-Forge ──
+ENTRADAS = ["sha512_crudo", "hmac_crudo", "aead_crudo", "poly1305_crudo", "hchacha20", "chacha20_xor",
+            "chacha20_xor_hw", "poly1305_hw", "sha512_bloques", "sha512_bloque_respaldo", "cr_copiar",
+            "le32", "le64", "agregar_le32", "agregar_le64"]
+OTRAS = "otra función: va en su propio cambio, después de medirla"
+RESPALDO = "camino de respaldo: sin cambios mientras las mediciones de esas plataformas estén limpias"
+POR_BYTES = {
+    "mem_borrar_seguro": "solo escribe ceros",
+    "mem_copiar": "de a un byte solo con menos de 8: lo que puede ser secreto pasa por cr_copiar",
+    "mem_copiar_lento": "igual que mem_copiar",
+    "mem_llenar": "el mismo valor en todo el bloque (aquí, ceros)",
+    "sha512_k": "constantes públicas", "cr_hex64": "constantes públicas",
+    "relleno16": "ceros de relleno, según el largo",
+    "sha256_nativo": OTRAS, "sha1_crudo_bytes": OTRAS, "sha1_crudo": OTRAS, "hash_relleno": OTRAS,
+    "hex_a_bytes": OTRAS,
+    "chacha20_xor": RESPALDO, "poly1305_crudo": RESPALDO,
+}
+# El runtime general (memoria, recolector, errores, sistema) no se recorre.
+GENERAL = re.compile(r"^(mem_(?!copiar|borrar|llenar)|gc_|sys_|rt_|dyn_|str_|vec_|map_|cripto_hw$)")
+def funciones():
+    r = {}
+    for a in ("mem", "str", "biblioteca", "cripto"):
+        texto = open(os.path.join(RAIZ, "runtime", a + ".cfv"), encoding="utf-8").read()
+        for m in re.finditer(r"^funcion (\w+)\([^\n]*?\) \{(?:[^\n]*\}$|\n.*?^\})", texto, re.M | re.S):
+            r[m.group(1)] = re.sub(r'"(?:\\.|[^"\\])*"', '""', re.sub(r"//.*", "", m.group(0)))
+    return r
+def por_bytes(cuerpo):
+    """Los accesos de a un byte con un valor que no es constante."""
+    malas = []
+    for l in cuerpo.splitlines()[0 if cuerpo.count("\n") == 0 else 1:]:
+        l = l.strip()
+        if re.search(r"\bstr_agregar_byte\(|\b__cargar8\(", l): malas.append(l)
+        elif re.search(r"\bstr_byte\(", l) and not re.fullmatch(r"(si \([^{]*\) \{ )?str_byte\([^()]*\)( \})?", l): malas.append(l)
+        elif "__guardar8(" in l and not re.search(r"__guardar8\(.*, \d+\)( \})?$", l): malas.append(l)
+    return malas
+def revisar_funciones(fs):
+    fallan, vistas, cola = [], set(), list(ENTRADAS)
+    while cola:
+        f = cola.pop()
+        if f in vistas: continue
+        vistas.add(f)
+        if f not in fs:
+            fallan.append("%s: no está en el runtime (¿cambió de nombre?)" % f); continue
+        if f not in POR_BYTES:
+            fallan += ["%s: de a un byte: %s" % (f, l) for l in por_bytes(fs[f])]
+        elif POR_BYTES[f] == OTRAS: continue
+        cola += [g for g in re.findall(r"\b([a-z]\w*)\(", fs[f]) if g in fs and not GENERAL.match(g)]
+    return fallan, vistas
+fs = funciones()
+malas, vistas = revisar_funciones(fs)
+fallas += malas
+# Control: con el bucle de escritura de antes, la revisión tiene que fallar.
+dañada = dict(fs, sha512_bloques="funcion sha512_bloques(c) {\n    mientras (i < 64) {\n        str_agregar_byte(r, __y_bits(x, 255))\n    }\n}")
+if not revisar_funciones(dañada)[0]: fallas.append("control: la revisión no ve un bucle de a un byte")
+print("  · %d funciones de C-Forge revisadas" % len(vistas))
+
 programas = [(p, open(p, "rb").read()) for p in sys.argv[1:]]
 with tempfile.TemporaryDirectory() as t:
     for nombre, interno in NOMBRES.items():
@@ -117,4 +177,4 @@ with tempfile.TemporaryDirectory() as t:
             print("  · %s: %d instrucciones, %d bytes" % (nombre, n, len(codigo)))
 for f in fallas: print("  ✗ " + f)
 if fallas: sys.exit(1)
-print("  ✓ rutinas de criptografía: los bytes son los de su fuente; sin llamadas, divisiones, saltos ni direcciones que dependan de los datos, y nada de los datos en la pila")
+print("  ✓ rutinas de criptografía: los bytes son los de su fuente; sin llamadas, divisiones, saltos ni direcciones que dependan de los datos, y nada de los datos en la pila; las funciones que las llaman, de a palabras enteras")

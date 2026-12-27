@@ -7,7 +7,9 @@ mismo veredicto)
 aplicado a la criptografía de OpenSSL (hashlib/hmac y el paquete
 «cryptography»), no a la de C-Forge.
 
-    python3 tests/seguridad/dudect/control_externo.py aes|hmac|cbc [muestras] [corridas]
+    python3 tests/seguridad/dudect/control_externo.py aes|hmac|cbc|sha512|hmac512|chacha|poly1305 [muestras] [corridas]
+
+Con DUDECT_MODELO=f2 o fi, los mismos datos fijos que dudect.cfv.
 
 Sirve para separar el entorno del código: si en un mismo corredor OpenSSL
 también da [FUGA] con este método, la causa es el corredor o el método; si
@@ -41,6 +43,20 @@ def main():
         mensaje = b"un mensaje de prueba para dudect"
         def operar(e):
             return hmac.new(e, mensaje, hashlib.sha256).digest()
+    elif que in ("sha512", "hmac512", "chacha", "poly1305"):
+        fija = lambda: bytes(31) + b"\x01"
+        distinta = lambda: b"\x7f" + bytes(azar.getrandbits(8) for _ in range(31))
+        if que == "sha512":
+            def operar(e): return hashlib.sha512(e).digest()
+        elif que == "hmac512":
+            def operar(e): return hmac.new(e, b"un mensaje de prueba para dudect", hashlib.sha512).digest()
+        elif que == "chacha":
+            from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+            nonce = bytes(azar.getrandbits(8) for _ in range(12))
+            def operar(e): return ChaCha20Poly1305(e).encrypt(nonce, b"0123456789abcdef" * 4, None)
+        else:
+            from cryptography.hazmat.primitives.poly1305 import Poly1305
+            def operar(e): return Poly1305.generate_tag(e, b"0123456789abcdef" * 4)
     elif que == "cbc":
         clave = hashlib.sha256(b"clave dudect").digest()
         iv = bytes(azar.getrandbits(8) for _ in range(16))
@@ -64,6 +80,16 @@ def main():
                 pass
     else:
         print("control externo: no conozco", que); sys.exit(64)
+    modelo = os.environ.get("DUDECT_MODELO", "")
+    if modelo in ("f2", "fi"):
+        # dos datos fijos sin bytes en cero, o el mismo en las dos clases
+        def sin_ceros(nombre):
+            m = hashlib.sha512(nombre.encode()).digest()[:32]
+            return b"\x7f" + bytes(0x5a if c == 0 else c for c in m)[1:]
+        uno = sin_ceros("dudect fija")
+        dos = uno if modelo == "fi" else sin_ceros("dudect otra")
+        fija = lambda: uno
+        distinta = lambda: dos
     print("datos: %s (OpenSSL) plataforma=%s semilla=%s" % (que, os.environ.get("DUDECT_PLATAFORMA", sys.platform), semilla))
     reloj = time.perf_counter_ns
     LOTE = 240

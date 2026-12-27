@@ -19,7 +19,7 @@ funcion grande(n) { retornar bytes_de_hex(subtexto(GRANDE, 0, 2 * n)) }
 sea msj = corte(77)
 sea nonce = corte(12)
 sea clave = corte(32)
-para q en ["sha512", "sha384", "hmac512", "hmac384", "hmac512 clave", "hmac384 clave", "chacha", "poly1305"] {
+para q en ["sha512", "sha384", "hmac512", "hmac384", "hmac512 clave", "hmac384 clave", "chacha", "xchacha", "poly1305"] {
     sea total = ""
     para n en rango(0, 301) {
         sea d = corte(n)
@@ -34,6 +34,11 @@ para q en ["sha512", "sha384", "hmac512", "hmac384", "hmac512 clave", "hmac384 c
             si (chacha20_poly1305_descifrar(clave, nonce, c, msj) != d) { mostrar("chacha: no vuelve, largo " + n) }
             total = total + hex_de_bytes(c)
         }
+        si (q == "xchacha") {
+            sea c = chacha20_poly1305_cifrar(clave, corte(24), d, msj)
+            si (chacha20_poly1305_descifrar(clave, corte(24), c, msj) != d) { mostrar("xchacha: no vuelve, largo " + n) }
+            total = total + hex_de_bytes(c)
+        }
         si (q == "poly1305") { total = total + hex_de_bytes(poly1305(clave, d)) }
     }
     mostrar(q + " 0..300: " + hex_de_bytes(sha256_bytes(total)))
@@ -44,3 +49,26 @@ para n en [4095, 4096, 65537, 1048576, 2999999] {
 }
 sea g = grande(65537)
 mostrar("chacha 65537 bytes: " + hex_de_bytes(sha256_bytes(hex_de_bytes(chacha20_poly1305_cifrar(clave, nonce, g, "")))))
+// Mensajes y claves cortos que empiezan en cualquier posición de otro texto.
+sea total = ""
+sea largo = corte(200)
+para desde en rango(0, 17) {
+    para n en rango(0, 20) {
+        sea t = subtexto_bytes(largo, desde, desde + n)
+        total = total + sha512(t) + hmac_sha512(t, t) + hex_de_bytes(poly1305(clave, t)) + hex_de_bytes(chacha20_poly1305_cifrar(clave, nonce, t, t))
+    }
+}
+mostrar("cortos en cualquier posición: " + hex_de_bytes(sha256_bytes(total)))
+// Una etiqueta con un bit cambiado, en cualquiera de sus 16 bytes, no abre.
+sea bueno = hex_de_bytes(chacha20_poly1305_cifrar(clave, nonce, msj, ""))
+sea abiertos = 0
+para i en rango(0, 16) {
+    sea p = longitud(bueno) - 32 + 2 * i
+    sea cambiado = "0"
+    si (subtexto(bueno, p, p + 1) == "0") { cambiado = "1" }
+    intentar {
+        chacha20_poly1305_descifrar(clave, nonce, bytes_de_hex(subtexto(bueno, 0, p) + cambiado + subtexto(bueno, p + 1, longitud(bueno))), "")
+        abiertos = abiertos + 1
+    } capturar (e) { }
+}
+mostrar("etiquetas alteradas que abren: " + abiertos)

@@ -23,7 +23,30 @@ una() {   # etiqueta, ejecutable, qué, [n]
         i=$((i + 1))
     done
 }
-if [ "$MODO" = "arm" ]; then
+if [ "$TANDA" = "comparar" ]; then
+    # La versión publicada (V) y el candidato (C), con tres armados (a normal,
+    # b --release, c corrido), y OpenSSL, en la misma máquina y con las mismas
+    # muestras: dos datos fijos (f2), el mismo dato (fi) y fijo contra azar
+    # (fa). Cada vuelta mide todo una vez, para que lo que cambie en la
+    # máquina con el tiempo les toque a todos por igual.
+    N="${TANDA_N:-20000}"
+    QUE="${TANDA_QUE:-sha512 hmac512 chacha poly1305}"
+    VUELTAS="$REPS"; REPS=1; vuelta=1
+    while [ "$vuelta" -le "$VUELTAS" ]; do
+        for m in f2 fi fa; do
+            DUDECT_MODELO="$m"; [ "$m" = "fa" ] && DUDECT_MODELO=""
+            export DUDECT_MODELO
+            for q in $QUE; do
+                for v in V-a C-a V-b C-b V-c C-c; do una "$v·$m" "$D/dudect-$v$SUF" $q "$N"; done
+                if [ -n "$TANDA_OPENSSL" ]; then
+                    linea=$(timeout 1500 python3 "$AQUI/control_externo.py" $q "$N" 2>&1 | tr -d '\r' | tail -n 1)
+                    echo "openssl·$m · $q · $linea" >> "$DET"
+                fi
+            done
+        done
+        vuelta=$((vuelta + 1))
+    done
+elif [ "$MODO" = "arm" ]; then
     for b in "$D"/dudect-*; do
         una "$(basename "$b" | sed 's/^dudect-//')" "$b" rsa
     done

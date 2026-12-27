@@ -1,6 +1,7 @@
 # Compresión de SHA-512 (FIPS 180-4) para x86-64, solo con SSE2.
 #
 #   rax → [estado: 8 palabras][dirección de los datos][cuántos bloques de 128 bytes]
+#         [destino del resumen, o 0]: ahí deja el estado final en big endian
 #   rcx → la tabla K (80 palabras)
 #
 # El estado vive en r8..r15 y las 16 palabras vigentes del mensaje en
@@ -173,6 +174,26 @@ sub rbp,-128
 dec rdi
 jnz 1b
 3:
+mov rax,[rsi+80]
+test rax,rax
+jz 4f
+bswap r8
+bswap r9
+bswap r10
+bswap r11
+bswap r12
+bswap r13
+bswap r14
+bswap r15
+mov [rax],r8
+mov [rax+8],r9
+mov [rax+16],r10
+mov [rax+24],r11
+mov [rax+32],r12
+mov [rax+40],r13
+mov [rax+48],r14
+mov [rax+56],r15
+4:
 # Nada que dependa de los datos queda en los registros.
 pxor xmm0,xmm0
 pxor xmm1,xmm1
