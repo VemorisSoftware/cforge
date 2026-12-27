@@ -14,7 +14,7 @@ on:
         description: "Ensayo (una máquina de cada clase) o la tanda completa"
         type: choice
         default: ensayo
-        options: [ensayo, completa, escritura]
+        options: [ensayo, completa, escritura, rsa]
       corrida:
         description: "Con «escritura»: número de una corrida, para ver las huellas de sus ejecutables"
         type: string
@@ -23,7 +23,7 @@ on:
 jobs:
   compilar:
     name: Compilar
-    if: inputs.alcance != 'escritura'
+    if: inputs.alcance == 'ensayo' || inputs.alcance == 'completa'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -154,6 +154,69 @@ jobs:
   # RSA de la versión publicada con sus tres armados (este código no cambia en
   # esta rama) y las demás funciones, en ARM64. Una potencia RSA tarda miles de
   # veces más que un resumen: va con 700 muestras, como en las tandas de antes.
+  # RSA en Neoverse-N2: dos ejecutables de una tanda anterior tal como se
+  # midieron (F-b y F-c), la versión publicada con --release (P-b) y el mismo
+  # F-b con todo su código corrido 32 y 64 bytes (F-b8 y F-b16).
+  rsa-armar:
+    name: RSA · ejecutables
+    if: inputs.alcance == 'rsa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Armar
+        run: |
+          set -e
+          export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0
+          mkdir -p rsa
+          git worktree add -q /tmp/publicada v6.29.1
+          cp tests/seguridad/dudect/dudect.cfv /tmp/publicada/arnes.cfv
+          git worktree add -q /tmp/anterior be66406e9c53bd7ba8dc2e00ea7b1fc64e2c89fd
+          (cd /tmp/publicada && timeout 900 make build && CFORGE_STDLIB=$PWD/stdlib timeout 300 ./cforge build arnes.cfv --target linux-arm64 --release -o $GITHUB_WORKSPACE/rsa/dudect-P-b)
+          cd /tmp/anterior && timeout 900 make build
+          for n in 8 16; do CFORGE_PRUEBA_ARMADO=$n CFORGE_STDLIB=$PWD/stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target linux-arm64 --release -o $GITHUB_WORKSPACE/rsa/dudect-F-b$n; done
+          ls -la $GITHUB_WORKSPACE/rsa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsa-bin
+          path: rsa/
+
+  rsa-medir:
+    name: RSA en ARM64 · máquina ${{ matrix.copia }}
+    needs: rsa-armar
+    strategy:
+      fail-fast: false
+      matrix:
+        copia: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rsa-bin
+          path: rsa
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: antes
+          run-id: ${{ inputs.corrida }}
+          github-token: ${{ github.token }}
+      - name: Medir
+        shell: bash
+        run: |
+          lscpu | grep "Model name"
+          cp antes/arm/dudect-F-b antes/arm/dudect-F-c rsa/
+          chmod +x rsa/*
+          export TANDA=comparar TANDA_OPENSSL=1 TANDA_QUE=rsa TANDA_N=700 TANDA_CPU="Neoverse-N2"
+          export TANDA_VERSIONES="F-b F-c P-b F-b8 F-b16" TANDA_MODELOS="fa f2"
+          sh tests/seguridad/dudect/tanda.sh ./rsa "" 3 arm
+
   medir-arm:
     name: Linux ARM64 · máquina ${{ matrix.copia }}
     needs: compilar
