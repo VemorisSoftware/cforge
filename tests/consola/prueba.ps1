@@ -37,6 +37,10 @@ public static class ConPty {
     InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
     STARTUPINFOEX si = new STARTUPINFOEX();
     si.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
+    // STARTF_USESTDHANDLES con las tres manos en cero: sin esto, cuando la
+    // salida de quien llama está redirigida (en el CI lo está), el programa
+    // hereda esa salida en vez de la consola nueva.
+    si.StartupInfo.dwFlags = 0x100;
     si.lpAttributeList = Marshal.AllocHGlobal(size);
     if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, ref size)) throw new Exception("InitializeProcThreadAttributeList");
     // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
