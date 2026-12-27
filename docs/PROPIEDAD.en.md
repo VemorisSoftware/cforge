@@ -564,10 +564,20 @@ Taken on December 20, 2026 under the rule "pick the recommendation, write
 it down and continue":
 
 1. **`l[i]`, `o.campo` and `m["clave"]` are no longer assumed scalar.** If
-   they are known to hold a number or a string they are copied; if they are
-   known to hold a list, a map or an object it is E0043 (the fix is `&` or
-   `&mut`); if unknown, the receiving variable becomes a borrow of where
-   they came from. Two different literal keys do not clash.
+   they are known to hold a number, a boolean or a text, they are copied. If
+   they hold a list, a map or an object, or it is not known, the variable
+   that receives them is a **view**: the same as writing `&l[i]`. A view can
+   be read; it cannot be stored in another structure (E0043) or used after
+   its owner changes, moves or ends (E0038); to modify through it, write
+   `&mut l[i]`. There are never two owners, because a view owns nothing. Two
+   different literal keys do not clash.
+   *Change of December 27, 2026:* the known case (list, map or object) used
+   to be E0043 on the same line and asked for `&` or `&mut`. That was
+   stricter than the doubtful case without adding safety. The same programs
+   are rejected, but where the problem is: when the view is stored or when
+   the owner changes. The new checker (stage 4) already follows this rule;
+   the previous checker keeps reporting E0043 on the assignment line until
+   it is retired.
 2. **Declared return types in the stdlib** (2,760 functions). They were
    proposed by observing what each function returns under the tests and
    confirmed this way: the module builds with the type; the checker sees no

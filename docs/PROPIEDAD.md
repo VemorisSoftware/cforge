@@ -576,10 +576,20 @@ Tomadas el 20 de diciembre de 2026 con el criterio «elegir la recomendación,
 anotarla y seguir»:
 
 1. **`l[i]`, `o.campo` y `m["clave"]` ya no se suponen escalares.** Si se
-   sabe que guardan un número o un texto, se copian; si se sabe que guardan
-   una lista, un mapa o un objeto, es E0043 (el arreglo es `&` o `&mut`); si
-   no se sabe, la variable que los recibe queda como un préstamo de donde
-   salieron. Dos claves literales distintas no chocan.
+   sabe que guardan un número, un booleano o un texto, se copian. Si guardan
+   una lista, un mapa o un objeto, o no se sabe, la variable que los recibe
+   es una **vista**: lo mismo que escribir `&l[i]`. Una vista se puede leer;
+   no se puede guardar en otra estructura (E0043) ni usar después de que su
+   dueño cambie, se mueva o termine (E0038); para modificar a través de ella
+   se escribe `&mut l[i]`. Nunca quedan dos dueños, porque una vista no es
+   dueña. Dos claves literales distintas no chocan.
+   *Cambio del 27 de diciembre de 2026:* antes el caso conocido (lista, mapa
+   u objeto) era E0043 en la misma línea y pedía `&` o `&mut`. Era más
+   estricto que el caso dudoso sin dar más seguridad. Los mismos programas
+   se rechazan, pero donde está el problema: al guardar la vista o al
+   cambiar al dueño. El revisor nuevo (etapa 4) ya sigue esta regla; el
+   revisor anterior sigue dando E0043 en la línea de la asignación hasta
+   que se retire.
 2. **Tipos de retorno declarados en la stdlib** (2.760 funciones). Se
    propusieron observando qué devuelve cada función en las pruebas y se
    confirmaron así: el módulo compila con el tipo; el revisor no ve un
