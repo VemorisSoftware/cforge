@@ -794,7 +794,6 @@ type: see `tests/propiedad/stdlib_sin_observar.txt`.*
 | `crypto_abrir(caja: texto, clave: texto)` | `texto` |
 | `crypto_cifrar(clave: texto, texto_plano: texto)` | `texto` |
 | `crypto_descifrar(clave: texto, cifrado: texto)` | `texto` |
-| `crypto_descifrar_heredado(clave: texto, cifrado: texto)` | `texto` |
 | `base64_sin_relleno(t: texto)` | `texto` |
 | `base64_con_relleno(t: texto)` | `texto` |
 | `crypto_hash_contrasena(contrasena: texto, memoria_kib = 19456, iteraciones = 2)` | `texto` |

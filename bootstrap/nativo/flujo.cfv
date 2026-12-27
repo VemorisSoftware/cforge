@@ -494,7 +494,7 @@ funcion fl_valor(F, n, consumir) {
             } sino { si (clase == 3) {
                 // c_liberar(p): p queda entregado, como con «mover» escrito
                 sig = fl_valor(F, vec_obtener(b, i), 1)
-                si (vec_obtener(sig, 0) != 3) { sig = fl_v3(2, vec_obtener(sig, 1), 1) }
+                si (vec_obtener(sig, 0) != 3) { sig = fl_v3(2, vec_obtener(sig, 1), 2) }
                 vec_agregar(ops, sig)
             } sino {
                 vec_agregar(ops, fl_valor(F, vec_obtener(b, i), 0))
@@ -710,8 +710,9 @@ funcion fl_sentencia_1(F, n) {
     sea marca = 0
     sea ops = 0
     si (k == 50 o k == 51 o k == 47 o k >= 55) { retornar 0 }
-    // la línea de la sentencia: la llevan sus sentencias de Flujo (bloque[2])
-    __guardar64(F + 120, __cargar64(ar_tok(P, ini) + 16))
+    // la palabra donde empieza la sentencia: la llevan sus sentencias de
+    // Flujo (bloque[2]) para ubicar los errores
+    __guardar64(F + 120, ar_tok(P, ini))
     si (k == 43) {
         marca = vec_largo(__cargar64(F + 56))
         __guardar64(F + 104, __cargar64(F + 104) + 1)
@@ -1265,6 +1266,28 @@ funcion fl_programa() {
     cl_clasificar(P)
     retornar fl_bajar(P)
 }
+// Con --propiedad: arma el árbol y corre los análisis sin escribir nada; el
+// resultado queda en cf_estado() + 296 para mv_emitir.
+funcion fl_revisar() {
+    sea toks = __cargar64(cf_estado() + 80)
+    si (toks == 0) { retornar 0 }
+    // CFORGE_REVISOR_HASTA=1|2|3: para medir, corta después del árbol, de
+    // los nombres o de las clases
+    sea hasta = sys_variable_entorno("CFORGE_REVISOR_HASTA")
+    sea P = ar_analizar(reescribir_async(toks))
+    si (ar_fallo(P)) { retornar 0 }
+    si (hasta != 0) { si (str_igual(hasta, "1")) { retornar 0 } }
+    __guardar64(P + 152, 1)
+    nm_resolver(P, 0)
+    si (hasta != 0) { si (str_igual(hasta, "2")) { retornar 0 } }
+    cl_clasificar(P)
+    __guardar64(P + 152, 0)
+    si (hasta != 0) { si (str_igual(hasta, "3")) { retornar 0 } }
+    __guardar64(cf_estado() + 296, 1)
+    fl_bajar(P)
+    si (__cargar64(cf_estado() + 296) == 1) { __guardar64(cf_estado() + 296, 0) }
+    retornar 0
+}
 // cforge flujo archivo.cfv [función]: el grafo de cada función del archivo
 // (no las de lo que importa), o solo el de la función pedida. desde: la
 // línea donde empieza el archivo en el programa completo.
@@ -1304,6 +1327,8 @@ funcion fl_bajar(P) {
     sea j = 0
     sea pendientes = vec_nuevo()
     sea movs = mv_nuevo(P)
+    // desde el revisor (--propiedad): sin escribir nada; deja el resultado
+    sea callado = __cargar64(cf_estado() + 296) == 1
     // primero el código suelto, después cada función y cada método; las
     // funciones anónimas que aparecen quedan en la cuenta (de 2 en adelante)
     // y se bajan al final de cada una
@@ -1339,7 +1364,7 @@ funcion fl_bajar(P) {
         si (n == 0) { F = fl_suelto(P, tops, cuenta) } sino { F = fl_funcion(P, n, cuenta, vec_obtener(pendientes, i + 1)) }
         funciones = funciones + 1
         si (vec_obtener(cuenta, 1) == antes) { completas = completas + 1 }
-        mv_funcion(movs, F)
+        si (sys_variable_entorno("CFORGE_REVISOR_HASTA") == 0) { mv_funcion(movs, F) }
         si (cual != 0 y orden_desde == 0) {
             si (str_igual(cual, "*") o str_igual(cual, __cargar64(F))) { fl_volcar(F, m) }
         }
@@ -1386,6 +1411,10 @@ funcion fl_bajar(P) {
     str_agregar(m, str_desde_entero(vec_obtener(cuenta, 1)))
     str_agregar(m, "\n")
     mv_informe(movs, m)
+    si (callado) {
+        __guardar64(cf_estado() + 296, movs)
+        retornar 0
+    }
     rt_escribir_texto(2, m)
     retornar 0
 }

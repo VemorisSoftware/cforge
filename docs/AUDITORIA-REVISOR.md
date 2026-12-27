@@ -32,33 +32,33 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Grupo | Casos | Cerrados | Abiertos |
 |---|---:|---:|---:|
 | Asignaciones | 8 | 8 | 0 |
-| Índices: l[i] y m["k"] | 9 | 6 | 3 |
-| Campos: o.campo y esto.x | 5 | 3 | 2 |
+| Índices: l[i] y m["k"] | 9 | 9 | 0 |
+| Campos: o.campo y esto.x | 5 | 5 | 0 |
 | Parámetros y retornos | 10 | 3 | 7 |
-| Métodos y constructores | 7 | 0 | 7 |
+| Métodos y constructores | 7 | 1 | 6 |
 | Closures: captura y cuerpo | 9 | 8 | 1 |
-| Listas y mapas literales | 5 | 0 | 5 |
-| para / en | 5 | 1 | 4 |
-| coincidir, enums y Resultado | 3 | 0 | 3 |
-| lanzar / capturar | 4 | 1 | 3 |
+| Listas y mapas literales | 5 | 5 | 0 |
+| para / en | 5 | 5 | 0 |
+| coincidir, enums y Resultado | 3 | 2 | 1 |
+| lanzar / capturar | 4 | 4 | 0 |
 | Tareas, hilos y funciones asíncronas | 6 | 4 | 2 |
-| Canales | 2 | 1 | 1 |
+| Canales | 2 | 2 | 0 |
 | Funciones como valores y llamadas dinámicas (§9) | 5 | 0 | 5 |
 | Herencia, interfaces y genéricos | 4 | 0 | 4 |
-| Destructores | 3 | 0 | 3 |
+| Destructores | 3 | 2 | 1 |
 | Globales y nivel superior | 4 | 1 | 3 |
 | Vistas e iteradores | 3 | 2 | 1 |
-| Préstamos explícitos (& y &mut) | 8 | 4 | 4 |
+| Préstamos explícitos (& y &mut) | 8 | 6 | 2 |
 | Ciclos y autorreferencias | 3 | 3 | 0 |
 | compartido, celda y comptime | 3 | 1 | 2 |
-| Módulos y funciones de la biblioteca | 5 | 0 | 5 |
-| Expresiones | 2 | 1 | 1 |
-| FFI: memoria de C | 2 | 0 | 2 |
+| Módulos y funciones de la biblioteca | 5 | 1 | 4 |
+| Expresiones | 2 | 2 | 0 |
+| FFI: memoria de C | 2 | 2 | 0 |
 | Punteros de inseguro { } | 2 | 0 | 2 |
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | Bibliotecas --lib (C llama a C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **52** | **70** |
+| **Total** | **122** | **81** | **41** |
 
 ### Asignaciones
 
@@ -77,25 +77,25 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| B01 | agregar(b, a[0]): el mismo elemento en dos listas | **abierto** | uso después de liberar o doble liberación | E0507 (cannot move out of index) | `B01.mal.cfv` |
+| B01 | agregar(b, a[0]): el mismo elemento en dos listas | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (cannot move out of index) | `B01.mal.cfv` |
 | B02 | n["x"] = m["k"]: el mismo valor en dos mapas | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B02.mal.cfv` |
 | B03 | Tomar un elemento y después reemplazarlo en la lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 / E0506 | `B03.mal.cfv` |
 | B04 | l[0] = l[1]: el mismo elemento dos veces en la misma lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B04.mal.cfv` |
 | B05 | m["a"] = m["b"]: el mismo valor en dos claves | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B05.mal.cfv` |
-| B06 | Un elemento anidado guardado en otra estructura | **abierto** | uso después de liberar o doble liberación | E0507 | `B06.mal.cfv` |
+| B06 | Un elemento anidado guardado en otra estructura | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B06.mal.cfv` |
 | B07 | Quitar de la lista mientras se tiene prestado otro elemento | cerrado (E0036) | uso después de liberar o doble liberación | E0502 | `B07.mal.cfv` |
 | B08 | Intercambiar dos elementos con una variable temporal | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (se usa swap) | `B08.mal.cfv` |
-| B09 | Pasar un elemento a una función que se queda con él | **abierto** | uso después de liberar o doble liberación | E0507 | `B09.mal.cfv` |
+| B09 | Pasar un elemento a una función que se queda con él | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B09.mal.cfv` |
 
 ### Campos: o.campo y esto.x
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| C01 | agregar(l, p.datos): el campo queda también en una lista | **abierto** | uso después de liberar o doble liberación | E0507 (cannot move out of field behind reference) / E0382 | `C01.mal.cfv` |
+| C01 | agregar(l, p.datos): el campo queda también en una lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (cannot move out of field behind reference) / E0382 | `C01.mal.cfv` |
 | C02 | q.datos = p.datos: dos objetos con el mismo campo | cerrado (E0039) | uso después de liberar o doble liberación | E0382 (partial move, then use) | `C02.mal.cfv` |
 | C03 | Un campo sobrevive a su objeto | cerrado (E0043) | uso después de liberar o doble liberación | E0505 / E0597 | `C03.mal.cfv` |
 | C04 | esto.a = esto.b dentro de un método | cerrado (E0039, E0043) | uso después de liberar o doble liberación | E0507 | `C04.mal.cfv` |
-| C05 | Mover un campo y seguir usando el objeto entero | **abierto** | uso después de liberar o doble liberación | E0382 (use of partially moved value) | `C05.mal.cfv` |
+| C05 | Mover un campo y seguir usando el objeto entero | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (use of partially moved value) | `C05.mal.cfv` |
 
 ### Parámetros y retornos
 
@@ -122,7 +122,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | E04 | Llamar a un método que modifica mientras se recorre el campo | **abierto** | iterador inválido | E0502 | `E04.mal.cfv` |
 | E05 | Usar un objeto después de un método que lo consume | **abierto** | uso después de liberar o doble liberación | E0382 | `E05.mal.cfv` |
 | E06 | Un método guarda `esto` en una global | **abierto** | uso después de liberar o doble liberación | lifetime error | `E06.mal.cfv` |
-| E07 | El constructor guarda su parámetro sin `mover` | **abierto** | uso después de liberar o doble liberación | E0382 | `E07.mal.cfv` |
+| E07 | El constructor guarda su parámetro sin `mover` | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `E07.mal.cfv` |
 
 ### Closures: captura y cuerpo
 
@@ -142,38 +142,38 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| G01 | [v, v]: la misma lista dos veces en un literal | **abierto** | uso después de liberar o doble liberación | E0382 | `G01.mal.cfv` |
-| G02 | {"a": v, "b": v}: el mismo valor en dos claves | **abierto** | uso después de liberar o doble liberación | E0382 | `G02.mal.cfv` |
-| G03 | [v] y después seguir usando v | **abierto** | uso después de liberar o doble liberación | E0382 | `G03.mal.cfv` |
-| G04 | Un literal con un elemento de otra lista | **abierto** | uso después de liberar o doble liberación | E0507 | `G04.mal.cfv` |
-| G05 | Un literal de mapa con un campo de un objeto | **abierto** | uso después de liberar o doble liberación | E0507 | `G05.mal.cfv` |
+| G01 | [v, v]: la misma lista dos veces en un literal | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `G01.mal.cfv` |
+| G02 | {"a": v, "b": v}: el mismo valor en dos claves | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `G02.mal.cfv` |
+| G03 | [v] y después seguir usando v | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `G03.mal.cfv` |
+| G04 | Un literal con un elemento de otra lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `G04.mal.cfv` |
+| G05 | Un literal de mapa con un campo de un objeto | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `G05.mal.cfv` |
 
 ### para / en
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| H01 | para x en a { agregar(b, x) }: los elementos quedan en dos listas | **abierto** | uso después de liberar o doble liberación | E0507 / tipos (&T no es T) | `H01.mal.cfv` |
+| H01 | para x en a { agregar(b, x) }: los elementos quedan en dos listas | cerrado (E0043) | uso después de liberar o doble liberación | E0507 / tipos (&T no es T) | `H01.mal.cfv` |
 | H02 | Modificar la lista mientras se recorre | cerrado (E0036) | iterador inválido | E0502 | `H02.mal.cfv` |
-| H03 | Usar la lista después de `para x en mover l` | **abierto** | uso después de liberar o doble liberación | E0382 | `H03.mal.cfv` |
-| H04 | La variable del bucle se guarda afuera y la lista se suelta | **abierto** | uso después de liberar o doble liberación | E0597 / E0506 | `H04.mal.cfv` |
-| H05 | Recorrer un mapa y guardar sus valores en otra estructura | **abierto** | uso después de liberar o doble liberación | E0507 | `H05.mal.cfv` |
+| H03 | Usar la lista después de `para x en mover l` | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `H03.mal.cfv` |
+| H04 | La variable del bucle se guarda afuera y la lista se suelta | cerrado (E0038) | uso después de liberar o doble liberación | E0597 / E0506 | `H04.mal.cfv` |
+| H05 | Recorrer un mapa y guardar sus valores en otra estructura | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `H05.mal.cfv` |
 
 ### coincidir, enums y Resultado
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| I01 | El dato de una variante se guarda en otra estructura | **abierto** | uso después de liberar o doble liberación | E0507 (move out of borrowed content) | `I01.mal.cfv` |
-| I02 | Envolver una variable en una variante y seguir usándola | **abierto** | uso después de liberar o doble liberación | E0382 | `I02.mal.cfv` |
+| I01 | El dato de una variante se guarda en otra estructura | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (move out of borrowed content) | `I01.mal.cfv` |
+| I02 | Envolver una variable en una variante y seguir usándola | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `I02.mal.cfv` |
 | I03 | Sacar el valor de un Ok dos veces | **abierto** | uso después de liberar o doble liberación | E0382 | `I03.mal.cfv` |
 
 ### lanzar / capturar
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| J01 | lanzar v y seguir usando v al capturar | **abierto** | uso después de liberar o doble liberación | no aplica (panic con payload movido: E0382) | `J01.mal.cfv` |
+| J01 | lanzar v y seguir usando v al capturar | cerrado (E0026) | uso después de liberar o doble liberación | no aplica (panic con payload movido: E0382) | `J01.mal.cfv` |
 | J02 | Un valor movido dentro de `intentar` se usa en `capturar` | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `J02.mal.cfv` |
-| J03 | El error capturado se guarda y también se relanza | **abierto** | uso después de liberar o doble liberación | E0382 | `J03.mal.cfv` |
-| J04 | `finalmente` usa un valor que el bloque ya movió | **abierto** | uso después de liberar o doble liberación | E0382 | `J04.mal.cfv` |
+| J03 | El error capturado se guarda y también se relanza | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `J03.mal.cfv` |
+| J04 | `finalmente` usa un valor que el bloque ya movió | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `J04.mal.cfv` |
 
 ### Tareas, hilos y funciones asíncronas
 
@@ -191,7 +191,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
 | L01 | Usar un valor después de enviarlo por un canal | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `L01.mal.cfv` |
-| L02 | Enviar por un canal un elemento de una lista | **abierto** | uso después de liberar o doble liberación | E0507 | `L02.mal.cfv` |
+| L02 | Enviar por un canal un elemento de una lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `L02.mal.cfv` |
 
 ### Funciones como valores y llamadas dinámicas (§9)
 
@@ -217,8 +217,8 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
 | Q01 | destruir() guarda `esto` en una global (el objeto revive) | **abierto** | uso después de liberar o doble liberación | no se puede: Drop recibe &mut self | `Q01.mal.cfv` |
-| Q02 | Llamar a destruir() a mano y dejar que se llame al salir | **abierto** | destructor dos veces | E0040 (explicit destructor call) | `Q02.mal.cfv` |
-| Q03 | destruir() guarda un campo en una global | **abierto** | uso después de liberar o doble liberación | E0507 / E0509 | `Q03.mal.cfv` |
+| Q02 | Llamar a destruir() a mano y dejar que se llame al salir | cerrado (E0046) | destructor dos veces | E0040 (explicit destructor call) | `Q02.mal.cfv` |
+| Q03 | destruir() guarda un campo en una global | cerrado (E0043) | uso después de liberar o doble liberación | E0507 / E0509 | `Q03.mal.cfv` |
 
 ### Globales y nivel superior
 
@@ -241,10 +241,10 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| X01 | Un préstamo de un elemento sobrevive a que se reemplace la lista | **abierto** | uso después de liberar o doble liberación | E0506 | `X01.mal.cfv` |
+| X01 | Un préstamo de un elemento sobrevive a que se reemplace la lista | cerrado (E0038) | uso después de liberar o doble liberación | E0506 | `X01.mal.cfv` |
 | X02 | Modificar la lista mientras vive un préstamo de un elemento | cerrado (E0036) | uso después de liberar o doble liberación | E0502 | `X02.mal.cfv` |
 | X03 | Usar la variable mientras vive un &mut de ella | cerrado (E0036) | uso después de liberar o doble liberación | E0499 / E0502 | `X03.mal.cfv` |
-| X04 | Un préstamo de un campo sobrevive a su objeto | **abierto** | uso después de liberar o doble liberación | E0505 | `X04.mal.cfv` |
+| X04 | Un préstamo de un campo sobrevive a su objeto | cerrado (E0038) | uso después de liberar o doble liberación | E0505 | `X04.mal.cfv` |
 | X05 | Un préstamo de un elemento de una global sobrevive a que una función la vacíe | **abierto** | uso después de liberar o doble liberación | E0133 / E0502 | `X05.mal.cfv` |
 | X06 | Guardar un préstamo en un campo que vive más que lo prestado | cerrado (E0039) | uso después de liberar o doble liberación | E0597 | `X06.mal.cfv` |
 | X07 | Una closure retornada captura un parámetro prestado | cerrado (E0038) | uso después de liberar o doble liberación | E0373 / lifetime | `X07.mal.cfv` |
@@ -273,7 +273,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | M01 | Una función de la stdlib guarda lo que recibe (cola_encolar) | **abierto** | uso después de liberar o doble liberación | E0382 (push toma el valor) | `M01.mal.cfv` |
 | M02 | filtrar() devuelve una lista con los mismos elementos | **abierto** | uso después de liberar o doble liberación | tipos: iter().filter() da &T; hace falta cloned() | `M02.mal.cfv` |
 | M03 | mapear() con una función que devuelve su parámetro | **abierto** | uso después de liberar o doble liberación | tipos: map(\|x\| x) sobre &T da &T | `M03.mal.cfv` |
-| M04 | a + b: una lista nueva con los mismos elementos | **abierto** | uso después de liberar o doble liberación | tipos: concat exige Clone | `M04.mal.cfv` |
+| M04 | a + b: una lista nueva con los mismos elementos | cerrado (E0043) | uso después de liberar o doble liberación | tipos: concat exige Clone | `M04.mal.cfv` |
 | M05 | ordenar() devuelve una lista con los mismos elementos | **abierto** | uso después de liberar o doble liberación | sort es en el lugar; sorted exige Clone | `M05.mal.cfv` |
 
 ### Expresiones
@@ -281,14 +281,14 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
 | U02 | Una función retorna uno de dos parámetros y el llamador modifica ese | cerrado (E0036) | uso después de liberar o doble liberación | E0502 | `U02.mal.cfv` |
-| U04 | m["k"] ?? [] entrega el valor del mapa y el mapa se suelta | **abierto** | uso después de liberar o doble liberación | E0507 / E0505 | `U04.mal.cfv` |
+| U04 | m["k"] ?? [] entrega el valor del mapa y el mapa se suelta | cerrado (E0038) | uso después de liberar o doble liberación | E0507 / E0505 | `U04.mal.cfv` |
 
 ### FFI: memoria de C
 
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
-| O01 | Usar memoria de C después de liberarla, fuera de `inseguro` | **abierto** | uso después de liberar (C) | solo en unsafe | `O01.mal.cfv` |
-| O02 | Liberar dos veces la misma memoria de C | **abierto** | doble liberación (C) | solo en unsafe | `O02.mal.cfv` |
+| O01 | Usar memoria de C después de liberarla, fuera de `inseguro` | cerrado (E0026) | uso después de liberar (C) | solo en unsafe | `O01.mal.cfv` |
+| O02 | Liberar dos veces la misma memoria de C | cerrado (E0026) | doble liberación (C) | solo en unsafe | `O02.mal.cfv` |
 
 ### Punteros de inseguro { }
 
@@ -460,33 +460,33 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Group | Cases | Closed | Open |
 |---|---:|---:|---:|
 | Assignments | 8 | 8 | 0 |
-| Indexing: l[i] and m["k"] | 9 | 6 | 3 |
-| Fields: o.campo and esto.x | 5 | 3 | 2 |
+| Indexing: l[i] and m["k"] | 9 | 9 | 0 |
+| Fields: o.campo and esto.x | 5 | 5 | 0 |
 | Parameters and returns | 10 | 3 | 7 |
-| Methods and constructors | 7 | 0 | 7 |
+| Methods and constructors | 7 | 1 | 6 |
 | Closures: capture and body | 9 | 8 | 1 |
-| List and map literals | 5 | 0 | 5 |
-| para / en (for loops) | 5 | 1 | 4 |
-| coincidir (match), enums and Result | 3 | 0 | 3 |
-| lanzar / capturar (throw / catch) | 4 | 1 | 3 |
+| List and map literals | 5 | 5 | 0 |
+| para / en (for loops) | 5 | 5 | 0 |
+| coincidir (match), enums and Result | 3 | 2 | 1 |
+| lanzar / capturar (throw / catch) | 4 | 4 | 0 |
 | Tasks, threads and async functions | 6 | 4 | 2 |
-| Channels | 2 | 1 | 1 |
+| Channels | 2 | 2 | 0 |
 | Functions as values and dynamic calls (§9) | 5 | 0 | 5 |
 | Inheritance, interfaces and generics | 4 | 0 | 4 |
-| Destructors | 3 | 0 | 3 |
+| Destructors | 3 | 2 | 1 |
 | Globals and top level | 4 | 1 | 3 |
 | Views and iterators | 3 | 2 | 1 |
-| Explicit borrows (& and &mut) | 8 | 4 | 4 |
+| Explicit borrows (& and &mut) | 8 | 6 | 2 |
 | Cycles and self-references | 3 | 3 | 0 |
 | compartido, celda and comptime | 3 | 1 | 2 |
-| Modules and library functions | 5 | 0 | 5 |
-| Expressions | 2 | 1 | 1 |
-| FFI: C memory | 2 | 0 | 2 |
+| Modules and library functions | 5 | 1 | 4 |
+| Expressions | 2 | 2 | 0 |
+| FFI: C memory | 2 | 2 | 0 |
 | inseguro { } pointers | 2 | 0 | 2 |
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | --lib libraries (C calling C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **52** | **70** |
+| **Total** | **122** | **81** | **41** |
 
 ### Assignments
 
@@ -505,25 +505,25 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| B01 | agregar(b, a[0]): the same element in two lists | **open** | use after free or double free | E0507 (cannot move out of index) | `B01.mal.cfv` |
+| B01 | agregar(b, a[0]): the same element in two lists | closed (E0043) | use after free or double free | E0507 (cannot move out of index) | `B01.mal.cfv` |
 | B02 | n["x"] = m["k"]: the same value in two maps | closed (E0043) | use after free or double free | E0507 | `B02.mal.cfv` |
 | B03 | Take an element and then replace it in the list | closed (E0043) | use after free or double free | E0507 / E0506 | `B03.mal.cfv` |
 | B04 | l[0] = l[1]: the same element twice in one list | closed (E0043) | use after free or double free | E0507 | `B04.mal.cfv` |
 | B05 | m["a"] = m["b"]: the same value under two keys | closed (E0043) | use after free or double free | E0507 | `B05.mal.cfv` |
-| B06 | A nested element stored in another structure | **open** | use after free or double free | E0507 | `B06.mal.cfv` |
+| B06 | A nested element stored in another structure | closed (E0043) | use after free or double free | E0507 | `B06.mal.cfv` |
 | B07 | Remove from the list while another element is borrowed | closed (E0036) | use after free or double free | E0502 | `B07.mal.cfv` |
 | B08 | Swap two elements through a temporary variable | closed (E0043) | use after free or double free | E0507 (se usa swap) | `B08.mal.cfv` |
-| B09 | Pass an element to a function that keeps it | **open** | use after free or double free | E0507 | `B09.mal.cfv` |
+| B09 | Pass an element to a function that keeps it | closed (E0043) | use after free or double free | E0507 | `B09.mal.cfv` |
 
 ### Fields: o.campo and esto.x
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| C01 | agregar(l, p.datos): the field also ends up in a list | **open** | use after free or double free | E0507 (cannot move out of field behind reference) / E0382 | `C01.mal.cfv` |
+| C01 | agregar(l, p.datos): the field also ends up in a list | closed (E0043) | use after free or double free | E0507 (cannot move out of field behind reference) / E0382 | `C01.mal.cfv` |
 | C02 | q.datos = p.datos: two objects with the same field | closed (E0039) | use after free or double free | E0382 (partial move, then use) | `C02.mal.cfv` |
 | C03 | A field outlives its object | closed (E0043) | use after free or double free | E0505 / E0597 | `C03.mal.cfv` |
 | C04 | esto.a = esto.b inside a method | closed (E0039, E0043) | use after free or double free | E0507 | `C04.mal.cfv` |
-| C05 | Move a field and keep using the whole object | **open** | use after free or double free | E0382 (use of partially moved value) | `C05.mal.cfv` |
+| C05 | Move a field and keep using the whole object | closed (E0026) | use after free or double free | E0382 (use of partially moved value) | `C05.mal.cfv` |
 
 ### Parameters and returns
 
@@ -550,7 +550,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | E04 | Call a mutating method while iterating the field | **open** | invalid iterator | E0502 | `E04.mal.cfv` |
 | E05 | Use an object after a method that consumes it | **open** | use after free or double free | E0382 | `E05.mal.cfv` |
 | E06 | A method stores `esto` in a global | **open** | use after free or double free | lifetime error | `E06.mal.cfv` |
-| E07 | The constructor stores its parameter without `mover` | **open** | use after free or double free | E0382 | `E07.mal.cfv` |
+| E07 | The constructor stores its parameter without `mover` | closed (E0026) | use after free or double free | E0382 | `E07.mal.cfv` |
 
 ### Closures: capture and body
 
@@ -570,38 +570,38 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| G01 | [v, v]: the same list twice in a literal | **open** | use after free or double free | E0382 | `G01.mal.cfv` |
-| G02 | {"a": v, "b": v}: the same value under two keys | **open** | use after free or double free | E0382 | `G02.mal.cfv` |
-| G03 | [v] and then keep using v | **open** | use after free or double free | E0382 | `G03.mal.cfv` |
-| G04 | A literal with an element of another list | **open** | use after free or double free | E0507 | `G04.mal.cfv` |
-| G05 | A map literal with a field of an object | **open** | use after free or double free | E0507 | `G05.mal.cfv` |
+| G01 | [v, v]: the same list twice in a literal | closed (E0026) | use after free or double free | E0382 | `G01.mal.cfv` |
+| G02 | {"a": v, "b": v}: the same value under two keys | closed (E0026) | use after free or double free | E0382 | `G02.mal.cfv` |
+| G03 | [v] and then keep using v | closed (E0026) | use after free or double free | E0382 | `G03.mal.cfv` |
+| G04 | A literal with an element of another list | closed (E0043) | use after free or double free | E0507 | `G04.mal.cfv` |
+| G05 | A map literal with a field of an object | closed (E0043) | use after free or double free | E0507 | `G05.mal.cfv` |
 
 ### para / en (for loops)
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| H01 | para x en a { agregar(b, x) }: elements end up in two lists | **open** | use after free or double free | E0507 / tipos (&T no es T) | `H01.mal.cfv` |
+| H01 | para x en a { agregar(b, x) }: elements end up in two lists | closed (E0043) | use after free or double free | E0507 / tipos (&T no es T) | `H01.mal.cfv` |
 | H02 | Modify the list while iterating it | closed (E0036) | invalid iterator | E0502 | `H02.mal.cfv` |
-| H03 | Use the list after `para x en mover l` | **open** | use after free or double free | E0382 | `H03.mal.cfv` |
-| H04 | The loop variable is stored outside and the list is dropped | **open** | use after free or double free | E0597 / E0506 | `H04.mal.cfv` |
-| H05 | Iterate a map and store its values in another structure | **open** | use after free or double free | E0507 | `H05.mal.cfv` |
+| H03 | Use the list after `para x en mover l` | closed (E0026) | use after free or double free | E0382 | `H03.mal.cfv` |
+| H04 | The loop variable is stored outside and the list is dropped | closed (E0038) | use after free or double free | E0597 / E0506 | `H04.mal.cfv` |
+| H05 | Iterate a map and store its values in another structure | closed (E0043) | use after free or double free | E0507 | `H05.mal.cfv` |
 
 ### coincidir (match), enums and Result
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| I01 | A variant's payload is stored in another structure | **open** | use after free or double free | E0507 (move out of borrowed content) | `I01.mal.cfv` |
-| I02 | Wrap a variable in a variant and keep using it | **open** | use after free or double free | E0382 | `I02.mal.cfv` |
+| I01 | A variant's payload is stored in another structure | closed (E0043) | use after free or double free | E0507 (move out of borrowed content) | `I01.mal.cfv` |
+| I02 | Wrap a variable in a variant and keep using it | closed (E0026) | use after free or double free | E0382 | `I02.mal.cfv` |
 | I03 | Take the value out of an Ok twice | **open** | use after free or double free | E0382 | `I03.mal.cfv` |
 
 ### lanzar / capturar (throw / catch)
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| J01 | lanzar v and keep using v when catching | **open** | use after free or double free | no aplica (panic con payload movido: E0382) | `J01.mal.cfv` |
+| J01 | lanzar v and keep using v when catching | closed (E0026) | use after free or double free | no aplica (panic con payload movido: E0382) | `J01.mal.cfv` |
 | J02 | A value moved inside `intentar` is used in `capturar` | closed (E0026) | use after free or double free | E0382 | `J02.mal.cfv` |
-| J03 | The caught error is stored and also rethrown | **open** | use after free or double free | E0382 | `J03.mal.cfv` |
-| J04 | `finalmente` uses a value the block already moved | **open** | use after free or double free | E0382 | `J04.mal.cfv` |
+| J03 | The caught error is stored and also rethrown | closed (E0026) | use after free or double free | E0382 | `J03.mal.cfv` |
+| J04 | `finalmente` uses a value the block already moved | closed (E0026) | use after free or double free | E0382 | `J04.mal.cfv` |
 
 ### Tasks, threads and async functions
 
@@ -619,7 +619,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
 | L01 | Use a value after sending it through a channel | closed (E0026) | use after free or double free | E0382 | `L01.mal.cfv` |
-| L02 | Send a list element through a channel | **open** | use after free or double free | E0507 | `L02.mal.cfv` |
+| L02 | Send a list element through a channel | closed (E0043) | use after free or double free | E0507 | `L02.mal.cfv` |
 
 ### Functions as values and dynamic calls (§9)
 
@@ -645,8 +645,8 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
 | Q01 | destruir() stores `esto` in a global (the object comes back) | **open** | use after free or double free | no se puede: Drop recibe &mut self | `Q01.mal.cfv` |
-| Q02 | Call destruir() by hand and let it run again on exit | **open** | destructor runs twice | E0040 (explicit destructor call) | `Q02.mal.cfv` |
-| Q03 | destruir() stores a field in a global | **open** | use after free or double free | E0507 / E0509 | `Q03.mal.cfv` |
+| Q02 | Call destruir() by hand and let it run again on exit | closed (E0046) | destructor runs twice | E0040 (explicit destructor call) | `Q02.mal.cfv` |
+| Q03 | destruir() stores a field in a global | closed (E0043) | use after free or double free | E0507 / E0509 | `Q03.mal.cfv` |
 
 ### Globals and top level
 
@@ -669,10 +669,10 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| X01 | A borrow of an element outlives the replacement of the list | **open** | use after free or double free | E0506 | `X01.mal.cfv` |
+| X01 | A borrow of an element outlives the replacement of the list | closed (E0038) | use after free or double free | E0506 | `X01.mal.cfv` |
 | X02 | Mutate the list while a borrow of an element is alive | closed (E0036) | use after free or double free | E0502 | `X02.mal.cfv` |
 | X03 | Use the variable while a &mut of it is alive | closed (E0036) | use after free or double free | E0499 / E0502 | `X03.mal.cfv` |
-| X04 | A borrow of a field outlives its object | **open** | use after free or double free | E0505 | `X04.mal.cfv` |
+| X04 | A borrow of a field outlives its object | closed (E0038) | use after free or double free | E0505 | `X04.mal.cfv` |
 | X05 | A borrow of a global's element outlives a function that empties it | **open** | use after free or double free | E0133 / E0502 | `X05.mal.cfv` |
 | X06 | Store a borrow in a field that outlives what is borrowed | closed (E0039) | use after free or double free | E0597 | `X06.mal.cfv` |
 | X07 | A returned closure captures a borrowed parameter | closed (E0038) | use after free or double free | E0373 / lifetime | `X07.mal.cfv` |
@@ -701,7 +701,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | M01 | A stdlib function stores what it receives (cola_encolar) | **open** | use after free or double free | E0382 (push toma el valor) | `M01.mal.cfv` |
 | M02 | filtrar() returns a list with the same elements | **open** | use after free or double free | tipos: iter().filter() da &T; hace falta cloned() | `M02.mal.cfv` |
 | M03 | mapear() with a function that returns its parameter | **open** | use after free or double free | tipos: map(\|x\| x) sobre &T da &T | `M03.mal.cfv` |
-| M04 | a + b: a new list with the same elements | **open** | use after free or double free | tipos: concat exige Clone | `M04.mal.cfv` |
+| M04 | a + b: a new list with the same elements | closed (E0043) | use after free or double free | tipos: concat exige Clone | `M04.mal.cfv` |
 | M05 | ordenar() returns a list with the same elements | **open** | use after free or double free | sort es en el lugar; sorted exige Clone | `M05.mal.cfv` |
 
 ### Expressions
@@ -709,14 +709,14 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
 | U02 | A function returns one of two parameters and the caller mutates that one | closed (E0036) | use after free or double free | E0502 | `U02.mal.cfv` |
-| U04 | m["k"] ?? [] yields the map's value and the map is dropped | **open** | use after free or double free | E0507 / E0505 | `U04.mal.cfv` |
+| U04 | m["k"] ?? [] yields the map's value and the map is dropped | closed (E0038) | use after free or double free | E0507 / E0505 | `U04.mal.cfv` |
 
 ### FFI: C memory
 
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
-| O01 | Use C memory after freeing it, outside `inseguro` | **open** | use after free (C) | solo en unsafe | `O01.mal.cfv` |
-| O02 | Free the same C memory twice | **open** | double free (C) | solo en unsafe | `O02.mal.cfv` |
+| O01 | Use C memory after freeing it, outside `inseguro` | closed (E0026) | use after free (C) | solo en unsafe | `O01.mal.cfv` |
+| O02 | Free the same C memory twice | closed (E0026) | double free (C) | solo en unsafe | `O02.mal.cfv` |
 
 ### inseguro { } pointers
 
