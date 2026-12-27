@@ -55,7 +55,10 @@ def fuentes_del_compilador():
     import tempfile
     v = variables_makefile()
     r = []
-    for nombre, var, destino in (("compilador para Linux", "FUENTES_CFORGE", None), ("compilador para Windows", "FUENTES_CFORGE_WINDOWS", "windows"), ("compilador para macOS", "FUENTES_CFORGE_MACOS", "macos")):
+    # Cada lista se compila para su sistema, también la de Linux: sin
+    # «--target» el compilador arma para la máquina donde corre, y en Windows
+    # las fuentes de Linux no pasan de la pasada de nombres.
+    for nombre, var, destino in (("compilador para Linux", "FUENTES_CFORGE", "linux"), ("compilador para Windows", "FUENTES_CFORGE_WINDOWS", "windows"), ("compilador para macOS", "FUENTES_CFORGE_MACOS", "macos")):
         lista = [a for a in v.get(var, []) if a.endswith(".cfv") or a.startswith("--")]
         if not lista:
             r.append((nombre, "sin lista", var)); continue
