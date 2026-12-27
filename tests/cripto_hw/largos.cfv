@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// Resúmenes y códigos con todos los largos de 0 a 300 bytes (mensaje y
+// clave) y con textos grandes, por los dos caminos (con «respaldo», el que
+// no usa las rutinas del procesador). La salida guardada la calculó otra
+// implementación (largos.py), no C-Forge.
+si (longitud(argumentos()) > 0) { cripto_respaldo_para_pruebas(verdadero) }
+// Datos de prueba fijos: el byte i es (i * 167 + 13) mod 256.
+funcion datos(n) {
+    sea base = ""
+    para i en rango(0, 256) { base = base + subtexto("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", ((i * 167 + 13) % 256) * 2, ((i * 167 + 13) % 256) * 2 + 2) }
+    sea r = base
+    mientras (longitud(r) < 2 * n) { r = r + r }
+    retornar r
+}
+sea H = datos(600)
+sea GRANDE = datos(3000000)
+funcion corte(n) { retornar bytes_de_hex(subtexto(H, 0, 2 * n)) }
+funcion grande(n) { retornar bytes_de_hex(subtexto(GRANDE, 0, 2 * n)) }
+sea msj = corte(77)
+sea nonce = corte(12)
+sea clave = corte(32)
+para q en ["sha512", "sha384", "hmac512", "hmac384", "hmac512 clave", "hmac384 clave", "chacha", "poly1305"] {
+    sea total = ""
+    para n en rango(0, 301) {
+        sea d = corte(n)
+        si (q == "sha512") { total = total + sha512(d) }
+        si (q == "sha384") { total = total + sha384(d) }
+        si (q == "hmac512") { total = total + hmac_sha512(clave, d) }
+        si (q == "hmac384") { total = total + hex_de_bytes(hmac_sha384_bytes(clave, d)) }
+        si (q == "hmac512 clave") { total = total + hmac_sha512(d, msj) }
+        si (q == "hmac384 clave") { total = total + hex_de_bytes(hmac_sha384_bytes(d, msj)) }
+        si (q == "chacha") {
+            sea c = chacha20_poly1305_cifrar(clave, nonce, d, msj)
+            si (chacha20_poly1305_descifrar(clave, nonce, c, msj) != d) { mostrar("chacha: no vuelve, largo " + n) }
+            total = total + hex_de_bytes(c)
+        }
+        si (q == "poly1305") { total = total + hex_de_bytes(poly1305(clave, d)) }
+    }
+    mostrar(q + " 0..300: " + hex_de_bytes(sha256_bytes(total)))
+}
+para n en [4095, 4096, 65537, 1048576, 2999999] {
+    sea g = grande(n)
+    mostrar("" + n + " bytes: " + hex_de_bytes(sha256_bytes(sha512(g) + sha384(g) + hmac_sha512(clave, g))))
+}
+sea g = grande(65537)
+mostrar("chacha 65537 bytes: " + hex_de_bytes(sha256_bytes(hex_de_bytes(chacha20_poly1305_cifrar(clave, nonce, g, "")))))
