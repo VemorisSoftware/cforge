@@ -34,7 +34,9 @@
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(192)
+    sea R = mem_reservar(200)
+    // R + 192: por local, la vista de la que salió su vista (local + 1; 0 ninguna)
+    __guardar64(R + 192, 0)
     // R + 176: por local, la línea donde nació su vista · R + 184: por local,
     // qué la venció: [línea, palabra, local tocado, 1 se modificó · 2 se leyó]
     __guardar64(R + 176, 0)
@@ -556,7 +558,9 @@ funcion mv_error(R, codigo, linea, nombre, origen) {
 }
 // De dónde sale el valor de cada local (para explicar un «sin decidir»):
 // 1 parámetro sin tipo · 2 resultado de una llamada · 3 campo · 4 elemento ·
-// 5 global · 6 captura · 7 una operación · 8 el error capturado · 0 no se ve.
+// 5 global · 6 captura · 7 una operación · 8 el error capturado · 9 una
+// lista, un mapa o un objeto armado aquí (no se sabe qué quedó adentro: se
+// prestó con &mut, o entró algo de lo que no se sabe) · 0 no se ve.
 funcion mv_origenes(F) {
     sea locales = __cargar64(F + 8)
     sea bloques = __cargar64(F + 16)
@@ -590,7 +594,9 @@ funcion mv_origenes(F) {
                 d = vec_obtener(vec_obtener(s, 1), 0)
                 valor = vec_obtener(s, 2)
                 si (vec_obtener(r, d) == 0) {
-                    si (vec_obtener(valor, 0) != 1) { vec_fijar(r, d, 7) } sino {
+                    si (vec_obtener(valor, 0) == 3) { vec_fijar(r, d, 9) }
+                    si (vec_obtener(valor, 0) == 2) { vec_fijar(r, d, 7) }
+                    si (vec_obtener(valor, 0) == 1) {
                         op = vec_obtener(valor, 1)
                         si (vec_obtener(op, 0) == 3) {
                             si (str_igual(vec_obtener(op, 1), "el error")) { vec_fijar(r, d, 8) } sino { vec_fijar(r, d, 7) }
@@ -674,7 +680,12 @@ funcion mv_clase_dentro(R, e, lugar) {
     // dentro de algo que se copia (un texto) todo se copia
     si (vec_obtener(vec_obtener(e, 1), l) == 1) { retornar 1 }
     si (vec_largo(lugar) == 3) {
-        si (mv_es_indice(vec_obtener(lugar, 1))) { retornar vec_obtener(vec_obtener(e, 2), l) }
+        // 3: en esta lista o mapa, armado aquí, solo se guardaron constantes
+        // (o nada): lo que se lee de ahí se copia
+        si (mv_es_indice(vec_obtener(lugar, 1))) {
+            si (vec_obtener(vec_obtener(e, 2), l) == 3 y vec_obtener(vec_obtener(e, 1), l) == 2) { retornar 1 }
+            retornar vec_obtener(vec_obtener(e, 2), l)
+        }
         si (vec_obtener(lugar, 1) == 1) { retornar mv_clase_campo(R, vec_obtener(lugar, 2)) }
         retornar 0
     }
@@ -893,6 +904,18 @@ funcion mv_parte(R, lugar) {
     vec_agregar(partes, vec_obtener(lugar, 2))
     retornar vec_largo(partes)
 }
+// ¿La vista del local l salió (directamente o por otras) de la vista del local p?
+funcion mv_sale_de(R, l, p) {
+    sea padres = __cargar64(R + 192)
+    sea n = 0
+    sea a = vec_obtener(padres, l)
+    mientras (a != 0 y n < 16) {
+        si (a - 1 == p) { retornar 1 }
+        a = vec_obtener(padres, a - 1)
+        n = n + 1
+    }
+    retornar 0
+}
 // Se modifica el local l (a[k] = v, agregar(a, v), &mut a…). Si l es una
 // vista solo para leer, es E0037. Las otras vistas de lo mismo dejan de
 // valer: usarlas después es E0036.
@@ -920,7 +943,7 @@ funcion mv_muta(R, F, e, l, linea, parte) {
         // otra parte del mismo valor (otro campo, otra clave) no choca
         otra = mv_parte_de(vec_obtener(vistas, i))
         si (parte != 0 y otra != 0 y otra != parte) { otra = 0 - 1 }
-        si (i != l y otra >= 0 y mv_mira(R, vec_obtener(vistas, i), origen)) { mv_marcar(R, e, i, origen, 1, linea) }
+        si (i != l y otra >= 0 y mv_mira(R, vec_obtener(vistas, i), origen)) { si (mv_sale_de(R, l, i) == 0) { mv_marcar(R, e, i, origen, 1, linea) } }
         i = i + 1
     }
     retornar 0
@@ -1004,7 +1027,15 @@ funcion mv_operando(R, F, e, op, linea, donde) {
     si (k == 5) {
         // &mut: se va a modificar
         mv_revisar_uso(R, F, e, lugar, linea, 0)
-        retornar mv_muta(R, F, e, l, linea, mv_parte(R, lugar))
+        mv_muta(R, F, e, l, linea, mv_parte(R, lugar))
+        // quien recibe el &mut puede guardar adentro cualquier cosa: desde
+        // aquí no se sabe qué guardan sus elementos (mv_terminador lo repone
+        // cuando quien lo recibe es agregar, eliminar… del lenguaje). Con
+        // &mut x[i][j] lo que puede cambiar está un nivel más adentro: lo
+        // que guardan los elementos de x se sigue sabiendo.
+        si (vec_largo(lugar) < 5) { vec_fijar(vec_obtener(e, 2), l, 0) }
+        vec_fijar(vec_obtener(e, 4), l, 0)
+        retornar 0
     }
     si (k != 2) { retornar mv_revisar_uso(R, F, e, lugar, linea, 0) }
     si (vec_largo(op) > 2) { dicho = vec_obtener(op, 2) }
@@ -1125,6 +1156,8 @@ funcion mv_resultado(R, e, op) {
         si (q == 2) { vec_fijar(r, 0, 4) } sino { vec_fijar(r, 0, 5) }
         si (g >= 6) { vec_fijar(r, 0, g) }
         si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) != 0) { vec_fijar(r, 3, vec_obtener(vec_obtener(e, 5), l)) } sino { vec_fijar(r, 3, l + 1 + 2000000 * mv_parte(R, lugar)) }
+        // &mut x[i], &mut x.campo: la vista es para modificar
+        si (k == 5 y vec_obtener(r, 3) > 0 y mv_es_mut(vec_obtener(r, 3)) == 0) { vec_fijar(r, 3, vec_obtener(r, 3) + 1000000) }
     }
     si (vec_largo(lugar) == 3 y mv_es_indice(vec_obtener(lugar, 1))) { vec_fijar(r, 1, vec_obtener(vec_obtener(e, 4), l)) }
     retornar 0
@@ -1229,6 +1262,13 @@ funcion mv_sentencia(R, F, e, s, linea) {
         elementos = vec_obtener(r, 1)
         dentro = vec_obtener(r, 2)
         m = vec_obtener(r, 3)
+        // una vista que sale de otra vista (darle otro nombre, o mirar algo
+        // de adentro): se anota de cuál, para que modificar a través de la
+        // de adentro no venza a la de afuera
+        si (vec_largo(vec_obtener(s, 1)) == 1 y (l == 4 o l == 5) y vec_obtener(op, 0) != 3) {
+            i = vec_obtener(vec_obtener(op, 1), 0)
+            si (vec_obtener(vec_obtener(e, 1), i) >= 4 y i != vec_obtener(vec_obtener(s, 1), 0)) { vec_fijar(__cargar64(R + 192), vec_obtener(vec_obtener(s, 1), 0), i + 1) } sino { vec_fijar(__cargar64(R + 192), vec_obtener(vec_obtener(s, 1), 0), 0) }
+        }
         mv_operando(R, F, e, op, linea, donde)
         // retornar una vista de algo que termina con la función
         si (vec_largo(vec_obtener(s, 1)) == 1 y vec_obtener(vec_obtener(s, 1), 0) == 0 y (l == 4 o l == 5) y m > 0) {
@@ -1292,9 +1332,33 @@ funcion mv_sentencia(R, F, e, s, linea) {
             i = i + 1
         }
     }
+    // «a + b» y «a += b»: con un número o un texto de un lado el resultado
+    // se copia (número + lista detiene el programa; texto + lo que sea es un
+    // texto); entre dos listas es una lista nueva con los elementos de las dos
+    m = 0
+    elementos = 3
+    dentro = 3
+    si (str_igual(vec_obtener(valor, 1), "+") o str_igual(vec_obtener(valor, 1), "op=")) {
+        m = 2
+        i = 0
+        mientras (i < vec_largo(ops)) {
+            mv_resultado(R, e, vec_obtener(ops, i))
+            l = vec_obtener(r, 0)
+            si (l == 1) { m = 1 }
+            si (m == 2 y l != 2 y l != 4) { m = 0 }
+            elementos = mv_unir_clase(elementos, vec_obtener(r, 1))
+            dentro = mv_unir_clase(dentro, vec_obtener(r, 2))
+            i = i + 1
+        }
+        si (vec_largo(ops) == 0) { m = 0 }
+        si (m != 2) {
+            elementos = 0
+            dentro = 0
+        }
+    }
     mv_operandos(R, F, e, ops, linea, 2)
     si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
-    retornar mv_recibe(R, F, e, vec_obtener(s, 1), 0, 0, 0, 0)
+    retornar mv_recibe(R, F, e, vec_obtener(s, 1), m, elementos, dentro, 0)
 }
 // El terminador: usa sus operandos. Lo que recibe el destino de una llamada
 // se anota aparte (solo vale por la salida normal): queda en R + 72.
@@ -1309,6 +1373,9 @@ funcion mv_terminador(R, F, e, t, linea) {
     sea elementos = 3
     sea dentro = 3
     sea entra = 0
+    sea repone = 0
+    sea antes_e = 0
+    sea antes_d = 0
     si (k == 2) { retornar mv_operando(R, F, e, vec_obtener(t, 1), linea, 2) }
     si (k == 5) {
         mv_resultado(R, e, vec_obtener(t, 1))
@@ -1349,7 +1416,22 @@ funcion mv_terminador(R, F, e, t, linea) {
             si (str_igual(mv_nombre(F, vec_obtener(primero, 0)), "esto") == 0) { mv_error(R, 46, linea, mv_nombre(F, vec_obtener(primero, 0)), 0) }
         } } }
     }
+    // agregar(&mut a, v), eliminar(&mut a, i)… del lenguaje: lo que guardan
+    // los elementos de a se sigue sabiendo (lo que entra se suma abajo)
+    repone = 0 - 1
+    si (vec_obtener(quien, 0) == 3 y vec_largo(ops) >= 1) { si (p_es_mutador(vec_obtener(quien, 1))) {
+        primero = vec_obtener(ops, 0)
+        si (vec_obtener(primero, 0) == 5) { si (vec_largo(vec_obtener(primero, 1)) == 1) {
+            repone = vec_obtener(vec_obtener(primero, 1), 0)
+            antes_e = vec_obtener(vec_obtener(e, 2), repone)
+            antes_d = vec_obtener(vec_obtener(e, 4), repone)
+        } }
+    } }
     mv_operandos(R, F, e, ops, linea, 1)
+    si (repone >= 0) {
+        vec_fijar(vec_obtener(e, 2), repone, antes_e)
+        vec_fijar(vec_obtener(e, 4), repone, antes_d)
+    }
     // agregar(a, v), eliminar(a, i)…: modifican su primer argumento;
     // a.agregar(v): modifica a
     si (vec_obtener(quien, 0) == 3) {
@@ -1524,12 +1606,15 @@ funcion mv_funcion(R, F) {
     si (__cargar64(R + 176) != 0) {
         vec_liberar(__cargar64(R + 176))
         vec_liberar(__cargar64(R + 184))
+        vec_liberar(__cargar64(R + 192))
     }
     __guardar64(R + 176, vec_nuevo())
     __guardar64(R + 184, vec_nuevo())
+    __guardar64(R + 192, vec_nuevo())
     i = 0
     mientras (i < vec_largo(__cargar64(F + 8))) {
         vec_agregar(__cargar64(R + 176), 0)
+        vec_agregar(__cargar64(R + 192), 0)
         vec_agregar(__cargar64(R + 184), 0)
         vec_agregar(__cargar64(R + 184), 0)
         vec_agregar(__cargar64(R + 184), 0)

@@ -34,7 +34,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Asignaciones | 8 | 8 | 0 |
 | Índices: l[i] y m["k"] | 9 | 9 | 0 |
 | Campos: o.campo y esto.x | 5 | 5 | 0 |
-| Parámetros y retornos | 10 | 3 | 7 |
+| Parámetros y retornos | 11 | 3 | 8 |
 | Métodos y constructores | 7 | 2 | 5 |
 | Closures: captura y cuerpo | 9 | 8 | 1 |
 | Listas y mapas literales | 5 | 5 | 0 |
@@ -58,7 +58,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | Bibliotecas --lib (C llama a C-Forge) | 2 | 2 | 0 |
-| **Total** | **123** | **85** | **38** |
+| **Total** | **124** | **85** | **39** |
 
 ### Asignaciones
 
@@ -111,6 +111,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | D08 | Un parámetro prestado se guarda dentro de otro parámetro | **abierto** | uso después de liberar o doble liberación | lifetime error (E0621) | `D08.mal.cfv` |
 | D09 | Modificar un parámetro prestado solo para leer | cerrado (E0037) | uso después de liberar o doble liberación | E0596 | `D09.mal.cfv` |
 | D10 | Un valor por defecto mutable compartido entre llamadas | **abierto** | uso después de liberar o doble liberación | no aplica (Rust no tiene valores por defecto) | `D10.mal.cfv` |
+| D11 | Una función llena con &mut un mapa del llamador y el llamador guarda ese elemento en otra lista | **abierto** | uso después de liberar o doble liberación | E0507 (no se puede sacar un valor de un préstamo) | `D11.mal.cfv` |
 
 ### Métodos y constructores
 
@@ -134,7 +135,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | F04 | Una closure modifica lo que captura mientras se recorre | cerrado (E0036) | iterador inválido | E0502 | `F04.mal.cfv` |
 | F05 | Usar una variable después de moverla a una closure | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `F05.mal.cfv` |
 | F06 | Una closure que entrega lo que capturó, llamada dos veces (FnOnce) | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
-| F07 | Una closure guardada en un campo captura un local que termina | cerrado (E0039) | uso después de liberar o doble liberación | E0373 / E0597 | `F07.mal.cfv` |
+| F07 | Una closure guardada en un campo captura un local que termina | cerrado (E0039, E0045) | uso después de liberar o doble liberación | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | Una closure guarda su parámetro en lo que captura | **abierto** | uso después de liberar o doble liberación | lifetime error | `F08.mal.cfv` |
 | F09 | Dos closures que modifican la misma variable capturada | cerrado (E0036) | regla | E0499 | `F09.mal.cfv` |
 
@@ -463,7 +464,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Assignments | 8 | 8 | 0 |
 | Indexing: l[i] and m["k"] | 9 | 9 | 0 |
 | Fields: o.campo and esto.x | 5 | 5 | 0 |
-| Parameters and returns | 10 | 3 | 7 |
+| Parameters and returns | 11 | 3 | 8 |
 | Methods and constructors | 7 | 2 | 5 |
 | Closures: capture and body | 9 | 8 | 1 |
 | List and map literals | 5 | 5 | 0 |
@@ -487,7 +488,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | --lib libraries (C calling C-Forge) | 2 | 2 | 0 |
-| **Total** | **123** | **85** | **38** |
+| **Total** | **124** | **85** | **39** |
 
 ### Assignments
 
@@ -540,6 +541,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | D08 | A borrowed parameter is stored inside another parameter | **open** | use after free or double free | lifetime error (E0621) | `D08.mal.cfv` |
 | D09 | Modify a parameter borrowed only for reading | closed (E0037) | use after free or double free | E0596 | `D09.mal.cfv` |
 | D10 | A mutable default value shared across calls | **open** | use after free or double free | no aplica (Rust no tiene valores por defecto) | `D10.mal.cfv` |
+| D11 | A function fills a caller's map through &mut and the caller stores that element in another list | **open** | use after free or double free | E0507 (no se puede sacar un valor de un préstamo) | `D11.mal.cfv` |
 
 ### Methods and constructors
 
@@ -563,7 +565,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | F04 | A closure mutates what it captures while it is being iterated | closed (E0036) | invalid iterator | E0502 | `F04.mal.cfv` |
 | F05 | Use a variable after moving it into a closure | closed (E0026) | use after free or double free | E0382 | `F05.mal.cfv` |
 | F06 | A closure that hands out what it captured, called twice (FnOnce) | closed (E0026) | use after free or double free | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
-| F07 | A closure stored in a field captures a local that ends | closed (E0039) | use after free or double free | E0373 / E0597 | `F07.mal.cfv` |
+| F07 | A closure stored in a field captures a local that ends | closed (E0039, E0045) | use after free or double free | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | A closure stores its parameter in what it captures | **open** | use after free or double free | lifetime error | `F08.mal.cfv` |
 | F09 | Two closures that mutate the same captured variable | closed (E0036) | rule | E0499 | `F09.mal.cfv` |
 
