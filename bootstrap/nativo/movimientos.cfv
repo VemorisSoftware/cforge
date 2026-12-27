@@ -26,11 +26,15 @@
 // vista de] · 80 la palabra del programa donde va el recorrido (para ubicar
 // el error) · 88 el estado de trabajo de la función en curso (para no
 // pedir memoria en cada bloque) · 96 funciones sin punto fijo · 112 vueltas · 104 los locales que cruzan de un bloque
-// a otro en la función en curso: solo de esos se guarda el estado a la
+// a otro en la función en curso (R + 136: de dónde sale el valor de cada
+// local, para decir por qué algo queda sin decidir; R + 144: los «sin
+// decidir» distintos [causa, función, nombre]*): solo de esos se guarda el estado a la
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(136)
+    sea R = mem_reservar(152)
+    __guardar64(R + 136, 0)
+    __guardar64(R + 144, vec_nuevo())
     __guardar64(R + 120, 0)
     // R + 128: CFORGE_REVISOR_HASTA (para medir): 0 todo · 4 sin este análisis
     // · 5 solo preparar · 6 sin la pasada que informa
@@ -494,8 +498,98 @@ funcion mv_error(R, codigo, linea, nombre, origen) {
     vec_agregar(v, __cargar64(R + 80))
     retornar 0
 }
-funcion mv_duda(R) {
-    si (__cargar64(R + 40) != 0) { __guardar64(R + 8, __cargar64(R + 8) + 1) }
+// De dónde sale el valor de cada local (para explicar un «sin decidir»):
+// 1 parámetro sin tipo · 2 resultado de una llamada · 3 campo · 4 elemento ·
+// 5 global · 6 captura · 7 una operación · 8 el error capturado · 0 no se ve.
+funcion mv_origenes(F) {
+    sea locales = __cargar64(F + 8)
+    sea bloques = __cargar64(F + 16)
+    sea n = vec_largo(locales)
+    sea r = mv_ceros(n, 0)
+    sea b = 0
+    sea i = 0
+    sea k = 0
+    sea ss = 0
+    sea s = 0
+    sea t = 0
+    sea d = 0
+    sea valor = 0
+    sea op = 0
+    sea lugar = 0
+    sea vueltas = 0
+    mientras (i < n) {
+        k = vec_obtener(vec_obtener(locales, i), 2)
+        si (k == 1) { vec_fijar(r, i, 1) }
+        si (k == 5) { vec_fijar(r, i, 5) }
+        si (k == 6) { vec_fijar(r, i, 6) }
+        i = i + 1
+    }
+    mientras (b < vec_largo(bloques)) {
+        ss = vec_obtener(vec_obtener(bloques, b), 0)
+        i = 0
+        mientras (i < vec_largo(ss)) {
+            s = vec_obtener(ss, i)
+            si (vec_obtener(s, 0) == 1) { si (vec_largo(vec_obtener(s, 1)) == 1) {
+                d = vec_obtener(vec_obtener(s, 1), 0)
+                valor = vec_obtener(s, 2)
+                si (vec_obtener(r, d) == 0) {
+                    si (vec_obtener(valor, 0) != 1) { vec_fijar(r, d, 7) } sino {
+                        op = vec_obtener(valor, 1)
+                        si (vec_obtener(op, 0) == 3) {
+                            si (str_igual(vec_obtener(op, 1), "el error")) { vec_fijar(r, d, 8) } sino { vec_fijar(r, d, 7) }
+                        } sino {
+                            lugar = vec_obtener(op, 1)
+                            si (vec_largo(lugar) == 1) { vec_fijar(r, d, 0 - 1 - vec_obtener(lugar, 0)) } sino {
+                                si (vec_obtener(lugar, vec_largo(lugar) - 2) == 1) { vec_fijar(r, d, 3) } sino { vec_fijar(r, d, 4) }
+                            }
+                        }
+                    }
+                }
+            } }
+            i = i + 1
+        }
+        t = vec_obtener(vec_obtener(bloques, b), 1)
+        si (t != 0) { si (vec_obtener(t, 0) == 3) {
+            d = vec_obtener(vec_obtener(t, 3), 0)
+            si (vec_obtener(r, d) == 0) { vec_fijar(r, d, 2) }
+        } }
+        b = b + 1
+    }
+    // lo que es otro nombre para lo mismo toma el origen de ese otro
+    mientras (vueltas < 8) {
+        i = 0
+        mientras (i < n) {
+            k = vec_obtener(r, i)
+            si (k < 0) { si (vec_obtener(r, 0 - 1 - k) >= 0) { vec_fijar(r, i, vec_obtener(r, 0 - 1 - k)) } }
+            i = i + 1
+        }
+        vueltas = vueltas + 1
+    }
+    retornar r
+}
+// Un «sin decidir»: se cuenta y se anota una vez por función, nombre y causa.
+// La causa es de dónde sale el valor del que no se sabe qué guarda (si l es
+// una vista, del valor que mira: + 10).
+funcion mv_duda(R, e, l) {
+    si (__cargar64(R + 40) == 0) { retornar 0 }
+    __guardar64(R + 8, __cargar64(R + 8) + 1)
+    sea F = __cargar64(R + 56)
+    sea raiz = l
+    sea causa = 0
+    sea v = __cargar64(R + 144)
+    sea i = 0
+    sea g = vec_obtener(vec_obtener(e, 1), l)
+    si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) > 0) { raiz = vec_obtener(vec_obtener(e, 5), l) - 1 }
+    causa = vec_obtener(__cargar64(R + 136), raiz)
+    si (causa < 0) { causa = 0 }
+    si (raiz != l) { causa = causa + 10 }
+    mientras (i + 2 < vec_largo(v)) {
+        si (vec_obtener(v, i) == causa y vec_obtener(v, i + 1) == __cargar64(F)) { si (str_igual(vec_obtener(v, i + 2), mv_nombre(F, raiz))) { retornar 0 } }
+        i = i + 3
+    }
+    vec_agregar(v, causa)
+    vec_agregar(v, __cargar64(F))
+    vec_agregar(v, mv_nombre(F, raiz))
     retornar 0
 }
 funcion mv_es_indice(t) { retornar t == 2 o t == 3 o t == 5 }
@@ -542,7 +636,7 @@ funcion mv_revisar_uso(R, F, e, lugar, linea, mueve) {
     sea g = vec_obtener(vec_obtener(e, 1), l)
     // una vista de algo que ya no está
     si (g == 6) { retornar mv_error(R, 38, linea, mv_nombre(F, l), 0) }
-    si (g == 7) { retornar mv_duda(R) }
+    si (g == 7) { retornar mv_duda(R, e, l) }
     si (__y_bits(m, 3) == 0) {
         c = vec_obtener(e, 3)
         mientras (i + 2 < vec_largo(c) y m == 0) {
@@ -555,7 +649,7 @@ funcion mv_revisar_uso(R, F, e, lugar, linea, mueve) {
         }
     }
     si (__y_bits(m, 3) == 0) { retornar 0 }
-    si (__y_bits(m, 4) != 0) { retornar mv_duda(R) }
+    si (__y_bits(m, 4) != 0) { retornar mv_duda(R, e, l) }
     si (mueve y __y_bits(m, 3) == 1 y m / 8 == linea) { retornar mv_error(R, 41, linea, mv_nombre(F, l), m / 8) }
     si (__y_bits(m, 3) == 1) { retornar mv_error(R, 126, linea, mv_nombre(F, l), m / 8) }
     retornar mv_error(R, 26, linea, mv_nombre(F, l), m / 8)
@@ -580,7 +674,7 @@ funcion mv_operando(R, F, e, op, linea, donde) {
         mv_revisar_uso(R, F, e, lugar, linea, 0)
         si (g == 6 o g == 7 o g == 1) { retornar 0 }
         si (g == 4 o g == 2) { retornar mv_error(R, 43, linea, mv_nombre(F, l), 0) }
-        retornar mv_duda(R)
+        retornar mv_duda(R, e, l)
     }
     si (k != 2) { retornar mv_revisar_uso(R, F, e, lugar, linea, 0) }
     si (vec_largo(op) > 2) { dicho = vec_obtener(op, 2) }
@@ -594,7 +688,7 @@ funcion mv_operando(R, F, e, op, linea, donde) {
             // una vista: darle otro nombre no mueve nada; guardarla sí es un error
             si (donde == 0 y dicho == 0) { retornar 0 }
             si (g == 4 o dicho) { retornar mv_error(R, 43, linea, mv_nombre(F, l), 0) }
-            retornar mv_duda(R)
+            retornar mv_duda(R, e, l)
         }
         v = linea * 8 + 2
         si (g != 2 y dicho == 0) { v = v + 4 }
@@ -616,7 +710,7 @@ funcion mv_operando(R, F, e, op, linea, donde) {
         si (donde == 0) { retornar 0 }
         // guardar en otro lado un elemento o un campo que tiene dueño
         si (q == 2) { retornar mv_error(R, 43, linea, mv_nombre(F, l), 0) }
-        retornar mv_duda(R)
+        retornar mv_duda(R, e, l)
     }
     // «mover» escrito: un campo de algo propio queda movido; lo demás no se
     // puede sacar (un elemento, un campo de algo prestado, más adentro)
@@ -819,7 +913,7 @@ funcion mv_sentencia(R, F, e, s, linea) {
                 l = vec_obtener(vec_obtener(op, 1), 0)
                 si (vec_obtener(vec_obtener(e, 1), l) == 2) {
                     si (vec_obtener(vec_obtener(e, 2), l) == 2) { mv_error(R, 43, linea, mv_nombre(F, l), 0) }
-                    si (vec_obtener(vec_obtener(e, 2), l) == 0) { mv_duda(R) }
+                    si (vec_obtener(vec_obtener(e, 2), l) == 0) { mv_duda(R, e, l) }
                 }
             } }
             i = i + 1
@@ -969,6 +1063,7 @@ funcion mv_funcion(R, F) {
     __guardar64(R + 56, F)
     __guardar64(R + 40, 0)
     __guardar64(R + 104, mv_cruzan(F))
+    __guardar64(R + 136, mv_origenes(F))
     __guardar64(R + 88, mv_estado(F))
     vec_fijar(entradas, 0, mv_compactar(R, __cargar64(R + 88)))
     vec_fijar(pendientes, 0, 1)
@@ -1008,6 +1103,7 @@ funcion mv_funcion(R, F) {
     vec_liberar(pendientes)
     mv_soltar_estado(__cargar64(R + 88))
     vec_liberar(__cargar64(R + 104))
+    vec_liberar(__cargar64(R + 136))
     retornar queda
 }
 funcion mv_cuantos(R, codigo) {
@@ -1048,6 +1144,21 @@ funcion mv_informe(R, m) {
             i = i + 6
         }
     }
+    v = __cargar64(R + 144)
+    i = 0
+    si (sys_variable_entorno("CFORGE_MOVIMIENTOS") != 0) { si (str_igual(sys_variable_entorno("CFORGE_MOVIMIENTOS"), "2")) {
+        mientras (i + 2 < vec_largo(v)) {
+            str_agregar(m, "movimientos: duda ")
+            str_agregar(m, str_desde_entero(vec_obtener(v, i)))
+            str_agregar(m, " · ")
+            str_agregar(m, vec_obtener(v, i + 1))
+            str_agregar(m, " · «")
+            str_agregar(m, vec_obtener(v, i + 2))
+            str_agregar(m, "»\n")
+            i = i + 3
+        }
+    } }
+    v = __cargar64(R)
     str_agregar(m, "movimientos: ok ")
     str_agregar(m, str_desde_entero(__cargar64(R + 48)))
     str_agregar(m, " funciones · errores ")
@@ -1114,43 +1225,62 @@ funcion mv_emitir(c) {
     sea R = __cargar64(cf_estado() + 296)
     si (R == 0 o R == 1) { retornar 0 }
     __guardar64(cf_estado() + 296, 0)
-    si (__cargar64(cf_estado() + 104) != 0) { retornar 0 }
-    // al contar para el aviso, o con informe a un archivo, manda todavía el revisor de hoy
-    si (__cargar64(cf_estado() + 232) != 0 o __cargar64(cf_estado() + 200) != 0) { retornar 0 }
+    // al contar para el aviso manda todavía el revisor de hoy
+    si (__cargar64(cf_estado() + 232) != 0) { retornar 0 }
     sea todos = p_todos()
+    // sin --todos el primer error termina: si el revisor de hoy ya dio uno, basta
+    si (todos == 0 y __cargar64(cf_estado() + 104) != 0) { retornar 0 }
     sea v = __cargar64(R)
+    sea vistos = __cargar64(cf_estado() + 128)
     sea i = 0
+    sea j = 0
     sea t = 0
     sea m = 0
     sea ayuda = 0
-    sea total = 0
     sea linea = 0
+    sea lugar = 0
+    sea codigo = 0
+    sea repetido = 0
     mientras (i + 5 < vec_largo(v)) {
         t = vec_obtener(v, i + 5)
         si (t != 0) { si (p_linea_revisable(c, __cargar64(t + 16))) {
             m = str_nuevo(0)
             si (todos) {
-                linea = ubicacion(c, __cargar64(t + 16))
-                str_agregar(m, linea)
-                str_agregar_byte(m, 58)
-                str_agregar(m, str_desde_entero(__cargar64(t + 24)))
-                str_agregar(m, ": ")
+                // archivo:línea: — si el revisor de hoy ya dio ese mismo código
+                // en esa línea, es el mismo error y no se repite
+                lugar = ubicacion(c, __cargar64(t + 16))
+                str_agregar_byte(lugar, 58)
                 linea = str_nuevo(0)
                 ayuda = mv_mensaje(c, v, i, linea)
-                si (codigo_de_error(linea) != 0) {
-                    str_agregar(m, codigo_de_error(linea))
+                codigo = codigo_de_error(linea)
+                repetido = 0
+                j = 0
+                mientras (vistos != 0 y j < vec_largo(vistos) y repetido == 0) {
+                    si (str_buscar_en(vec_obtener(vistos, j), lugar) == 0) {
+                        si (codigo == 0) { repetido = 1 } sino { si (str_buscar_en(vec_obtener(vistos, j), codigo) >= 0) { repetido = 1 } }
+                    }
+                    j = j + 1
+                }
+                si (repetido == 0) {
+                    str_agregar(m, lugar)
+                    str_agregar(m, str_desde_entero(__cargar64(t + 24)))
                     str_agregar(m, ": ")
+                    si (codigo != 0) {
+                        str_agregar(m, codigo)
+                        str_agregar(m, ": ")
+                    }
+                    si (mensajes_en_ingles(c)) {
+                        linea = str_traducir(linea, tabla_propiedad_ingles())
+                        ayuda = str_traducir(ayuda, tabla_propiedad_ingles())
+                    }
+                    str_agregar(m, linea)
+                    si (vistos != 0) { vec_agregar(vistos, str_concatenar(m, "")) }
+                    str_agregar(m, " — ")
+                    str_agregar(m, ayuda)
+                    str_agregar_byte(m, 10)
+                    si (__cargar64(cf_estado() + 200) != 0) { str_agregar(__cargar64(cf_estado() + 208), m) } sino { rt_escribir_texto(2, m) }
+                    __guardar64(cf_estado() + 120, __cargar64(cf_estado() + 120) + 1)
                 }
-                si (mensajes_en_ingles(c)) {
-                    linea = str_traducir(linea, tabla_propiedad_ingles())
-                    ayuda = str_traducir(ayuda, tabla_propiedad_ingles())
-                }
-                str_agregar(m, linea)
-                str_agregar(m, " — ")
-                str_agregar(m, ayuda)
-                str_agregar_byte(m, 10)
-                rt_escribir_texto(2, m)
-                total = total + 1
             } sino {
                 ayuda = mv_mensaje(c, v, i, m)
                 __guardar64(cf_estado() + 104, 1)
@@ -1158,12 +1288,6 @@ funcion mv_emitir(c) {
             }
         } }
         i = i + 6
-    }
-    si (total > 0) {
-        m = str_desde_entero(total)
-        si (mensajes_en_ingles(c)) { str_agregar(m, " ownership errors\n") } sino { str_agregar(m, " errores de propiedad\n") }
-        rt_escribir_texto(2, m)
-        sys_salir(1)
     }
     retornar 0
 }
