@@ -39,7 +39,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Closures: captura y cuerpo | 9 | 8 | 1 |
 | Listas y mapas literales | 5 | 5 | 0 |
 | para / en | 5 | 5 | 0 |
-| coincidir, enums y Resultado | 3 | 2 | 1 |
+| coincidir, enums y Resultado | 3 | 3 | 0 |
 | lanzar / capturar | 4 | 4 | 0 |
 | Tareas, hilos y funciones asíncronas | 6 | 4 | 2 |
 | Canales | 2 | 2 | 0 |
@@ -58,7 +58,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | Bibliotecas --lib (C llama a C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **83** | **39** |
+| **Total** | **122** | **84** | **38** |
 
 ### Asignaciones
 
@@ -79,12 +79,12 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 |---|---|---|---|---|---|
 | B01 | agregar(b, a[0]): el mismo elemento en dos listas | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (cannot move out of index) | `B01.mal.cfv` |
 | B02 | n["x"] = m["k"]: el mismo valor en dos mapas | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B02.mal.cfv` |
-| B03 | Tomar un elemento y después reemplazarlo en la lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 / E0506 | `B03.mal.cfv` |
+| B03 | Tomar un elemento y después reemplazarlo en la lista | cerrado (E0036, E0043) | uso después de liberar o doble liberación | E0507 / E0506 | `B03.mal.cfv` |
 | B04 | l[0] = l[1]: el mismo elemento dos veces en la misma lista | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B04.mal.cfv` |
 | B05 | m["a"] = m["b"]: el mismo valor en dos claves | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B05.mal.cfv` |
 | B06 | Un elemento anidado guardado en otra estructura | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B06.mal.cfv` |
 | B07 | Quitar de la lista mientras se tiene prestado otro elemento | cerrado (E0036) | uso después de liberar o doble liberación | E0502 | `B07.mal.cfv` |
-| B08 | Intercambiar dos elementos con una variable temporal | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (se usa swap) | `B08.mal.cfv` |
+| B08 | Intercambiar dos elementos con una variable temporal | cerrado (E0036, E0043) | uso después de liberar o doble liberación | E0507 (se usa swap) | `B08.mal.cfv` |
 | B09 | Pasar un elemento a una función que se queda con él | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `B09.mal.cfv` |
 
 ### Campos: o.campo y esto.x
@@ -164,7 +164,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 |---|---|---|---|---|---|
 | I01 | El dato de una variante se guarda en otra estructura | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (move out of borrowed content) | `I01.mal.cfv` |
 | I02 | Envolver una variable en una variante y seguir usándola | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `I02.mal.cfv` |
-| I03 | Sacar el valor de un Ok dos veces | **abierto** | uso después de liberar o doble liberación | E0382 | `I03.mal.cfv` |
+| I03 | Sacar el valor de un Ok dos veces | cerrado (E0036, E0037) | uso después de liberar o doble liberación | E0382 | `I03.mal.cfv` |
 
 ### lanzar / capturar
 
@@ -467,7 +467,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Closures: capture and body | 9 | 8 | 1 |
 | List and map literals | 5 | 5 | 0 |
 | para / en (for loops) | 5 | 5 | 0 |
-| coincidir (match), enums and Result | 3 | 2 | 1 |
+| coincidir (match), enums and Result | 3 | 3 | 0 |
 | lanzar / capturar (throw / catch) | 4 | 4 | 0 |
 | Tasks, threads and async functions | 6 | 4 | 2 |
 | Channels | 2 | 2 | 0 |
@@ -486,7 +486,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | --lib libraries (C calling C-Forge) | 1 | 1 | 0 |
-| **Total** | **122** | **83** | **39** |
+| **Total** | **122** | **84** | **38** |
 
 ### Assignments
 
@@ -507,12 +507,12 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 |---|---|---|---|---|---|
 | B01 | agregar(b, a[0]): the same element in two lists | closed (E0043) | use after free or double free | E0507 (cannot move out of index) | `B01.mal.cfv` |
 | B02 | n["x"] = m["k"]: the same value in two maps | closed (E0043) | use after free or double free | E0507 | `B02.mal.cfv` |
-| B03 | Take an element and then replace it in the list | closed (E0043) | use after free or double free | E0507 / E0506 | `B03.mal.cfv` |
+| B03 | Take an element and then replace it in the list | closed (E0036, E0043) | use after free or double free | E0507 / E0506 | `B03.mal.cfv` |
 | B04 | l[0] = l[1]: the same element twice in one list | closed (E0043) | use after free or double free | E0507 | `B04.mal.cfv` |
 | B05 | m["a"] = m["b"]: the same value under two keys | closed (E0043) | use after free or double free | E0507 | `B05.mal.cfv` |
 | B06 | A nested element stored in another structure | closed (E0043) | use after free or double free | E0507 | `B06.mal.cfv` |
 | B07 | Remove from the list while another element is borrowed | closed (E0036) | use after free or double free | E0502 | `B07.mal.cfv` |
-| B08 | Swap two elements through a temporary variable | closed (E0043) | use after free or double free | E0507 (se usa swap) | `B08.mal.cfv` |
+| B08 | Swap two elements through a temporary variable | closed (E0036, E0043) | use after free or double free | E0507 (se usa swap) | `B08.mal.cfv` |
 | B09 | Pass an element to a function that keeps it | closed (E0043) | use after free or double free | E0507 | `B09.mal.cfv` |
 
 ### Fields: o.campo and esto.x
@@ -592,7 +592,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 |---|---|---|---|---|---|
 | I01 | A variant's payload is stored in another structure | closed (E0043) | use after free or double free | E0507 (move out of borrowed content) | `I01.mal.cfv` |
 | I02 | Wrap a variable in a variant and keep using it | closed (E0026) | use after free or double free | E0382 | `I02.mal.cfv` |
-| I03 | Take the value out of an Ok twice | **open** | use after free or double free | E0382 | `I03.mal.cfv` |
+| I03 | Take the value out of an Ok twice | closed (E0036, E0037) | use after free or double free | E0382 | `I03.mal.cfv` |
 
 ### lanzar / capturar (throw / catch)
 

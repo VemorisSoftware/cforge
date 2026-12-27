@@ -17,7 +17,9 @@
 // Qué guarda: 3 nada todavía · 1 se copia (escalar, texto, compartido) ·
 // 2 tiene dueño · 0 no se sabe · 4 una vista de algo con dueño («sea e =
 // x[i]», «para e en x», «&x») · 5 una vista de no se sabe qué · 6 una vista
-// de algo que ya no está · 7 quizá una vista de algo que ya no está.
+// de algo que ya no está · 7 quizá una vista de algo que ya no está · 8 una
+// vista de algo que se modificó después · 9 quizá eso.
+// «Vista de»: local + 1, más 1.000.000 si la vista es para modificar (&mut).
 // Resultado R (80 bytes): 0 errores [código, línea, nombre, función, línea
 // del movimiento, palabra]* · 8 sin decidir · 16 soltar siempre · 24 soltar nunca ·
 // 32 soltar con bandera · 40 informar (pasada final) · 48 funciones ·
@@ -32,7 +34,8 @@
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(160)
+    sea R = mem_reservar(168)
+    __guardar64(R + 160, vec_nuevo())
     __guardar64(R + 152, 0)
     __guardar64(R + 136, 0)
     __guardar64(R + 144, vec_nuevo())
@@ -80,7 +83,9 @@ funcion mv_unir_guarda(a, b) {
     si (a == 3) { retornar b }
     si (b == 3) { retornar a }
     si (a == 6 o b == 6) { retornar 6 }
+    si (a == 8 o b == 8) { retornar 8 }
     si (a == 7 o b == 7) { retornar 7 }
+    si (a == 9 o b == 9) { retornar 9 }
     si (a == 5 o b == 5) { retornar 5 }
     // por un camino es una vista de algo con dueño: se trata como tal (lo
     // que no vale por un camino no vale); con «no se sabe», queda incierta
@@ -643,7 +648,7 @@ funcion mv_duda(R, e, l) {
     sea v = __cargar64(R + 144)
     sea i = 0
     sea g = vec_obtener(vec_obtener(e, 1), l)
-    si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) > 0) { raiz = vec_obtener(vec_obtener(e, 5), l) - 1 }
+    si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) > 0) { raiz = mv_origen(vec_obtener(vec_obtener(e, 5), l)) - 1 }
     causa = vec_obtener(__cargar64(R + 136), raiz)
     si (causa < 0) { causa = 0 }
     si (raiz != l) { causa = causa + 10 }
@@ -677,6 +682,72 @@ funcion mv_clase_dentro(R, e, lugar) {
     }
     retornar 0
 }
+// El local que mira una vista (+ 1), sin la marca de «para modificar».
+// Una vista se guarda como (local + 1) + 1.000.000 si es para modificar
+// + 2.000.000 × la parte que mira (0: todo; si no, el número de su primer
+// campo o clave constante, de mv_parte).
+funcion mv_origen(v) {
+    si (v <= 0) { retornar v }
+    retornar v - (v / 1000000) * 1000000
+}
+funcion mv_es_mut(v) {
+    si (v <= 0) { retornar 0 }
+    sea q = v / 1000000
+    retornar q - (q / 2) * 2
+}
+funcion mv_parte_de(v) {
+    si (v <= 0) { retornar 0 }
+    retornar v / 2000000
+}
+// El número de la parte que nombra un lugar: su primer campo o clave
+// constante; 0 si es todo el local o un elemento cualquiera.
+funcion mv_parte(R, lugar) {
+    sea t = 0
+    sea partes = __cargar64(R + 160)
+    sea i = 0
+    si (vec_largo(lugar) < 3) { retornar 0 }
+    t = vec_obtener(lugar, 1)
+    si (t != 1 y t != 2) { retornar 0 }
+    mientras (i < vec_largo(partes)) {
+        si (str_igual(vec_obtener(partes, i), vec_obtener(lugar, 2))) { retornar i + 1 }
+        i = i + 1
+    }
+    vec_agregar(partes, vec_obtener(lugar, 2))
+    retornar vec_largo(partes)
+}
+// Se modifica el local l (a[k] = v, agregar(a, v), &mut a…). Si l es una
+// vista solo para leer, es E0037. Las otras vistas de lo mismo dejan de
+// valer: usarlas después es E0036.
+funcion mv_muta(R, F, e, l, linea, parte) {
+    sea g = vec_obtener(vec_obtener(e, 1), l)
+    sea vista = vec_obtener(vec_obtener(e, 5), l)
+    sea guarda = vec_obtener(e, 1)
+    sea vistas = vec_obtener(e, 5)
+    sea origen = l
+    sea otra = 0
+    sea i = 0
+    sea n = vec_largo(vistas)
+    si ((g == 4 o g == 5) y vista > 0) {
+        si (mv_es_mut(vista) == 0) {
+            si (g == 4) { mv_error(R, 37, linea, mv_nombre(F, l), 0) } sino { mv_duda(R, e, l) }
+        }
+        origen = mv_origen(vista) - 1
+        // a través de una vista se toca la parte que esa vista mira
+        parte = mv_parte_de(vista)
+    }
+    si (__cargar64(R + 120) == 0) { retornar 0 }
+    mientras (i < n) {
+        // otra parte del mismo valor (otro campo, otra clave) no choca
+        otra = mv_parte_de(vec_obtener(vistas, i))
+        si (parte != 0 y otra != 0 y otra != parte) { otra = 0 - 1 }
+        si (i != l y otra >= 0 y mv_origen(vec_obtener(vistas, i)) == origen + 1) {
+            si (vec_obtener(guarda, i) == 4) { vec_fijar(guarda, i, 8) }
+            si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 9) }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
 // Las vistas de l dejan de valer: lo que miraban se movió, se cambió o murió.
 funcion mv_caducar(R, e, l, seguro) {
     // R + 120: cuántas vistas puede haber (cota por arriba); sin vistas no hay nada que mirar
@@ -686,7 +757,7 @@ funcion mv_caducar(R, e, l, seguro) {
     sea i = 0
     sea n = vec_largo(vistas)
     mientras (i < n) {
-        si (vec_obtener(vistas, i) == l + 1) {
+        si (mv_origen(vec_obtener(vistas, i)) == l + 1) {
             si (vec_obtener(guarda, i) == 4) { si (seguro) { vec_fijar(guarda, i, 6) } sino { vec_fijar(guarda, i, 7) } }
             si (vec_obtener(guarda, i) == 5) { vec_fijar(guarda, i, 7) }
         }
@@ -704,7 +775,8 @@ funcion mv_revisar_uso(R, F, e, lugar, linea, mueve) {
     sea g = vec_obtener(vec_obtener(e, 1), l)
     // una vista de algo que ya no está
     si (g == 6) { retornar mv_error(R, 38, linea, mv_nombre(F, l), 0) }
-    si (g == 7) { retornar mv_duda(R, e, l) }
+    si (g == 8) { retornar mv_error(R, 36, linea, mv_nombre(F, l), 0) }
+    si (g == 7 o g == 9) { retornar mv_duda(R, e, l) }
     si (__y_bits(m, 3) == 0) {
         c = vec_obtener(e, 3)
         mientras (i + 2 < vec_largo(c) y m == 0) {
@@ -740,9 +812,14 @@ funcion mv_operando(R, F, e, op, linea, donde) {
         // un préstamo que entra a un contenedor: si lo prestado tiene dueño,
         // el mismo valor quedaría con dos dueños
         mv_revisar_uso(R, F, e, lugar, linea, 0)
-        si (g == 6 o g == 7 o g == 1) { retornar 0 }
+        si (g >= 6 o g == 1) { retornar 0 }
         si (g == 4 o g == 2) { retornar mv_error(R, 43, linea, mv_nombre(F, l), 0) }
         retornar mv_duda(R, e, l)
+    }
+    si (k == 5) {
+        // &mut: se va a modificar
+        mv_revisar_uso(R, F, e, lugar, linea, 0)
+        retornar mv_muta(R, F, e, l, linea, mv_parte(R, lugar))
     }
     si (k != 2) { retornar mv_revisar_uso(R, F, e, lugar, linea, 0) }
     si (vec_largo(op) > 2) { dicho = vec_obtener(op, 2) }
@@ -751,7 +828,7 @@ funcion mv_operando(R, F, e, op, linea, donde) {
         // para siempre (la memoria de C que se libera)
         si (g == 1 y dicho != 2) { retornar mv_revisar_uso(R, F, e, lugar, linea, 0) }
         mv_revisar_uso(R, F, e, lugar, linea, 1)
-        si (g == 6 o g == 7) { retornar 0 }
+        si (g >= 6) { retornar 0 }
         si (g == 4 o g == 5) {
             // una vista: darle otro nombre no mueve nada; guardarla sí es un error
             si (donde == 0 y dicho == 0) { retornar 0 }
@@ -765,7 +842,7 @@ funcion mv_operando(R, F, e, op, linea, donde) {
         retornar 0
     }
     mv_revisar_uso(R, F, e, lugar, linea, 1)
-    si (g == 6 o g == 7) { retornar 0 }
+    si (g >= 6) { retornar 0 }
     // c_liberar(v["buf"]): la dirección guardada en un campo o un elemento
     // no se puede seguir desde aquí (llega con MemoriaC, etapa 6)
     si (dicho == 2) { retornar 0 }
@@ -834,6 +911,8 @@ funcion mv_resultado(R, e, op) {
             // &x: una vista de x
             si (g == 2) { g = 4 } sino { si (g == 0 o g == 3) { g = 5 } }
             si (vec_obtener(vec_obtener(e, 5), l) == 0) { vec_fijar(r, 3, l + 1) }
+            // &mut x: la vista es para modificar
+            si (k == 5 y vec_obtener(r, 3) > 0 y mv_es_mut(vec_obtener(r, 3)) == 0) { vec_fijar(r, 3, vec_obtener(r, 3) + 1000000) }
         }
         vec_fijar(r, 0, g)
         retornar 0
@@ -853,8 +932,8 @@ funcion mv_resultado(R, e, op) {
     // la base mira, si la base ya es una vista)
     si (q == 1) { vec_fijar(r, 0, 1) } sino {
         si (q == 2) { vec_fijar(r, 0, 4) } sino { vec_fijar(r, 0, 5) }
-        si (g == 6 o g == 7) { vec_fijar(r, 0, g) }
-        si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) != 0) { vec_fijar(r, 3, vec_obtener(vec_obtener(e, 5), l)) } sino { vec_fijar(r, 3, l + 1) }
+        si (g >= 6) { vec_fijar(r, 0, g) }
+        si (g >= 4 y vec_obtener(vec_obtener(e, 5), l) != 0) { vec_fijar(r, 3, vec_obtener(vec_obtener(e, 5), l)) } sino { vec_fijar(r, 3, l + 1 + 2000000 * mv_parte(R, lugar)) }
     }
     si (vec_largo(lugar) == 3 y mv_es_indice(vec_obtener(lugar, 1))) { vec_fijar(r, 1, vec_obtener(vec_obtener(e, 4), l)) }
     retornar 0
@@ -953,6 +1032,15 @@ funcion mv_sentencia(R, F, e, s, linea) {
         dentro = vec_obtener(r, 2)
         m = vec_obtener(r, 3)
         mv_operando(R, F, e, op, linea, donde)
+        // retornar una vista de algo que termina con la función
+        si (vec_largo(vec_obtener(s, 1)) == 1 y vec_obtener(vec_obtener(s, 1), 0) == 0 y (l == 4 o l == 5) y m > 0) {
+            i = mv_origen(m) - 1
+            k = vec_obtener(vec_obtener(__cargar64(F + 8), i), 2)
+            si (k == 2 o k == 3 o k == 7) {
+                si (l == 4) { mv_error(R, 38, linea, mv_nombre(F, i), 0) } sino { mv_duda(R, e, i) }
+            }
+        }
+        si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
         retornar mv_recibe(R, F, e, vec_obtener(s, 1), l, elementos, dentro, m)
     }
     ops = vec_obtener(valor, 2)
@@ -971,6 +1059,7 @@ funcion mv_sentencia(R, F, e, s, linea) {
             dentro = 0
         }
         mv_operandos(R, F, e, ops, linea, 1)
+        si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
         retornar mv_recibe(R, F, e, vec_obtener(s, 1), 2, elementos, dentro, 0)
     }
     // a + b con listas: la lista nueva tendría los mismos elementos
@@ -988,6 +1077,7 @@ funcion mv_sentencia(R, F, e, s, linea) {
         }
     }
     mv_operandos(R, F, e, ops, linea, 2)
+    si (donde == 1) { mv_muta(R, F, e, vec_obtener(vec_obtener(s, 1), 0), linea, mv_parte(R, vec_obtener(s, 1))) }
     retornar mv_recibe(R, F, e, vec_obtener(s, 1), 0, 0, 0, 0)
 }
 // El terminador: usa sus operandos. Lo que recibe el destino de una llamada
@@ -1044,6 +1134,18 @@ funcion mv_terminador(R, F, e, t, linea) {
         } } }
     }
     mv_operandos(R, F, e, ops, linea, 1)
+    // agregar(a, v), eliminar(a, i)…: modifican su primer argumento;
+    // a.agregar(v): modifica a
+    si (vec_obtener(quien, 0) == 3) {
+        si (vec_largo(ops) >= 1) { si (p_es_mutador(vec_obtener(quien, 1))) {
+            primero = vec_obtener(ops, 0)
+            si (vec_obtener(primero, 0) != 3) { mv_muta(R, F, e, vec_obtener(vec_obtener(primero, 1), 0), linea, mv_parte(R, vec_obtener(primero, 1))) }
+        } }
+    } sino {
+        primero = vec_obtener(quien, 1)
+        l = vec_largo(primero)
+        si (l >= 3) { si (vec_obtener(primero, l - 2) == 1) { si (p_es_mutador(vec_obtener(primero, l - 1))) { si (l >= 5) { mv_muta(R, F, e, vec_obtener(primero, 0), linea, mv_parte(R, primero)) } sino { mv_muta(R, F, e, vec_obtener(primero, 0), linea, 0) } } } }
+    }
     // lo que recibe el destino
     vec_fijar(r, 0, 0)
     vec_fijar(r, 1, 0)
@@ -1275,6 +1377,8 @@ funcion mv_informe(R, m) {
             si (vec_obtener(v, i) == 41) { str_agregar(m, " se mueve en cada vuelta de un bucle") }
             si (vec_obtener(v, i) == 43) { str_agregar(m, ": no se puede sacar de ahí un valor que tiene dueño") }
             si (vec_obtener(v, i) == 38) { str_agregar(m, " mira algo que ya no está") }
+            si (vec_obtener(v, i) == 36) { str_agregar(m, " mira algo que se modificó después") }
+            si (vec_obtener(v, i) == 37) { str_agregar(m, " se modifica y está prestada solo para leer") }
             si (vec_obtener(v, i) == 46) { str_agregar(m, ": destruir() no se llama a mano") }
             str_agregar(m, "\n")
             i = i + 6
@@ -1354,6 +1458,14 @@ funcion mv_mensaje(c, v, i, m) {
     si (k == 38) {
         str_agregar(m, " mira un valor que no puede durar más que su dueño: el dueño cambió, se movió o terminó")
         retornar "guarda una copia con copiar(…), o usa la vista antes de cambiar al dueño"
+    }
+    si (k == 36) {
+        str_agregar(m, " mira algo que se modificó después: la vista está prestada para leer y ya no vale")
+        retornar "usa la vista antes de modificar, o guarda una copia con copiar(…)"
+    }
+    si (k == 37) {
+        str_agregar(m, " está prestada solo para leer y aquí se modifica")
+        retornar "pide el préstamo con &mut, o modifica al dueño"
     }
     si (k == 43) {
         str_agregar(m, " entrega un valor que no es un escalar y que ya tiene dueño: no puede quedar guardado en dos lugares")
