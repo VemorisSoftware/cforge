@@ -23,6 +23,10 @@ cuantas=$(wc -l < "$esperado" | tr -d ' ')
 sale=$(CFORGE_ARBOL=nombres CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv" 2>&1 | tr -d '\r' | grep '^nombres: [0-9]' | sed 's/^nombres: [0-9]* //' | tail -n "$cuantas")
 if [ "$sale" != "$(tr -d '\r' < "$esperado")" ]; then echo "  ✗ tests/arbol/nombres.cfv: los nombres no se resuelven como en nombres.esperado"; mal=1; fi
 coteja=$(CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/nombres.cfv" 2>&1 | tr -d '\r' | grep -c '^nombres: generador ok, distintos 0 .* sin pareja 0 · textos con interpolación iguales 1$')
+# Etapa 3: la bajada a Flujo (bootstrap/nativo/flujo.cfv), por construcción:
+# el grafo de tests/flujo/basico.cfv tiene que ser el de basico.esperado.
+flujo=$(CFORGE_ARBOL=flujo CFORGE_FLUJO=resumen CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/../flujo/basico.cfv" 2>&1 | tr -d '\r' | grep '^flujo:' | grep -v '^flujo: ok')
+if [ "$flujo" != "$(tr -d '\r' < "$D/../flujo/basico.esperado")" ]; then echo "  ✗ tests/flujo/basico.cfv: la bajada a Flujo no es la de basico.esperado"; mal=1; fi
 # Etapa 2: la clase de cada valor (bootstrap/nativo/clases.cfv), y que el
 # revisor viejo no diga «dueña» donde la pasada nueva dice que se copia.
 clases=$(CFORGE_PROPIEDAD=1 CFORGE_PROPIEDAD_STDLIB=1 CFORGE_PROPIEDAD_TODOS=1 CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/clases.cfv" 2>&1 | tr -d '\r' | grep -c '^clases: revisor viejo .* dueña que aquí se copia 0$')

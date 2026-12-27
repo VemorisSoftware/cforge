@@ -434,6 +434,33 @@ se calculan por función y solo se repiten las que llaman a una función que
 cambió. Límite propuesto para las 8 etapas: no más de +100 % de tiempo ni
 +150 MB en este programa.
 
+## 13. Etapa 3, primera parte: la bajada a Flujo (27 de diciembre de 2026)
+
+`bootstrap/nativo/flujo.cfv` baja cada función de lo más alto del programa a
+un grafo de bloques: locales numerados con su clase, lugares (`x.campo`,
+`x[0]`, `x[*]`), operandos (`copiar`, `mover`, `prestar`, `prestar para
+modificar`, constante), `nace`, `muere`, `soltar` explícito, y los
+terminadores `ir`, `si`, `llamar` (con su salida normal y su salida de
+error), `retornar` y `lanzar`. Con `CFORGE_ARBOL=flujo CFORGE_FLUJO=nombre`
+se vuelca legible; `tests/flujo/basico.cfv` lo comprueba por construcción.
+
+Ya baja: `sea`, asignaciones (también a campos y elementos), `op=`,
+expresiones, llamadas, literales de lista y de mapa, `si`/`sino`,
+`mientras`, `romper`, `continuar`, `retornar`, `lanzar` y bloques.
+
+Todavía no baja (queda marcado «SIN BAJAR» en el grafo y se cuenta): `para`,
+`??`, índice sobre algo que no es un lugar, funciones anónimas, `si(a, b,
+c)`, `intentar`, `coincidir`, `si |n|` y el operador `? :`. Tampoco los
+métodos de las clases ni el código suelto de lo más alto del programa. El
+bloque de error todavía no suelta lo vivo, los temporales no mueren y no hay
+banderas de soltado.
+
+Medido sobre los 486 módulos de `stdlib/` (sin el preludio; un módulo que
+importa a otro lo vuelve a contar): 32.158 funciones, 20.880 bajadas
+completas (65 %); 283.927 sentencias bajadas y 25.655 sin bajar. Lo que más
+falta: `para` (10.464), `??` (8.840), índices (2.633) y funciones anónimas
+(1.362).
+
 ---
 
 # Design: the borrow checker over a tree ("Flujo")
@@ -869,3 +896,29 @@ classes and the checks 0.394 s and 137 MB (+77% and +61 MB). Classes are
 computed per function, and only the ones calling a function that changed are
 repeated. Proposed limit for the 8 stages: no more than +100% time or
 +150 MB on this program.
+
+## 13. Stage 3, first part: lowering to Flujo (December 27, 2026)
+
+`bootstrap/nativo/flujo.cfv` lowers every top-level function to a graph of
+blocks: numbered locals with their class, places (`x.campo`, `x[0]`,
+`x[*]`), operands (`copiar`, `mover`, `prestar`, `prestar para modificar`,
+constant), `nace`, `muere`, explicit `soltar`, and the terminators `ir`,
+`si`, `llamar` (with its normal exit and its error exit), `retornar` and
+`lanzar`. `CFORGE_ARBOL=flujo CFORGE_FLUJO=name` dumps it in readable form;
+`tests/flujo/basico.cfv` checks it by construction.
+
+Already lowered: `sea`, assignments (also to fields and elements), `op=`,
+expressions, calls, list and map literals, `si`/`sino`, `mientras`,
+`romper`, `continuar`, `retornar`, `lanzar` and blocks.
+
+Not lowered yet (marked "SIN BAJAR" in the graph and counted): `para`, `??`,
+indexing something that is not a place, anonymous functions, `si(a, b, c)`,
+`intentar`, `coincidir`, `si |n|` and the `? :` operator. Class methods and
+loose top-level code are not lowered either. The error block does not drop
+what is alive yet, temporaries do not die and there are no drop flags.
+
+Measured over the 486 modules in `stdlib/` (without the prelude; a module
+that imports another counts it again): 32,158 functions, 20,880 fully
+lowered (65%); 283,927 statements lowered and 25,655 not lowered. What is
+missing most: `para` (10,464), `??` (8,840), indexing (2,633) and anonymous
+functions (1,362).
