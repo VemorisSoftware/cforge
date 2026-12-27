@@ -43,7 +43,10 @@ funcion fl_local(F, nombre, clase, tipo) {
     retornar vec_largo(__cargar64(F + 8)) - 1
 }
 funcion fl_bloque(F) {
-    vec_agregar(__cargar64(F + 16), fl_v2(vec_nuevo(), 0))
+    sea b = fl_v2(vec_nuevo(), 0)
+    vec_agregar(b, vec_nuevo())
+    vec_agregar(b, 0)
+    vec_agregar(__cargar64(F + 16), b)
     retornar vec_largo(__cargar64(F + 16)) - 1
 }
 funcion fl_emitir(F, s) {
@@ -54,6 +57,7 @@ funcion fl_emitir(F, s) {
         b = vec_obtener(__cargar64(F + 16), __cargar64(F + 24))
     }
     vec_agregar(vec_obtener(b, 0), s)
+    vec_agregar(vec_obtener(b, 2), __cargar64(F + 120))
     retornar 0
 }
 funcion fl_terminar(F, t) {
@@ -63,6 +67,7 @@ funcion fl_terminar(F, t) {
         b = vec_obtener(__cargar64(F + 16), __cargar64(F + 24))
     }
     vec_fijar(b, 1, t)
+    vec_fijar(b, 3, __cargar64(F + 120))
     retornar 0
 }
 funcion fl_contar(F, cual) {
@@ -286,8 +291,12 @@ funcion fl_error_con(F, n) {
     sea sigue = fl_error_con(F, n - 1)
     e = fl_bloque(F)
     sea b = vec_obtener(__cargar64(F + 16), e)
-    si (fl_clase_local(F, l) == 3 y vec_obtener(vec_obtener(__cargar64(F + 8), l), 2) != 7) { vec_agregar(vec_obtener(b, 0), fl_v2(4, fl_v1(l))) }
+    si (fl_clase_local(F, l) == 3 y vec_obtener(vec_obtener(__cargar64(F + 8), l), 2) != 7) {
+        vec_agregar(vec_obtener(b, 0), fl_v2(4, fl_v1(l)))
+        vec_agregar(vec_obtener(b, 2), __cargar64(F + 120))
+    }
     vec_agregar(vec_obtener(b, 0), fl_v2(3, l))
+    vec_agregar(vec_obtener(b, 2), __cargar64(F + 120))
     vec_fijar(b, 1, fl_v2(1, sigue))
     vec_agregar(hechos, n)
     vec_agregar(hechos, l)
@@ -444,7 +453,8 @@ funcion fl_valor(F, n, consumir) {
         si (lugar == 0) { retornar fl_valor(F, a, consumir) }
         si (__cargar64(n + 32) == 1) { retornar fl_v2(4, lugar) }
         si (__cargar64(n + 32) == 2) { retornar fl_v2(5, lugar) }
-        retornar fl_v2(2, lugar)
+        // «mover x» escrito: se mueve aunque no se sepa qué guarda
+        retornar fl_v3(2, lugar, 1)
     }
     si (k == 6 o k == 7) {
         ops = vec_nuevo()
@@ -474,9 +484,21 @@ funcion fl_valor(F, n, consumir) {
         si (__cargar64(a) == 23) { t = fl_v2(3, fl_lex(F, __cargar64(a + 40))) }
         si (t == 0) { t = fl_valor(F, a, 0) }
         ops = vec_nuevo()
+        // lo que entra a un contenedor o a un valor nuevo queda adentro: se
+        // mueve (agregar(l, v), l.agregar(v), Variante(v), Clase(v), enviar)
+        clase = fl_entra(F, a, vec_largo(b))
         mientras (i < vec_largo(b)) {
             // sin marca, un argumento se presta para leer; &mut y mover lo dicen
-            vec_agregar(ops, fl_valor(F, vec_obtener(b, i), 0))
+            si (clase == 2 o (clase == 1 y i == vec_largo(b) - 1)) {
+                vec_agregar(ops, fl_entrar(F, fl_valor(F, vec_obtener(b, i), 1)))
+            } sino { si (clase == 3) {
+                // c_liberar(p): p queda entregado, como con «mover» escrito
+                sig = fl_valor(F, vec_obtener(b, i), 1)
+                si (vec_obtener(sig, 0) != 3) { sig = fl_v3(2, vec_obtener(sig, 1), 1) }
+                vec_agregar(ops, sig)
+            } sino {
+                vec_agregar(ops, fl_valor(F, vec_obtener(b, i), 0))
+            } }
             i = i + 1
         }
         clase = cl_expr(P, n)
@@ -484,7 +506,11 @@ funcion fl_valor(F, n, consumir) {
         fl_emitir(F, fl_v2(2, vec_obtener(lugar, 0)))
         sig = fl_bloque(F)
         // toda llamada tiene dos salidas: la normal y la de error
-        fl_terminar(F, fl_llamar(t, ops, lugar, sig, fl_bloque_error(F)))
+        i = fl_entra(F, a, vec_largo(b))
+        t = fl_llamar(t, ops, lugar, sig, fl_bloque_error(F))
+        // qué argumentos quedan guardados (para el análisis de movimientos)
+        vec_agregar(t, i)
+        fl_terminar(F, t)
         __guardar64(F + 24, sig)
         retornar fl_usar_temporal(F, vec_obtener(lugar, 0), cl_base(clase), consumir)
     }
@@ -505,7 +531,8 @@ funcion fl_valor(F, n, consumir) {
         fl_emitir(F, fl_v3(1, fl_v1(clase), fl_v2(1, fl_valor(F, b, 1))))
         fl_terminar(F, fl_v2(1, ops))
         __guardar64(F + 24, sig)
-        fl_emitir(F, fl_v3(1, fl_v1(clase), fl_v2(1, fl_v2(2, fl_copia(lugar)))))
+        // si el valor se consume sale de a; si solo se mira, se presta
+        fl_emitir(F, fl_v3(1, fl_v1(clase), fl_v2(1, fl_usar(fl_copia(lugar), 3, consumir))))
         fl_terminar(F, fl_v2(1, ops))
         __guardar64(F + 24, ops)
         retornar fl_usar_temporal(F, clase, 3, consumir)
@@ -549,6 +576,41 @@ funcion fl_valor(F, n, consumir) {
         retornar fl_v2(3, "nulo")
     }
     retornar fl_sin_bajar(F, n)
+}
+// ¿Los argumentos de esta llamada quedan guardados? 0 no · 1 el último
+// (agregar, insertar, enviar a un canal) · 2 todos (una variante o una clase).
+funcion fl_entra(F, a, cuantos) {
+    sea k = __cargar64(a)
+    sea nombre = 0
+    si (k == 3) {
+        nombre = fl_lex(F, __cargar64(a + 40))
+        si (fl_lugar(F, a) != 0) { retornar 0 }
+        si (__cargar64(a + 64) == 6 o __cargar64(a + 64) == 7) { retornar 2 }
+        si (str_igual(nombre, "Ok") o str_igual(nombre, "Err") o str_igual(nombre, "Error") o str_igual(nombre, "Algo") o str_igual(nombre, "Some")) { retornar 2 }
+        si (str_igual(nombre, "c_liberar")) { retornar 3 }
+        si (cuantos >= 2) {
+            si (str_igual(nombre, "agregar") o str_igual(nombre, "append") o str_igual(nombre, "insertar") o str_igual(nombre, "insert") o str_igual(nombre, "canal_enviar")) { retornar 1 }
+        }
+        retornar 0
+    }
+    si (k == 10) {
+        nombre = fl_lex(F, __cargar64(a + 24))
+        // Enum.Variante(valor)
+        si (__cargar64(__cargar64(a + 8)) == 3) { si (__cargar64(__cargar64(a + 8) + 64) == 7) { retornar 2 } }
+    }
+    si (k == 10 y cuantos >= 1) {
+        si (str_igual(nombre, "agregar") o str_igual(nombre, "append") o str_igual(nombre, "insertar") o str_igual(nombre, "insert") o str_igual(nombre, "enviar")) { retornar 1 }
+    }
+    retornar 0
+}
+// Un operando que entra a un contenedor: un Dueño ya viene movido; lo que
+// se copia desde un Préstamo queda marcado (6: entra), porque guardar un
+// préstamo deja el mismo valor con dos dueños.
+funcion fl_entrar(F, op) {
+    si (vec_obtener(op, 0) != 1) { retornar op }
+    sea lugar = vec_obtener(op, 1)
+    si (cl_base(vec_obtener(vec_obtener(__cargar64(F + 8), vec_obtener(lugar, 0)), 1)) == 4) { retornar fl_v2(6, lugar) }
+    retornar op
 }
 funcion fl_llamar(quien, ops, destino, sig, err) {
     sea t = fl_v3(3, quien, ops)
@@ -648,6 +710,8 @@ funcion fl_sentencia_1(F, n) {
     sea marca = 0
     sea ops = 0
     si (k == 50 o k == 51 o k == 47 o k >= 55) { retornar 0 }
+    // la línea de la sentencia: la llevan sus sentencias de Flujo (bloque[2])
+    __guardar64(F + 120, __cargar64(ar_tok(P, ini) + 16))
     si (k == 43) {
         marca = vec_largo(__cargar64(F + 56))
         __guardar64(F + 104, __cargar64(F + 104) + 1)
@@ -731,8 +795,15 @@ funcion fl_sentencia_1(F, n) {
     si (k == 44 o k == 45) { retornar 0 }
     si (k == 36) {
         // para x en lo_que_sea: x es un préstamo de cada elemento (con
-        // «mover», el elemento mismo)
-        lugar = fl_base(F, a)
+        // «mover», el elemento mismo: la lista se entrega entera al bucle y
+        // cada elemento sale de ella, lugar[siguiente])
+        si (__cargar64(a) == 21 y __cargar64(a + 32) == 3) {
+            v = fl_valor(F, a, 1)
+            l = fl_temporal(F, 3)
+            fl_emitir(F, fl_v2(2, l))
+            fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, v)))
+            lugar = fl_v1(l)
+        } sino { lugar = fl_base(F, a) }
         b1 = fl_bloque(F)
         b2 = fl_bloque(F)
         b3 = fl_bloque(F)
@@ -750,7 +821,7 @@ funcion fl_sentencia_1(F, n) {
         __guardar64(F + 24, b2)
         marca = vec_largo(__cargar64(F + 56))
         v = fl_copia(lugar)
-        vec_agregar(v, 3)
+        si (__cargar64(a) == 21 y __cargar64(a + 32) == 3) { vec_agregar(v, 5) } sino { vec_agregar(v, 3) }
         vec_agregar(v, 0)
         si (__cargar64(a) == 21 y __cargar64(a + 32) == 3) {
             l = fl_declarar(F, ini + 1, 3, 2)
@@ -919,7 +990,8 @@ funcion fl_si(v, b1, b2) {
 // Baja la función del nodo n: con nombre (44) o anónima (13). metodo = 1:
 // es un método y tiene «esto». Devuelve F.
 funcion fl_funcion(P, n, cuenta, metodo) {
-    sea F = mem_reservar(120)
+    sea F = mem_reservar(128)
+    __guardar64(F + 120, 0)
     __guardar64(F + 112, vec_nuevo())
     __guardar64(F + 80, 0 - 1)
     __guardar64(F + 88, 0)
@@ -965,7 +1037,8 @@ funcion fl_funcion(P, n, cuenta, metodo) {
 }
 // El código suelto de lo más alto del programa, como una función más.
 funcion fl_suelto(P, tops, cuenta) {
-    sea F = mem_reservar(120)
+    sea F = mem_reservar(128)
+    __guardar64(F + 120, 0)
     __guardar64(F + 112, vec_nuevo())
     __guardar64(F + 80, 0 - 1)
     __guardar64(F + 88, 0)
@@ -1043,6 +1116,7 @@ funcion fl_t_lugar(F, m, lugar) {
             str_agregar(m, "]")
         }
         si (vec_obtener(lugar, i) == 3) { str_agregar(m, "[*]") }
+        si (vec_obtener(lugar, i) == 5) { str_agregar(m, "[siguiente]") }
         si (vec_obtener(lugar, i) == 4) { str_agregar(m, ".*") }
         i = i + 2
     }
@@ -1058,6 +1132,7 @@ funcion fl_t_operando(F, m, op) {
     si (k == 2) { str_agregar(m, "mover ") }
     si (k == 4) { str_agregar(m, "prestar ") }
     si (k == 5) { str_agregar(m, "prestar para modificar ") }
+    si (k == 6) { str_agregar(m, "entra ") }
     retornar fl_t_lugar(F, m, vec_obtener(op, 1))
 }
 funcion fl_t_operandos(F, m, ops) {
@@ -1228,6 +1303,7 @@ funcion fl_bajar(P) {
     sea miembros = 0
     sea j = 0
     sea pendientes = vec_nuevo()
+    sea movs = mv_nuevo(P)
     // primero el código suelto, después cada función y cada método; las
     // funciones anónimas que aparecen quedan en la cuenta (de 2 en adelante)
     // y se bajan al final de cada una
@@ -1263,6 +1339,7 @@ funcion fl_bajar(P) {
         si (n == 0) { F = fl_suelto(P, tops, cuenta) } sino { F = fl_funcion(P, n, cuenta, vec_obtener(pendientes, i + 1)) }
         funciones = funciones + 1
         si (vec_obtener(cuenta, 1) == antes) { completas = completas + 1 }
+        mv_funcion(movs, F)
         si (cual != 0 y orden_desde == 0) {
             si (str_igual(cual, "*") o str_igual(cual, __cargar64(F))) { fl_volcar(F, m) }
         }
@@ -1308,6 +1385,7 @@ funcion fl_bajar(P) {
     str_agregar(m, " · sin bajar ")
     str_agregar(m, str_desde_entero(vec_obtener(cuenta, 1)))
     str_agregar(m, "\n")
+    mv_informe(movs, m)
     rt_escribir_texto(2, m)
     retornar 0
 }
