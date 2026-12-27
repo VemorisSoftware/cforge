@@ -71,12 +71,35 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 | Primitiva | Tiempo constante | Desde |
 |---|---|---|
-| AES (GCM, bloque y CBC) | sí; con las instrucciones del procesador (AES-NI) cuando existen y por software si no | 6.28.1 (instrucciones: 6.29.1) |
-| GHASH, ChaCha20-Poly1305, X25519, Ed25519 | sí | 4.x |
+| AES-GCM y AES por bloque | sí; con las instrucciones del procesador (AES-NI) cuando existen y por software si no | 6.28.1 (instrucciones: 6.29.1 y 6.28.4) |
+| SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256 y pasar a hexadecimal | sí | 6.28.2 (en AMD EPYC 7763 y 9V74: 6.29.1 y 6.28.4) |
+| SHA-512, SHA-384 y sus HMAC, HKDF-SHA512 | **sí, con excepciones** (ver abajo) | 4.x |
+| ChaCha20-Poly1305 (también `crypto_cifrar`) | **sí, con excepciones** (ver abajo) | 4.x |
+| GHASH, X25519, Ed25519 | sí | 4.x |
 | P-256, P-384 y secp256k1: k·P, ECDH, firma ECDSA y Schnorr | sí; ECDSA con número de un solo uso determinista (RFC 6979) | 6.28.2 |
-| RSA con clave privada (`rsa_potencia_segura`, DKIM) | sí, con cegado y comprobación del resultado | 6.28.2 |
-| HMAC-SHA256, SHA-256, HKDF, PBKDF2 y pasar a hexadecimal | sí | 6.28.2 |
+| RSA con clave privada (`rsa_potencia_segura`, DKIM) | **sí, con excepciones** (ver abajo); con cegado y comprobación del resultado | 6.28.2 |
+| base64 y claves en PEM | sí | 6.29.1 y 6.28.4 |
 | Comparación de códigos y firmas (`comparar_seguro`) | sí | 4.x |
+| AES-CBC sin autenticar (`aes_cifrar`, `aes_descifrar_heredado`) | no se promete: solo para leer datos viejos | — |
+
+**Excepciones conocidas** (medidas; detalle en [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)):
+
+- **AMD EPYC 7763 y EPYC 9V74:** SHA-512, HMAC-SHA-512 y
+  ChaCha20-Poly1305 muestran en parte de las mediciones una diferencia de
+  tiempo según el dato. Alcanza a lo que las usa por dentro: SHA-384,
+  HKDF-SHA512, `crypto_cifrar` y los conjuntos de TLS con
+  ChaCha20-Poly1305 o SHA-384. En esos dos modelos, lo medido y limpio es
+  AES-256-GCM, SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256 y Ed25519.
+  La causa no se conoce y la corrección está en curso.
+- **ARM64 Neoverse-N2:** la potencia modular de RSA sin cegado mostró una
+  diferencia según cómo quedó armado el ejecutable. No se observó en la
+  versión publicada ni en Neoverse-V3. La causa no se conoce.
+- En Intel Xeon y AMD EPYC 9V45 no se observó ninguna de las dos.
+
+Avisos relacionados: [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2)
+(AES-CBC sin autenticar), [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)
+(tiempo en AMD y ARM64) y [GHSA-24h7-28hv-892r](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-24h7-28hv-892r)
+(base64).
 
 - **Cómo se comprueba:** vectores oficiales (NIST, RFC), 5 740 vectores de
   Wycheproof en el gate (`tests/wycheproof`) y una medición estadística del

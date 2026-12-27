@@ -71,12 +71,36 @@ tables indexed by secret data and no branches on it.
 
 | Primitive | Constant time | Since |
 |---|---|---|
-| AES (GCM, block and CBC) | yes; with the processor's instructions (AES-NI) when present and in software otherwise | 6.28.1 (instructions: 6.29.1) |
-| GHASH, ChaCha20-Poly1305, X25519, Ed25519 | yes | 4.x |
+| AES-GCM and AES per block | yes; with the processor instructions (AES-NI) when present and in software otherwise | 6.28.1 (instructions: 6.29.1 and 6.28.4) |
+| SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256 and hex encoding | yes | 6.28.2 (on AMD EPYC 7763 and 9V74: 6.29.1 and 6.28.4) |
+| SHA-512, SHA-384 and their HMACs, HKDF-SHA512 | **yes, with exceptions** (see below) | 4.x |
+| ChaCha20-Poly1305 (also `crypto_cifrar`) | **yes, with exceptions** (see below) | 4.x |
+| GHASH, X25519, Ed25519 | yes | 4.x |
 | P-256, P-384 and secp256k1: k·P, ECDH, ECDSA and Schnorr signing | yes; ECDSA with a deterministic nonce (RFC 6979) | 6.28.2 |
-| RSA with a private key (`rsa_potencia_segura`, DKIM) | yes, with blinding and a check of the result | 6.28.2 |
-| HMAC-SHA256, SHA-256, HKDF, PBKDF2 and conversion to hexadecimal | yes | 6.28.2 |
+| RSA with a private key (`rsa_potencia_segura`, DKIM) | **yes, with exceptions** (see below); with blinding and a result check | 6.28.2 |
+| base64 and keys in PEM | yes | 6.29.1 and 6.28.4 |
 | Comparing codes and signatures (`comparar_seguro`) | yes | 4.x |
+| Unauthenticated AES-CBC (`aes_cifrar`, `aes_descifrar_heredado`) | not promised: only to read old data | — |
+
+**Known exceptions** (measured; details in [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)):
+
+- **AMD EPYC 7763 and EPYC 9V74:** SHA-512, HMAC-SHA-512 and
+  ChaCha20-Poly1305 show, in part of the measurements, a timing difference
+  that depends on the data. This reaches what uses them internally:
+  SHA-384, HKDF-SHA512, `crypto_cifrar` and the TLS suites with
+  ChaCha20-Poly1305 or SHA-384. On those two models, what was measured and
+  clean is AES-256-GCM, SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256
+  and Ed25519. The cause is not known and the fix is in progress.
+- **ARM64 Neoverse-N2:** RSA modular exponentiation without blinding showed
+  a difference depending on how the executable was laid out. It was not
+  observed in the published release or on Neoverse-V3. The cause is not
+  known.
+- Neither was observed on Intel Xeon or AMD EPYC 9V45.
+
+Related advisories: [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2)
+(unauthenticated AES-CBC), [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)
+(timing on AMD and ARM64) and [GHSA-24h7-28hv-892r](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-24h7-28hv-892r)
+(base64).
 
 - **How it is checked:** official vectors (NIST, RFC), 5,740 Wycheproof
   vectors in the gate (`tests/wycheproof`) and a dudect-style statistical
