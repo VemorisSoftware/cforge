@@ -106,10 +106,13 @@ def revisar(nombre, objeto):
 
 # ── Las funciones de C-Forge ──
 ENTRADAS = ["sha512_crudo", "hmac_crudo", "aead_crudo", "poly1305_crudo", "hchacha20", "chacha20_xor",
-            "chacha20_xor_hw", "poly1305_hw", "sha512_bloques", "sha512_bloque_respaldo", "cr_copiar",
-            "le32", "le64", "agregar_le32", "agregar_le64"]
+            "chacha20_xor_hw", "poly1305_hw", "sha512_bloques", "etiqueta_distinta", "cr_copiar"]
 OTRAS = "otra función: va en su propio cambio, después de medirla"
 RESPALDO = "camino de respaldo: sin cambios mientras las mediciones de esas plataformas estén limpias"
+PUBLICOS = "de a un byte: aquí solo con el nonce, un largo o una constante (se comprueba en cada llamada)"
+# De a palabras en C-Forge normal tampoco: los datos los da vuelta el ensamblador.
+SOLO_PUBLICO = [r"\ble(?:32|64)\((?!nonce\b|n16\b)", r"\bagregar_le(?:32|64)\(\w+, (?!0\)|str_largo\()",
+                r"\bcr_voltear64\((?!n \* 8\)|v\) \{)"]
 POR_BYTES = {
     "mem_borrar_seguro": "solo escribe ceros",
     "mem_copiar": "de a un byte solo con menos de 8: lo que puede ser secreto pasa por cr_copiar",
@@ -119,7 +122,10 @@ POR_BYTES = {
     "relleno16": "ceros de relleno, según el largo",
     "sha256_nativo": OTRAS, "sha1_crudo_bytes": OTRAS, "sha1_crudo": OTRAS, "hash_relleno": OTRAS,
     "hex_a_bytes": OTRAS,
-    "chacha20_xor": RESPALDO, "poly1305_crudo": RESPALDO,
+    "chacha20_xor": RESPALDO, "poly1305_crudo": RESPALDO, "hchacha20_respaldo": RESPALDO,
+    "sha512_bloque_respaldo": RESPALDO, "sha512_escribir_respaldo": RESPALDO,
+    "etiqueta_distinta_respaldo": RESPALDO,
+    "le32": PUBLICOS, "le64": PUBLICOS, "agregar_le32": PUBLICOS, "agregar_le64": PUBLICOS,
 }
 # El runtime general (memoria, recolector, errores, sistema) no se recorre.
 GENERAL = re.compile(r"^(mem_(?!copiar|borrar|llenar)|gc_|sys_|rt_|dyn_|str_|vec_|map_|cripto_hw$)")
@@ -149,7 +155,12 @@ def revisar_funciones(fs):
             fallan.append("%s: no está en el runtime (¿cambió de nombre?)" % f); continue
         if f not in POR_BYTES:
             fallan += ["%s: de a un byte: %s" % (f, l) for l in por_bytes(fs[f])]
-        elif POR_BYTES[f] == OTRAS: continue
+            fallan += ["%s: con algo que no es público: %s" % (f, l.strip()) for l in fs[f].splitlines()
+                       if any(re.search(x, l) for x in SOLO_PUBLICO)]
+        elif POR_BYTES[f] in (OTRAS, RESPALDO, PUBLICOS):
+            # los que tienen los dos caminos en la misma función siguen por su rutina
+            if f in ("chacha20_xor", "poly1305_crudo"): cola += [f + "_hw" if f == "chacha20_xor" else "poly1305_hw"]
+            continue
         cola += [g for g in re.findall(r"\b([a-z]\w*)\(", fs[f]) if g in fs and not GENERAL.match(g)]
     return fallan, vistas
 fs = funciones()
