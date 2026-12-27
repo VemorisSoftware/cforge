@@ -84,13 +84,17 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 **Excepciones conocidas** (medidas; detalle en [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)):
 
-- **AMD EPYC 7763 y EPYC 9V74:** SHA-512, HMAC-SHA-512 y
-  ChaCha20-Poly1305 muestran en parte de las mediciones una diferencia de
-  tiempo según el dato. Alcanza a lo que las usa por dentro: SHA-384,
-  HKDF-SHA512, `crypto_cifrar` y los conjuntos de TLS con
-  ChaCha20-Poly1305 o SHA-384. En esos dos modelos, lo medido y limpio es
-  AES-256-GCM, SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256 y Ed25519.
-  La causa no se conoce y la corrección está en curso.
+- **AMD EPYC 7763 y EPYC 9V74:** el tiempo de SHA-512 depende del dato.
+  Al comparar dos datos fijos distintos, con la 6.29.1, mostró diferencia
+  en 14 de 18 mediciones en EPYC 7763 y en 24 de 24 en EPYC 9V74;
+  HMAC-SHA-512, en 3 de 18 y 12 de 24; ChaCha20-Poly1305, en 0 de 18 y 4
+  de 24. Alcanza a lo que las usa por dentro: SHA-384, HKDF-SHA512,
+  `crypto_cifrar` y los conjuntos de TLS con ChaCha20-Poly1305 o SHA-384.
+  En esos dos modelos, SHA-256 y el paso a hexadecimal se midieron también
+  con dos datos fijos y salieron limpios; AES-256-GCM, HMAC-SHA256,
+  HKDF-SHA256, PBKDF2-SHA256 y Ed25519 salieron limpios con el modelo de
+  dato fijo contra datos al azar, y con dos datos fijos todavía no se
+  midieron. La causa no se conoce y la corrección está en curso.
 - **ARM64 Neoverse-N2:** la potencia modular de RSA sin cegado mostró una
   diferencia según cómo quedó armado el ejecutable. No se observó en la
   versión publicada ni en Neoverse-V3. La causa no se conoce.

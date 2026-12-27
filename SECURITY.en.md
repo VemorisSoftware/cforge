@@ -84,13 +84,17 @@ tables indexed by secret data and no branches on it.
 
 **Known exceptions** (measured; details in [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)):
 
-- **AMD EPYC 7763 and EPYC 9V74:** SHA-512, HMAC-SHA-512 and
-  ChaCha20-Poly1305 show, in part of the measurements, a timing difference
-  that depends on the data. This reaches what uses them internally:
-  SHA-384, HKDF-SHA512, `crypto_cifrar` and the TLS suites with
-  ChaCha20-Poly1305 or SHA-384. On those two models, what was measured and
-  clean is AES-256-GCM, SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256
-  and Ed25519. The cause is not known and the fix is in progress.
+- **AMD EPYC 7763 and EPYC 9V74:** SHA-512 timing depends on the data.
+  Comparing two different fixed inputs, with 6.29.1, it showed a difference
+  in 14 of 18 measurements on EPYC 7763 and in 24 of 24 on EPYC 9V74;
+  HMAC-SHA-512, in 3 of 18 and 12 of 24; ChaCha20-Poly1305, in 0 of 18 and
+  4 of 24. This reaches what uses them internally: SHA-384, HKDF-SHA512,
+  `crypto_cifrar` and the TLS suites with ChaCha20-Poly1305 or SHA-384. On
+  those two models, SHA-256 and hex encoding were also measured with two
+  fixed inputs and came out clean; AES-256-GCM, HMAC-SHA256, HKDF-SHA256,
+  PBKDF2-SHA256 and Ed25519 came out clean with the fixed-against-random
+  model and have not yet been measured with two fixed inputs. The cause is
+  not known and the fix is in progress.
 - **ARM64 Neoverse-N2:** RSA modular exponentiation without blinding showed
   a difference depending on how the executable was laid out. It was not
   observed in the published release or on Neoverse-V3. The cause is not
