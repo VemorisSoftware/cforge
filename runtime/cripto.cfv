@@ -23,10 +23,16 @@ funcion sha512_k() {
     sea k = mem_global(29)
     si (k != 0) { retornar k }
     sea t = "428a2f98d728ae22 7137449123ef65cd b5c0fbcfec4d3b2f e9b5dba58189dbbc 3956c25bf348b538 59f111f1b605d019 923f82a4af194f9b ab1c5ed5da6d8118 d807aa98a3030242 12835b0145706fbe 243185be4ee4b28c 550c7dc3d5ffb4e2 72be5d74f27b896f 80deb1fe3b1696b1 9bdc06a725c71235 c19bf174cf692694 e49b69c19ef14ad2 efbe4786384f25e3 0fc19dc68b8cd5b5 240ca1cc77ac9c65 2de92c6f592b0275 4a7484aa6ea6e483 5cb0a9dcbd41fbd4 76f988da831153b5 983e5152ee66dfab a831c66d2db43210 b00327c898fb213f bf597fc7beef0ee4 c6e00bf33da88fc2 d5a79147930aa725 06ca6351e003826f 142929670a0e6e70 27b70a8546d22ffc 2e1b21385c26c926 4d2c6dfc5ac42aed 53380d139d95b3df 650a73548baf63de 766a0abb3c77b2a8 81c2c92e47edaee6 92722c851482353b a2bfe8a14cf10364 a81a664bbc423001 c24b8b70d0f89791 c76c51a30654be30 d192e819d6ef5218 d69906245565a910 f40e35855771202a 106aa07032bbd1b8 19a4c116b8d2d0c8 1e376c085141ab53 2748774cdf8eeb99 34b0bcb5e19b48a8 391c0cb3c5c95a63 4ed8aa4ae3418acb 5b9cca4f7763e373 682e6ff3d6b2b8a3 748f82ee5defb2fc 78a5636f43172f60 84c87814a1f0ab72 8cc702081a6439ec 90befffa23631e28 a4506cebde82bde9 bef9a3f7b2c67915 c67178f2e372532b ca273eceea26619c d186b8c721c0c207 eada7dd6cde0eb1e f57d4f7fee6ed178 06f067aa72176fba 0a637dc5a2c898a6 113f9804bef90dae 1b710b35131c471b 28db77f523047d84 32caab7b40c72493 3c9ebe0a15c9bebc 431d67c49c100d4c 4cc5d4becb3e42b6 597f299cfc657e2a 5fcb6fab3ad6faec 6c44198c4a475817"
-    k = mem_reservar(80 * 8)
+    // 80 constantes; detrás, el estado inicial de SHA-512 y el de SHA-384.
+    k = mem_reservar(96 * 8)
     sea i = 0
     mientras (i < 80) {
         __guardar64(k + i * 8, cr_hex64(t, i * 17))
+        i = i + 1
+    }
+    sea ini = "6a09e667f3bcc908 bb67ae8584caa73b 3c6ef372fe94f82b a54ff53a5f1d36f1 510e527fade682d1 9b05688c2b3e6c1f 1f83d9abfb41bd6b 5be0cd19137e2179 cbbb9d5dc1059ed8 629a292a367cd507 9159015a3070dd17 152fecd8f70e5939 67332667ffc00b31 8eb44a8768581511 db0c2e0d64f98fa7 47b5481dbefa4fa4"
+    mientras (i < 96) {
+        __guardar64(k + i * 8, cr_hex64(ini, (i - 80) * 17))
         i = i + 1
     }
     mem_fijar_global(29, k)
@@ -35,112 +41,152 @@ funcion sha512_k() {
 
 funcion rotd64(x, n) { retornar __o_bits(__desplazar_der(x, n), __desplazar_izq(x, 64 - n)) }
 
-// Bytes crudos → resumen de 64 bytes (o 48 con sha384).
-funcion sha512_crudo(m, es384) {
-    sea h = mem_reservar(64)
-    si (es384) {
-        __guardar64(h, cr_hex64("cbbb9d5dc1059ed8", 0))
-        __guardar64(h + 8, cr_hex64("629a292a367cd507", 0))
-        __guardar64(h + 16, cr_hex64("9159015a3070dd17", 0))
-        __guardar64(h + 24, cr_hex64("152fecd8f70e5939", 0))
-        __guardar64(h + 32, cr_hex64("67332667ffc00b31", 0))
-        __guardar64(h + 40, cr_hex64("8eb44a8768581511", 0))
-        __guardar64(h + 48, cr_hex64("db0c2e0d64f98fa7", 0))
-        __guardar64(h + 56, cr_hex64("47b5481dbefa4fa4", 0))
-    } sino {
-        __guardar64(h, cr_hex64("6a09e667f3bcc908", 0))
-        __guardar64(h + 8, cr_hex64("bb67ae8584caa73b", 0))
-        __guardar64(h + 16, cr_hex64("3c6ef372fe94f82b", 0))
-        __guardar64(h + 24, cr_hex64("a54ff53a5f1d36f1", 0))
-        __guardar64(h + 32, cr_hex64("510e527fade682d1", 0))
-        __guardar64(h + 40, cr_hex64("9b05688c2b3e6c1f", 0))
-        __guardar64(h + 48, cr_hex64("1f83d9abfb41bd6b", 0))
-        __guardar64(h + 56, cr_hex64("5be0cd19137e2179", 0))
+// Los 8 bytes de v en el orden contrario.
+funcion cr_voltear64(v) {
+    v = __o_bits(__y_bits(__desplazar_der(v, 8), 71777214294589695), __desplazar_izq(__y_bits(v, 71777214294589695), 8))
+    v = __o_bits(__y_bits(__desplazar_der(v, 16), 281470681808895), __desplazar_izq(__y_bits(v, 281470681808895), 16))
+    retornar __o_bits(__desplazar_der(v, 32), __desplazar_izq(v, 32))
+}
+
+// Los n bytes (1 a 7) que hay en o, juntos en un entero (el primero, en los
+// bits bajos). Lee palabras de 8 bytes alineadas: cada una tiene al menos un
+// byte pedido, así que nunca sale de la página.
+funcion cr_leer_corto(o, n) {
+    sea corre = __y_bits(o, 7)
+    sea base = o - corre
+    sea v = __desplazar_der(__cargar64(base), corre * 8)
+    si (corre + n > 8) { v = __o_bits(v, __desplazar_izq(__cargar64(base + 8), (8 - corre) * 8)) }
+    retornar __y_bits(v, __desplazar_izq(1, n * 8) - 1)
+}
+
+// Copia datos que pueden ser secretos sin pasarlos de a un byte. En destino
+// tiene que haber lugar para 8 bytes aunque n sea menor (quedan en cero).
+funcion cr_copiar(destino, origen, n) {
+    si (n >= 8) {
+        mem_copiar(destino, origen, n)
+        retornar 0
     }
-    // Relleno a bloques de 128 bytes con la longitud (128 bits) al final.
-    sea s = str_nuevo(str_largo(m) + 144)
-    str_agregar(s, m)
-    str_agregar_byte(s, 128)
-    mientras (str_largo(s) % 128 != 112) { str_agregar_byte(s, 0) }
-    sea bits = str_largo(m) * 8
+    si (n > 0) { __guardar64(destino, cr_leer_corto(origen, n)) }
+    retornar 0
+}
+
+// Un bloque de 128 bytes en p (camino de respaldo): h es el estado, w tiene
+// lugar para las 80 palabras del mensaje expandido.
+funcion sha512_bloque_respaldo(h, k, w, p) {
     sea i = 0
-    mientras (i < 8) {
-        str_agregar_byte(s, 0)
+    mientras (i < 16) {
+        __guardar64(w + i * 8, cr_voltear64(__cargar64(p + i * 8)))
         i = i + 1
     }
+    mientras (i < 80) {
+        sea w15 = __cargar64(w + (i - 15) * 8)
+        sea w2 = __cargar64(w + (i - 2) * 8)
+        sea s0 = __xo_bits(__xo_bits(rotd64(w15, 1), rotd64(w15, 8)), __desplazar_der(w15, 7))
+        sea s1 = __xo_bits(__xo_bits(rotd64(w2, 19), rotd64(w2, 61)), __desplazar_der(w2, 6))
+        __guardar64(w + i * 8, __cargar64(w + (i - 16) * 8) + s0 + __cargar64(w + (i - 7) * 8) + s1)
+        i = i + 1
+    }
+    sea a = __cargar64(h)
+    sea b = __cargar64(h + 8)
+    sea c = __cargar64(h + 16)
+    sea d = __cargar64(h + 24)
+    sea e = __cargar64(h + 32)
+    sea f = __cargar64(h + 40)
+    sea g = __cargar64(h + 48)
+    sea hh = __cargar64(h + 56)
     i = 0
-    mientras (i < 8) {
-        str_agregar_byte(s, __y_bits(__desplazar_der(bits, (7 - i) * 8), 255))
+    mientras (i < 80) {
+        sea S1 = __xo_bits(__xo_bits(rotd64(e, 14), rotd64(e, 18)), rotd64(e, 41))
+        sea ch = __xo_bits(__y_bits(e, f), __y_bits(__xo_bits(e, 0 - 1), g))
+        sea t1 = hh + S1 + ch + __cargar64(k + i * 8) + __cargar64(w + i * 8)
+        sea S0 = __xo_bits(__xo_bits(rotd64(a, 28), rotd64(a, 34)), rotd64(a, 39))
+        sea mayoria = __xo_bits(__xo_bits(__y_bits(a, b), __y_bits(a, c)), __y_bits(b, c))
+        sea t2 = S0 + mayoria
+        hh = g
+        g = f
+        f = e
+        e = d + t1
+        d = c
+        c = b
+        b = a
+        a = t1 + t2
         i = i + 1
     }
-    sea k = sha512_k()
+    __guardar64(h, __cargar64(h) + a)
+    __guardar64(h + 8, __cargar64(h + 8) + b)
+    __guardar64(h + 16, __cargar64(h + 16) + c)
+    __guardar64(h + 24, __cargar64(h + 24) + d)
+    __guardar64(h + 32, __cargar64(h + 32) + e)
+    __guardar64(h + 40, __cargar64(h + 40) + f)
+    __guardar64(h + 48, __cargar64(h + 48) + g)
+    __guardar64(h + 56, __cargar64(h + 56) + hh)
+    retornar 0
+}
+
+// n bloques seguidos desde p. c: [estado: 8 palabras][p][n][destino o 0]: al
+// terminar deja en el destino los 64 bytes del resumen. En x86-64, con la
+// rutina de herramientas/cripto_hw/sha512.s: el estado y el mensaje
+// expandido van en registros y se borran al terminar.
+funcion sha512_bloques(c, k, p, n) {
+    si (__y_bits(cripto_hw(), 4) != 0) {
+        __guardar64(c + 64, p)
+        __guardar64(c + 72, n)
+        __sha512_hw(c, k)
+        retornar 0
+    }
     sea w = mem_reservar(80 * 8)
-    sea bloque = 0
-    mientras (bloque < str_largo(s)) {
-        i = 0
-        mientras (i < 16) {
-            sea v = 0
-            sea j = 0
-            mientras (j < 8) {
-                v = __o_bits(__desplazar_izq(v, 8), str_byte(s, bloque + i * 8 + j))
-                j = j + 1
-            }
-            __guardar64(w + i * 8, v)
-            i = i + 1
-        }
-        mientras (i < 80) {
-            sea w15 = __cargar64(w + (i - 15) * 8)
-            sea w2 = __cargar64(w + (i - 2) * 8)
-            sea s0 = __xo_bits(__xo_bits(rotd64(w15, 1), rotd64(w15, 8)), __desplazar_der(w15, 7))
-            sea s1 = __xo_bits(__xo_bits(rotd64(w2, 19), rotd64(w2, 61)), __desplazar_der(w2, 6))
-            __guardar64(w + i * 8, __cargar64(w + (i - 16) * 8) + s0 + __cargar64(w + (i - 7) * 8) + s1)
-            i = i + 1
-        }
-        sea a = __cargar64(h)
-        sea b = __cargar64(h + 8)
-        sea c = __cargar64(h + 16)
-        sea d = __cargar64(h + 24)
-        sea e = __cargar64(h + 32)
-        sea f = __cargar64(h + 40)
-        sea g = __cargar64(h + 48)
-        sea hh = __cargar64(h + 56)
-        i = 0
-        mientras (i < 80) {
-            sea S1 = __xo_bits(__xo_bits(rotd64(e, 14), rotd64(e, 18)), rotd64(e, 41))
-            sea ch = __xo_bits(__y_bits(e, f), __y_bits(__xo_bits(e, 0 - 1), g))
-            sea t1 = hh + S1 + ch + __cargar64(k + i * 8) + __cargar64(w + i * 8)
-            sea S0 = __xo_bits(__xo_bits(rotd64(a, 28), rotd64(a, 34)), rotd64(a, 39))
-            sea mayoria = __xo_bits(__xo_bits(__y_bits(a, b), __y_bits(a, c)), __y_bits(b, c))
-            sea t2 = S0 + mayoria
-            hh = g
-            g = f
-            f = e
-            e = d + t1
-            d = c
-            c = b
-            b = a
-            a = t1 + t2
-            i = i + 1
-        }
-        __guardar64(h, __cargar64(h) + a)
-        __guardar64(h + 8, __cargar64(h + 8) + b)
-        __guardar64(h + 16, __cargar64(h + 16) + c)
-        __guardar64(h + 24, __cargar64(h + 24) + d)
-        __guardar64(h + 32, __cargar64(h + 32) + e)
-        __guardar64(h + 40, __cargar64(h + 40) + f)
-        __guardar64(h + 48, __cargar64(h + 48) + g)
-        __guardar64(h + 56, __cargar64(h + 56) + hh)
-        bloque = bloque + 128
-    }
-    sea largo = 64
-    si (es384) { largo = 48 }
-    sea r = str_nuevo(64)
-    i = 0
-    mientras (i < largo) {
-        str_agregar_byte(r, __y_bits(__desplazar_der(__cargar64(h + (i / 8) * 8), (7 - i % 8) * 8), 255))
-        i = i + 1
+    mientras (n > 0) {
+        sha512_bloque_respaldo(c, k, w, p)
+        p = p + 128
+        n = n - 1
     }
     cr_liberar(w)
+    sea destino = __cargar64(c + 80)
+    sea i = 0
+    mientras (destino != 0 y i < 64) {
+        __guardar64(destino + i, cr_voltear64(__cargar64(c + i)))
+        i = i + 8
+    }
+    retornar 0
+}
+
+// Bytes crudos → resumen de 64 bytes (o 48 con sha384).
+funcion sha512_crudo(m, es384) {
+    sea k = sha512_k()
+    sea h = mem_reservar(88)
+    sea largo = 64
+    sea ini = k + 640
+    si (es384) {
+        largo = 48
+        ini = k + 704
+    }
+    mem_copiar(h, ini, 64)
+    __guardar64(h + 80, 0)
+    // Los bloques enteros se leen de su lugar; lo que sobra va a una cola
+    // con el relleno y la longitud (128 bits) al final.
+    sea n = str_largo(m)
+    sea resto = n % 128
+    sea datos = str_datos(m)
+    sha512_bloques(h, k, datos, (n - resto) / 128)
+    sea cola = mem_reservar(256)
+    mem_llenar(cola, 0, 256)
+    cr_copiar(cola, datos + n - resto, resto)
+    __guardar8(cola + resto, 128)
+    sea lc = 128
+    si (resto >= 112) { lc = 256 }
+    __guardar64(cola + lc - 8, cr_voltear64(n * 8))
+    sea r = str_nuevo(64)
+    sea d = str_datos(r)
+    __guardar64(h + 80, d)
+    sha512_bloques(h, k, cola, lc / 128)
+    si (es384) {
+        // las dos palabras que no son parte del resumen
+        __guardar64(d + 48, 0)
+        __guardar64(d + 56, 0)
+    }
+    __guardar8(d + largo, 0)
+    __guardar64(r, largo)
+    cr_liberar(cola)
     cr_liberar(h)
     retornar r
 }
@@ -170,7 +216,11 @@ funcion cr_hex(s) {
 // HMAC (RFC 2104) con bytes crudos.
 funcion hmac_crudo(alg, k, m) {
     sea b = cr_bloque(alg)
-    si (str_largo(k) > b) { k = cr_resumen(alg, k) }
+    sea corta = 0
+    si (str_largo(k) > b) {
+        k = cr_resumen(alg, k)
+        corta = k
+    }
     // Los dos bloques de la clave se arman con operaciones de 64 bits: la
     // clave se copia entera a un bloque en cero y se mezcla de a 8 bytes.
     sea interno = str_nuevo(b + str_largo(m) + 8)
@@ -178,7 +228,8 @@ funcion hmac_crudo(alg, k, m) {
     sea di = str_datos(interno)
     sea de = str_datos(externo)
     mem_llenar(di, 0, b)
-    mem_copiar(di, str_datos(k), str_largo(k))
+    cr_copiar(di, str_datos(k), str_largo(k))
+    si (corta != 0) { mem_borrar_seguro(str_datos(corta), str_largo(corta)) }
     sea i = 0
     mientras (i < b) {
         sea x = __cargar64(di + i)
@@ -190,9 +241,16 @@ funcion hmac_crudo(alg, k, m) {
     __guardar8(de + b, 0)
     __guardar64(interno, b)
     __guardar64(externo, b)
-    str_agregar(interno, m)
+    // interno se reservó con lugar para el mensaje y 8 bytes más
+    cr_copiar(di + b, str_datos(m), str_largo(m))
+    __guardar8(di + b + str_largo(m), 0)
+    __guardar64(interno, b + str_largo(m))
     str_agregar(externo, cr_resumen(alg, interno))
-    retornar cr_resumen(alg, externo)
+    sea r = cr_resumen(alg, externo)
+    // los dos bloques llevan la clave
+    mem_borrar_seguro(str_datos(interno), b)
+    mem_borrar_seguro(str_datos(externo), str_largo(externo))
+    retornar r
 }
 
 // HKDF (RFC 5869): extraer y expandir.
@@ -1399,24 +1457,43 @@ funcion rsa_oaep_cifrar(pem, mensaje, resumen = 0) {
 
 // ── Utilidades de bytes (little endian) ─────────────────────────────────
 
+// Leen y escriben palabras enteras: pueden ser de una clave.
 funcion le32(s, i) {
-    retornar __o_bits(__o_bits(str_byte(s, i), __desplazar_izq(str_byte(s, i + 1), 8)), __o_bits(__desplazar_izq(str_byte(s, i + 2), 16), __desplazar_izq(str_byte(s, i + 3), 24)))
+    sea n = str_largo(s)
+    // fuera del texto: el mismo error que str_byte
+    si (i < 0) { str_byte(s, i) }
+    si (i + 4 > n) { str_byte(s, i + 3) }
+    si (i >= 4) { retornar __desplazar_der(__cargar64(str_datos(s) + i - 4), 32) }
+    si (i + 8 <= n) { retornar __y_bits(__cargar64(str_datos(s) + i), 4294967295) }
+    retornar cr_leer_corto(str_datos(s) + i, 4)
 }
-funcion le64(s, i) { retornar __o_bits(le32(s, i), __desplazar_izq(le32(s, i + 4), 32)) }
+funcion le64(s, i) {
+    si (i < 0) { str_byte(s, i) }
+    si (i + 8 > str_largo(s)) { str_byte(s, i + 7) }
+    retornar __cargar64(str_datos(s) + i)
+}
 funcion agregar_le32(r, v) {
-    sea k = 0
-    mientras (k < 4) {
-        str_agregar_byte(r, __y_bits(__desplazar_der(v, k * 8), 255))
-        k = k + 1
+    sea n = str_largo(r)
+    str_asegurar(r, n + 4)
+    sea d = str_datos(r) + n
+    v = __y_bits(v, 4294967295)
+    si (n >= 4) {
+        __guardar64(d - 4, __o_bits(__y_bits(__cargar64(d - 4), 4294967295), __desplazar_izq(v, 32)))
+        __guardar8(d + 4, 0)
+    } sino {
+        // un texto tiene lugar para 16 bytes como mínimo
+        __guardar64(d, v)
     }
+    __guardar64(r, n + 4)
     retornar 0
 }
 funcion agregar_le64(r, v) {
-    sea k = 0
-    mientras (k < 8) {
-        str_agregar_byte(r, __y_bits(__desplazar_der(v, k * 8), 255))
-        k = k + 1
-    }
+    sea n = str_largo(r)
+    str_asegurar(r, n + 8)
+    sea d = str_datos(r) + n
+    __guardar64(d, v)
+    __guardar8(d + 8, 0)
+    __guardar64(r, n + 8)
     retornar 0
 }
 funcion m32(p, i) { retornar __cargar64(p + i * 8) }
@@ -1463,6 +1540,54 @@ funcion borrar_texto(t) {
 }
 
 // ── ChaCha20 (RFC 8439) ─────────────────────────────────────────────────
+
+// En x86-64 el bloque lo calcula la rutina de herramientas/cripto_hw/
+// chacha20.s, con el estado en registros. c: [estado: 16 palabras de 32
+// bits][entrada][destino]; las cuatro últimas palabras, en cola (dos de 64).
+funcion chacha_hw_estado(clave, cola0, cola1) {
+    // clave corta: el mismo error que el camino de respaldo
+    str_byte(clave, 31)
+    sea c = mem_reservar(80)
+    __guardar64(c, 3684054920433006693)
+    __guardar64(c + 8, 7719281312240119090)
+    mem_copiar(c + 16, str_datos(clave), 32)
+    __guardar64(c + 48, cola0)
+    __guardar64(c + 56, cola1)
+    retornar c
+}
+
+funcion chacha20_xor_hw(clave, contador, nonce, texto) {
+    sea n = str_largo(texto)
+    // 8 bytes de más: la última copia puede escribir una palabra entera
+    sea r = str_nuevo(n + 8)
+    si (n == 0) { retornar r }
+    sea origen = str_datos(texto)
+    sea destino = str_datos(r)
+    sea n0 = __desplazar_izq(le32(nonce, 0), 32)
+    sea c = chacha_hw_estado(clave, __o_bits(__y_bits(contador, 4294967295), n0), le64(nonce, 4))
+    sea resto = n % 64
+    sea enteros = (n - resto) / 64
+    si (enteros > 0) {
+        __guardar64(c + 64, origen)
+        __guardar64(c + 72, destino)
+        __chacha20_hw(c, enteros)
+    }
+    si (resto > 0) {
+        sea t = mem_reservar(64)
+        mem_llenar(t, 0, 64)
+        cr_copiar(t, origen + n - resto, resto)
+        __guardar64(c + 48, __o_bits(__y_bits(contador + enteros, 4294967295), n0))
+        __guardar64(c + 64, t)
+        __guardar64(c + 72, t)
+        __chacha20_hw(c, 1)
+        cr_copiar(destino + n - resto, t, resto)
+        cr_liberar(t)
+    }
+    __guardar8(destino + n, 0)
+    __guardar64(r, n)
+    cr_liberar(c)
+    retornar r
+}
 
 funcion chacha_cuarto(x, a, b, c, d) {
     f32(x, a, m32(x, a) + m32(x, b)) f32(x, d, roti32(__xo_bits(m32(x, d), m32(x, a)), 16))
@@ -1523,6 +1648,7 @@ funcion chacha_bloque(clave, contador, nonce) {
 }
 
 funcion chacha20_xor(clave, contador, nonce, texto) {
+    si (__y_bits(cripto_hw(), 4) != 0) { retornar chacha20_xor_hw(clave, contador, nonce, texto) }
     sea r = str_nuevo(str_largo(texto))
     sea i = 0
     mientras (i < str_largo(texto)) {
@@ -1540,6 +1666,17 @@ funcion chacha20_xor(clave, contador, nonce, texto) {
 
 // HChaCha20: subclave de 32 bytes para XChaCha20 (nonce de 24 bytes).
 funcion hchacha20(clave, n16) {
+    si (__y_bits(cripto_hw(), 4) != 0) {
+        sea c = chacha_hw_estado(clave, le64(n16, 0), le64(n16, 8))
+        sea sub = str_nuevo(32)
+        str_asegurar(sub, 32)
+        __guardar64(c + 72, str_datos(sub))
+        __chacha20_hw(c, 0)
+        __guardar8(str_datos(sub) + 32, 0)
+        __guardar64(sub, 32)
+        cr_liberar(c)
+        retornar sub
+    }
     sea x = mem_reservar(16 * 8)
     f32(x, 0, 1634760805) f32(x, 1, 857760878) f32(x, 2, 2036477234) f32(x, 3, 1797285236)
     sea i = 0
@@ -1570,7 +1707,37 @@ funcion hchacha20(clave, n16) {
 
 // ── Poly1305 (cifras de 26 bits, como poly1305-donna) ────────────────────
 
+// En x86-64, con la rutina de herramientas/cripto_hw/poly1305.s: el
+// acumulador y la clave en registros. c: [clave][datos][bloques][cola o 0].
+funcion poly1305_hw(clave, m) {
+    str_byte(clave, 31)
+    sea n = str_largo(m)
+    sea resto = n % 16
+    sea c = mem_reservar(56)
+    mem_copiar(c, str_datos(clave), 32)
+    __guardar64(c + 32, str_datos(m))
+    __guardar64(c + 40, (n - resto) / 16)
+    sea t = 0
+    si (resto > 0) {
+        t = mem_reservar(16)
+        __guardar64(t, 0)
+        __guardar64(t + 8, 0)
+        cr_copiar(t, str_datos(m) + n - resto, resto)
+        __guardar8(t + resto, 1)
+    }
+    __guardar64(c + 48, t)
+    sea r = str_nuevo(16)
+    str_asegurar(r, 16)
+    __poly1305_hw(c, str_datos(r))
+    __guardar8(str_datos(r) + 16, 0)
+    __guardar64(r, 16)
+    cr_liberar(t)
+    cr_liberar(c)
+    retornar r
+}
+
 funcion poly1305_crudo(clave, m) {
+    si (__y_bits(cripto_hw(), 4) != 0) { retornar poly1305_hw(clave, m) }
     sea r0 = __y_bits(le32(clave, 0), 67108863)
     sea r1 = __y_bits(__desplazar_der(le32(clave, 3), 2), 67108611)
     sea r2 = __y_bits(__desplazar_der(le32(clave, 6), 4), 67092735)
@@ -1699,7 +1866,11 @@ funcion relleno16(r, n) {
 }
 
 funcion aead_etiqueta(clave, nonce, aad, cifrado) {
-    sea otk = str_rebanar(chacha_bloque(clave, 0, nonce), 0, 32)
+    // la clave de un solo uso: los primeros 32 bytes del bloque 0
+    sea ceros = str_nuevo(64)
+    mem_llenar(str_datos(ceros), 0, 32)
+    __guardar64(ceros, 32)
+    sea otk = chacha20_xor(clave, 0, nonce, ceros)
     sea mac = str_nuevo(str_largo(aad) + str_largo(cifrado) + 48)
     str_agregar(mac, aad)
     relleno16(mac, str_largo(aad))
@@ -1707,14 +1878,19 @@ funcion aead_etiqueta(clave, nonce, aad, cifrado) {
     relleno16(mac, str_largo(cifrado))
     agregar_le64(mac, str_largo(aad))
     agregar_le64(mac, str_largo(cifrado))
-    retornar poly1305_crudo(otk, mac)
+    sea etiqueta = poly1305_crudo(otk, mac)
+    mem_borrar_seguro(str_datos(otk), 32)
+    retornar etiqueta
 }
 
 // cifrar → cifrado || etiqueta; descifrar → texto o -1.
 funcion aead_crudo(clave, nonce, texto, aad, cifrar) {
     si (str_largo(clave) != 32) { dyn_error("chacha20_poly1305: la clave debe tener 32 bytes") }
+    // la clave de XChaCha20 para este nonce: se borra después de usarla
+    sea subclave = 0
     si (str_largo(nonce) == 24) {
-        clave = hchacha20(clave, str_rebanar(nonce, 0, 16))
+        subclave = hchacha20(clave, str_rebanar(nonce, 0, 16))
+        clave = subclave
         sea n12 = str_nuevo(12)
         agregar_le32(n12, 0)
         str_agregar(n12, str_rebanar(nonce, 16, 24))
@@ -1724,20 +1900,22 @@ funcion aead_crudo(clave, nonce, texto, aad, cifrar) {
     si (cifrar) {
         sea c = chacha20_xor(clave, 1, nonce, texto)
         str_agregar(c, aead_etiqueta(clave, nonce, aad, c))
+        si (subclave != 0) { mem_borrar_seguro(str_datos(subclave), 32) }
         retornar c
     }
     sea n = str_largo(texto)
     si (n < 16) { retornar 0 - 1 }
     sea cifrado = str_rebanar(texto, 0, n - 16)
     sea etiqueta = aead_etiqueta(clave, nonce, aad, cifrado)
-    sea d = 0
-    sea i = 0
-    mientras (i < 16) {
-        d = __o_bits(d, __xo_bits(str_byte(etiqueta, i), str_byte(texto, n - 16 + i)))
-        i = i + 1
+    // las dos mitades juntas; el salto depende solo de si coinciden
+    sea d = __o_bits(__xo_bits(le64(etiqueta, 0), le64(texto, n - 16)), __xo_bits(le64(etiqueta, 8), le64(texto, n - 8)))
+    si (d != 0) {
+        si (subclave != 0) { mem_borrar_seguro(str_datos(subclave), 32) }
+        retornar 0 - 1
     }
-    si (d != 0) { retornar 0 - 1 }
-    retornar chacha20_xor(clave, 1, nonce, cifrado)
+    sea claro = chacha20_xor(clave, 1, nonce, cifrado)
+    si (subclave != 0) { mem_borrar_seguro(str_datos(subclave), 32) }
+    retornar claro
 }
 
 funcion chacha20_poly1305_cifrar(clave, nonce, texto, aad = 0) {
