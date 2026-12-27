@@ -162,6 +162,33 @@ funcion distinta() {
     // dentro del rango de todas las curvas: el primer byte, menor que 0x80
     retornar bytes_de_hex("7f" + subtexto(hex_de_bytes(azar_bytes(LARGO)), 2, 2 * LARGO))
 }
+// Otros dos modelos de clases, para ubicar de dónde viene una diferencia
+// (DUDECT_MODELO): «ff» compara un dato fijo con otro dato fijo distinto;
+// «fz» compara un dato fijo sin bytes en cero con datos al azar.
+sea MODELO = variable_entorno("DUDECT_MODELO")
+si (MODELO == nulo) { MODELO = "" }
+funcion sin_ceros(b) {
+    sea h = hex_de_bytes(b)
+    sea r = ""
+    para i en rango(0, longitud_bytes(b)) {
+        sea par = subtexto(h, 2 * i, 2 * i + 2)
+        si (par == "00") { par = "5a" }
+        r = r + par
+    }
+    retornar bytes_de_hex("7f" + subtexto(r, 2, longitud(r)))
+}
+sea MATERIAL = hex_de_bytes(sha512_bytes("dudect fija") + sha512_bytes("dudect fija 2") + sha512_bytes("dudect fija 3") + sha512_bytes("dudect fija 4"))
+sea MATERIAL_2 = hex_de_bytes(sha512_bytes("dudect otra") + sha512_bytes("dudect otra 2") + sha512_bytes("dudect otra 3") + sha512_bytes("dudect otra 4"))
+sea FIJA_Z = sin_ceros(bytes_de_hex(subtexto(MATERIAL, 0, 2 * LARGO)))
+sea OTRA_FIJA = sin_ceros(bytes_de_hex(subtexto(MATERIAL_2, 0, 2 * LARGO)))
+funcion entrada_fija() {
+    si (MODELO == "fz") { retornar FIJA_Z }
+    retornar fija()
+}
+funcion entrada_distinta() {
+    si (MODELO == "ff") { retornar OTRA_FIJA }
+    retornar distinta()
+}
 funcion operar(s) {
     si (QUE == "aes") { retornar aes_bloque(CLAVE_AES, s) }
     si (QUE == "gcm") { retornar aes_gcm_cifrar(CLAVE_AES, NONCE, s, nulo) }
@@ -259,8 +286,8 @@ funcion lote() {
     sea tiempos = []
     para i en rango(0, LOTE) {
         sea c = byte_al_azar() % 4
-        sea xa = fija()
-        sea xb = distinta()
+        sea xa = entrada_fija()
+        sea xb = entrada_distinta()
         sea elegida = xa
         si (c >= 2) { elegida = xb }
         entradas.agregar(bytes_de_hex(hex_de_bytes(elegida)))

@@ -23,7 +23,21 @@ una() {   # etiqueta, ejecutable, qué, [n]
         i=$((i + 1))
     done
 }
-if [ "$MODO" = "arm" ]; then
+if [ "$TANDA" = "modelos" ] && [ "$MODO" != "arm" ]; then
+    # Tres funciones con los tres modelos de clases, en la versión de esta
+    # rama (tres armados) y en la 6.29.0.
+    for m in "" ff fz; do
+        DUDECT_MODELO="$m"; export DUDECT_MODELO
+        for q in sha512 hmac512 chacha; do
+            for v in a b c; do una "F-$v·${m:-fa}" "$D/dudect-F-$v$SUF" $q; done
+            una "6.29.0·${m:-fa}" "$D/dudect-v6290$SUF" $q
+        done
+    done
+    DUDECT_MODELO=""; export DUDECT_MODELO
+    REPS=6
+    una "F-a·fa·más" "$D/dudect-F-a$SUF" hmac512
+    una "6.29.0·fa·más" "$D/dudect-v6290$SUF" hmac512
+elif [ "$MODO" = "arm" ]; then
     for b in "$D"/dudect-*; do
         una "$(basename "$b" | sed 's/^dudect-//')" "$b" rsa
     done
