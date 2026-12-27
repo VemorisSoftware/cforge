@@ -207,6 +207,8 @@ funcion mv_estado(F) {
         vec_agregar(g, mv_clase_fija(F, i))
         i = i + 1
     }
+    // «esto» en un método es siempre un objeto prestado: una vista de algo con dueño
+    si (__cargar64(F + 80) > 0 y __cargar64(F + 80) < n) { vec_fijar(g, __cargar64(F + 80), 4) }
     vec_agregar(e, mv_ceros(n, 0))
     vec_agregar(e, g)
     vec_agregar(e, mv_ceros(n, 0))
@@ -343,63 +345,86 @@ funcion mv_cruzan(F) {
     vec_liberar(nace)
     retornar r
 }
-// El estado de entrada de un bloque: solo los locales que cruzan.
+// El estado de entrada de un bloque: solo los locales que cruzan, en un
+// bloque de memoria seguido (5 planos de n palabras: movimientos, qué guarda,
+// elementos, elementos de elementos, vista de). Es un vec de 3: [memoria,
+// campos movidos, qué guarda el error]. Se lee y se escribe directo, sin
+// pasar por las funciones de vec: es lo que más se repite del análisis.
+funcion mv_plano(k) {
+    si (k == 4) { retornar 3 }
+    si (k == 5) { retornar 4 }
+    retornar k
+}
 funcion mv_compactar(R, e) {
     sea cruzan = __cargar64(R + 104)
     sea n = vec_largo(cruzan)
+    sea ids = __cargar64(cruzan + 16)
+    sea mem = mem_reservar(5 * n * 8 + 8)
     sea r = vec_nuevo()
     sea k = 0
     sea i = 0
-    sea v = 0
     sea de = 0
-    mientras (k < 7) {
-        de = vec_obtener(e, k)
-        si (k == 3 o k == 6) { vec_agregar(r, mv_copia_vec(de)) } sino {
-            v = vec_nuevo()
+    sea a = 0
+    mientras (k < 6) {
+        si (k != 3) {
+            de = __cargar64(vec_obtener(e, k) + 16)
+            a = mem + mv_plano(k) * n * 8
             i = 0
             mientras (i < n) {
-                vec_agregar(v, vec_obtener(de, vec_obtener(cruzan, i)))
+                __guardar64(a + i * 8, __cargar64(de + __cargar64(ids + i * 8) * 8))
                 i = i + 1
             }
-            vec_agregar(r, v)
         }
         k = k + 1
     }
+    vec_agregar(r, mem)
+    vec_agregar(r, mv_copia_vec(vec_obtener(e, 3)))
+    vec_agregar(r, vec_obtener(vec_obtener(e, 6), 0))
     retornar r
 }
 // Pone un estado de entrada (compacto) sobre el estado de trabajo (completo).
 funcion mv_abrir(R, destino, origen) {
     sea cruzan = __cargar64(R + 104)
     sea n = vec_largo(cruzan)
+    sea ids = __cargar64(cruzan + 16)
+    sea mem = vec_obtener(origen, 0)
     sea k = 0
     sea i = 0
+    sea a = 0
+    sea de = 0
+    sea vistas = 0
     sea va = 0
     sea vb = 0
-    sea m = 0
-    sea x = 0
-    mientras (k < 7) {
-        va = vec_obtener(destino, k)
-        vb = vec_obtener(origen, k)
-        i = 0
-        si (k == 5) { m = 0 }
-        si (k == 3 o k == 6) {
-            x = vec_largo(vb)
-            mientras (vec_largo(va) > 0) { vec_quitar_ultimo(va) }
-            mientras (i < x) {
-                vec_agregar(va, vec_obtener(vb, i))
-                i = i + 1
-            }
-        } sino {
+    mientras (k < 6) {
+        si (k != 3) {
+            a = __cargar64(vec_obtener(destino, k) + 16)
+            de = mem + mv_plano(k) * n * 8
+            i = 0
             mientras (i < n) {
-                vec_fijar(va, vec_obtener(cruzan, i), vec_obtener(vb, i))
-                si (k == 5) { si (vec_obtener(vb, i) != 0) { m = m + 1 } }
+                __guardar64(a + __cargar64(ids + i * 8) * 8, __cargar64(de + i * 8))
+                si (k == 5) { si (__cargar64(de + i * 8) != 0) { vistas = vistas + 1 } }
                 i = i + 1
             }
         }
         k = k + 1
     }
-    __guardar64(R + 120, m)
+    va = vec_obtener(destino, 3)
+    vb = vec_obtener(origen, 1)
+    mientras (vec_largo(va) > 0) { vec_quitar_ultimo(va) }
+    i = 0
+    mientras (i < vec_largo(vb)) {
+        vec_agregar(va, vec_obtener(vb, i))
+        i = i + 1
+    }
+    vec_fijar(vec_obtener(destino, 6), 0, vec_obtener(origen, 2))
+    __guardar64(R + 120, vistas)
     retornar destino
+}
+funcion mv_soltar_entrada(e) {
+    mem_liberar(vec_obtener(e, 0))
+    vec_liberar(vec_obtener(e, 1))
+    vec_liberar(e)
+    retornar 0
 }
 // Devuelve la memoria de un estado que ya no se usa.
 funcion mv_soltar_estado(e) {
@@ -423,8 +448,19 @@ funcion mv_campo(e, l, campo) {
 }
 // Junta el estado «otro» en «e» (lo que vale al llegar por dos caminos).
 // Devuelve 1 si «e» cambió.
+funcion mv_campo_en(c, l, campo) {
+    sea i = 0
+    mientras (i + 2 < vec_largo(c)) {
+        si (vec_obtener(c, i) == l) { si (str_igual(vec_obtener(c, i + 1), campo)) { retornar i } }
+        i = i + 3
+    }
+    retornar 0 - 1
+}
 funcion mv_unir(R, e, otro) {
     sea cruzan = __cargar64(R + 104)
+    sea n = vec_largo(cruzan)
+    sea ids = __cargar64(cruzan + 16)
+    sea mem = vec_obtener(e, 0)
     sea cambio = 0
     sea k = 0
     sea i = 0
@@ -432,29 +468,22 @@ funcion mv_unir(R, e, otro) {
     sea b = 0
     sea v = 0
     sea x = 0
-    sea n = vec_largo(cruzan)
-    mientras (k < 7) {
+    sea z = 0
+    mientras (k < 6) {
         si (k != 3) {
-            a = vec_obtener(e, k)
-            b = vec_obtener(otro, k)
+            a = mem + mv_plano(k) * n * 8
+            b = __cargar64(vec_obtener(otro, k) + 16)
             i = 0
-            si (k == 6) {
-                v = mv_unir_clase(vec_obtener(a, 0), vec_obtener(b, 0))
-                si (v != vec_obtener(a, 0)) {
-                    vec_fijar(a, 0, v)
-                    cambio = 1
-                }
-                i = n
-            }
             mientras (i < n) {
-                x = vec_obtener(b, vec_obtener(cruzan, i))
-                si (vec_obtener(a, i) != x) {
-                    v = mv_unir_clase(vec_obtener(a, i), x)
-                    si (k == 0) { v = mv_unir_mov(vec_obtener(a, i), x) }
-                    si (k == 1) { v = mv_unir_guarda(vec_obtener(a, i), x) }
-                    si (k == 5) { v = mv_unir_vista(vec_obtener(a, i), x) }
-                    si (v != vec_obtener(a, i)) {
-                        vec_fijar(a, i, v)
+                x = __cargar64(b + __cargar64(ids + i * 8) * 8)
+                z = __cargar64(a + i * 8)
+                si (z != x) {
+                    v = mv_unir_clase(z, x)
+                    si (k == 0) { v = mv_unir_mov(z, x) }
+                    si (k == 1) { v = mv_unir_guarda(z, x) }
+                    si (k == 5) { v = mv_unir_vista(z, x) }
+                    si (v != z) {
+                        __guardar64(a + i * 8, v)
                         cambio = 1
                     }
                 }
@@ -463,12 +492,17 @@ funcion mv_unir(R, e, otro) {
         }
         k = k + 1
     }
+    v = mv_unir_clase(vec_obtener(e, 2), vec_obtener(vec_obtener(otro, 6), 0))
+    si (v != vec_obtener(e, 2)) {
+        vec_fijar(e, 2, v)
+        cambio = 1
+    }
     // campos: el que está en uno solo queda «quizá»
-    a = vec_obtener(e, 3)
+    a = vec_obtener(e, 1)
     b = vec_obtener(otro, 3)
     i = 0
     mientras (i + 2 < vec_largo(a)) {
-        k = mv_campo(otro, vec_obtener(a, i), vec_obtener(a, i + 1))
+        k = mv_campo_en(b, vec_obtener(a, i), vec_obtener(a, i + 1))
         si (k < 0) { v = mv_unir_mov(vec_obtener(a, i + 2), 0) } sino { v = mv_unir_mov(vec_obtener(a, i + 2), vec_obtener(b, k + 2)) }
         si (v != vec_obtener(a, i + 2)) {
             vec_fijar(a, i + 2, v)
@@ -478,7 +512,7 @@ funcion mv_unir(R, e, otro) {
     }
     i = 0
     mientras (i + 2 < vec_largo(b)) {
-        si (mv_campo(e, vec_obtener(b, i), vec_obtener(b, i + 1)) < 0) {
+        si (mv_campo_en(a, vec_obtener(b, i), vec_obtener(b, i + 1)) < 0) {
             vec_agregar(a, vec_obtener(b, i))
             vec_agregar(a, vec_obtener(b, i + 1))
             vec_agregar(a, mv_unir_mov(vec_obtener(b, i + 2), 0))
@@ -1079,8 +1113,73 @@ funcion mv_bloque(R, F, entradas, pendientes, b) {
     si (k == 5) { mv_pasar(R, entradas, pendientes, vec_obtener(t, 2), e) }
     retornar 0
 }
+// Los bloques a los que sigue el bloque b (hasta dos), en «out».
+funcion mv_siguientes(F, b, out) {
+    mientras (vec_largo(out) > 0) { vec_quitar_ultimo(out) }
+    sea t = vec_obtener(vec_obtener(__cargar64(F + 16), b), 1)
+    si (t == 0) { retornar 0 }
+    sea k = vec_obtener(t, 0)
+    si (k == 1) { vec_agregar(out, vec_obtener(t, 1)) }
+    si (k == 2) {
+        vec_agregar(out, vec_obtener(t, 2))
+        vec_agregar(out, vec_obtener(t, 3))
+    }
+    si (k == 3) {
+        vec_agregar(out, vec_obtener(t, 4))
+        vec_agregar(out, vec_obtener(t, 5))
+    }
+    si (k == 5) { si (vec_obtener(t, 2) >= 0) { vec_agregar(out, vec_obtener(t, 2)) } }
+    retornar 0
+}
+// Los bloques alcanzables en postorden inverso: cada bloque después de los
+// que llegan a él (salvo por las vueltas de un bucle). Recorrerlos así hace
+// que casi todos se visiten una sola vez.
+funcion mv_orden(F) {
+    sea n = vec_largo(__cargar64(F + 16))
+    sea visto = mv_ceros(n, 0)
+    sea pila = vec_nuevo()
+    sea post = vec_nuevo()
+    sea sig = vec_nuevo()
+    sea b = 0
+    sea i = 0
+    sea hijo = 0
+    sea r = vec_nuevo()
+    vec_agregar(pila, 0)
+    vec_agregar(pila, 0)
+    vec_fijar(visto, 0, 1)
+    mientras (vec_largo(pila) > 0) {
+        i = vec_obtener(pila, vec_largo(pila) - 1)
+        b = vec_obtener(pila, vec_largo(pila) - 2)
+        mv_siguientes(F, b, sig)
+        si (i < vec_largo(sig)) {
+            vec_fijar(pila, vec_largo(pila) - 1, i + 1)
+            hijo = vec_obtener(sig, i)
+            si (hijo >= 0 y hijo < n) { si (vec_obtener(visto, hijo) == 0) {
+                vec_fijar(visto, hijo, 1)
+                vec_agregar(pila, hijo)
+                vec_agregar(pila, 0)
+            } }
+        } sino {
+            vec_agregar(post, b)
+            vec_quitar_ultimo(pila)
+            vec_quitar_ultimo(pila)
+        }
+    }
+    i = vec_largo(post) - 1
+    mientras (i >= 0) {
+        vec_agregar(r, vec_obtener(post, i))
+        i = i - 1
+    }
+    vec_liberar(visto)
+    vec_liberar(pila)
+    vec_liberar(post)
+    vec_liberar(sig)
+    retornar r
+}
 // El análisis de una función: punto fijo y después una pasada que informa.
 funcion mv_funcion(R, F) {
+    sea orden = 0
+    sea b = 0
     sea bloques = __cargar64(F + 16)
     sea n = vec_largo(bloques)
     sea entradas = vec_nuevo()
@@ -1102,22 +1201,25 @@ funcion mv_funcion(R, F) {
     vec_fijar(entradas, 0, mv_compactar(R, __cargar64(R + 88)))
     vec_fijar(pendientes, 0, 1)
     si (__cargar64(R + 128) == 5) { queda = 0 }
+    orden = mv_orden(F)
     mientras (queda y vueltas < 64) {
         queda = 0
         i = 0
-        mientras (i < n) {
-            si (vec_obtener(pendientes, i)) {
-                vec_fijar(pendientes, i, 0)
-                mv_bloque(R, F, entradas, pendientes, i)
+        mientras (i < vec_largo(orden)) {
+            b = vec_obtener(orden, i)
+            si (vec_obtener(pendientes, b)) {
+                vec_fijar(pendientes, b, 0)
+                mv_bloque(R, F, entradas, pendientes, b)
+                __guardar64(R + 112, __cargar64(R + 112) + 1)
                 queda = 1
             }
             i = i + 1
         }
         vueltas = vueltas + 1
     }
+    vec_liberar(orden)
     // si no llegó a un punto fijo se cuenta (no debería pasar nunca)
     si (queda) { __guardar64(R + 96, __cargar64(R + 96) + 1) }
-    __guardar64(R + 112, __cargar64(R + 112) + vueltas)
     // la pasada que informa: cada bloque alcanzable, una vez, con su entrada final
     __guardar64(R + 40, 1)
     i = 0
@@ -1130,7 +1232,7 @@ funcion mv_funcion(R, F) {
     __guardar64(R + 48, __cargar64(R + 48) + 1)
     i = 0
     mientras (i < n) {
-        si (vec_obtener(entradas, i) != 0) { mv_soltar_estado(vec_obtener(entradas, i)) }
+        si (vec_obtener(entradas, i) != 0) { mv_soltar_entrada(vec_obtener(entradas, i)) }
         i = i + 1
     }
     vec_liberar(entradas)
@@ -1218,7 +1320,7 @@ funcion mv_informe(R, m) {
     str_agregar(m, str_desde_entero(__cargar64(R + 24)))
     str_agregar(m, " · con bandera ")
     str_agregar(m, str_desde_entero(__cargar64(R + 32)))
-    str_agregar(m, " · vueltas ")
+    str_agregar(m, " · bloques visitados ")
     str_agregar(m, str_desde_entero(__cargar64(R + 112)))
     str_agregar(m, " · sin punto fijo ")
     str_agregar(m, str_desde_entero(__cargar64(R + 96)))
