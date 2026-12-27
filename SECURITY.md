@@ -91,10 +91,12 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
   de 24. Alcanza a lo que las usa por dentro: SHA-384, HKDF-SHA512,
   `crypto_cifrar` y los conjuntos de TLS con ChaCha20-Poly1305 o SHA-384.
   En esos dos modelos, SHA-256 y el paso a hexadecimal se midieron también
-  con dos datos fijos y salieron limpios; AES-256-GCM, HMAC-SHA256,
-  HKDF-SHA256, PBKDF2-SHA256 y Ed25519 salieron limpios con el modelo de
-  dato fijo contra datos al azar, y con dos datos fijos todavía no se
-  midieron. La causa no se conoce y la corrección está en curso.
+  con dos datos fijos y salieron limpios, y también AES, AES-256-GCM,
+  HMAC-SHA256, HKDF-SHA256 y PBKDF2-SHA256 (0 con diferencia de 24 y de
+  18). Ed25519 salió limpio con el modelo de dato fijo contra datos al
+  azar; con dos datos fijos no se midió. SHA-512 de OpenSSL, con el mismo
+  modelo y en las mismas máquinas, no mostró diferencia: viene del código
+  de C-Forge. La causa no se conoce y la corrección está en curso.
 - **ARM64 Neoverse-N2:** la potencia modular de RSA sin cegado mostró una
   diferencia según cómo quedó armado el ejecutable. No se observó en la
   versión publicada ni en Neoverse-V3. La causa no se conoce.

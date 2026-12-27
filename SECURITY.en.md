@@ -91,10 +91,13 @@ tables indexed by secret data and no branches on it.
   4 of 24. This reaches what uses them internally: SHA-384, HKDF-SHA512,
   `crypto_cifrar` and the TLS suites with ChaCha20-Poly1305 or SHA-384. On
   those two models, SHA-256 and hex encoding were also measured with two
-  fixed inputs and came out clean; AES-256-GCM, HMAC-SHA256, HKDF-SHA256,
-  PBKDF2-SHA256 and Ed25519 came out clean with the fixed-against-random
-  model and have not yet been measured with two fixed inputs. The cause is
-  not known and the fix is in progress.
+  fixed inputs and came out clean, and so did AES, AES-256-GCM,
+  HMAC-SHA256, HKDF-SHA256 and PBKDF2-SHA256 (0 with a difference out of
+  24 and of 18). Ed25519 came out clean with the fixed-against-random
+  model; it was not measured with two fixed inputs. OpenSSL's SHA-512,
+  with the same model and on the same machines, showed no difference: it
+  comes from C-Forge's code. The cause is not known and the fix is in
+  progress.
 - **ARM64 Neoverse-N2:** RSA modular exponentiation without blinding showed
   a difference depending on how the executable was laid out. It was not
   observed in the published release or on Neoverse-V3. The cause is not
