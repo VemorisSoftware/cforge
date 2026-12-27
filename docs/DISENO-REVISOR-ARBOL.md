@@ -462,19 +462,28 @@ ejemplos, pruebas, benchmarks y sitio, 985 archivos con 0 sin bajar (otros
 14 no llegan a compilar por otras razones). `arbol_corpus.py --check` lo
 exige: falla si algo queda «SIN BAJAR».
 
-**Lo que «0 sin bajar» no dice.** Dice que cada forma tiene su bajada, no
-que la bajada ya esté completa en el detalle. Falta, antes de cerrar la
-etapa: que los temporales mueran; las banderas de soltado; que `retornar`,
-`romper` y `continuar` dentro de un `intentar` pasen por su `finalmente`;
-que un error dentro de un `intentar` suelte lo que nació adentro antes de
-entrar al `capturar`; la orden `cforge flujo`; y más pruebas por
-construcción (hoy hay dos).
+**Detalle de la bajada.** Los temporales están entre los vivos mientras
+dura su sentencia y mueren al terminarla; el que todavía guarda un Dueño se
+suelta (el resultado de una llamada que nadie recibe). `retornar`, `romper`
+y `continuar` corren antes los `finalmente` que tienen abiertos. Un error
+dentro de un `intentar` suelta lo que nació adentro y después entra a su
+`capturar`. `cforge flujo archivo.cfv [función]` (o `flow`) muestra el grafo
+de las funciones del archivo.
 
-**Tiempo y memoria** (mismo programa y máquina): 0,480 s contra 0,241 s
-(+99 %) y 221 MB contra 76 MB (+145 MB). Está en el límite propuesto con
-solo tres etapas. La mayor parte es bajar las 1.400 funciones del runtime en
-dialecto nativo, que el revisor no necesita: hay que bajar solo el código
-del lenguaje y soltar cada grafo al terminar de revisarlo.
+**Banderas de soltado: pasan a la etapa 4.** La bajada pone un `soltar` en
+cada salida para cada Dueño vivo, se haya movido o no. Cuál de esos `soltar`
+no hace nada, cuál suelta siempre y cuál necesita una bandera lo sabe el
+análisis de movimientos, que es la etapa 4; Rust hace lo mismo y en ese
+orden. Ponerlas antes sería adivinar.
+
+**Pruebas por construcción:** `tests/flujo/basico.cfv` (bucles, movimientos,
+la cadena de error), `control.cfv` (`para`, `??`, función anónima,
+`intentar`) y `area.esperado` (`coincidir`, por la orden `cforge flujo`).
+Faltan casos de métodos, `finalmente` y globales.
+
+**Tiempo y memoria** (mismo programa y máquina): 0,478 s contra 0,269 s
+(+78 %) y 147 MB contra 76 MB (+71 MB), con los cotejos. Se baja solo el
+código del lenguaje; el runtime en dialecto nativo no.
 
 ---
 
@@ -939,16 +948,25 @@ In examples, tests, benchmarks and site, 985 files with 0 not lowered (14
 more do not compile for other reasons). `arbol_corpus.py --check` requires
 it: it fails if anything is left "SIN BAJAR".
 
-**What "0 not lowered" does not say.** It says every form has a lowering,
-not that the lowering is complete in detail. Still missing before closing
-the stage: temporaries dying; drop flags; `retornar`, `romper` and
-`continuar` inside an `intentar` going through its `finalmente`; an error
-inside an `intentar` dropping what was born inside before entering the
-`capturar`; the `cforge flujo` command; and more tests by construction
-(there are two today).
+**Detail of the lowering.** Temporaries are among the live locals while
+their statement lasts and die when it ends; one that still holds an Owner is
+dropped (the result of a call nobody receives). `retornar`, `romper` and
+`continuar` first run the `finalmente` blocks they have open. An error
+inside an `intentar` drops what was born inside and then enters its
+`capturar`. `cforge flow file.cfv [function]` (or `flujo`) shows the graph
+of the file's functions.
 
-**Time and memory** (same program and machine): 0.480 s against 0.241 s
-(+99%) and 221 MB against 76 MB (+145 MB). That is at the proposed limit
-with only three stages. Most of it is lowering the 1,400 native-dialect
-runtime functions, which the checker does not need: only the language's code
-should be lowered, and each graph dropped once it has been checked.
+**Drop flags: moved to stage 4.** The lowering puts a `soltar` on every exit
+for every live Owner, moved or not. Which of those `soltar` do nothing,
+which always drop and which need a flag is known by the move analysis, which
+is stage 4; Rust does the same, in that order. Adding them earlier would be
+guessing.
+
+**Tests by construction:** `tests/flujo/basico.cfv` (loops, moves, the error
+chain), `control.cfv` (`para`, `??`, anonymous function, `intentar`) and
+`area.esperado` (`coincidir`, through the `cforge flujo` command). Cases
+for methods, `finalmente` and globals are missing.
+
+**Time and memory** (same program and machine): 0.478 s against 0.269 s
+(+78%) and 147 MB against 76 MB (+71 MB), with the checks. Only the
+language's code is lowered; the native-dialect runtime is not.

@@ -29,6 +29,11 @@ flujo=$(CFORGE_ARBOL=flujo CFORGE_FLUJO=resumen CFORGE_AVISOS_7=0 timeout 60 "$C
 if [ "$flujo" != "$(tr -d '\r' < "$D/../flujo/basico.esperado")" ]; then echo "  ✗ tests/flujo/basico.cfv: la bajada a Flujo no es la de basico.esperado"; mal=1; fi
 flujo=$(CFORGE_ARBOL=flujo CFORGE_FLUJO=recorrer CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/../flujo/control.cfv" 2>&1 | tr -d '\r' | grep '^flujo:' | grep -v '^flujo: ok')
 if [ "$flujo" != "$(tr -d '\r' < "$D/../flujo/control.esperado")" ]; then echo "  ✗ tests/flujo/control.cfv: la bajada a Flujo no es la de control.esperado"; mal=1; fi
+# La orden «cforge flujo archivo.cfv función» (y «flow») muestra ese grafo.
+orden=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" flujo "$D/../flujo/control.cfv" area 2>&1 | tr -d '\r')
+if [ "$orden" != "$(tr -d '\r' < "$D/../flujo/area.esperado")" ]; then echo "  ✗ cforge flujo tests/flujo/control.cfv area: no es area.esperado"; mal=1; fi
+orden_en=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" flow "$D/../flujo/control.cfv" area 2>&1 | tr -d '\r')
+if [ "$orden_en" != "$orden" ]; then echo "  ✗ cforge flow no da lo mismo que cforge flujo"; mal=1; fi
 # Etapa 2: la clase de cada valor (bootstrap/nativo/clases.cfv), y que el
 # revisor viejo no diga «dueña» donde la pasada nueva dice que se copia.
 clases=$(CFORGE_PROPIEDAD=1 CFORGE_PROPIEDAD_STDLIB=1 CFORGE_PROPIEDAD_TODOS=1 CFORGE_ARBOL=1 CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$D/clases.cfv" 2>&1 | tr -d '\r' | grep -c '^clases: revisor viejo .* dueña que aquí se copia 0$')
