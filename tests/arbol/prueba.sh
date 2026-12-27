@@ -70,6 +70,6 @@ for f in "$D"/../movimientos/*.cfv; do
     if [ "$sale" != "$esp" ]; then echo "  ✗ tests/movimientos/$(basename "$f"): el análisis nuevo tenía que dar $esp y dio $sale"; mal=1; fi
     casos=$((casos + 1))
 done
-[ $casos -ge 14 ] || { echo "  ✗ tests/movimientos: faltan casos (hay $casos)"; mal=1; }
+[ $casos -ge 17 ] || { echo "  ✗ tests/movimientos: faltan casos (hay $casos)"; mal=1; }
 [ $mal -eq 0 ] && echo "  ✓ árbol: las 4 uniones de líneas siguen como están documentadas y los nombres se resuelven como en el generador"
 exit $mal

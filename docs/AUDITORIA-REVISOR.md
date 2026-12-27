@@ -46,7 +46,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Funciones como valores y llamadas dinámicas (§9) | 5 | 0 | 5 |
 | Herencia, interfaces y genéricos | 4 | 0 | 4 |
 | Destructores | 3 | 3 | 0 |
-| Globales y nivel superior | 4 | 1 | 3 |
+| Globales y nivel superior | 4 | 3 | 1 |
 | Vistas e iteradores | 3 | 2 | 1 |
 | Préstamos explícitos (& y &mut) | 8 | 6 | 2 |
 | Ciclos y autorreferencias | 3 | 3 | 0 |
@@ -58,7 +58,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | Bibliotecas --lib (C llama a C-Forge) | 2 | 2 | 0 |
-| **Total** | **124** | **85** | **39** |
+| **Total** | **124** | **87** | **37** |
 
 ### Asignaciones
 
@@ -134,7 +134,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | F03 | Intercambio con temporal dentro del cuerpo de una closure (heapsort) | cerrado (E0036, E0037) | uso después de liberar o doble liberación | E0507 | `F03.mal.cfv` |
 | F04 | Una closure modifica lo que captura mientras se recorre | cerrado (E0036) | iterador inválido | E0502 | `F04.mal.cfv` |
 | F05 | Usar una variable después de moverla a una closure | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `F05.mal.cfv` |
-| F06 | Una closure que entrega lo que capturó, llamada dos veces (FnOnce) | cerrado (E0026) | uso después de liberar o doble liberación | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
+| F06 | Una closure que entrega lo que capturó, llamada dos veces (FnOnce) | cerrado (E0026, E0043) | uso después de liberar o doble liberación | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
 | F07 | Una closure guardada en un campo captura un local que termina | cerrado (E0039, E0045) | uso después de liberar o doble liberación | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | Una closure guarda su parámetro en lo que captura | **abierto** | uso después de liberar o doble liberación | lifetime error | `F08.mal.cfv` |
 | F09 | Dos closures que modifican la misma variable capturada | cerrado (E0036) | regla | E0499 | `F09.mal.cfv` |
@@ -226,9 +226,9 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | Caso | Qué hace | Estado | Si compilara | Rust | Prueba |
 |---|---|---|---|---|---|
 | R01 | Una función suelta la global mientras el llamador tiene un elemento | cerrado (E0043) | uso después de liberar o doble liberación | E0133 (static mut) / E0502 | `R01.mal.cfv` |
-| R02 | Una función retorna la global: dos variables dueñas de lo mismo | **abierto** | uso después de liberar o doble liberación | E0507 (cannot move out of static) | `R02.mal.cfv` |
+| R02 | Una función retorna la global: dos variables dueñas de lo mismo | cerrado (E0043) | uso después de liberar o doble liberación | E0507 (cannot move out of static) | `R02.mal.cfv` |
 | R03 | Una función modifica la global mientras se recorre | **abierto** | iterador inválido | E0133 / E0502 | `R03.mal.cfv` |
-| R04 | Una global guardada dentro de otra global | **abierto** | uso después de liberar o doble liberación | E0507 | `R04.mal.cfv` |
+| R04 | Una global guardada dentro de otra global | cerrado (E0043) | uso después de liberar o doble liberación | E0507 | `R04.mal.cfv` |
 
 ### Vistas e iteradores
 
@@ -476,7 +476,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Functions as values and dynamic calls (§9) | 5 | 0 | 5 |
 | Inheritance, interfaces and generics | 4 | 0 | 4 |
 | Destructors | 3 | 3 | 0 |
-| Globals and top level | 4 | 1 | 3 |
+| Globals and top level | 4 | 3 | 1 |
 | Views and iterators | 3 | 2 | 1 |
 | Explicit borrows (& and &mut) | 8 | 6 | 2 |
 | Cycles and self-references | 3 | 3 | 0 |
@@ -488,7 +488,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | --lib libraries (C calling C-Forge) | 2 | 2 | 0 |
-| **Total** | **124** | **85** | **39** |
+| **Total** | **124** | **87** | **37** |
 
 ### Assignments
 
@@ -564,7 +564,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | F03 | Swap through a temporary inside a closure body (heapsort) | closed (E0036, E0037) | use after free or double free | E0507 | `F03.mal.cfv` |
 | F04 | A closure mutates what it captures while it is being iterated | closed (E0036) | invalid iterator | E0502 | `F04.mal.cfv` |
 | F05 | Use a variable after moving it into a closure | closed (E0026) | use after free or double free | E0382 | `F05.mal.cfv` |
-| F06 | A closure that hands out what it captured, called twice (FnOnce) | closed (E0026) | use after free or double free | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
+| F06 | A closure that hands out what it captured, called twice (FnOnce) | closed (E0026, E0043) | use after free or double free | E0382 (FnOnce called twice) / E0507 | `F06.mal.cfv` |
 | F07 | A closure stored in a field captures a local that ends | closed (E0039, E0045) | use after free or double free | E0373 / E0597 | `F07.mal.cfv` |
 | F08 | A closure stores its parameter in what it captures | **open** | use after free or double free | lifetime error | `F08.mal.cfv` |
 | F09 | Two closures that mutate the same captured variable | closed (E0036) | rule | E0499 | `F09.mal.cfv` |
@@ -656,9 +656,9 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | Case | What it does | State | If it compiled | Rust | Test |
 |---|---|---|---|---|---|
 | R01 | A function drops the global while the caller holds an element | closed (E0043) | use after free or double free | E0133 (static mut) / E0502 | `R01.mal.cfv` |
-| R02 | A function returns the global: two variables own the same thing | **open** | use after free or double free | E0507 (cannot move out of static) | `R02.mal.cfv` |
+| R02 | A function returns the global: two variables own the same thing | closed (E0043) | use after free or double free | E0507 (cannot move out of static) | `R02.mal.cfv` |
 | R03 | A function mutates the global while it is being iterated | **open** | invalid iterator | E0133 / E0502 | `R03.mal.cfv` |
-| R04 | A global stored inside another global | **open** | use after free or double free | E0507 | `R04.mal.cfv` |
+| R04 | A global stored inside another global | closed (E0043) | use after free or double free | E0507 | `R04.mal.cfv` |
 
 ### Views and iterators
 

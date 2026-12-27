@@ -176,7 +176,19 @@ funcion fl_de_afuera(F, n, pos) {
     sea tipo = 6
     si (clase == 4) { tipo = 5 }
     sea nombre = fl_lex(F, pos)
-    si (tipo == 5) { retornar fl_global(F, nombre) }
+    // su clase: la de su declaración. El lugar es el mismo que usa quien la
+    // declaró (asignarle suelta lo que tenía); lo que no se puede es sacarle
+    // el valor desde aquí (movimientos.cfv).
+    sea c = 0
+    sea d = __cargar64(n + 72)
+    si (d != 0) {
+        c = cl_de_declaracion(__cargar64(F + 32), cl_pos_declara(d))
+        si (tipo == 5 y __cargar64(d) == 30) { si (cl_de_tipo(__cargar64(F + 32), __cargar64(d + 16)) != 0) { c = cl_de_tipo(__cargar64(F + 32), __cargar64(d + 16)) } }
+    }
+    si (cl_sabe(c) == 0 o __y_bits(c, 32 + 64) != 0) { c = 3 } sino {
+        si (cl_base(c) == 4) { c = 3 }
+    }
+    si (tipo == 5) { retornar fl_global(F, nombre, c) }
     sea locales = __cargar64(F + 8)
     sea i = 0
     sea r = 0
@@ -185,9 +197,17 @@ funcion fl_de_afuera(F, n, pos) {
         si (vec_obtener(r, 2) == tipo y vec_obtener(r, 0) != 0) { si (str_igual(vec_obtener(r, 0), nombre)) { retornar i } }
         i = i + 1
     }
-    retornar fl_local(F, nombre, 3, tipo)
+    retornar fl_local(F, nombre, c, tipo)
 }
-funcion fl_global(F, nombre) {
+// La clase de un global en el código de lo más alto: la de su declaración,
+// si se sabe y ninguna asignación le dio otra cosa.
+funcion fl_clase_global(P, pos) {
+    sea c = cl_de_declaracion(P, pos)
+    si (cl_sabe(c) == 0 o __y_bits(c, 32 + 64) != 0) { retornar 3 }
+    si (cl_base(c) == 4) { retornar 3 }
+    retornar c
+}
+funcion fl_global(F, nombre, clase) {
     sea locales = __cargar64(F + 8)
     sea i = 0
     sea r = 0
@@ -196,7 +216,7 @@ funcion fl_global(F, nombre) {
         si (vec_obtener(r, 2) == 5) { si (str_igual(vec_obtener(r, 0), nombre)) { retornar i } }
         i = i + 1
     }
-    retornar fl_local(F, nombre, 3, 5)
+    retornar fl_local(F, nombre, clase, 5)
 }
 // El lugar que nombra la expresión n, o 0 si no es un lugar.
 funcion fl_lugar(F, n) {
@@ -836,7 +856,8 @@ funcion fl_sentencia_1(F, n) {
         // un «sea» de lo más alto del programa es un global: su lugar es el
         // mismo que usan las funciones, y no muere al terminar el arranque
         v = fl_valor(F, a, 1)
-        l = fl_global(F, fl_lex(F, ini + 1))
+        // (en lo más alto del programa el dueño es este código)
+        l = fl_global(F, fl_lex(F, ini + 1), fl_clase_global(P, ini + 1))
         fl_emitir(F, fl_v3(1, fl_v1(l), fl_v2(1, v)))
         retornar fl_contar(F, 0)
     }
@@ -1103,7 +1124,8 @@ funcion fl_si(v, b1, b2) {
 // Baja la función del nodo n: con nombre (44) o anónima (13). metodo = 1:
 // es un método y tiene «esto». Devuelve F.
 funcion fl_funcion(P, n, cuenta, metodo) {
-    sea F = mem_reservar(128)
+    sea F = mem_reservar(136)
+    __guardar64(F + 128, 0)
     __guardar64(F + 120, 0)
     __guardar64(F + 112, vec_nuevo())
     __guardar64(F + 80, 0 - 1)
@@ -1114,6 +1136,10 @@ funcion fl_funcion(P, n, cuenta, metodo) {
     si (__cargar64(n) == 44 y d != 0) { si (__cargar64(d) == 60) { nombre = __cargar64(ar_tok(P, __cargar64(d + 8)) + 8) } }
     __guardar64(F, nombre)
     __guardar64(F + 104, 1)
+    // F + 128: 0 el código de lo más alto · 1 una función · 2 una función
+    // anónima con «mover» (se lleva lo que captura: es su dueña)
+    __guardar64(F + 128, 1)
+    si (__cargar64(n) == 13) { si (__cargar64(n + 32) == 1) { __guardar64(F + 128, 2) } }
     __guardar64(F + 8, vec_nuevo())
     __guardar64(F + 16, vec_nuevo())
     __guardar64(F + 24, 0)
@@ -1150,7 +1176,8 @@ funcion fl_funcion(P, n, cuenta, metodo) {
 }
 // El código suelto de lo más alto del programa, como una función más.
 funcion fl_suelto(P, tops, cuenta) {
-    sea F = mem_reservar(128)
+    sea F = mem_reservar(136)
+    __guardar64(F + 128, 0)
     __guardar64(F + 120, 0)
     __guardar64(F + 112, vec_nuevo())
     __guardar64(F + 80, 0 - 1)
