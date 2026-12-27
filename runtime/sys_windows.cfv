@@ -31,9 +31,65 @@ funcion sys_leer(fd, destino, cantidad) {
 }
 
 funcion sys_escribir(fd, origen, cantidad) {
+    si ((fd == 1 o fd == 2) y cantidad > 0) {
+        si (sys_escribir_consola(sys_mano(fd), origen, cantidad)) { retornar cantidad }
+    }
     sea escritos = sys_casilla()
     si (__y_bits(__winapi("kernel32.dll", "WriteFile", sys_mano(fd), origen, cantidad, escritos, 0), 4294967295) == 0) { retornar 0 - 1 }
     retornar __y_bits(__cargar64(escritos), 4294967295)
+}
+
+// Cuántos de los primeros n bytes de p terminan en un carácter UTF-8
+// completo (n, o hasta 3 menos si el último quedó cortado).
+funcion sys_corte_utf8(p, n) {
+    sea k = 0
+    mientras (k < 3 y n - k > 1 y __y_bits(__cargar8(p + n - k - 1), 192) == 128) { k = k + 1 }
+    sea b = __cargar8(p + n - k - 1)
+    si (b < 192) { retornar n }
+    sea largo = 2
+    si (b >= 224) { largo = 3 }
+    si (b >= 240) { largo = 4 }
+    si (k + 1 < largo) { retornar n - k - 1 }
+    retornar n
+}
+
+// Si la salida es una consola, el texto (UTF-8) se le entrega como UTF-16
+// con WriteConsoleW: así los acentos, la ñ y los símbolos salen bien con
+// cualquier página de códigos (850, 437, 1252…), sin cambiarle la página a
+// la consola. Con WriteFile la consola interpreta los bytes en su página y
+// «á» se ve como dos caracteres. Devuelve 0 si no es una consola (un
+// archivo, una tubería): ahí van los bytes tal cual.
+// Usa la página de sys_casilla: +64 el modo · +256 el texto en UTF-16.
+funcion sys_escribir_consola(mano, origen, cantidad) {
+    sea c = sys_casilla()
+    si (__y_bits(__winapi("kernel32.dll", "GetConsoleMode", mano, c + 64), 4294967295) == 0) { retornar 0 }
+    sea hecho = 0
+    sea parte = 0
+    sea unidades = 0
+    mientras (hecho < cantidad) {
+        parte = cantidad - hecho
+        si (parte > 1024) { parte = 1024 }
+        parte = sys_corte_utf8(origen + hecho, parte)
+        si (parte == 0) {
+            // quedó un carácter cortado al final: va como está
+            __winapi("kernel32.dll", "WriteFile", mano, origen + hecho, cantidad - hecho, c, 0)
+            retornar 1
+        }
+        // CP_UTF8 = 65001
+        unidades = __y_bits(__winapi("kernel32.dll", "MultiByteToWideChar", 65001, 0, origen + hecho, parte, c + 256, 1024), 4294967295)
+        si (unidades == 0 o unidades > 1024) {
+            si (hecho == 0) { retornar 0 }
+            __winapi("kernel32.dll", "WriteFile", mano, origen + hecho, cantidad - hecho, c, 0)
+            retornar 1
+        }
+        si (__y_bits(__winapi("kernel32.dll", "WriteConsoleW", mano, c + 256, unidades, c, 0), 4294967295) == 0) {
+            si (hecho == 0) { retornar 0 }
+            __winapi("kernel32.dll", "WriteFile", mano, origen + hecho, cantidad - hecho, c, 0)
+            retornar 1
+        }
+        hecho = hecho + parte
+    }
+    retornar 1
 }
 
 // Rutas "/tmp/..." (habituales en programas de Linux) van a la carpeta
