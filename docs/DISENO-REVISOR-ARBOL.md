@@ -323,6 +323,47 @@ reproducir. Medido ahora de la misma forma en los dos puntos
 corridas alternadas): 46,1 y 46,8 s en el commit del reporte anterior
 (`4d107fd`), y 47,5 y 49,0 s ahora. Esa es la medida que se sigue usando.
 
+## 11. Etapa 2, primera parte: tipos, declaraciones y nombres (26 de diciembre de 2026)
+
+**Sin tramos sin abrir.** Los tipos anotados, `enum`, los patrones de
+`coincidir`, las cabeceras de función y de clase, `extern`, las interfaces y
+los atributos ya son nodos (clases 55 a 66 de `arbol.cfv`). Medido sobre los
+190 módulos de `stdlib/`: de 1.104 tramos opacos con 17.825 palabras a 0.
+
+**Nombres** (`bootstrap/nativo/nombres.cfv`). Una pasada resuelve cada nombre
+y lo deja anotado en su nodo: local, parámetro, captura, global, función,
+clase, enum, externa, `esto` o «no se declara en el programa». También decide
+las dos formas que el árbol guardaba sin decidir: `Nombre<T>(…)` y el patrón
+que es un nombre solo.
+
+**Prueba de cierre de esta parte:** con `CFORGE_ARBOL=1` el generador anota
+cada nombre que resuelve y se coteja con la pasada nueva.
+`python3 herramientas/propiedad/arbol_corpus.py --check` sobre los 1.546
+archivos y los tres compiladores: 7.913.337 nombres resueltos igual que el
+generador y 0 distintos. Quedan 2.572.417 sin cotejar: son nombres que el
+generador resuelve lejos de donde están escritos (por ejemplo, lo que captura
+una función anónima se busca al cerrarla).
+
+Reglas que el cotejo obligó a escribir, porque el generador ya las tenía:
+
+- Una variable global tapa a una función del mismo nombre.
+- En el dialecto nativo del compilador, un `sea` de lo más alto es un local
+  del arranque, no un global.
+- Una función con nombre no ve las variables de la función que la rodea; una
+  anónima sí, y eso es una captura.
+- En `sea f = funcion(…) { … }`, `f` ya existe dentro de la función.
+- `esto` es un parámetro más del método (y se captura como cualquier otro).
+
+**Corrección a la herramienta:** `arbol_corpus.py` contaba como bueno un
+archivo en el que el compilador se detenía después de armar el árbol y antes
+de la comparación con el generador. Ahora exige que la pasada termine. Con
+eso corregido los totales de la etapa 1 no cambian (5.082.295 sentencias y
+13.029.187 expresiones).
+
+**Falta de la etapa 2:** la clase de cada valor (Escalar, Texto, Dueño,
+Préstamo, Compartido) con la regla segura, y su prueba de cierre: las mismas
+clases que el revisor viejo donde este las sabe.
+
 ---
 
 # Design: the borrow checker over a tree ("Flujo")
@@ -641,3 +682,45 @@ reports. Measured now the same way at both points
 (`python3 herramientas/propiedad/portar_stdlib.py`, total time, two
 alternating runs): 46.1 and 46.8 s at the previous report's commit
 (`4d107fd`), and 47.5 and 49.0 s now. That is the measure used from here on.
+
+## 11. Stage 2, first part: types, declarations and names (December 26, 2026)
+
+**No unopened spans.** Annotated types, `enum`, `coincidir` patterns,
+function and class headers, `extern`, interfaces and attributes are now
+nodes (classes 55 to 66 in `arbol.cfv`). Measured over the 190 modules in
+`stdlib/`: from 1,104 opaque spans with 17,825 words down to 0.
+
+**Names** (`bootstrap/nativo/nombres.cfv`). One pass resolves every name and
+records it on its node: local, parameter, capture, global, function, class,
+enum, external, `esto` or "not declared in the program". It also settles the
+two forms the tree kept undecided: `Nombre<T>(…)` and a pattern that is a
+single name.
+
+**Closing test for this part:** with `CFORGE_ARBOL=1` the code generator
+records every name it resolves and that is checked against the new pass.
+`python3 herramientas/propiedad/arbol_corpus.py --check` over the 1,546
+files and the three compilers: 7,913,337 names resolved the same way as the
+generator and 0 different. 2,572,417 are not checked: the generator resolves
+those away from where they are written (for example, what an anonymous
+function captures is looked up when the function closes).
+
+Rules the check forced into the pass, because the generator already had
+them:
+
+- A global variable hides a function with the same name.
+- In the compiler's native dialect, a top-level `sea` is a local of the
+  entry code, not a global.
+- A named function does not see the variables of the enclosing function; an
+  anonymous one does, and that is a capture.
+- In `sea f = funcion(…) { … }`, `f` already exists inside the function.
+- `esto` is one more parameter of the method (and is captured like any
+  other).
+
+**Fix to the tool:** `arbol_corpus.py` counted as good a file where the
+compiler stopped after building the tree and before the comparison with the
+generator. It now requires the pass to finish. With that fixed the stage 1
+totals do not change (5,082,295 statements and 13,029,187 expressions).
+
+**Left in stage 2:** the class of every value (Scalar, Text, Owner, Borrow,
+Shared) with the safe rule, and its closing test: the same classes as the
+old checker wherever the old one knows them.

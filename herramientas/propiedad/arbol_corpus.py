@@ -59,11 +59,12 @@ def fuentes_del_compilador():
                 p = subprocess.run(orden, cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=600)
             except subprocess.TimeoutExpired:
                 r.append((nombre, "límite de tiempo", "")); continue
-        lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ")]
-        malas = [l for l in lineas if not (l.startswith("arbol: ok") or l.startswith("arbol: generador ok"))]
+        lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ") or l.startswith("nombres: generador") or l.startswith("nombres: línea")]
+        malas = [l for l in lineas if not (l.startswith("arbol: ok") or l.startswith("arbol: generador ok") or l.startswith("nombres: generador ok"))]
+        if not malas and lineas and not any(l.startswith("nombres: generador ok") for l in lineas): malas = ["la pasada de nombres no terminó"]
         if malas: r.append((nombre, "falla", malas[0]))
         elif not lineas: r.append((nombre, "sin árbol", (p.stderr.strip().splitlines() or [""])[0][:160]))
-        else: r.append((nombre, "ok", " · ".join(l[7:] for l in lineas)))
+        else: r.append((nombre, "ok", " · ".join(l.split(": ", 1)[1] for l in lineas)))
     return r
 
 def archivos(carpetas):
@@ -71,6 +72,8 @@ def archivos(carpetas):
     r = [a for a in sal if a]
     if carpetas: r = [a for a in r if any(a.startswith(c) for c in carpetas)]
     return sorted(r)
+
+NOMBRES = [0, 0]   # iguales al generador, sin pareja
 
 def uno(ruta):
     env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
@@ -85,6 +88,16 @@ def uno(ruta):
         if l.startswith("arbol: distinto"): return ruta, "distinto", l, r.returncode, 0, 0
     for l in lineas:
         if l.startswith("arbol: el generador") or l.startswith("arbol: generador distinto"): return ruta, "generador", l, r.returncode, 0, 0
+    # etapa 2: cada nombre que resuelve el generador, cotejado con nombres.cfv
+    # si hubo árbol, la pasada de nombres tiene que haber terminado
+    if any(l.startswith("arbol: ok") for l in lineas) and not any(l.startswith("nombres: ok") for l in r.stderr.splitlines()):
+        return ruta, "nombres", "la pasada de nombres no terminó: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
+    for l in r.stderr.splitlines():
+        if l.startswith("nombres: generador distinto") or l.startswith("nombres: línea"): return ruta, "nombres", l, r.returncode, 0, 0
+    for l in r.stderr.splitlines():
+        if l.startswith("nombres: generador ok"):
+            p = l.replace("·", " ").split()
+            NOMBRES[0] += int(p[6]); NOMBRES[1] += int(p[9])
     if lineas:
         s_, e_ = 0, 0
         for l in lineas:
@@ -103,7 +116,7 @@ def main():
             sent += ns; expr += ne
             if estado == "rechazado" and rc != 0 and "--estricto" not in sys.argv: estado = "rechazado (el compilador tampoco lo acepta)"
             cuenta[estado] = cuenta.get(estado, 0) + 1
-            if estado in ("rechazado", "distinto", "generador", "límite de tiempo"): mal.append((ruta, estado, linea))
+            if estado in ("rechazado", "distinto", "generador", "nombres", "límite de tiempo"): mal.append((ruta, estado, linea))
             if estado != "ok": detalle.append((ruta, estado, linea))
     if "--lista" in sys.argv:
         for ruta, estado, linea in detalle: print("%-12s %s  %s" % (estado[:12], ruta, linea))
@@ -118,6 +131,6 @@ def main():
         for ruta, estado, linea in mal[:40]: print("  ✗ %s: %s  %s" % (estado, ruta, linea))
         print("  ✗ árbol: %d archivos · %s" % (len(lista), resumen))
         return 1 if "--check" in sys.argv else 0
-    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales" % (len(lista), resumen, sent, expr))
+    print("  ✓ árbol: %d archivos · %s · comparado con el generador: %d sentencias y %d expresiones, todas iguales · nombres resueltos igual que el generador: %d (sin cotejar: %d)" % (len(lista), resumen, sent, expr, NOMBRES[0], NOMBRES[1]))
     return 0
 sys.exit(main())

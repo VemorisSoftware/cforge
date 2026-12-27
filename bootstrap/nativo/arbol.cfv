@@ -8,8 +8,9 @@
 // de propiedad &, &mut, «mover x», «mover funcion» y «mut funcion», que el
 // generador no ve). No genera código y no cambia qué programas compilan.
 //
-// Nodo (64 bytes): 0 clase · 8 a · 16 b · 24 c · 32 d · 40 primera palabra
-// · 48 la que sigue a la última · 56 banderas (1: termina en «;»).
+// Nodo (80 bytes): 0 clase · 8 a · 16 b · 24 c · 32 d · 40 primera palabra
+// · 48 la que sigue a la última · 56 banderas (1: termina en «;») · 64 y 72
+// los llena la etapa 2 (nombres.cfv).
 //
 // Expresiones
 //    1 número (a: 1 si lleva «. fracción»)     2 texto
@@ -43,6 +44,16 @@
 //   51 __dialecto N            52 campo de clase: nombre [tipo] [= a]  (d prefijo opaco, c tipo, b: 1 si lleva «sea»/«campo»)
 //   53 parámetro: nombre [tipo] [= a]  (c tipo, d: marca 0/2/3, b: 1 variádico, 2 comptime)
 //   54 programa: a vec
+// Tipos y declaraciones (etapa 2; se escriben tal cual, de 40 a 48)
+//   55 tipo: a posición del nombre, b vec de tipos entre < >, c marcas (1 & · 2 mut · 4 ? antes · 8 * · 16 ? después · 64 argumentos sin abrir), d cuántos []
+//   56 «: tipo»  (a: el 55)                   57 enum: a vec de variantes (el nombre va en 40 + 1)
+//   58 variante de enum                       59 patrón de coincidir: a vec con las posiciones del camino, b vec de lo que liga (o 0), c: 1 si es «_»
+//   60 cabecera de función: a posición del nombre, b genéricos, c marcas (1 mut · 2 mover · 4 estatico · 8 privado · 16 publico · 32 otra)
+//   61 cabecera de clase: a posición del nombre, b las demás posiciones con nombre
+//   62 prefijo de un campo                    63 extern funcion: a posición del nombre, b vec con las posiciones de los parámetros, c posición del tipo de retorno (0: no declara), d posición de la biblioteca (-1: no lleva)
+//   64 extern estructura: a posición del nombre
+//   65 atributo #[…]: a posición del primer nombre
+//   66 interfaz: a posición del nombre
 //
 // Analizador P (64 bytes): 0 palabras · 8 posición · 16 mensaje de error (0:
 // ninguno) · 24 posición del error · 32 dialecto (>= 2: el lenguaje; menos:
@@ -52,7 +63,9 @@
 // (cada { empieza de cero) · 80 uniones de líneas halladas: [clase, posición]*.
 
 funcion ar_n(P, clase, a, b, ini) {
-    sea n = mem_reservar(64)
+    sea n = mem_reservar(80)
+    __guardar64(n + 64, 0)
+    __guardar64(n + 72, 0)
     __guardar64(n, clase)
     __guardar64(n + 8, a)
     __guardar64(n + 16, b)
@@ -1618,7 +1631,8 @@ funcion ar_escribir(P, out, n) {
 // hubo un error: el mensaje está en P + 16 y su posición en P + 24).
 funcion ar_analizar(toks) {
     // +88 tramos opacos · +96 palabras dentro de tramos opacos
-    sea P = mem_reservar(112)
+    sea P = mem_reservar(120)
+    __guardar64(P + 104, 0)
     mem_llenar(P, 0, 112)
     __guardar64(P, toks)
     __guardar64(P + 72, vec_nuevo())
@@ -1680,6 +1694,94 @@ funcion ar_registrar(c, reg, clase, ini) {
     vec_agregar(reg, clase)
     vec_agregar(reg, ini)
     vec_agregar(reg, __cargar64(c + 8))
+    retornar 0
+}
+
+// El generador resolvió un nombre (resolver() de cforge_self.cfv): se anota
+// para cotejarlo con la etapa 2 (nombres.cfv). r: su acceso, o 0 si no es
+// una variable. Clase que se guarda: 0 no es variable · 1 local o parámetro
+// · 3 captura · 4 global.
+funcion ar_registrar_nombre(c, nombre, r) {
+    sea reg = __cargar64(cf_estado() + 272)
+    sea P = __cargar64(cf_estado() + 280)
+    si (P == 0 o reg == 0) { retornar 0 }
+    si (__cargar64(c) != __cargar64(P + 56)) { retornar 0 }
+    sea clase = 0
+    si (r != 0) {
+        clase = 1
+        si (__cargar64(r) == 2) { clase = 3 }
+        si (__cargar64(r) == 3) { clase = 4 }
+    }
+    sea rec = mem_reservar(16)
+    __guardar64(rec, nombre)
+    __guardar64(rec + 8, clase)
+    vec_agregar(reg, 3)
+    vec_agregar(reg, __cargar64(c + 8))
+    vec_agregar(reg, rec)
+    retornar 0
+}
+// Coteja un nombre resuelto por el generador con lo que dijo la etapa 2.
+// Solo se coteja si el nombre es la palabra recién leída o la que sigue: el
+// generador también resuelve nombres lejos de donde están escritos (al
+// crear una función anónima busca lo que captura en la función de afuera).
+// cn: [iguales, distintos, sin pareja].
+funcion ar_cotejar_nombre(P, gen, mapa, gi, rec, cn, m) {
+    sea nombre = __cargar64(rec)
+    sea kg = __cargar64(rec + 8)
+    sea tabla = __cargar64(P + 104)
+    si (tabla == 0) { retornar 0 }
+    sea j = gi
+    sea hallado = 0 - 1
+    sea t = 0
+    mientras (j >= 0 y j + 1 >= gi y hallado < 0) {
+        si (j < vec_largo(gen)) {
+            t = vec_obtener(gen, j)
+            si (__cargar64(t) == 1) { si (str_igual(__cargar64(t + 8), nombre)) { hallado = j } }
+        }
+        j = j - 1
+    }
+    // «nombre = valor» y «nombre op= valor»: el generador pregunta por el
+    // nombre cuando ya pasó el «=»
+    si (hallado < 0 y gi >= 3 y gi <= vec_largo(gen)) {
+        si (str_igual(__cargar64(vec_obtener(gen, gi - 1) + 8), "=") y __cargar64(vec_obtener(gen, gi - 1)) == 4) {
+            t = vec_obtener(gen, gi - 2)
+            si (__cargar64(t) == 1) { si (str_igual(__cargar64(t + 8), nombre)) { hallado = gi - 2 } }
+            si (hallado < 0 y __cargar64(t) == 4) {
+                t = vec_obtener(gen, gi - 3)
+                si (__cargar64(t) == 1) { si (str_igual(__cargar64(t + 8), nombre)) { hallado = gi - 3 } }
+            }
+        }
+    }
+    sea oi = 0 - 1
+    si (hallado >= 0) { oi = vec_obtener(mapa, hallado) }
+    sea mia = 0
+    si (oi >= 0) { mia = vec_obtener(tabla, oi) }
+    si (mia == 0) {
+        vec_fijar(cn, 2, vec_obtener(cn, 2) + 1)
+        retornar 0
+    }
+    sea bien = 0
+    si (kg == 0 y mia >= 5) { bien = 1 }
+    // «esto» es para el generador un parámetro más del método
+    si (kg == 1 y (mia == 1 o mia == 2 o mia == 10)) { bien = 1 }
+    si (kg == 3 y (mia == 3 o mia == 10)) { bien = 1 }
+    si (kg == 4 y mia == 4) { bien = 1 }
+    si (bien) {
+        vec_fijar(cn, 0, vec_obtener(cn, 0) + 1)
+        retornar 0
+    }
+    vec_fijar(cn, 1, vec_obtener(cn, 1) + 1)
+    si (vec_obtener(cn, 1) <= 8) {
+        str_agregar(m, "nombres: línea ")
+        str_agregar(m, str_desde_entero(__cargar64(vec_obtener(__cargar64(P), oi) + 16)))
+        str_agregar(m, " «")
+        str_agregar(m, nombre)
+        str_agregar(m, "»: el generador dice ")
+        str_agregar(m, str_desde_entero(kg))
+        str_agregar(m, " y el árbol dice ")
+        str_agregar(m, str_desde_entero(mia))
+        str_agregar(m, "\n")
+    }
     retornar 0
 }
 
@@ -1769,6 +1871,10 @@ funcion ar_comparar(c) {
     sea sin_mapa = 0
     sea mal = 0
     sea m = str_nuevo(0)
+    sea cn = vec_nuevo()
+    vec_agregar(cn, 0)
+    vec_agregar(cn, 0)
+    vec_agregar(cn, 0)
     i = 0
     mientras (i + 2 < vec_largo(reg)) {
         sea clase = vec_obtener(reg, i)
@@ -1778,7 +1884,7 @@ funcion ar_comparar(c) {
         sea of = n_orig
         si (gi < ng) { oi = vec_obtener(mapa, gi) }
         si (gf < ng) { of = vec_obtener(mapa, gf) }
-        si (oi < 0 o of < 0) { sin_mapa = sin_mapa + 1 } sino {
+        si (clase == 3) { ar_cotejar_nombre(P, gen, mapa, gi, gf, cn, m) } sino { si (oi < 0 o of < 0) { sin_mapa = sin_mapa + 1 } sino {
             sea bien = 0
             si (clase == 1) {
                 sentencias = sentencias + 1
@@ -1808,7 +1914,7 @@ funcion ar_comparar(c) {
                     str_agregar(m, "») que el árbol no tiene\n")
                 }
             }
-        }
+        } }
         i = i + 3
     }
     si (mal > 0) {
@@ -1826,8 +1932,17 @@ funcion ar_comparar(c) {
         str_agregar(m, str_desde_entero(sin_mapa))
         str_agregar(m, " sin comparar\n")
     }
+    si (__cargar64(P + 104) != 0) {
+        si (vec_obtener(cn, 1) > 0) { str_agregar(m, "nombres: generador distinto en ") } sino { str_agregar(m, "nombres: generador ok, distintos ") }
+        str_agregar(m, str_desde_entero(vec_obtener(cn, 1)))
+        str_agregar(m, " · iguales ")
+        str_agregar(m, str_desde_entero(vec_obtener(cn, 0)))
+        str_agregar(m, " · sin pareja ")
+        str_agregar(m, str_desde_entero(vec_obtener(cn, 2)))
+        str_agregar(m, "\n")
+    }
     rt_escribir_texto(2, m)
-    retornar mal
+    retornar mal + vec_obtener(cn, 1)
 }
 
 // CFORGE_ARBOL=1: arma el árbol del programa, lo vuelve a escribir y compara
@@ -1931,5 +2046,15 @@ funcion ar_comprobar(gen) {
     str_agregar(m, str_desde_entero(__cargar64(P + 96)))
     str_agregar(m, " palabras\n")
     rt_escribir_texto(2, m)
+    nm_resolver(P, 0)
+    retornar 0
+}
+// CFORGE_ARBOL=nombres: una línea por cada nombre usado, con su clase.
+funcion ar_nombres() {
+    sea toks = __cargar64(cf_estado() + 80)
+    si (toks == 0) { retornar 0 }
+    sea P = ar_analizar(toks)
+    si (ar_fallo(P)) { retornar 1 }
+    nm_resolver(P, 1)
     retornar 0
 }
