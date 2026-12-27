@@ -8,7 +8,7 @@
 // de propiedad &, &mut, «mover x», «mover funcion» y «mut funcion», que el
 // generador no ve). No genera código y no cambia qué programas compilan.
 //
-// Nodo (80 bytes): 0 clase · 8 a · 16 b · 24 c · 32 d · 40 primera palabra
+// Nodo (88 bytes; 80 lo usa clases.cfv en las funciones): 0 clase · 8 a · 16 b · 24 c · 32 d · 40 primera palabra
 // · 48 la que sigue a la última · 56 banderas (1: termina en «;») · 64 y 72
 // los llena la etapa 2 (nombres.cfv).
 //
@@ -63,9 +63,10 @@
 // (cada { empieza de cero) · 80 uniones de líneas halladas: [clase, posición]*.
 
 funcion ar_n(P, clase, a, b, ini) {
-    sea n = mem_reservar(80)
+    sea n = mem_reservar(88)
     __guardar64(n + 64, 0)
     __guardar64(n + 72, 0)
+    __guardar64(n + 80, 0)
     __guardar64(n, clase)
     __guardar64(n + 8, a)
     __guardar64(n + 16, b)
@@ -1634,8 +1635,9 @@ funcion ar_escribir(P, out, n) {
 funcion ar_nuevo(toks) {
     // +128 la clase de cada declaración por posición · +136 lo que declaró
     // el revisor viejo, para cotejarlo (los dos son de clases.cfv)
-    sea P = mem_reservar(144)
-    mem_llenar(P, 0, 144)
+    // +144: en pausa (la primera pasada de --release no se compara)
+    sea P = mem_reservar(152)
+    mem_llenar(P, 0, 152)
     __guardar64(P, toks)
     __guardar64(P + 72, vec_nuevo())
     __guardar64(P + 80, vec_nuevo())
@@ -1957,6 +1959,7 @@ funcion ar_mismo_token(g, o) {
 funcion ar_comparar(c) {
     sea reg = __cargar64(cf_estado() + 272)
     sea P = __cargar64(cf_estado() + 280)
+    si (P != 0) { si (__cargar64(P + 144) != 0) { retornar 0 } }
     __guardar64(cf_estado() + 272, 0)
     __guardar64(cf_estado() + 280, 0)
     si (P == 0 o reg == 0) { retornar 0 }
@@ -2199,7 +2202,13 @@ funcion ar_uniones(toks, archivos) {
 // ¿Trabaja el generador sobre las palabras con que se armó el árbol? Las
 // mismas, o su reescritura de las funciones asíncronas (ctx_nuevo la vuelve
 // a hacer y entrega otro vector con las mismas palabras).
+funcion ar_pausar(si_o_no) {
+    sea P = __cargar64(cf_estado() + 280)
+    si (P != 0) { __guardar64(P + 144, si_o_no) }
+    retornar 0
+}
 funcion ar_mismas_palabras(P, c) {
+    si (__cargar64(P + 144) != 0) { retornar 0 }
     sea suyas = __cargar64(c)
     sea mias = __cargar64(P + 56)
     si (suyas == mias) { retornar 1 }

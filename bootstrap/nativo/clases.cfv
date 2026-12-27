@@ -129,9 +129,17 @@ funcion cl_expr(P, n) {
         // una variable: la clase de su declaración
         d = __cargar64(n + 72)
         ca = __cargar64(n + 64)
-        si (d != 0 y ca >= 1 y ca <= 4) {
+        si (d != 0 y ca >= 1 y ca <= 3) {
             cb = cl_de_declaracion(P, cl_pos_declara(d))
             si (cb != 0) { retornar cb }
+        }
+        // un global: cualquier función puede darle otro valor, así que solo
+        // vale su tipo anotado
+        si (d != 0 y ca == 4) {
+            si (__cargar64(d) == 30) {
+                cb = cl_de_tipo(P, __cargar64(d + 16))
+                si (cb != 0) { retornar cb }
+            }
         }
         retornar 3
     }
@@ -345,6 +353,23 @@ funcion cl_nodo(P, n, cuenta) {
     retornar 0
 }
 
+// Las funciones del programa que se llaman por su nombre dentro de n.
+funcion cl_llamadas(n, out) {
+    si (n == 0) { retornar 0 }
+    sea a = 0
+    si (__cargar64(n) == 8) {
+        a = __cargar64(n + 8)
+        si (a != 0) { si (__cargar64(a) == 3 y __cargar64(a + 64) == 5 y __cargar64(a + 72) != 0) { vec_agregar(out, __cargar64(a + 72)) } }
+    }
+    sea hijos = vec_nuevo()
+    ar_hijos(n, hijos)
+    sea i = 0
+    mientras (i < vec_largo(hijos)) {
+        cl_llamadas(vec_obtener(hijos, i), out)
+        i = i + 1
+    }
+    retornar 0
+}
 // Pasa a 64 lo que cada función entrega según la última vuelta (72).
 // Devuelve cuántas cambiaron. Solo las funciones de lo más alto del
 // programa: son las que se llaman por su nombre.
@@ -386,29 +411,69 @@ funcion cl_clasificar(P) {
     // cotejo con el revisor viejo.)
     //
     // Por fuera, las funciones: con lo que se sabe de las variables se ve
-    // qué entrega cada función; eso permite saber más variables, y se
-    // repite desde cero hasta que ninguna función cambie.
+    // qué entrega cada función; eso permite saber más variables. Cada
+    // sentencia de lo más alto (una función, una clase) se trabaja sola, y
+    // en las rondas siguientes solo se repiten las que llaman a una función
+    // que cambió en la ronda anterior (sello en 80).
+    sea tops = __cargar64(__cargar64(P + 48) + 8)
+    sea llamadas = vec_nuevo()
+    sea j = 0
+    sea lista = 0
+    mientras (j < vec_largo(tops)) {
+        lista = vec_nuevo()
+        cl_llamadas(vec_obtener(tops, j), lista)
+        vec_agregar(llamadas, lista)
+        j = j + 1
+    }
     sea vueltas = 0
     sea sigue = 1
     sea rondas = 0
     sea cambia = 1
-    sea j = 0
+    sea nodo = 0
+    sea q = 0
+    sea sucio = 0
     mientras (cambia y rondas < 8) {
+        rondas = rondas + 1
+        cambia = 0
         j = 0
-        mientras (j < vec_largo(v)) {
-            vec_fijar(v, j, 0)
+        mientras (j < vec_largo(tops)) {
+            nodo = vec_obtener(tops, j)
+            sucio = rondas == 1
+            si (sucio == 0) {
+                lista = vec_obtener(llamadas, j)
+                q = 0
+                mientras (q < vec_largo(lista) y sucio == 0) {
+                    si (__cargar64(vec_obtener(lista, q) + 80) == rondas - 1) { sucio = 1 }
+                    q = q + 1
+                }
+            }
+            si (sucio) {
+                si (rondas > 1) {
+                    // desde cero: lo que antes bajó a Dueño puede saberse ahora
+                    q = __cargar64(nodo + 40)
+                    mientras (q < __cargar64(nodo + 48) y q < vec_largo(v)) {
+                        vec_fijar(v, q, 0)
+                        q = q + 1
+                    }
+                }
+                sigue = 1
+                vueltas = 0
+                mientras (sigue y vueltas < 20) {
+                    __guardar64(P + 136, 0)
+                    cl_nodo(P, nodo, 0)
+                    sigue = __cargar64(P + 136) != 0
+                    vueltas = vueltas + 1
+                }
+                si (__cargar64(nodo) == 44) {
+                    si (__cargar64(nodo + 64) != __cargar64(nodo + 72)) {
+                        __guardar64(nodo + 64, __cargar64(nodo + 72))
+                        __guardar64(nodo + 80, rondas)
+                        cambia = cambia + 1
+                    }
+                }
+            }
             j = j + 1
         }
-        sigue = 1
-        vueltas = 0
-        mientras (sigue y vueltas < 20) {
-            __guardar64(P + 136, 0)
-            cl_nodo(P, __cargar64(P + 48), 0)
-            sigue = __cargar64(P + 136) != 0
-            vueltas = vueltas + 1
-        }
-        cambia = cl_subir_funciones(__cargar64(P + 48))
-        rondas = rondas + 1
     }
     __guardar64(P + 136, 0)
     cl_nodo(P, __cargar64(P + 48), cuenta)

@@ -419,8 +419,8 @@ De los 15 de «dueña → se copia» están revisados los de `gl.cfv` e `io.cfv`
 unos llevan el tipo anotado (`sea contenido: texto = …`) y otros guardan el
 identificador que devuelve una función del runtime cuyo cuerpo retorna el
 resultado de una llamada a C (`gl3d_shader`, `gl3d_vbo`). En los dos casos
-la clase sale de un hecho. Quedan 2 sin revisar, que aparecen al compilar
-`libusb.cfv`.
+la clase sale de un hecho. Los 2 que aparecen al compilar `libusb.cfv` son
+`sea t = si(cond, 32, 0)`: las dos ramas son números.
 
 **Lo que esto anuncia:** el revisor viejo daba por escalares 43.697
 declaraciones que con la regla segura son Dueño (suponía por el uso). Cada
@@ -428,9 +428,11 @@ una es un posible error de más en las etapas 4 y 5. Bajan con más hechos:
 tipos anotados en la biblioteca estándar y la tabla del runtime.
 
 **Tiempo y memoria** (cinco corridas alternadas, programa de 24.000 líneas,
-Xeon de 2,30 GHz con 2 núcleos): sin las pasadas 0,283 s y 76 MB; con árbol,
-nombres, clases y los cotejos 0,612 s y 119 MB. Las clases repiten la pasada
-entera por cada ronda de funciones; hay que hacerlo por función.
+Xeon de 2,30 GHz con 2 núcleos): sin las pasadas 0,223 s y 76 MB; con árbol,
+nombres, clases y los cotejos 0,394 s y 137 MB (+77 % y +61 MB). Las clases
+se calculan por función y solo se repiten las que llaman a una función que
+cambió. Límite propuesto para las 8 etapas: no más de +100 % de tiempo ni
++150 MB en este programa.
 
 ---
 
@@ -853,8 +855,8 @@ Of the 15 "owner → copied" ones, those in `gl.cfv` and `io.cfv` were
 reviewed: some carry an annotated type (`sea contenido: texto = …`) and
 others hold the identifier returned by a runtime function whose body returns
 the result of a C call (`gl3d_shader`, `gl3d_vbo`). In both cases the class
-comes from a fact. 2 are still unreviewed; they show up when compiling
-`libusb.cfv`.
+comes from a fact. The 2 that show up when compiling `libusb.cfv` are
+`sea t = si(cond, 32, 0)`: both branches are numbers.
 
 **What this announces:** the old checker took 43,697 declarations as scalars
 that are Owners under the safe rule (it guessed from use). Each one is a
@@ -862,6 +864,8 @@ possible extra error in stages 4 and 5. They go down with more facts:
 annotated types in the standard library and the runtime table.
 
 **Time and memory** (five alternating runs, 24,000-line program, 2.30 GHz
-Xeon with 2 cores): without the passes 0.283 s and 76 MB; with tree, names,
-classes and the checks 0.612 s and 119 MB. The classes repeat the whole pass
-for each round of functions; it has to be done per function.
+Xeon with 2 cores): without the passes 0.223 s and 76 MB; with tree, names,
+classes and the checks 0.394 s and 137 MB (+77% and +61 MB). Classes are
+computed per function, and only the ones calling a function that changed are
+repeated. Proposed limit for the 8 stages: no more than +100% time or
++150 MB on this program.
