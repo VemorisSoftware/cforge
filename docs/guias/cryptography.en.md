@@ -96,21 +96,39 @@ machine, not a proof. Numbers for 6.28.2 (Linux x86-64):
 
 "Before" is 6.28.1 with 300 samples; "now", 2,000 samples.
 
-## Deprecated: `aes_cifrar` and `aes_descifrar`
+## Deprecated: `aes_cifrar`. Retired: `aes_descifrar` and `crypto_descifrar_heredado`
 
-They encrypt with unauthenticated AES-CBC: if someone tampers with the
-ciphertext, it goes unnoticed. Since 6.28.2 the compiler warns when they
-are used (`cforge build` and `cforge check`), and they are removed in 7.0.
-Existing ciphertexts still decrypt: the format did not change.
+They encrypt with unauthenticated AES-CBC: if someone alters the
+ciphertext, nothing notices. `aes_cifrar` has warned since 6.28.2 and is
+removed in 7.0. `aes_descifrar` and `crypto_descifrar_heredado` were
+retired in 6.29.1: using them is a compile error.
 
 | You wrote | Write now |
 |---|---|
 | `aes_cifrar(key, text)` | `aes_cifrar_autenticado(key, text)` |
-| `aes_descifrar(key, ciphertext)` | `aes_descifrar_autenticado(key, ciphertext)` |
+| `aes_descifrar(key, ciphertext)` | `aes_descifrar_autenticado(key, ciphertext)` for new data |
 
-To migrate old data: decrypt it with `aes_descifrar` and encrypt it again
-with `aes_cifrar_autenticado`. `CFORGE_AVISOS_OBSOLETAS=0` silences the
-warning in the meantime.
+### Migrating old data: `aes_descifrar_heredado`
+
+`aes_descifrar_heredado(key, ciphertext)` opens what `aes_cifrar` and the
+format before `cf2:` produced in any version. It returns the text, or
+`null` when it cannot decrypt (it does not throw). Use it once per item and
+encrypt again:
+
+```
+let text = aes_descifrar_heredado(key, old)
+if (text != null) { save(aes_cifrar_autenticado(key, text)) }
+```
+
+`cforge migrate --retired [folder]` rewrites the calls and adds the null
+check where it can; it lists the ones to review by hand.
+
+It is only for data stored by the program itself. It is not safe for data
+that comes from outside: the text and `null` leave through the same path,
+but if the program responds differently, or takes a different time, when
+it receives `null`, whoever sends the data can tell the two cases apart.
+This does not make unauthenticated AES-CBC safe; for outside data the fix
+is `aes_descifrar_autenticado` (AES-256-GCM).
 
 ## `crypto_descifrar` only accepts `cf2:` (6.28.2)
 

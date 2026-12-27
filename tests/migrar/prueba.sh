@@ -55,4 +55,20 @@ grep -qF "en la 7.0" "$T/a5.err" && fallar "al ejecutar un programa no hay aviso
 CFORGE_AVISOS_7=1 timeout 60 "$CFORGE" check "$T/roto.cfv" > "$T/a6.txt" 2>&1 && fallar "un programa con un error tiene que fallar"
 grep -qF "en la 7.0" "$T/a6.txt" && fallar "con un error de compilación sale solo el error, sin el aviso"
 echo "  ✓ migrar: el aviso de la 7.0 sale en build y check (español e inglés), por stderr, y se apaga con CFORGE_AVISOS_7=0"
+# «cforge migrar --retiradas»: cambia las funciones retiradas en la 6.29.1,
+# agrega la comprobación de nulo donde puede y lista lo demás.
+cp -r retiradas "$T/ret"
+set +e
+CFORGE_AVISOS_OBSOLETAS=0 timeout 120 "$CFORGE" migrar --retiradas "$T/ret" > "$T/ret.txt" 2>&1; r1=$?
+CFORGE_AVISOS_OBSOLETAS=0 timeout 120 "$CFORGE" migrate --retired "$T/ret" > "$T/ret2.txt" 2>&1; r2=$?
+set -e
+[ "$r1" = 2 ] || fallar "--retiradas con un uso a mano tiene que salir con 2 (salió $r1)"
+grep -q "2 archivos, 4 cambios" "$T/ret.txt" || fallar "--retiradas no hizo los 4 cambios"
+grep -q "a.cfv:11" "$T/ret.txt" || fallar "--retiradas no listó el uso que hay que revisar"
+[ "$r2" = 0 ] && grep -q "nothing to change" "$T/ret2.txt" || fallar "la segunda pasada no debe cambiar nada"
+grep -q 'si (x == nulo) { lanzar' "$T/ret/a.cfv" || fallar "falta la comprobación de nulo"
+grep -q 'if (x == null) { throw' "$T/ret/sub/b.cfv" || fallar "falta la comprobación de nulo en inglés"
+grep -q '^// aes_descifrar(no tocar)' "$T/ret/a.cfv" || fallar "no debe tocar comentarios"
+[ "$(CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 timeout 60 "$CFORGE" "$T/ret/a.cfv" 2>&1 | tr -d '\r' | tr '\n' ' ')" = "hola hola hola " ] || fallar "el programa migrado no da lo mismo"
+[ "$(CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0 timeout 60 "$CFORGE" "$T/ret/sub/b.cfv" 2>&1 | tr -d '\r')" = "hi" ] || fallar "el programa migrado en inglés no da lo mismo"
 echo "  ✓ migrar: --revisar da el informe en español, inglés y JSON, por vueltas, sin tocar archivos"

@@ -5,7 +5,7 @@ Sitio oficial: **[c-forge.org](https://c-forge.org)**
 ## Versiones con soporte
 
 Reciben correcciones de seguridad **la versión menor actual y la anterior**
-(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.28.x` y `6.27.x`. Las anteriores no: actualiza con el
+(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.29.x` y `6.28.x`. Las anteriores no: actualiza con el
 instalador (`install.sh` o `install.ps1`), que instala encima.
 
 C-Forge no tiene certificación regulatoria para entornos críticos. No
