@@ -383,9 +383,54 @@ exige la comparación, compara esos módulos importándolos y
 `tests/arbol/prueba.sh` comprueba con dos compiladores de mentira que la
 herramienta falla si el compilador se detiene antes.
 
-**Falta de la etapa 2:** la clase de cada valor (Escalar, Texto, Dueño,
-Préstamo, Compartido) con la regla segura, y su prueba de cierre: las mismas
-clases que el revisor viejo donde este las sabe.
+## 12. Etapa 2, segunda parte: la clase de cada valor (27 de diciembre de 2026)
+
+`bootstrap/nativo/clases.cfv` le da su clase a cada variable que se declara,
+solo con hechos: el tipo anotado, un literal, un constructor, la tabla del
+runtime, el tipo de retorno declarado de la función llamada o, si no lo
+declara, lo que entregan todos sus `retornar`. Lo demás es Dueño por la
+regla segura.
+
+Dos reglas que salieron al escribirla, porque el lenguaje es dinámico:
+
+- `sea x = nulo` no dice qué va a guardar `x`: es Dueño por la regla segura.
+- Una variable que más abajo recibe un valor de otra clase (`sea c = 1` y
+  después `c = lista`) es Dueño por la regla segura. Se repite hasta que
+  nada cambie.
+
+**Prueba de cierre:** con `--propiedad` y `CFORGE_ARBOL=1` el revisor viejo
+anota la clase de cada variable que declara y se compara por la palabra
+donde se declara. Lo que no puede pasar es que el viejo diga «dueña» y la
+pasada nueva diga «se copia». Medido sobre los 167 módulos de `stdlib/` en
+los que corre el revisor viejo (el preludio se cuenta una vez por módulo):
+
+| El revisor viejo dice | La pasada nueva dice | Declaraciones |
+|---|---|---|
+| escalar | escalar | 39.028 |
+| escalar | Dueño (regla segura) | 43.697 |
+| escalar | Préstamo (parámetro sin tipo) | 18.656 |
+| texto | texto | 8.420 |
+| texto | escalar o Dueño | 6.500 |
+| dueña | Dueño | 32.072 |
+| dueña | se copia | 15 |
+| parámetro prestado | Préstamo | 100.788 |
+
+De los 15 de «dueña → se copia» están revisados los de `gl.cfv` e `io.cfv`:
+unos llevan el tipo anotado (`sea contenido: texto = …`) y otros guardan el
+identificador que devuelve una función del runtime cuyo cuerpo retorna el
+resultado de una llamada a C (`gl3d_shader`, `gl3d_vbo`). En los dos casos
+la clase sale de un hecho. Quedan 2 sin revisar, que aparecen al compilar
+`libusb.cfv`.
+
+**Lo que esto anuncia:** el revisor viejo daba por escalares 43.697
+declaraciones que con la regla segura son Dueño (suponía por el uso). Cada
+una es un posible error de más en las etapas 4 y 5. Bajan con más hechos:
+tipos anotados en la biblioteca estándar y la tabla del runtime.
+
+**Tiempo y memoria** (cinco corridas alternadas, programa de 24.000 líneas,
+Xeon de 2,30 GHz con 2 núcleos): sin las pasadas 0,283 s y 76 MB; con árbol,
+nombres, clases y los cotejos 0,612 s y 119 MB. Las clases repiten la pasada
+entera por cada ronda de funciones; hay que hacerlo por función.
 
 ---
 
@@ -770,6 +815,53 @@ comparison, compares those modules by importing them, and
 `tests/arbol/prueba.sh` checks with two fake compilers that the tool fails
 if the compiler stops early.
 
-**Left in stage 2:** the class of every value (Scalar, Text, Owner, Borrow,
-Shared) with the safe rule, and its closing test: the same classes as the
-old checker wherever the old one knows them.
+## 12. Stage 2, second part: the class of every value (December 27, 2026)
+
+`bootstrap/nativo/clases.cfv` gives a class to every declared variable from
+facts only: the annotated type, a literal, a constructor, the runtime table,
+the declared return type of the called function or, when it declares none,
+what all of its `retornar` statements deliver. Everything else is an Owner
+by the safe rule.
+
+Two rules that came up while writing it, because the language is dynamic:
+
+- `sea x = nulo` does not say what `x` will hold: it is an Owner by the
+  safe rule.
+- A variable that later receives a value of another class (`sea c = 1` and
+  then `c = lista`) is an Owner by the safe rule. This repeats until nothing
+  changes.
+
+**Closing test:** with `--propiedad` and `CFORGE_ARBOL=1` the old checker
+records the class of every variable it declares and that is compared by the
+word where it is declared. What must not happen is the old one saying
+"owner" and the new pass saying "copied". Measured over the 167 modules in
+`stdlib/` where the old checker runs (the prelude is counted once per
+module):
+
+| The old checker says | The new pass says | Declarations |
+|---|---|---|
+| scalar | scalar | 39,028 |
+| scalar | Owner (safe rule) | 43,697 |
+| scalar | Borrow (untyped parameter) | 18,656 |
+| text | text | 8,420 |
+| text | scalar or Owner | 6,500 |
+| owner | Owner | 32,072 |
+| owner | copied | 15 |
+| borrowed parameter | Borrow | 100,788 |
+
+Of the 15 "owner → copied" ones, those in `gl.cfv` and `io.cfv` were
+reviewed: some carry an annotated type (`sea contenido: texto = …`) and
+others hold the identifier returned by a runtime function whose body returns
+the result of a C call (`gl3d_shader`, `gl3d_vbo`). In both cases the class
+comes from a fact. 2 are still unreviewed; they show up when compiling
+`libusb.cfv`.
+
+**What this announces:** the old checker took 43,697 declarations as scalars
+that are Owners under the safe rule (it guessed from use). Each one is a
+possible extra error in stages 4 and 5. They go down with more facts:
+annotated types in the standard library and the runtime table.
+
+**Time and memory** (five alternating runs, 24,000-line program, 2.30 GHz
+Xeon with 2 cores): without the passes 0.283 s and 76 MB; with tree, names,
+classes and the checks 0.612 s and 119 MB. The classes repeat the whole pass
+for each round of functions; it has to be done per function.
