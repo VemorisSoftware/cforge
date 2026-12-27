@@ -32,7 +32,7 @@ Un archivo «rechazado» que el compilador tampoco acepta (las pruebas de
 errores de sintaxis) no cuenta como falla. --check termina con 1 si hay
 alguno rechazado que el compilador sí acepta, o alguno distinto.
 """
-import concurrent.futures, os, subprocess, sys
+import concurrent.futures, os, re, subprocess, sys
 try: sys.stdout.reconfigure(encoding="utf-8")      # la consola de Windows no es UTF-8
 except Exception: pass
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -63,7 +63,7 @@ def fuentes_del_compilador():
             orden = [CFORGE, "-o", os.path.join(t, "salida")] + (["--target", destino] if destino else []) + lista
             env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
             try:
-                p = subprocess.run(orden, cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=600)
+                p = subprocess.run(orden, cwd=RAIZ, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
             except subprocess.TimeoutExpired:
                 r.append((nombre, "límite de tiempo", "")); continue
         lineas = [l for l in p.stderr.splitlines() if l.startswith("arbol: ") or l.startswith("nombres: generador") or l.startswith("nombres: línea") or l.startswith("nombres: sin cotejar")]
@@ -109,7 +109,7 @@ def uno_con(ruta, programa, extra):
     env = dict(os.environ, CFORGE_ARBOL="1", CFORGE_AVISOS_7="0", CFORGE_STDLIB=os.path.join(RAIZ, "stdlib"))
     env.update(extra)
     try:
-        r = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env, capture_output=True, text=True, errors="replace", timeout=120)
+        r = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     except subprocess.TimeoutExpired:
         return ruta, "límite de tiempo", "", 1, 0, 0
     lineas = [l for l in r.stderr.splitlines() if l.startswith("arbol: ")]
@@ -135,8 +135,11 @@ def uno_con(ruta, programa, extra):
         if l.startswith("nombres: generador distinto") or l.startswith("nombres: línea") or l.startswith("nombres: sin cotejar"): return ruta, "nombres", l, r.returncode, 0, 0
     for l in r.stderr.splitlines():
         if l.startswith("nombres: generador ok"):
-            p = l.replace("·", " ").split()
-            NOMBRES[0] += int(p[6]); NOMBRES[1] += int(p[9])
+            # los números, por su etiqueta y no por su lugar en la línea (en
+            # Windows el punto medio llegaba mal leído y corría las palabras)
+            m = re.search(r"distintos \d+\D+iguales (\d+)\D+sin pareja (\d+)", l)
+            if m is None: return ruta, "nombres", "no se pudo leer: " + l[:120], r.returncode, 0, 0
+            NOMBRES[0] += int(m.group(1)); NOMBRES[1] += int(m.group(2))
     if lineas:
         s_, e_ = 0, 0
         for l in lineas:
@@ -148,7 +151,7 @@ def uno_con(ruta, programa, extra):
         # compilador, y eso es una falla.
         if not any(l.startswith("arbol: generador ok") for l in lineas) or not any(l.startswith("nombres: generador ok") for l in r.stderr.splitlines()):
             env2 = dict(env); env2.pop("CFORGE_ARBOL")
-            try: r2 = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env2, capture_output=True, text=True, errors="replace", timeout=120)
+            try: r2 = subprocess.run([CFORGE, "check", programa], cwd=RAIZ, env=env2, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
             except subprocess.TimeoutExpired: return ruta, "límite de tiempo", "", 1, 0, 0
             if r2.returncode == 0:
                 return ruta, "detenido", "se detuvo antes de la comparación con el generador: " + (r.stderr.strip().splitlines() or [""])[-1][:120], r.returncode, 0, 0
