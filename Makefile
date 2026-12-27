@@ -525,6 +525,7 @@ perfilar-check: build
 ## Órdenes nuevas de cforge (herramientas/ordenes/ y paquetes.cfv).
 ordenes-check: build
 	@sh tests/actualizar/prueba.sh ./$(TARGET)
+	@sh tests/publicar/latest_json.sh
 	@sh tests/script/prueba.sh ./$(TARGET)
 	@sh tests/vigilar/prueba.sh ./$(TARGET)
 	@sh tests/idiomas/prueba.sh ./$(TARGET)
