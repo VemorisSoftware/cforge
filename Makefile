@@ -527,6 +527,7 @@ ordenes-check: build
 	@sh tests/actualizar/prueba.sh ./$(TARGET)
 	@sh tests/script/prueba.sh ./$(TARGET)
 	@sh tests/vigilar/prueba.sh ./$(TARGET)
+	@sh tests/idiomas/prueba.sh ./$(TARGET)
 	@sh tests/dependencias/prueba.sh ./$(TARGET)
 	@sh tests/peso/prueba.sh ./$(TARGET)
 	@sh tests/asm/prueba.sh ./$(TARGET)
