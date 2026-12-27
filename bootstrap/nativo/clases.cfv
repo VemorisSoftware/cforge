@@ -245,6 +245,7 @@ funcion cl_contar(cuenta, clase) {
 }
 // Recorre el árbol en orden y deja la clase de cada declaración.
 funcion cl_nodo(P, n, cuenta) {
+    sea sup = 0
     si (n == 0) { retornar 0 }
     sea k = __cargar64(n)
     sea a = __cargar64(n + 8)
@@ -301,8 +302,17 @@ funcion cl_nodo(P, n, cuenta) {
                 si (clase == 0) { clase = 3 }
             }
             si (__cargar64(p + 32) == 0) {
-                // un parámetro con tipo escalar o texto se copia
+                // un parámetro con tipo escalar o texto se copia; con tipo
+                // lista, mapa o una clase, presta algo que tiene dueño (+128)
                 si (cl_de_tipo(P, __cargar64(p + 24)) == 1 + 16 o cl_de_tipo(P, __cargar64(p + 24)) == 2 + 16) { clase = cl_de_tipo(P, __cargar64(p + 24)) }
+                si (cl_de_tipo(P, __cargar64(p + 24)) == 3 + 16) { clase = 4 + 16 + 128 }
+                // sin tipo: lo que diría la firma que escribiría cforge migrar
+                // (solo con CFORGE_FIRMAS=supuestas, para medir)
+                si (cl_de_tipo(P, __cargar64(p + 24)) == 0) {
+                    sup = cl_supuesta(P, nm_pos_parametro(p))
+                    si (sup == 1 o sup == 2) { clase = sup + 16 }
+                    si (sup == 3) { clase = 4 + 16 + 128 }
+                }
             }
             si (__y_bits(cl_de_declaracion(P, nm_pos_parametro(p)), 32) != 0) { clase = 3 + 32 }
             cl_fijar(P, nm_pos_parametro(p), clase)
@@ -390,6 +400,86 @@ funcion cl_subir_funciones(programa) {
     }
     retornar cambios
 }
+// ── Firmas supuestas (para medir) ─────────────────────────────────────
+// Qué tipo escribiría cforge migrar en cada parámetro sin tipo: la clase de
+// lo que le pasan en todas las llamadas del programa, si se sabe y es
+// siempre la misma. El revisor no deduce entre funciones (§18.2): esto es
+// lo que haría la herramienta que escribe las firmas, no una regla suya.
+// P + 160: por posición del parámetro, 0 nada · 1 escalar · 2 texto · 3 algo
+// con dueño · 9 no se sabe o no coincide.
+funcion cl_supuesta(P, pos) {
+    sea v = __cargar64(P + 160)
+    si (v == 0 o pos < 0 o pos >= vec_largo(v)) { retornar 0 }
+    retornar vec_obtener(v, pos)
+}
+funcion cl_juntar_llamadas(P, n, v) {
+    si (n == 0) { retornar 0 }
+    sea a = 0
+    sea f = 0
+    sea args = 0
+    sea params = 0
+    sea i = 0
+    sea c = 0
+    sea k = 0
+    sea pos = 0
+    si (__cargar64(n) == 8) {
+        a = __cargar64(n + 8)
+        si (a != 0) { si (__cargar64(a) == 3 y __cargar64(a + 64) == 5 y __cargar64(a + 72) != 0) {
+            f = __cargar64(a + 72)
+            si (__cargar64(f) == 44) {
+                params = __cargar64(f + 8)
+                args = __cargar64(n + 16)
+                mientras (i < vec_largo(args) y i < vec_largo(params)) {
+                    c = cl_expr(P, vec_obtener(args, i))
+                    k = 9
+                    si (cl_sabe(c)) {
+                        si (cl_base(c) == 1 o cl_base(c) == 2 o cl_base(c) == 3) { k = cl_base(c) }
+                        si (cl_base(c) == 4 y __y_bits(c, 128) != 0) { k = 3 }
+                    }
+                    pos = nm_pos_parametro(vec_obtener(params, i))
+                    si (pos >= 0 y pos < vec_largo(v)) {
+                        si (vec_obtener(v, pos) == 0) { vec_fijar(v, pos, k) } sino { si (vec_obtener(v, pos) != k) { vec_fijar(v, pos, 9) } }
+                    }
+                    i = i + 1
+                }
+            }
+        } }
+    }
+    sea hijos = vec_nuevo()
+    ar_hijos(n, hijos)
+    i = 0
+    mientras (i < vec_largo(hijos)) {
+        cl_juntar_llamadas(P, vec_obtener(hijos, i), v)
+        i = i + 1
+    }
+    retornar 0
+}
+// Una vuelta: junta las llamadas y dice si las firmas supuestas cambiaron.
+funcion cl_firmas_supuestas(P) {
+    sea e = sys_variable_entorno("CFORGE_FIRMAS")
+    si (e == 0) { retornar 0 }
+    si (str_igual(e, "supuestas") == 0) { retornar 0 }
+    si (__cargar64(P + 168) >= 4) { retornar 0 }
+    sea n = vec_largo(__cargar64(P))
+    sea v = vec_nuevo()
+    sea i = 0
+    sea cambio = 0
+    sea antes = __cargar64(P + 160)
+    mientras (i < n) {
+        vec_agregar(v, 0)
+        i = i + 1
+    }
+    cl_juntar_llamadas(P, __cargar64(P + 48), v)
+    i = 0
+    mientras (i < n y cambio == 0) {
+        si (antes == 0) { si (vec_obtener(v, i) != 0) { cambio = 1 } } sino { si (vec_obtener(v, i) != vec_obtener(antes, i)) { cambio = 1 } }
+        i = i + 1
+    }
+    si (cambio == 0) { retornar 0 }
+    __guardar64(P + 160, v)
+    __guardar64(P + 168, __cargar64(P + 168) + 1)
+    retornar 1
+}
 // Da su clase a cada declaración del árbol de P (los nombres ya resueltos).
 funcion cl_clasificar(P) {
     sea v = vec_nuevo()
@@ -475,6 +565,8 @@ funcion cl_clasificar(P) {
             j = j + 1
         }
     }
+    // con firmas supuestas: si cambiaron, todo de nuevo con ellas
+    si (cl_firmas_supuestas(P)) { retornar cl_clasificar(P) }
     __guardar64(P + 136, 0)
     cl_nodo(P, __cargar64(P + 48), cuenta)
     __guardar64(P + 136, 0)
