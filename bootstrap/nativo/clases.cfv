@@ -45,6 +45,70 @@ funcion cl_de_tipo(P, t) {
     si (str_igual(n, "lista") o str_igual(n, "mapa") o str_igual(n, "list") o str_igual(n, "map") o (b0 >= 65 y b0 <= 90)) { retornar 3 + 16 }
     retornar 0
 }
+// Qué guardan los elementos según un tipo anotado: lista<T>, mapa<K, V> o
+// T[]. 0 no lo dice · 1 se copian (números, textos, booleanos) · 2 tienen
+// dueño (listas, mapas, objetos).
+funcion cl_elementos_de_tipo(P, t) {
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) == 56) { t = __cargar64(t + 8) }
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 55) { retornar 0 }
+    sea n = cl_lex(P, __cargar64(t + 8))
+    sea cod = tipo_por_nombre(n)
+    sea args = __cargar64(t + 16)
+    sea c = 0
+    // T[][]: listas de listas · T[]: lo que diga T
+    si (__cargar64(t + 32) > 1) { retornar 2 }
+    si (__cargar64(t + 32) == 1) {
+        si (cod == 2 o es_numerico(cod) o cod == 3) { retornar 1 }
+        retornar 2
+    }
+    si (args == 0) { retornar 0 }
+    si (vec_largo(args) == 0) { retornar 0 }
+    si (str_igual(n, "lista") o str_igual(n, "list")) { c = cl_de_tipo(P, vec_obtener(args, 0)) } sino {
+        si ((str_igual(n, "mapa") o str_igual(n, "map")) y vec_largo(args) == 2) { c = cl_de_tipo(P, vec_obtener(args, 1)) } sino { retornar 0 }
+    }
+    si (c == 1 + 16 o c == 2 + 16) { retornar 1 }
+    si (c == 3 + 16) { retornar 2 }
+    retornar 0
+}
+// ¿Se usan los tipos de los elementos? Solo con CFORGE_ELEMENTOS=tipos: es
+// para medir (el tipo de los elementos todavía no se comprueba al guardar).
+funcion cl_con_elementos(P) {
+    sea m = __cargar64(P + 184)
+    sea e = 0
+    si (m == 0) {
+        m = 2
+        e = sys_variable_entorno("CFORGE_ELEMENTOS")
+        si (e != 0) { si (str_igual(e, "tipos")) { m = 1 } }
+        __guardar64(P + 184, m)
+    }
+    retornar m == 1
+}
+// Qué guardan los elementos de la declaración de la palabra pos (0: no se dijo).
+funcion cl_elementos(P, pos) {
+    sea v = __cargar64(P + 176)
+    si (cl_con_elementos(P) == 0) { retornar 0 }
+    si (v == 0 o pos < 0 o pos >= vec_largo(v)) { retornar 0 }
+    retornar vec_obtener(v, pos)
+}
+funcion cl_fijar_elementos(P, pos, e) {
+    sea v = __cargar64(P + 176)
+    si (v != 0 y pos >= 0 y pos < vec_largo(v) y e != 0) { vec_fijar(v, pos, e) }
+    retornar 0
+}
+// Qué guardan los elementos de lo que entrega la llamada n, según el tipo
+// de retorno declarado de la función llamada.
+funcion cl_elementos_llamada(P, n) {
+    sea a = __cargar64(n + 8)
+    sea f = 0
+    si (cl_con_elementos(P) == 0 o a == 0) { retornar 0 }
+    si (__cargar64(a) != 3 o __cargar64(a + 64) != 5) { retornar 0 }
+    f = __cargar64(a + 72)
+    si (f == 0) { retornar 0 }
+    si (__cargar64(f) != 44) { retornar 0 }
+    retornar cl_elementos_de_tipo(P, __cargar64(f + 24))
+}
 // La clase que guarda la declaración de la palabra pos (0: no hay).
 funcion cl_de_declaracion(P, pos) {
     sea v = __cargar64(P + 128)
@@ -275,6 +339,7 @@ funcion cl_nodo(P, n, cuenta) {
         // (bit 32): no se vuelve a subir
         si (__y_bits(cl_de_declaracion(P, ini + 1), 32) != 0) { clase = 3 + 32 }
         cl_fijar(P, ini + 1, clase)
+        cl_fijar_elementos(P, ini + 1, cl_elementos_de_tipo(P, b))
         si (cuenta != 0) { cl_contar(cuenta, clase) }
         retornar 0
     }
@@ -323,6 +388,7 @@ funcion cl_nodo(P, n, cuenta) {
             }
             si (__y_bits(cl_de_declaracion(P, nm_pos_parametro(p)), 32) != 0) { clase = 3 + 32 }
             cl_fijar(P, nm_pos_parametro(p), clase)
+            cl_fijar_elementos(P, nm_pos_parametro(p), cl_elementos_de_tipo(P, __cargar64(p + 24)))
             si (cuenta != 0) { cl_contar(cuenta, clase) }
             i = i + 1
         }
@@ -496,6 +562,13 @@ funcion cl_clasificar(P) {
         i = i + 1
     }
     __guardar64(P + 128, v)
+    sea ve = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(P))) {
+        vec_agregar(ve, 0)
+        i = i + 1
+    }
+    __guardar64(P + 176, ve)
     sea cuenta = vec_nuevo()
     i = 0
     mientras (i < 8) {

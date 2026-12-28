@@ -188,16 +188,25 @@ funcion fl_de_afuera(F, n, pos) {
     si (cl_sabe(c) == 0 o __y_bits(c, 32 + 64) != 0) { c = 3 } sino {
         si (cl_base(c) == 4) { c = 3 }
     }
-    si (tipo == 5) { retornar fl_global(F, nombre, c) }
-    sea locales = __cargar64(F + 8)
+    sea donde = 0 - 1
     sea i = 0
+    si (d != 0) { donde = cl_pos_declara(d) }
+    si (tipo == 5) {
+        i = fl_global(F, nombre, c)
+        fl_poner_elementos(F, i, cl_elementos(__cargar64(F + 32), donde))
+        retornar i
+    }
+    sea locales = __cargar64(F + 8)
+    i = 0
     sea r = 0
     mientras (i < vec_largo(locales)) {
         r = vec_obtener(locales, i)
         si (vec_obtener(r, 2) == tipo y vec_obtener(r, 0) != 0) { si (str_igual(vec_obtener(r, 0), nombre)) { retornar i } }
         i = i + 1
     }
-    retornar fl_local(F, nombre, c, tipo)
+    i = fl_local(F, nombre, c, tipo)
+    fl_poner_elementos(F, i, cl_elementos(__cargar64(F + 32), donde))
+    retornar i
 }
 // La clase de un global en el código de lo más alto: la de su declaración,
 // si se sabe y ninguna asignación le dio otra cosa.
@@ -634,6 +643,7 @@ funcion fl_valor(F, n, consumir) {
         }
         clase = cl_expr(P, n)
         lugar = fl_v1(fl_temporal(F, clase))
+        fl_poner_elementos(F, vec_obtener(lugar, 0), cl_elementos_llamada(P, n))
         fl_emitir(F, fl_v2(2, vec_obtener(lugar, 0)))
         sig = fl_bloque(F)
         // toda llamada tiene dos salidas: la normal y la de error
@@ -769,8 +779,16 @@ funcion fl_cerrar_vivos(F, desde, quitar) {
     }
     retornar 0
 }
+// Lo que guardan los elementos de un local, si su tipo anotado lo dice
+// (solo con CFORGE_ELEMENTOS=tipos): queda como cuarto dato del local.
+funcion fl_poner_elementos(F, l, e) {
+    sea r = vec_obtener(__cargar64(F + 8), l)
+    si (e != 0 y vec_largo(r) == 3) { vec_agregar(r, e) }
+    retornar 0
+}
 funcion fl_declarar(F, pos, clase, tipo) {
     sea l = fl_local(F, fl_lex(F, pos), clase, tipo)
+    fl_poner_elementos(F, l, cl_elementos(__cargar64(F + 32), pos))
     vec_agregar(__cargar64(F + 40), pos)
     vec_agregar(__cargar64(F + 40), l)
     vec_agregar(__cargar64(F + 56), l)

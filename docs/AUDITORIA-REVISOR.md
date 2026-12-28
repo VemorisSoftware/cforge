@@ -31,7 +31,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 <!-- >>> tabla-es -->
 | Grupo | Casos | Cerrados | Abiertos |
 |---|---:|---:|---:|
-| Asignaciones | 8 | 8 | 0 |
+| Asignaciones | 9 | 8 | 1 |
 | Índices: l[i] y m["k"] | 9 | 9 | 0 |
 | Campos: o.campo y esto.x | 5 | 5 | 0 |
 | Parámetros y retornos | 11 | 3 | 8 |
@@ -58,7 +58,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | Bibliotecas --lib (C llama a C-Forge) | 2 | 2 | 0 |
-| **Total** | **124** | **87** | **37** |
+| **Total** | **125** | **87** | **38** |
 
 ### Asignaciones
 
@@ -72,6 +72,7 @@ forma parte de `make propiedad-check`: un caso cerrado no se puede reabrir.
 | A06 | Guardar una variable en una posición de una lista y seguir usándola | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `A06.mal.cfv` |
 | A07 | Asignar con una expresión condicional y seguir usando el original | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `A07.mal.cfv` |
 | A08 | Usar una variable después de `mover` | cerrado (E0026) | uso después de liberar o doble liberación | E0382 | `A08.mal.cfv` |
+| A09 | Una variable declarada «: numero» recibe una lista leída de un mapa y se guarda en otra lista | **abierto** | uso después de liberar o doble liberación | E0308 (el tipo declarado no coincide) / E0507 | `A09.mal.cfv` |
 
 ### Índices: l[i] y m["k"]
 
@@ -461,7 +462,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 <!-- >>> tabla-en -->
 | Group | Cases | Closed | Open |
 |---|---:|---:|---:|
-| Assignments | 8 | 8 | 0 |
+| Assignments | 9 | 8 | 1 |
 | Indexing: l[i] and m["k"] | 9 | 9 | 0 |
 | Fields: o.campo and esto.x | 5 | 5 | 0 |
 | Parameters and returns | 11 | 3 | 8 |
@@ -488,7 +489,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | simd | 2 | 2 | 0 |
 | WebAssembly | 2 | 2 | 0 |
 | --lib libraries (C calling C-Forge) | 2 | 2 | 0 |
-| **Total** | **124** | **87** | **37** |
+| **Total** | **125** | **87** | **38** |
 
 ### Assignments
 
@@ -502,6 +503,7 @@ is part of `make propiedad-check`: a closed case cannot be reopened.
 | A06 | Store a variable in a list slot and keep using it | closed (E0026) | use after free or double free | E0382 | `A06.mal.cfv` |
 | A07 | Assign through a conditional expression and keep using the original | closed (E0026) | use after free or double free | E0382 | `A07.mal.cfv` |
 | A08 | Use a variable after `mover` | closed (E0026) | use after free or double free | E0382 | `A08.mal.cfv` |
+| A09 | A variable declared ": numero" receives a list read from a map and is stored in another list | **open** | use after free or double free | E0308 (el tipo declarado no coincide) / E0507 | `A09.mal.cfv` |
 
 ### Indexing: l[i] and m["k"]
 
