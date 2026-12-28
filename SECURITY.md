@@ -19,9 +19,9 @@ soporte dura hasta **6 meses después de que salga la 6.30** (política en
   encima.
 - La 6.27 y las anteriores tampoco reciben arreglos.
 
-Cuando salga la 6.30, la serie actual será la 6.30. La regla general (la
-versión menor actual y la anterior) vuelve a valer entre la 6.30 y las que
-sigan.
+Desde la 6.30 recibe arreglos solo la versión menor actual. La anterior
+recibe arreglos de fallas graves de seguridad durante 6 meses solo cuando
+pasar a la nueva obliga a cambiar código, como de la 6.29 a la 6.30.
 
 C-Forge no tiene certificación regulatoria para entornos críticos. No
 ejecutes programas `.cfv` de origen desconocido: un programa puede leer

@@ -40,7 +40,7 @@ points:**
 - Each block ends with a report with real numbers: which limitations were
   removed and which remain.
 
-## What `COMPATIBILIDAD.md` requires for 7.0
+## What `COMPATIBILIDAD.md` required for 7.0 (earlier plan, replaced)
 
 *This section describes the plan of December 16 and 17, 2026. Mandatory
 ownership no longer waits for 7.0: it arrives in 6.30 (decision above),
@@ -62,11 +62,12 @@ and the support periods are the ones in `COMPATIBILIDAD.md`.*
 4. **6.29 gets security fixes for 12 months** after 7.0 ships.
    *(Replaced: serious flaws only, until 6 months after 6.30.)*
 
-## Current plan (December 18, 2026)
+## Current plan (December 18, 2026, with the change of the 27th and 28th)
 
 Vemoris reordered the plan on December 18, 2026: each block is its own 6.x
-release, everything ships as an opt-in preview, and 7.0 (June 16, 2027)
-makes ownership mandatory and removes the garbage collector. This table
+release and everything ships as an opt-in preview. That plan put mandatory
+ownership and the end of the garbage collector in 7.0, with a date; since
+December 27 they arrive in 6.30, with no date (last row). This table
 replaces the version numbers in the summary below; the detail of each block
 still holds.
 

@@ -30,6 +30,10 @@ cada parámetro. Un programa escrito para la 6.29 puede no compilar en la
   seguridad. Pasar a la 6.29.2 no pide cambios de código, salvo las dos
   funciones retiradas en la 6.29.1, que `cforge migrar --retiradas` cambia.
 - La 6.27 y las anteriores siguen sin arreglos.
+- **Desde la 6.30 recibe arreglos solo la versión menor actual.** Antes
+  esta política decía «la actual y la anterior». La anterior recibe
+  arreglos de fallas graves de seguridad durante 6 meses solo cuando pasar
+  a la nueva obliga a cambiar código, como de la 6.29 a la 6.30.
 
 **Por qué ahora.** C-Forge es joven y hay pocos programas escritos.
 Mantener dos formas de manejar la memoria hasta la 7.0 habría significado
@@ -50,7 +54,7 @@ series.
 - **Esperar.** La 6.30 no tiene fecha. Sale cuando pase todas las pruebas
   de memoria.
 
-**Qué no cambia.** El resto de esta política sigue en pie desde la 6.30:
+**Qué no cambia.** Lo demás de esta política sigue en pie desde la 6.30:
 las versiones de parche no rompen nada, y una versión menor solo cambia el
 comportamiento con las cuatro condiciones de abajo. Lo que quede para la
 7.0 entra como edición: un proyecto lo adopta cuando quiere, y si no lo
@@ -169,8 +173,10 @@ Desde la 6.28, las 6.x avisan de lo que cambia. La 7.0 no tiene fecha.
 - **Qué versiones reciben arreglos de seguridad:** hoy, la 6.29, y solo
   para fallas graves (termina en la 6.29.2; el plazo está arriba). La 6.28
   terminó con la 6.28.4 y ya no recibe arreglos; las más viejas tampoco:
-  hay que actualizar. La regla general (la versión menor actual y la
-  anterior) vuelve a valer entre la 6.30 y las que sigan.
+  hay que actualizar.
+- **Desde la 6.30, recibe arreglos solo la versión menor actual.** La
+  anterior recibe arreglos de fallas graves de seguridad durante 6 meses
+  solo cuando pasar a la nueva obliga a cambiar código.
 - El arreglo sale como versión de parche de cada una (por ejemplo `6.25.1`
   y `6.24.3`).
 - Una corrección de seguridad puede cambiar el comportamiento en una
@@ -217,8 +223,8 @@ Desde la 6.28, las 6.x avisan de lo que cambia. La 7.0 no tiene fecha.
   full list comes with 6.30, and so does writing the changes
   (`cforge migrate`). `cforge update` and the installers do not move from
   6.29 to 6.30 without explaining the change and asking you to confirm.
-  6.30 has no date: it ships when it passes every memory test. The rest of
-  this policy stands from 6.30 on, and whatever is left for 7.0 arrives as
+  6.30 has no date: it ships when it passes every memory test. Everything
+  else in this policy stands from 6.30 on, and whatever is left for 7.0 arrives as
   an edition: a project adopts it when it chooses, and keeps compiling if
   it does not.
 - **Security support, and what changes in it.** The promise changes here
@@ -229,9 +235,11 @@ Desde la 6.28, las 6.x avisan de lo que cambia. La 7.0 no tiene fecha.
   ended with 6.28.4 (this policy used to say the previous minor release
   received security fixes). Moving to 6.29.2 needs no code changes, except
   for the two functions retired in 6.29.1, which `cforge migrate --retired`
-  rewrites. 6.27 and earlier get none. The general rule (the current
-  minor release and the previous one, as patch releases) applies again
-  between 6.30 and the releases after it.
+  rewrites. 6.27 and earlier get none. **From 6.30 on, only the current
+  minor release receives fixes** (this policy used to say "the current one
+  and the previous one"). The previous one receives fixes for serious
+  security flaws for 6 months only when moving to the new one requires code
+  changes, as from 6.29 to 6.30.
 - **Major release (7.0):** the only place where stable things may break,
   with 6.30 as the one declared exception (removing deprecated features, changing stable syntax, functions or
   formats, dropping a platform). Announced at least 6 months and two minor

@@ -40,7 +40,7 @@ puntos:**
 - Al terminar cada bloque hay un reporte con números reales: qué frenos se
   eliminaron y cuáles quedan.
 
-## Lo que pide `COMPATIBILIDAD.md` para la 7.0
+## Lo que pedía `COMPATIBILIDAD.md` para la 7.0 (plan anterior, reemplazado)
 
 *Esta sección describe el plan del 16 y 17 de diciembre de 2026. La
 propiedad obligatoria ya no espera a la 7.0: llega en la 6.30 (decisión de
@@ -64,11 +64,12 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
    la 7.0. *(Reemplazado: solo fallas graves, hasta 6 meses después de la
    6.30.)*
 
-## Plan vigente (18 de diciembre de 2026)
+## Plan vigente (18 de diciembre de 2026, con el cambio del 27 y 28)
 
 Vemoris reordenó el plan el 18 de diciembre de 2026: cada bloque es su
-propia versión 6.x, todo llega como vista previa opcional y la 7.0 (16 de
-junio de 2027) hace obligatoria la propiedad y quita el recolector. Esta
+propia versión 6.x y todo llega como vista previa opcional. Ese plan ponía
+la propiedad obligatoria y el fin del recolector en la 7.0, con fecha; desde
+el 27 de diciembre llegan en la 6.30, sin fecha (última fila). Esta
 tabla reemplaza los números de versión del resumen de abajo; el detalle de
 cada bloque sigue valiendo.
 

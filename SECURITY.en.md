@@ -19,9 +19,9 @@ support lasts until **6 months after 6.30 is released** (policy in
   over what you have.
 - 6.27 and earlier get no fixes either.
 
-When 6.30 is released, 6.30 becomes the current series. The general rule
-(the current minor version and the previous one) applies again between
-6.30 and the releases after it.
+From 6.30 on, only the current minor version receives fixes. The previous
+one receives fixes for serious security flaws for 6 months only when
+moving to the new one requires code changes, as from 6.29 to 6.30.
 
 C-Forge has no regulatory certification for critical environments. Do not
 run `.cfv` programs of unknown origin: a program can read files, open

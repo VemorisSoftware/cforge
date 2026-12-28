@@ -2,7 +2,7 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
-## 6.29.2 — FECHA POR DEFINIR
+## 6.29.2 — 2026-12-29
 
 <!-- web
 change | La 6.30 no tendrá recolector, y esta versión cierra la serie 6.29 | El compilador avisa de lo que cambia en la 6.30, cforge actualizar pide confirmación antes de pasar a ella y los acentos llegan bien a la consola de Windows. | 6.30 will have no garbage collector, and this release closes the 6.29 series | The compiler warns about what changes in 6.30, cforge update asks for confirmation before moving to it, and accents reach the Windows console correctly.
@@ -13,16 +13,18 @@ change | La 6.30 no tendrá recolector, y esta versión cierra la serie 6.29 | E
 > la 7.0: se adelanta a la 6.30, y algunos programas tendrán que cambiar.
 > También cambia el soporte prometido: la 6.29 recibe arreglos solo para
 > fallas graves de seguridad, hasta 6 meses después de que salga la 6.30
-> (antes eran 12 meses), y la 6.28 ya no recibe arreglos. Todo está en
-> `docs/COMPATIBILIDAD.md`.
+> (antes eran 12 meses), y la 6.28 ya no recibe arreglos. El anuncio está
+> en [`docs/anuncios/6.30-sin-recolector.md`](https://github.com/VemorisSoftware/cforge/blob/main/docs/anuncios/6.30-sin-recolector.md)
+> y la política en `docs/COMPATIBILIDAD.md`.
 >
 > *6.30 will have no garbage collector, and this is the last release of
 > the 6.29 series. We had said mandatory ownership would arrive in 7.0: it
 > is brought forward to 6.30, and some programs will have to change. The
 > promised support changes too: 6.29 receives fixes only for serious
 > security flaws, until 6 months after 6.30 is released (it used to be 12
-> months), and 6.28 no longer receives fixes. See
-> `docs/COMPATIBILIDAD.md`.*
+> months), and 6.28 no longer receives fixes. The announcement is in
+> [`docs/anuncios/6.30-sin-recolector.en.md`](https://github.com/VemorisSoftware/cforge/blob/main/docs/anuncios/6.30-sin-recolector.en.md)
+> and the policy in `docs/COMPATIBILIDAD.md`.*
 
 Después de actualizar, **recompila y redistribuye tus programas**: cada
 programa compilado lleva el runtime adentro.
@@ -39,8 +41,13 @@ program embeds the runtime.*
   "7.0 (June 16, 2027)"). It counts what the 6.29 checker detects; 6.30
   also requires function signatures. `CFORGE_AVISOS_7=0` still silences
   it.*
+- Anuncio en español e inglés: `docs/anuncios/6.30-sin-recolector.md` y
+  `docs/anuncios/6.30-sin-recolector.en.md`.
 - `docs/COMPATIBILIDAD.md`: sección nueva «Un cambio que rompe programas,
   una sola vez: la 6.30», con lo que cambia en el lenguaje y en el soporte.
+  Desde la 6.30 recibe arreglos solo la versión menor actual; la anterior,
+  solo fallas graves de seguridad durante 6 meses y solo cuando pasar a la
+  nueva obliga a cambiar código.
 - `SECURITY.md` y `SECURITY.en.md`: las series con soporte, y que la
   diferencia de tiempo de SHA-512, HMAC-SHA-512 y ChaCha20-Poly1305 en AMD
   EPYC 7763 y 9V74 sigue en la 6.29.2 y su corrección está prevista para la
