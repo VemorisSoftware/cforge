@@ -146,6 +146,10 @@ préstamos obligatorios, como Rust, y elimina el recolector de basura, con
 seguridad durante 12 meses (`COMPATIBILIDAD.md`). Con eso desaparecen de
 raíz los frenos del GC: pausas, tiempo real y RAM mínima.
 
+**Cambio del 27 y 28 de diciembre de 2026:** eso se adelanta a la 6.30, y
+la serie 6.29 recibe arreglos solo para fallas graves de seguridad, hasta 6
+meses después de que salga la 6.30 (`COMPATIBILIDAD.md`).
+
 ### Ecosistema, comunidad y mercado
 
 | Afirmación | Estado | Prueba |

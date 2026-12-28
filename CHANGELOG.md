@@ -5,18 +5,49 @@ Sitio oficial: [c-forge.org](https://c-forge.org)
 ## 6.29.2 — FECHA POR DEFINIR
 
 <!-- web
-fix | Consola de Windows y un actualizador que avisa | Los acentos llegan bien a la consola de Windows con cualquier página de códigos, y cforge actualizar avisa y pide confirmación antes de pasar a una versión que cambia el lenguaje. | Windows console and an updater that warns | Accents reach the Windows console correctly with any code page, and cforge update warns and asks for confirmation before moving to a release that changes the language.
+change | La 6.30 no tendrá recolector, y esta versión cierra la serie 6.29 | El compilador avisa de lo que cambia en la 6.30, cforge actualizar pide confirmación antes de pasar a ella y los acentos llegan bien a la consola de Windows. | 6.30 will have no garbage collector, and this release closes the 6.29 series | The compiler warns about what changes in 6.30, cforge update asks for confirmation before moving to it, and accents reach the Windows console correctly.
 -->
 
-<!-- BORRADOR: falta la aprobación de Javier para el aviso de la 6.30 al
-compilar, la fecha y el anuncio; falta su prueba de la consola en el equipo
-HP (hasta ahora solo la prueba del CI); el reporte de Fuzz Lab se agrega al
-correrlo sobre el commit final. -->
+> **La 6.30 no tendrá recolector de basura, y esta es la última versión de
+> la serie 6.29.** Habíamos dicho que la propiedad obligatoria llegaría en
+> la 7.0: se adelanta a la 6.30, y algunos programas tendrán que cambiar.
+> También cambia el soporte prometido: la 6.29 recibe arreglos solo para
+> fallas graves de seguridad, hasta 6 meses después de que salga la 6.30
+> (antes eran 12 meses), y la 6.28 ya no recibe arreglos. Todo está en
+> `docs/COMPATIBILIDAD.md`.
+>
+> *6.30 will have no garbage collector, and this is the last release of
+> the 6.29 series. We had said mandatory ownership would arrive in 7.0: it
+> is brought forward to 6.30, and some programs will have to change. The
+> promised support changes too: 6.29 receives fixes only for serious
+> security flaws, until 6 months after 6.30 is released (it used to be 12
+> months), and 6.28 no longer receives fixes. See
+> `docs/COMPATIBILIDAD.md`.*
 
 Después de actualizar, **recompila y redistribuye tus programas**: cada
 programa compilado lleva el runtime adentro.
 *After updating, **rebuild and redistribute your programs**: every compiled
 program embeds the runtime.*
+
+### Hacia la 6.30
+
+- El aviso de `cforge build` y `cforge check` nombra la 6.30 (antes decía
+  «7.0 (16 de junio de 2027)»). Cuenta lo que detecta el revisor de la
+  6.29; la 6.30 pide además las firmas de las funciones. Se apaga igual que
+  antes, con `CFORGE_AVISOS_7=0`.
+  *The `cforge build` and `cforge check` warning names 6.30 (it used to say
+  "7.0 (June 16, 2027)"). It counts what the 6.29 checker detects; 6.30
+  also requires function signatures. `CFORGE_AVISOS_7=0` still silences
+  it.*
+- `docs/COMPATIBILIDAD.md`: sección nueva «Un cambio que rompe programas,
+  una sola vez: la 6.30», con lo que cambia en el lenguaje y en el soporte.
+- `SECURITY.md` y `SECURITY.en.md`: las series con soporte, y que la
+  diferencia de tiempo de SHA-512, HMAC-SHA-512 y ChaCha20-Poly1305 en AMD
+  EPYC 7763 y 9V74 sigue en la 6.29.2 y su corrección está prevista para la
+  6.30.
+- La guía `docs/guias/migrar-a-7.md` y su versión en inglés hablan de la
+  6.30.
+- Esta versión no cambia la criptografía ni el revisor de préstamos.
 
 ### Windows
 

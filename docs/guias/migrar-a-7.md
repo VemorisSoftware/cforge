@@ -1,20 +1,21 @@
-# Preparar tu programa para C-Forge 7.0
+# Preparar tu programa para C-Forge 6.30
 
 English: [`migrar-a-7.en.md`](migrar-a-7.en.md).
 
-**C-Forge 7.0 sale el 16 de junio de 2027** (ver
-[`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). Cambia cómo se maneja la
-memoria: cada valor tiene un dueño, se libera cuando el dueño termina y ya
-no hay recolector. Es el único cambio grande de la 7.0, y esta guía dice qué
-hacer desde hoy para que no te tome por sorpresa.
+**Este cambio estaba anunciado para la 7.0 y se adelantó a la 6.30** (ver
+[`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). La 6.30 no tiene fecha: sale
+cuando pase todas las pruebas de memoria. Cambia cómo se maneja la memoria:
+cada valor tiene un dueño, se libera cuando el dueño termina y ya no hay
+recolector. Esta guía dice qué hacer desde hoy para que no te tome por
+sorpresa.
 
-Hasta la 7.0 nada cambia si no lo pides: las versiones 6.x siguen
+Hasta la 6.30 nada cambia si no lo pides: las versiones 6.29 y anteriores siguen
 compilando tu programa igual que siempre. El modelo nuevo es una vista
 previa opcional desde la 6.27.
 
-## Lo que cambia en la 7.0
+## Lo que cambia en la 6.30
 
-| Hoy (6.x) | En la 7.0 |
+| Hoy (hasta la 6.29) | En la 6.30 |
 |---|---|
 | El recolector libera la memoria, con pausas | Cada valor se libera cuando su dueño termina; sin recolector ni pausas |
 | `sea b = a` deja dos nombres para la misma lista | `sea b = a` **mueve** la lista: `a` ya no se puede usar. Para tener dos, `copiar(a)`; para mirar sin quedártela, `&a` |
@@ -113,7 +114,7 @@ sea total: numero = calcular(datos)
 ```
 
 Mientras migras puedes apagar esa regla con `--tolerante` (lo desconocido
-no se sigue, como en la 6.27), pero la 7.0 no la va a tener.
+no se sigue, como en la 6.27), pero la 6.30 no la va a tener.
 
 ### 5. Si usas la biblioteca estándar
 
@@ -127,23 +128,25 @@ Desde la 6.28, `cforge build` y `cforge check` avisan en una línea si tu
 programa va a necesitar cambios:
 
 ```text
-[C-Forge] aviso: en la 7.0 (16 de junio de 2027) la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
+[C-Forge] aviso: en la 6.30 la propiedad será obligatoria y ya no habrá recolector. Este programa necesita al menos 3 cambios (3 automáticos). …
 ```
 
 No sale si el programa ya pasa el revisor. Para no verlo:
-`CFORGE_AVISOS_7=0`.
+`CFORGE_AVISOS_7=0`. Hasta la 6.29.1 el aviso nombraba la 7.0 y una fecha;
+desde la 6.29.2 nombra la 6.30. La cuenta es la del revisor de la 6.29: la
+6.30 pide además las firmas de las funciones, así que puede pedir más.
 
 ## Calendario
 
 | Versión | Qué trae |
 |---|---|
 | 6.27 | Vista previa: `--propiedad` |
-| 6.28 | `cforge migrar --revisar`, avisos de la 7.0, el núcleo de la stdlib portado, tipos deducidos |
-| 6.30 | `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
-| 7.0 (16 de junio de 2027) | Propiedad obligatoria, sin recolector |
+| 6.28 | `cforge migrar --revisar`, avisos de lo que cambia, el núcleo de la stdlib portado, tipos deducidos |
+| 6.29.2 | El aviso nombra la 6.30. Es la última versión de la serie 6.29 |
+| 6.30 (sin fecha) | Propiedad obligatoria, sin recolector. `cforge migrar` escribe los cambios (y antes comprueba que el programa dé la misma salida) |
 
 ## Lo que todavía no hace la vista previa
 
-Está en [`PROPIEDAD.md` §15](../PROPIEDAD.md). Lo principal: en las 6.x la
-memoria la sigue liberando el recolector (las pausas se van con la 7.0), y
+Está en [`PROPIEDAD.md` §15](../PROPIEDAD.md). Lo principal: hasta la 6.29 la
+memoria la sigue liberando el recolector (las pausas se van con la 6.30), y
 el revisor todavía no mira lo que un método le hace a `esto`.

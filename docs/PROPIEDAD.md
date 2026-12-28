@@ -7,6 +7,11 @@
 - vistas e iteradores sin copiar, con lifetimes deducidos por dentro (§4.1);
 - un constructor de textos mutable, `ConstructorTexto` (§2.1).
 
+**Cambio del 27 de diciembre de 2026:** la propiedad obligatoria y el fin
+del recolector se adelantan a la 6.30, que no tiene fecha (ver
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md)). Donde este documento dice «en la
+7.0» para esas dos cosas, vale la 6.30. El plan original decía:
+
 La 7.0 sale el 16 de junio de 2027. Antes, la propiedad se publica como
 vista previa opcional (`--propiedad`), sin cambiar el modo por defecto, y
 su código empieza el 18 de diciembre de 2026. Decisión del 16 de diciembre

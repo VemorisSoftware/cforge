@@ -16,6 +16,18 @@ measured honestly.
 - 6.x gets security patches for 12 months, as
   [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) requires.
 
+**Decision of December 27 and 28, 2026, which replaces the last two
+points:**
+
+- Mandatory ownership and the end of the garbage collector **are brought
+  forward to 6.30**, for every program. 6.30 has no date: it ships when it
+  passes every memory test. 7.0 has no date either.
+- The 6.29 series ends with 6.29.2 and receives fixes only for serious
+  security flaws, until 6 months after 6.30 is released (before: 12
+  months). The 6.28 series ended with 6.28.4 and no longer receives fixes.
+- This changes what was promised, and
+  [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) says so.
+
 **Rules for every version:**
 
 - Each block ships in its own version, in the order below. The version
@@ -29,6 +41,10 @@ measured honestly.
   removed and which remain.
 
 ## What `COMPATIBILIDAD.md` requires for 7.0
+
+*This section describes the plan of December 16 and 17, 2026. Mandatory
+ownership no longer waits for 7.0: it arrives in 6.30 (decision above),
+and the support periods are the ones in `COMPATIBILIDAD.md`.*
 
 7.0 breaks programs, so it follows the "major release" rules:
 
@@ -44,6 +60,7 @@ measured honestly.
 3. **A full migration guide** (`docs/MIGRAR-A-7.md`, in Spanish and English)
    on the day 7.0 ships.
 4. **6.29 gets security fixes for 12 months** after 7.0 ships.
+   *(Replaced: serious flaws only, until 6 months after 6.30.)*
 
 ## Current plan (December 18, 2026)
 
@@ -63,7 +80,7 @@ still holds.
 | 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |
 | 6 | — | Tooling: DWARF/PDB and DAP, `cforge profile`, incremental builds, LSP, cross-language stacks | Pending |
 | 7 | — | Ecosystem: small core, signed registry, bindgen, SDKs, web, mobile, GPU | Pending |
-| — | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector | Announced |
+| — | 6.30 (no date) | Mandatory ownership, no garbage collector (previously announced for 7.0) | In progress |
 
 ## Summary
 

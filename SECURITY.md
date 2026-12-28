@@ -4,9 +4,24 @@ Sitio oficial: **[c-forge.org](https://c-forge.org)** · English: [SECURITY.en.m
 
 ## Versiones con soporte
 
-Reciben correcciones de seguridad **la versión menor actual y la anterior**
-(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.29.x` y `6.28.x`. Las anteriores no: actualiza con el
-instalador (`install.sh` o `install.ps1`), que instala encima.
+Hoy recibe correcciones de seguridad **la serie `6.29`, y solo para fallas
+graves**. La 6.29.2 cierra la serie: no tiene más versiones previstas. Ese
+soporte dura hasta **6 meses después de que salga la 6.30** (política en
+`docs/COMPATIBILIDAD.md`).
+
+**Esto cambia lo que estaba prometido** (28 de diciembre de 2026):
+
+- Antes eran 12 meses de arreglos de seguridad. Ahora son 6 meses, y solo
+  para fallas graves.
+- **La serie `6.28` ya no recibe arreglos.** Terminó con la 6.28.4. Antes
+  esta página decía que la versión menor anterior tenía soporte. Actualiza a
+  la 6.29.2 con el instalador (`install.sh` o `install.ps1`), que instala
+  encima.
+- La 6.27 y las anteriores tampoco reciben arreglos.
+
+Cuando salga la 6.30, la serie actual será la 6.30. La regla general (la
+versión menor actual y la anterior) vuelve a valer entre la 6.30 y las que
+sigan.
 
 C-Forge no tiene certificación regulatoria para entornos críticos. No
 ejecutes programas `.cfv` de origen desconocido: un programa puede leer
@@ -97,10 +112,12 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
   18). Ed25519 salió limpio con el modelo de dato fijo contra datos al
   azar; con dos datos fijos no se midió. SHA-512 de OpenSSL, con el mismo
   modelo y en las mismas máquinas, no mostró diferencia: viene del código
-  de C-Forge. La causa no se conoce y la corrección está en curso.
+  de C-Forge. La causa no se conoce. **Esta diferencia sigue en la 6.29.2;
+  su corrección está prevista para la 6.30.**
 - **ARM64 Neoverse-N2:** la potencia modular de RSA sin cegado mostró una
   diferencia según cómo quedó armado el ejecutable. No se observó en la
-  versión publicada ni en Neoverse-V3. La causa no se conoce.
+  versión publicada ni en Neoverse-V3. La causa no se conoce. No cambia en
+  la 6.29.2; se vuelve a medir con la 6.30.
 - En Intel Xeon y AMD EPYC 9V45 no se observó ninguna de las dos.
 
 Avisos relacionados: [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2)

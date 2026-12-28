@@ -7,6 +7,11 @@
 - zero-copy views and iterators, with lifetimes inferred internally (§4.1);
 - a mutable text builder, `ConstructorTexto` / `TextBuilder` (§2.1).
 
+**Change of December 27, 2026:** mandatory ownership and the end of the
+garbage collector are brought forward to 6.30, which has no date (see
+[`COMPATIBILIDAD.md`](COMPATIBILIDAD.md)). Where this document says "in
+7.0" for those two things, read 6.30. The original plan said:
+
 7.0 ships on June 16, 2027. Before that, ownership ships as an opt-in
 preview (`--propiedad`), without changing the default mode; its code
 starts on December 18, 2026. Decision of December 16, 2026: 7.0 adopts

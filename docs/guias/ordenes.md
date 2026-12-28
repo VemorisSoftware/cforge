@@ -222,7 +222,7 @@ llegar a `main`, `.github/workflows/avisos.yml` los firma y los publica.
 ## `cforge migrar --revisar` (`migrate --check`)
 
 Dice qué hay que cambiar en un programa para el modelo de propiedad de la
-7.0, sin tocar ningún archivo:
+6.30, sin tocar ningún archivo:
 
 ```sh
 cforge migrar --revisar              # el proyecto de esta carpeta

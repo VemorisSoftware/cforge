@@ -26,9 +26,13 @@ import sys
 
 BASE = 'https://github.com/VemorisSoftware/cforge/releases/download/v'
 AVISO_ES = ('Esta versión quita el recolector de basura: la memoria se libera cuando el dueño de cada valor termina, '
-            'y el compilador lo exige con las reglas de propiedad. Algunos programas tienen que cambiar.')
+            'y el compilador lo exige con las reglas de propiedad. Algunos programas tienen que cambiar. '
+            'La serie anterior recibe arreglos solo para fallas graves de seguridad, '
+            'hasta 6 meses después de la salida de esta versión.')
 AVISO_EN = ('This version removes the garbage collector: memory is freed when the owner of each value ends, '
-            'and the compiler enforces it with the ownership rules. Some programs have to change.')
+            'and the compiler enforces it with the ownership rules. Some programs have to change. '
+            'The previous series receives fixes only for serious security flaws, '
+            'until 6 months after this version was released.')
 
 
 def fallar(m):
