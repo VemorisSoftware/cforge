@@ -103,6 +103,7 @@ program embeds the runtime.*
   ARM64) y Windows (x64 y ARM64).
 - Español, inglés y mezclado dan el mismo programa (`tests/idiomas`).
 - La consola de Windows con acentos (`tests/consola`).
+- Fuzz Lab de 30 minutos: 0 fallas (`docs/fuzz/6.29.2.md`).
 
 ## 6.29.1 — 2026-12-26
 
