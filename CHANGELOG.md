@@ -2,6 +2,77 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.29.2 — FECHA POR DEFINIR
+
+<!-- web
+fix | Consola de Windows y un actualizador que avisa | Los acentos llegan bien a la consola de Windows con cualquier página de códigos, y cforge actualizar avisa y pide confirmación antes de pasar a una versión que cambia el lenguaje. | Windows console and an updater that warns | Accents reach the Windows console correctly with any code page, and cforge update warns and asks for confirmation before moving to a release that changes the language.
+-->
+
+<!-- BORRADOR: falta la aprobación de Javier para el aviso de la 6.30 al
+compilar, la fecha y el anuncio; falta su prueba de la consola en el equipo
+HP (hasta ahora solo la prueba del CI); el reporte de Fuzz Lab se agrega al
+correrlo sobre el commit final. -->
+
+Después de actualizar, **recompila y redistribuye tus programas**: cada
+programa compilado lleva el runtime adentro.
+*After updating, **rebuild and redistribute your programs**: every compiled
+program embeds the runtime.*
+
+### Windows
+
+- El texto llega a la consola como UTF-16: los acentos y la «ñ» se ven
+  bien con cualquier página de códigos, sin `chcp 65001`. Con la salida
+  redirigida a un archivo o a otro programa sigue saliendo UTF-8.
+  *Text reaches the console as UTF-16: accents display correctly with any
+  code page. Redirected output is still UTF-8.*
+
+### Órdenes
+
+- `cforge actualizar` / `cforge update`: si la versión más nueva no
+  continúa la serie instalada (cambia cosas del lenguaje), lo dice, muestra
+  la explicación, ofrece `cforge migrar --revisar` y se queda en la serie;
+  con `--si` / `--yes` pasa a la nueva. Los actualizadores anteriores (6.26
+  a 6.29.1) siguen recibiendo la última versión de su serie.
+  *If the newest release does not continue the installed series, the
+  updater says so, offers `cforge migrate --check` and stays in the series;
+  `--yes` moves to the new one.*
+- `install.sh` e `install.ps1`: con una serie anterior ya instalada, avisan
+  y preguntan antes de pasar a una serie nueva; sin terminal dejan la última
+  de la serie anterior. Quien instala por primera vez recibe la más nueva.
+  Con `CFORGE_VERSION` se instala la que se pide.
+  *With an earlier series installed, the installers warn and ask before
+  moving to a new series; without a terminal they keep the last release of
+  the earlier series.*
+- `cforge vigilar`: un guardado en dos tiempos recompila una sola vez.
+  *`cforge watch`: a two-step save rebuilds once.*
+
+### Documentación
+
+- `README.en.md` y `SECURITY.en.md`: el README y la política de seguridad
+  en inglés.
+- `SECURITY.md`: tabla de qué es de tiempo constante, con las excepciones
+  medidas en AMD EPYC 7763 y 9V74 (las mediciones no concluyentes van
+  aparte) y enlaces a los avisos.
+- Español e inglés: qué cambia entre los dos idiomas (los mensajes de error
+  y algunos valores al imprimir) y recomendación de usar uno solo en
+  proyectos grandes.
+
+### Publicación
+
+- `latest.json` puede nombrar una versión que abre una serie nueva sin que
+  los actualizadores anteriores cambien de serie; una versión de una serie
+  anterior sale como mantenimiento y actualiza ese archivo sola.
+- Cada versión publicada se comprueba (instalación limpia y encima de la
+  anterior) en Linux, macOS y Windows, x64 y ARM64.
+
+### Pruebas
+
+- Los actualizadores publicados (6.26.0 a 6.29.1) y los instaladores frente
+  a una serie nueva, con paquetes reales firmados, en Linux, macOS (Intel y
+  ARM64) y Windows (x64 y ARM64).
+- Español, inglés y mezclado dan el mismo programa (`tests/idiomas`).
+- La consola de Windows con acentos (`tests/consola`).
+
 ## 6.29.1 — 2026-12-26
 
 <!-- web

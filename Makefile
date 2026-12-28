@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.29.1
+VERSION  := 6.29.2
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
