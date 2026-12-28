@@ -93,6 +93,29 @@ memoria = "propiedad"
 
 ### 3. Corrige de a poco
 
+**El cambio más común: tomar un elemento y modificarlo.** Con el modelo
+de propiedad, `sea c = clases["perro"]` no copia el mapa ni se lo lleva:
+`c` lo mira, prestado para leer. Si después lo modificas, es un E0037:
+
+```cfv
+sea clases = {"perro": {"docs": 0}}
+sea c = clases["perro"]
+c["docs"] = c["docs"] + 1        // E0037: «c» está prestada solo para leer
+mostrar(clases)
+```
+
+El arreglo es pedir el préstamo para modificar donde nace `c`. El mensaje
+trae la línea ya corregida y `cforge migrar` la escribe solo:
+
+```cfv
+sea clases = {"perro": {"docs": 0}}
+sea c = &mut clases["perro"]
+c["docs"] = c["docs"] + 1
+mostrar(clases)                  // {"perro": {"docs": 1}}
+```
+
+Si solo lees el elemento, basta `&clases["perro"]`.
+
 | Error | Qué pasó | Arreglo habitual |
 |---|---|---|
 | E0037 | Una función modifica un parámetro que recibió prestado | `&mut` en el parámetro y en la llamada |

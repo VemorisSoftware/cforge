@@ -93,6 +93,30 @@ memoria = "propiedad"
 
 ### 3. Fix it bit by bit
 
+**The most common change: taking an element and modifying it.** Under the
+ownership model, `let c = classes["dog"]` neither copies the map nor takes
+it: `c` views it, borrowed for reading. If you then modify it, that is an
+E0037:
+
+```cfv
+let classes = {"dog": {"docs": 0}}
+let c = classes["dog"]
+c["docs"] = c["docs"] + 1        // E0037: «c» is borrowed only for reading
+print(classes)
+```
+
+The fix is to ask for the borrow to modify where `c` is created. The
+message shows the corrected line and `cforge migrate` writes it for you:
+
+```cfv
+let classes = {"dog": {"docs": 0}}
+let c = &mut classes["dog"]
+c["docs"] = c["docs"] + 1
+print(classes)                   // {"dog": {"docs": 1}}
+```
+
+If you only read the element, `&classes["dog"]` is enough.
+
 | Error | What happened | Usual fix |
 |---|---|---|
 | E0037 | A function modifies a parameter it only borrowed | `&mut` on the parameter and at the call |

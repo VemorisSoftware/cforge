@@ -70,6 +70,18 @@ for f in "$D"/../movimientos/*.cfv; do
     if [ "$sale" != "$esp" ]; then echo "  ✗ tests/movimientos/$(basename "$f"): el análisis nuevo tenía que dar $esp y dio $sale"; mal=1; fi
     casos=$((casos + 1))
 done
-[ $casos -ge 17 ] || { echo "  ✗ tests/movimientos: faltan casos (hay $casos)"; mal=1; }
+[ $casos -ge 18 ] || { echo "  ✗ tests/movimientos: faltan casos (hay $casos)"; mal=1; }
+# El E0037 de una vista que nació en un «sea» trae la línea ya corregida, en
+# español y en inglés, y el arreglo («&mut » delante del valor) va al informe
+# para cforge migrar.
+f="$D/../movimientos/vista_que_se_modifica.cfv"
+sale=$(CFORGE_AVISOS_7=0 timeout 60 "$CF" check --propiedad --todos "$f" 2>&1 | tr -d '\r')
+echo "$sale" | grep -q 'E0037: «actual» está prestada solo para leer y aquí se modifica — pide el préstamo para modificar donde nace la vista, en la línea 3: sea actual = &mut pila\[longitud(pila) - 1\]' || { echo "  ✗ E0037: el mensaje no trae la línea corregida: $sale"; mal=1; }
+sale=$(CFORGE_IDIOMA=en CFORGE_AVISOS_7=0 timeout 60 "$CF" check --propiedad --todos "$f" 2>&1 | tr -d '\r')
+echo "$sale" | grep -q 'ask for the borrow to modify where the view is created, on line 3: sea actual = &mut pila' || { echo "  ✗ E0037: el mensaje en inglés no trae la línea corregida: $sale"; mal=1; }
+inf=$(mktemp)
+CFORGE_AVISOS_7=0 timeout 60 "$CF" check "$f" --propiedad --todos --silencioso --informe "$inf" > /dev/null 2>&1
+grep -A1 'E0037: «actual»' "$inf" | tr -d '\r' | grep -q "^	=> .*vista_que_se_modifica.cfv:3:18	&mut $" || { echo "  ✗ E0037: el informe no trae el arreglo «&mut »: $(cat "$inf")"; mal=1; }
+rm -f "$inf"
 [ $mal -eq 0 ] && echo "  ✓ árbol: las 4 uniones de líneas siguen como están documentadas y los nombres se resuelven como en el generador"
 exit $mal
