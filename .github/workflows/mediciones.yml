@@ -168,16 +168,23 @@ jobs:
           RAIZ="$PWD"; mkdir -p rsa
           git worktree add -q /tmp/publicada v6.29.1
           git worktree add -q /tmp/anterior be66406e9c53bd7ba8dc2e00ea7b1fc64e2c89fd
-          armar() {   # carpeta, etiqueta, armados
-            cp tests/seguridad/dudect/dudect.cfv "$1/arnes.cfv"
-            (cd "$1"; timeout 900 make build; export CFORGE_STDLIB="$1/stdlib"
-             case "$3" in *a*) timeout 300 ./cforge build arnes.cfv --target linux-arm64 -o "$RAIZ/rsa/dudect-$2-a" ;; esac
-             case "$3" in *b*) timeout 300 ./cforge build arnes.cfv --target linux-arm64 --release -o "$RAIZ/rsa/dudect-$2-b" ;; esac
-             case "$3" in *c*) CFORGE_PRUEBA_ARMADO=37 timeout 300 ./cforge build arnes.cfv --target linux-arm64 -o "$RAIZ/rsa/dudect-$2-c" ;; esac)
+          # El arnés y hasta la carpeta donde se compila cambian el ejecutable.
+          # «v» usa el arnés de la corrida 52166552922 y «n» el de ahora; lo que
+          # mostró la diferencia (F-o-b y P-o-b) no se rearma: rsa-medir baja
+          # los archivos de aquellas corridas.
+          git show 96041ce462fdfb15a9f986e942aaba59a3b98870:tests/seguridad/dudect/dudect.cfv > /tmp/arnes-v.cfv
+          cp tests/seguridad/dudect/dudect.cfv /tmp/arnes-n.cfv
+          armar() {   # carpeta, versión, arneses, armados
+            (cd "$1"; [ -x cforge ] || timeout 900 make build; export CFORGE_STDLIB="$1/stdlib"
+             for h in $3; do for x in $4; do
+               cp /tmp/arnes-$h.cfv arnes.cfv; OP=""; [ $x = b ] && OP=--release; [ $x = c ] && export CFORGE_PRUEBA_ARMADO=37
+               timeout 300 ./cforge build arnes.cfv --target linux-arm64 $OP -o "$RAIZ/rsa/dudect-$2-$h-$x"; unset CFORGE_PRUEBA_ARMADO
+             done; done; rm -f arnes.cfv)
           }
-          armar /tmp/publicada P abc; armar /tmp/anterior F b; armar "$RAIZ" K abc
+          armar /tmp/anterior F "v n" b; armar "$RAIZ" K "v n" "a b c"
           CFORGE_STDLIB=$PWD/stdlib timeout 300 ./cforge build tests/cripto_hw/rsa.cfv --target linux-arm64 -o rsa/potencias
-          ls -la rsa; test "$(ls rsa | wc -l)" = 8
+          sha256sum rsa/*
+          ls -la rsa; test "$(ls rsa | wc -l)" = 9
       - uses: actions/upload-artifact@v4
         with:
           name: rsa-bin
@@ -192,12 +199,27 @@ jobs:
         copia: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: rsa-bin
           path: rsa
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: antes
+          run-id: 52095064834
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rsa-bin
+          path: antes-rsa
+          run-id: 52166552922
+          github-token: ${{ github.token }}
       - name: Código y registros
         continue-on-error: true
         run: python3 tests/cripto_hw/codigo.py && python3 tests/cripto_hw/registros.py
@@ -205,11 +227,14 @@ jobs:
         shell: bash
         run: |
           lscpu | grep "Model name"
+          cp antes/arm/dudect-F-b rsa/dudect-F-o-b; cp antes-rsa/dudect-P-b rsa/dudect-P-o-b
+          sha256sum rsa/*
           chmod +x rsa/*
           ./rsa/potencias
           export TANDA=comparar TANDA_N=700 TANDA_CPU="Neoverse-N2"
-          # el candidato y OpenSSL primero: tardan mucho menos
-          TANDA_OPENSSL=1 TANDA_QUE=rsa TANDA_VERSIONES="K-a K-b K-c" TANDA_MODELOS="fa fc fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 4 arm
-          TANDA_QUE=rsa-e TANDA_VERSIONES="K-a K-b K-c" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 4 arm
-          TANDA_QUE=rsa TANDA_VERSIONES="F-b P-a P-b P-c" TANDA_MODELOS="fa fc fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
-          TANDA_QUE=rsa-e TANDA_VERSIONES="P-b" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
+          # todo en la misma máquina y por vueltas: primero lo que mostró la
+          # diferencia junto al candidato, después los demás arneses
+          for vuelta in 1 2 3 4; do
+            TANDA_OPENSSL=1 TANDA_QUE=rsa TANDA_VERSIONES="F-o-b K-v-a K-v-b K-v-c K-n-a K-n-b K-n-c" TANDA_MODELOS="fa f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 1 arm
+            TANDA_QUE=rsa TANDA_VERSIONES="P-o-b F-v-b F-n-b" TANDA_MODELOS="fa" sh tests/seguridad/dudect/tanda.sh ./rsa "" 1 arm
+          done
