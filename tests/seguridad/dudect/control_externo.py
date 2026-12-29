@@ -109,7 +109,11 @@ def main():
     else:
         print("control externo: no conozco", que); sys.exit(64)
     modelo = os.environ.get("DUDECT_MODELO", "")
-    if modelo in ("f2", "fi"):
+    if modelo == "fc" and que == "rsa":
+        fija = lambda: b"\x7f" + bytes(126) + b"\x01"
+    if modelo == "fr":
+        fija = lambda: uno
+    if modelo in ("f2", "fi", "fr"):
         # dos datos fijos sin bytes en cero, o el mismo en las dos clases
         def sin_ceros(nombre):
             m = b"".join(hashlib.sha512((nombre + x).encode()).digest() for x in ("", " 2"))[:128 if que == "rsa" else 32]
@@ -117,7 +121,7 @@ def main():
         uno = sin_ceros("dudect fija")
         dos = uno if modelo == "fi" else sin_ceros("dudect otra")
         fija = lambda: uno
-        distinta = lambda: dos
+        if modelo != "fr": distinta = lambda: dos
     print("datos: %s (OpenSSL) plataforma=%s semilla=%s" % (que, os.environ.get("DUDECT_PLATAFORMA", sys.platform), semilla))
     reloj = time.perf_counter_ns
     LOTE = 240

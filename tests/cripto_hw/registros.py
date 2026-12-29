@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
-"""Las rutinas de criptografía x86-64 conservan los registros de quien llama.
+"""Las rutinas de criptografía conservan los registros de quien llama.
 
     python3 tests/cripto_hw/registros.py
 
@@ -8,14 +8,59 @@ máquina (Linux, Windows o macOS): llena rbx, rbp, rsi, rdi, r8 a r15 y xmm6 a
 xmm15 con valores conocidos, llama a cada rutina con datos al azar y compara.
 Windows exige conservar xmm6 a xmm15, rbx, rbp, rsi, rdi y r12 a r15. Donde
 hay «as» comprueba también que el código de la prueba es el de su fuente.
+En Linux ARM64, lo mismo con las de RSA: x2 a x15 y x19 a x28.
 """
 import ctypes, mmap, os, platform, re, shutil, subprocess, sys, tempfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
-if platform.machine().lower() not in ("x86_64", "amd64"):
-    print("  · registros: solo x86-64"); sys.exit(0)
+ARM = platform.system() == "Linux" and platform.machine() == "aarch64"
+if platform.machine().lower() not in ("x86_64", "amd64") and not ARM:
+    print("  · registros: solo x86-64 y Linux ARM64"); sys.exit(0)
 COMPILADOR = open(os.path.join(AQUI, "..", "..", "bootstrap", "nativo", "cforge_self.cfv"), encoding="utf-8").read()
 try: sys.stdout.reconfigure(encoding="utf-8")
 except Exception: pass
+
+def arm64():
+    # x0 apunta a: [x0 de la rutina][24 registros de entrada][los mismos, a la salida]
+    G = ["x%d" % i for i in list(range(2, 16)) + list(range(19, 29))]
+    pre = "sub sp,sp,#112\n" + "".join("stp x%d,x%d,[sp,#%d]\n" % (i, i + 1, 8 * (i - 19)) for i in range(19, 31, 2)) + "str x0,[sp,#96]\n"
+    pre += "".join("ldr %s,[x0,#%d]\n" % (r, 8 + 8 * i) for i, r in enumerate(G)) + "ldr x0,[x0]\n"
+    post = "ldr x16,[sp,#96]\n" + "".join("str %s,[x16,#%d]\n" % (r, 200 + 8 * i) for i, r in enumerate(G))
+    post += "".join("ldp x%d,x%d,[sp,#%d]\n" % (i, i + 1, 8 * (i - 19)) for i in range(19, 31, 2)) + "add sp,sp,#112\nret\n"
+    HEX_PRE = "ffc301d1f35300a9f55b01a9f76302a9f96b03a9fb7304a9fd7b05a9e03300f9020440f9030840f9040c40f9051040f9061440f9071840f9081c40f9092040f90a2440f90b2840f90c2c40f90d3040f90e3440f90f3840f9133c40f9144040f9154440f9164840f9174c40f9185040f9195440f91a5840f91b5c40f91c6040f9000040f9"
+    HEX_POST = "f03340f9026600f9036a00f9046e00f9057200f9067600f9077a00f9087e00f9098200f90a8600f90b8a00f90c8e00f90d9200f90e9600f90f9a00f9139e00f914a200f915a600f916aa00f917ae00f918b200f919b600f91aba00f91bbe00f91cc200f9f35340a9f55b41a9f76342a9f96b43a9fb7344a9fd7b45a9ffc30191c0035fd6"
+    if shutil.which("as") and shutil.which("objcopy"):
+        with tempfile.TemporaryDirectory() as t:
+            for fuente, hexa in ((pre, HEX_PRE), (post, HEX_POST)):
+                open(t + "/s", "w").write(".text\n" + fuente)
+                subprocess.run(["as", t + "/s", "-o", t + "/o"], check=True)
+                subprocess.run(["objcopy", "-O", "binary", "-j", ".text", t + "/o", t + "/b"], check=True)
+                if open(t + "/b", "rb").read().hex() != hexa: sys.exit("  ✗ registros: el código de la prueba no es el de su fuente")
+    vivos = []
+    def preparar(codigo):
+        p, m = ejecutable(bytes.fromhex(HEX_PRE) + codigo + bytes.fromhex(HEX_POST))
+        vivos.append(m)
+        return ctypes.CFUNCTYPE(None, ctypes.c_void_p)(p)
+    def cambia(f, x0):
+        entrada = os.urandom(24 * 8)
+        ctx = ctypes.create_string_buffer(p64(x0) + entrada + bytes(24 * 8), 392)
+        f(dir_(ctx))
+        return [r for i, r in enumerate(G) if ctx.raw[200 + 8 * i:208 + 8 * i] != entrada[8 * i:8 * i + 8]]
+    f = {q: preparar(rutina("__a64_rsa_" + q)) for q in ("mul", "tabla", "cegar", "voltear")}
+    mal = 0
+    a, b, r, t, tabla = bloque(600), bloque(600), bloque(600), bloque(600), bloque(16 * 600)
+    for vuelta in range(200):
+        k = 1 + vuelta % 40
+        casos = {"mul": p64(dir_(r), dir_(a), dir_(b), dir_(a), 12345, k, dir_(t)), "tabla": p64(dir_(r), dir_(tabla), k, dir_(a), vuelta % 80),
+                 "cegar": p64(dir_(r), dir_(a), k, 65537, vuelta * 0x123456789ABCDEF % 2**64), "voltear": p64(dir_(r), dir_(a), k)}
+        for q, v in casos.items():
+            c = ctypes.create_string_buffer(v, len(v))
+            x = cambia(f[q], dir_(c))
+            if x and not mal: print("  ✗ rsa_%s no conserva %s" % (q, ", ".join(x)))
+            mal += bool(x)
+    # Control: mov x5, xzr y mov x19, xzr
+    if cambia(preparar(bytes.fromhex("e5031faaf3031faa")), 0) != ["x5", "x19"]: print("  ✗ registros: el control no se detecta"); mal += 1
+    if mal: sys.exit(1)
+    print("  ✓ rutinas de RSA para ARM64: conservan x2 a x15 y x19 a x28"); sys.exit(0)
 
 # rax apunta a: [rax y rcx de la rutina][12 generales y 10 xmm de entrada]
 # [los mismos, a la salida]
@@ -72,6 +117,7 @@ def probar(codigo, rax, rcx):
 def rutina(nombre):
     return bytes.fromhex(re.search(r'str_igual\(nombre, "%s"\)\) \{ ar = \d  hex = "([0-9a-f]+)"' % nombre, COMPILADOR).group(1))
 
+if ARM: arm64()
 mal = 0
 datos, salida, tabla = bloque(4096), bloque(4096), bloque(640)
 for vuelta in range(200):

@@ -3411,6 +3411,222 @@ funcion ecdsa_firmar(curva, privada, resumen, hash = 0) {
     retornar dyn_texto(firma)
 }
 
+// ── RSA en ARM64 ──
+// Potencia modular con palabras de 64 bits y las rutinas de herramientas/
+// cripto_hw/rsa_*.a64.s: los productos, los acarreos y la cifra del exponente
+// no salen de los registros. Este código solo mueve direcciones y largos.
+//   P: [0] k  [8] n  [16] n0  [24] R² mod n  [32] uno (R mod n)
+//      [40] bloque de argumentos  [48] trabajo
+funcion rsa64_mul(P, r, a, b) {
+    sea c = __cargar64(P + 40)
+    __guardar64(c, r)
+    __guardar64(c + 8, a)
+    __guardar64(c + 16, b)
+    __guardar64(c + 24, __cargar64(P + 8))
+    __guardar64(c + 32, __cargar64(P + 16))
+    __guardar64(c + 40, __cargar64(P))
+    __guardar64(c + 48, __cargar64(P + 48))
+    __a64_rsa_mul(c)
+    retornar 0
+}
+
+// Bytes (el más alto primero, a lo más k * 8) → k palabras, la más baja primero.
+funcion rsa64_de_bytes(P, s, k) {
+    sea t = mem_reservar(k * 8)
+    mem_poner_cero(t, k * 8)
+    mem_copiar(t + k * 8 - str_largo(s), str_datos(s), str_largo(s))
+    sea r = mem_reservar(k * 8)
+    sea c = __cargar64(P + 40)
+    __guardar64(c, r)
+    __guardar64(c + 8, t)
+    __guardar64(c + 16, k)
+    __a64_rsa_voltear(c)
+    cr_liberar(t)
+    retornar r
+}
+
+funcion rsa64_campo(nb, F) {
+    sea k = (str_largo(nb) + 7) / 8
+    sea P = mem_reservar(56)
+    __guardar64(P, k)
+    __guardar64(P + 40, mem_reservar(56))
+    __guardar64(P + 48, mem_reservar(k * 8))
+    sea n = rsa64_de_bytes(P, nb, k)
+    __guardar64(P + 8, n)
+    // -1/n mod 2^64 (Newton: cada vuelta duplica los bits buenos)
+    sea x = 1
+    sea i = 0
+    mientras (i < 6) {
+        x = x * (2 - __cargar64(n) * x)
+        i = i + 1
+    }
+    __guardar64(P + 16, 0 - x)
+    // R² mod n = 2^(128k) mod n, con datos públicos y el código general
+    // (F: el mismo módulo, como lo usa ese código)
+    sea kf = fm_k(F)
+    sea dos = fm_nuevo(kf)
+    __guardar64(dos, 2)
+    fm_a_mont(dos, dos, F)
+    sea e = str_nuevo(4)
+    agregar_le32(e, 0)
+    __guardar8(str_datos(e), __desplazar_der(k * 128, 24))
+    __guardar8(str_datos(e) + 1, __y_bits(__desplazar_der(k * 128, 16), 255))
+    __guardar8(str_datos(e) + 2, __y_bits(__desplazar_der(k * 128, 8), 255))
+    __guardar8(str_datos(e) + 3, __y_bits(k * 128, 255))
+    fm_potencia(dos, dos, e, F)
+    fm_de_mont(dos, dos, F)
+    __guardar64(P + 24, rsa64_de_bytes(P, fm_a_bytes(dos, kf, str_largo(nb)), k))
+    sea uno = mem_reservar(k * 8)
+    mem_poner_cero(uno, k * 8)
+    __guardar64(uno, 1)
+    rsa64_mul(P, uno, uno, __cargar64(P + 24))
+    __guardar64(P + 32, uno)
+    retornar P
+}
+
+funcion rsa64_liberar(P) {
+    cr_liberar(__cargar64(P + 8))
+    cr_liberar(__cargar64(P + 24))
+    cr_liberar(__cargar64(P + 32))
+    cr_liberar(__cargar64(P + 40))
+    cr_liberar(__cargar64(P + 48))
+    cr_liberar(P)
+    retornar 0
+}
+
+// r = a^e: a y r en forma de Montgomery; e, el byte más bajo primero, de
+// `cifras` cifras de 4 bits (se recorren todas).
+funcion rsa64_potencia(P, r, a, e, cifras) {
+    sea k = __cargar64(P)
+    sea paso = k * 8
+    sea tabla = mem_reservar(16 * paso)
+    mem_copiar(tabla, __cargar64(P + 32), paso)
+    mem_copiar(tabla + paso, a, paso)
+    sea i = 2
+    mientras (i < 16) {
+        rsa64_mul(P, tabla + i * paso, tabla + (i - 1) * paso, a)
+        i = i + 1
+    }
+    sea acc = mem_reservar(paso)
+    sea elegido = mem_reservar(paso)
+    mem_copiar(acc, __cargar64(P + 32), paso)
+    sea c = __cargar64(P + 40)
+    i = cifras - 1
+    mientras (i >= 0) {
+        rsa64_mul(P, acc, acc, acc)
+        rsa64_mul(P, acc, acc, acc)
+        rsa64_mul(P, acc, acc, acc)
+        rsa64_mul(P, acc, acc, acc)
+        __guardar64(c, elegido)
+        __guardar64(c + 8, tabla)
+        __guardar64(c + 16, k)
+        __guardar64(c + 24, e)
+        __guardar64(c + 32, i)
+        __a64_rsa_tabla(c)
+        rsa64_mul(P, acc, acc, elegido)
+        i = i - 1
+    }
+    mem_copiar(r, acc, paso)
+    cr_liberar(tabla)
+    cr_liberar(acc)
+    cr_liberar(elegido)
+    retornar 0
+}
+
+// nb: el módulo sin ceros delante; bb: la base, menor que el módulo; d: el
+// exponente; e: el exponente público o 0. Con e se ciegan la base y (si e
+// entra en 64 bits) el exponente, y se comprueba el resultado.
+funcion rsa64_segura(nb, bb, d, e) {
+    sea F = fm_campo(nb)
+    sea P = rsa64_campo(nb, F)
+    sea k = __cargar64(P)
+    sea m = rsa64_de_bytes(P, bb, k)
+    rsa64_mul(P, m, m, __cargar64(P + 24))
+    sea kd = (str_largo(d) + 7) / 8
+    sea dw = rsa64_de_bytes(P, d, kd)
+    sea r = mem_reservar(k * 8)
+    sea listo = 0
+    sea fi = 0
+    si (e == 0) {
+        rsa64_potencia(P, r, m, dw, str_largo(d) * 2)
+    } sino {
+        sea ke = (str_largo(e) + 7) / 8
+        sea ew = rsa64_de_bytes(P, e, ke)
+        // factor de cegado f (al azar, de un uso), su inverso y f^e
+        sea kf = fm_k(F)
+        sea inv = fm_nuevo(kf)
+        sea azar = str_nuevo(str_largo(nb) + 8)
+        mientras (listo == 0) {
+            si (sys_aleatorio(str_datos(azar), str_largo(nb) - 1) != 0) { dyn_error("rsa_potencia_segura: el sistema no entregó bytes aleatorios") }
+            __guardar64(azar, str_largo(nb) - 1)
+            sea ff = fm_de_bytes(azar, kf)
+            si (fm_es_cero(ff, kf) == 0) { listo = fm_inverso_var(inv, ff, F) }
+            mem_borrar_seguro(ff, kf * 8)
+        }
+        sea f = rsa64_de_bytes(P, azar, k)
+        sea invb = fm_a_bytes(inv, kf, str_largo(nb))
+        fi = rsa64_de_bytes(P, invb, k)
+        mem_borrar_seguro(str_datos(azar), str_largo(nb))
+        mem_borrar_seguro(str_datos(invb), str_largo(nb))
+        mem_borrar_seguro(inv, kf * 8)
+        rsa64_mul(P, f, f, __cargar64(P + 24))
+        rsa64_mul(P, fi, fi, __cargar64(P + 24))
+        rsa64_potencia(P, f, f, ew, str_largo(e) * 2)
+        rsa64_mul(P, f, f, m)
+        si (ke == 1) {
+            sea z = mem_reservar(8)
+            si (sys_aleatorio(z, 8) != 0) { dyn_error("rsa_potencia_segura: el sistema no entregó bytes aleatorios") }
+            sea dz = mem_reservar(kd * 8 + 16)
+            sea c = __cargar64(P + 40)
+            __guardar64(c, dz)
+            __guardar64(c + 8, dw)
+            __guardar64(c + 16, kd)
+            __guardar64(c + 24, __cargar64(ew))
+            __guardar64(c + 32, __cargar64(z))
+            __a64_rsa_cegar(c)
+            __guardar64(c + 32, 0)
+            rsa64_potencia(P, r, f, dz, kd * 16 + 32)
+            cr_liberar(dz)
+            cr_liberar(z)
+        } sino { rsa64_potencia(P, r, f, dw, str_largo(d) * 2) }
+        rsa64_mul(P, r, r, fi)
+        // comprobación: r^e debe devolver la base
+        rsa64_potencia(P, f, r, ew, str_largo(e) * 2)
+        sea dif = 0
+        sea i = 0
+        mientras (i < k) {
+            dif = __o_bits(dif, __xo_bits(__cargar64(f + i * 8), __cargar64(m + i * 8)))
+            i = i + 1
+        }
+        cr_liberar(f)
+        cr_liberar(fi)
+        cr_liberar(ew)
+        si (dif != 0) { dyn_error("rsa_potencia_segura: el resultado no pasa la comprobación (clave inconsistente)") }
+    }
+    cr_liberar(dw)
+    // fuera de la forma de Montgomery y a bytes
+    sea uno = mem_reservar(k * 8)
+    mem_poner_cero(uno, k * 8)
+    __guardar64(uno, 1)
+    rsa64_mul(P, r, r, uno)
+    sea sal = str_nuevo(k * 8 + 8)
+    sea c2 = __cargar64(P + 40)
+    __guardar64(c2, str_datos(sal))
+    __guardar64(c2 + 8, r)
+    __guardar64(c2 + 16, k)
+    __a64_rsa_voltear(c2)
+    __guardar8(str_datos(sal) + k * 8, 0)
+    __guardar64(sal, k * 8)
+    cr_liberar(uno)
+    rsa64_liberar(P)
+    cr_liberar(r)
+    cr_liberar(m)
+    si (k * 8 == str_largo(nb)) { retornar sal }
+    sea justo = str_rebanar(sal, k * 8 - str_largo(nb), k * 8)
+    mem_borrar_seguro(str_datos(sal), k * 8)
+    retornar justo
+}
+
 /// base^exponente mod modulo con la clave privada de RSA, en tiempo
 /// constante. Los tres son bytes big endian; devuelve bytes del largo del
 /// módulo. Con `e_publico` (el exponente público) además ciega la base con
@@ -3431,6 +3647,11 @@ funcion rsa_potencia_segura(base, exponente, modulo, e_publico = 0) {
     sea m = fm_de_bytes(bb, k)
     si (fm_menor(m, fm_n(F), k) == 0) { dyn_error("rsa_potencia_segura: la base es mayor que el módulo") }
     sea d = dyn_texto_de(exponente, "rsa_potencia_segura")
+    si (__a64_hay(0) != 0 y __y_bits(cripto_hw(), 16) != 0 y str_largo(d) > 0) {
+        sea ep = 0
+        si (e_publico != 0) { ep = dyn_texto_de(e_publico, "rsa_potencia_segura") }
+        si (ep == 0 o str_largo(ep) > 0) { retornar dyn_texto(rsa64_segura(nb, bb, d, ep)) }
+    }
     sea mm = fm_nuevo(k)
     fm_a_mont(mm, m, F)
     sea r = fm_nuevo(k)

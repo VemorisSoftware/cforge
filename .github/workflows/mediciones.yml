@@ -14,16 +14,12 @@ on:
         description: "Ensayo (una máquina de cada clase) o la tanda completa"
         type: choice
         default: ensayo
-        options: [ensayo, completa, escritura]
-      corrida:
-        description: "Con «escritura»: número de una corrida, para ver las huellas de sus ejecutables"
-        type: string
-        default: ""
+        options: [ensayo, completa, escritura, rsa]
 
 jobs:
   compilar:
     name: Compilar
-    if: inputs.alcance != 'escritura'
+    if: inputs.alcance == 'ensayo' || inputs.alcance == 'completa'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -60,24 +56,6 @@ jobs:
           path: |
             bin/
             arm/
-
-  # Los ejecutables de una tanda anterior, comparados con los que se rearman
-  # desde el mismo commit: deja en el registro solo sus resúmenes SHA-256.
-  huellas:
-    name: Huellas de una tanda anterior
-    if: inputs.alcance == 'escritura' && inputs.corrida != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: mediciones-bin
-          path: art
-          run-id: ${{ inputs.corrida }}
-          github-token: ${{ github.token }}
-      - run: cd art && find . -type f | sort | xargs sha256sum
 
   escritura:
     name: Escritura del resumen · máquina ${{ matrix.copia }}
@@ -154,6 +132,68 @@ jobs:
   # RSA de la versión publicada con sus tres armados (este código no cambia en
   # esta rama) y las demás funciones, en ARM64. Una potencia RSA tarda miles de
   # veces más que un resumen: va con 700 muestras, como en las tandas de antes.
+  # RSA en ARM64, antes y después: la versión publicada con sus tres armados
+  # (P), un armado de otra tanda que marcó siempre (F-b) y el candidato (K).
+  rsa-armar:
+    name: RSA · ejecutables
+    if: inputs.alcance == 'rsa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Armar
+        run: |
+          set -e
+          export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0
+          RAIZ="$PWD"; mkdir -p rsa
+          git worktree add -q /tmp/publicada v6.29.1
+          git worktree add -q /tmp/anterior be66406e9c53bd7ba8dc2e00ea7b1fc64e2c89fd
+          armar() {   # carpeta, etiqueta, armados
+            cp tests/seguridad/dudect/dudect.cfv "$1/arnes.cfv"
+            (cd "$1"; timeout 900 make build; export CFORGE_STDLIB="$1/stdlib"
+             case "$3" in *a*) timeout 300 ./cforge build arnes.cfv --target linux-arm64 -o "$RAIZ/rsa/dudect-$2-a" ;; esac
+             case "$3" in *b*) timeout 300 ./cforge build arnes.cfv --target linux-arm64 --release -o "$RAIZ/rsa/dudect-$2-b" ;; esac
+             case "$3" in *c*) CFORGE_PRUEBA_ARMADO=37 timeout 300 ./cforge build arnes.cfv --target linux-arm64 -o "$RAIZ/rsa/dudect-$2-c" ;; esac)
+          }
+          armar /tmp/publicada P abc; armar /tmp/anterior F b; armar "$RAIZ" K abc
+          CFORGE_STDLIB=$PWD/stdlib timeout 300 ./cforge build tests/cripto_hw/rsa.cfv --target linux-arm64 -o rsa/potencias
+          ls -la rsa; test "$(ls rsa | wc -l)" = 8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsa-bin
+          path: rsa/
+
+  rsa-medir:
+    name: RSA en ARM64 · máquina ${{ matrix.copia }}
+    needs: rsa-armar
+    strategy:
+      fail-fast: false
+      matrix:
+        copia: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rsa-bin
+          path: rsa
+      - name: Medir
+        shell: bash
+        run: |
+          lscpu | grep "Model name"
+          chmod +x rsa/*
+          ./rsa/potencias
+          python3 tests/cripto_hw/codigo.py && python3 tests/cripto_hw/registros.py
+          export TANDA=comparar TANDA_N=700 TANDA_CPU="Neoverse-N2"
+          # el candidato y OpenSSL primero: tardan mucho menos
+          TANDA_OPENSSL=1 TANDA_QUE=rsa TANDA_VERSIONES="K-a K-b K-c" TANDA_MODELOS="fa fc fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 4 arm
+          TANDA_QUE=rsa-e TANDA_VERSIONES="K-a K-b K-c" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 4 arm
+          TANDA_QUE=rsa TANDA_VERSIONES="F-b P-a P-b P-c" TANDA_MODELOS="fa fc fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
+          TANDA_QUE=rsa-e TANDA_VERSIONES="P-b" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
+
   medir-arm:
     name: Linux ARM64 · máquina ${{ matrix.copia }}
     needs: compilar

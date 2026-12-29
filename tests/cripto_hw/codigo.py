@@ -6,7 +6,7 @@
 1. Ensambla cada .s y comprueba que son exactamente los bytes que lleva el
    compilador (cripto_hw_codigo). Con programas ya compilados para x86-64
    (Linux, macOS o Windows), también que las rutinas están dentro.
-2. En sha512, chacha20 y poly1305 sigue los valores que salen de los datos
+2. En sha512, chacha20 y poly1305 (y en las de RSA para ARM64) sigue los valores que salen de los datos
    por todos los caminos. Falla si hay una llamada, una división, push o pop,
    una instrucción que no está en la lista, un salto o una dirección que
    dependa de los datos, una rotación de cantidad variable, un valor que
@@ -18,9 +18,10 @@
    str_byte, str_agregar_byte, __cargar8, o __guardar8 de un valor que no es
    una constante. Las excepciones están en POR_BYTES, con su motivo.
 
-Necesita as, objcopy y objdump.
+Necesita as, objcopy y objdump. Los bytes de las rutinas de ARM64 se comparan
+donde hay un ensamblador para ARM64 (el flujo dudect lo hace en su máquina).
 """
-import os, re, subprocess, sys, tempfile
+import os, platform, re, shutil, subprocess, sys, tempfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.join(AQUI, "..", "..")
 HW = os.path.join(RAIZ, "herramientas", "cripto_hw")
@@ -106,6 +107,7 @@ def revisar(nombre, objeto):
 
 # ── Las funciones de C-Forge ──
 ENTRADAS = ["sha512_crudo", "hmac_crudo", "aead_crudo", "poly1305_crudo", "hchacha20", "chacha20_xor",
+            "rsa64_segura", "rsa64_potencia",
             "chacha20_xor_hw", "poly1305_hw", "sha512_bloques", "etiqueta_distinta", "cr_copiar"]
 OTRAS = "otra función: va en su propio cambio, después de medirla"
 RESPALDO = "camino de respaldo: sin cambios mientras las mediciones de esas plataformas estén limpias"
@@ -122,6 +124,10 @@ POR_BYTES = {
     "relleno16": "ceros de relleno, según el largo",
     "sha256_nativo": OTRAS, "sha1_crudo_bytes": OTRAS, "sha1_crudo": OTRAS, "hash_relleno": OTRAS,
     "hex_a_bytes": OTRAS,
+    "fm_campo": "el módulo, que es público", "rsa64_campo": "el módulo y su largo, que son públicos",
+    "fm_de_bytes": "el módulo, o el factor de cegado (al azar y de un uso)",
+    "fm_a_bytes": "R² mod n, o el inverso del factor de cegado (al azar y de un uso)",
+    "fm_potencia": "aquí, solo 2^(128k) mod n: un dato público",
     "chacha20_xor": RESPALDO, "poly1305_crudo": RESPALDO, "hchacha20_respaldo": RESPALDO,
     "sha512_bloque_respaldo": RESPALDO, "sha512_escribir_respaldo": RESPALDO,
     "etiqueta_distinta_respaldo": RESPALDO,
@@ -170,6 +176,81 @@ fallas += malas
 dañada = dict(fs, sha512_bloques="funcion sha512_bloques(c) {\n    mientras (i < 64) {\n        str_agregar_byte(r, __y_bits(x, 255))\n    }\n}")
 if not revisar_funciones(dañada)[0]: fallas.append("control: la revisión no ve un bucle de a un byte")
 print("  · %d funciones de C-Forge revisadas" % len(vistas))
+
+# ── ARM64: la misma revisión, sobre la fuente ──
+A64 = {"rsa_mul": r"\[x0(,#\d+)?\]", "rsa_tabla": r"\[x0(,#\d+)?\]", "rsa_voltear": r"\[x0(,#\d+)?\]",
+       "rsa_cegar": r"\[x0(,#16)?\]"}                 # ahí, [x0,#32] es el número al azar
+A64_DOS = {"mov", "neg", "rev"}
+A64_TRES = {"add", "sub", "adds", "subs", "adc", "adcs", "sbcs", "and", "orr", "eor", "mul", "umulh", "lsl", "lsr"}
+def revisar_a64(nombre, publico, fuente):
+    ins, etiquetas = [], {}
+    for l in fuente.splitlines():
+        l = l.split("//")[0].strip()
+        if not l or l == ".text": continue
+        if l.endswith(":"): etiquetas.setdefault(l[:-1], []).append(len(ins)); continue
+        op, _, r = l.partition(" ")
+        ins.append((op, re.findall(r"\[[^\]]*\]!?|[^,\s]+(?: #\d+)?", r)))
+    entrada, pendientes, ya = {0: frozenset()}, [0], set()
+    def una(i, que):
+        if (i, que) not in ya: ya.add((i, que)); fallas.append("%s: %s: %s %s" % (nombre, que, ins[i][0], ",".join(ins[i][1])))
+    n = lambda x: "x" + x[1:] if re.fullmatch(r"[xw]\d+", x) else None
+    while pendientes:
+        i = pendientes.pop()
+        if i == len(ins): continue
+        s = set(entrada[i]); op, o = ins[i]
+        poner = lambda d, v: (s.add if v else s.discard)(d) if d else None
+        for x in o:
+            if x[0] == "[" and any(n(r) in s for r in re.findall(r"[xw]\d+", x)): una(i, "la dirección depende de los datos")
+        sig = [i + 1]
+        if op in ("cbz", "cbnz") or op.startswith("b."):
+            if (n(o[0]) if op[0] == "c" else "banderas") in s: una(i, "el salto depende de los datos")
+            e = o[-1]; donde = etiquetas[e[:-1]]
+            sig.append(min(d for d in donde if d > i) if e[-1] == "f" else max(d for d in donde if d <= i))
+        elif op in ("ldr", "ldrb", "ldp"):
+            j = next(k for k, x in enumerate(o) if x[0] == "[")
+            v = not (o[j].startswith("[sp") or re.fullmatch(publico, o[j]))
+            for d in o[:j]: poner(n(d), v)
+        elif op in ("str", "stp"):
+            j = next(k for k, x in enumerate(o) if x[0] == "[")
+            if o[j].startswith("[sp") and any(n(d) in s for d in o[:j]): una(i, "guarda en la pila un valor que depende de los datos")
+        elif op == "cmp": poner("banderas", any(n(x) in s for x in o))
+        elif op in ("cset", "csetm"): poner(n(o[0]), "banderas" in s)
+        elif op == "cinc": poner(n(o[0]), n(o[1]) in s or "banderas" in s)
+        elif op in A64_DOS or op in A64_TRES:
+            v = any(n(x) in s for x in o[1:]) or (op in ("adc", "adcs", "sbcs") and "banderas" in s)
+            poner(n(o[0]), v)
+            if op in ("adds", "subs", "adcs", "sbcs"): poner("banderas", v)
+            if op in ("lsl", "lsr") and n(o[-1]): una(i, "rotación de cantidad variable")
+        else: una(i, "instrucción fuera de la lista")
+        for j in sig:
+            junto = frozenset(s) | entrada.get(j, frozenset())
+            if j not in entrada or junto != entrada[j]: entrada[j] = junto; pendientes.append(j)
+    quedan = entrada.get(len(ins), frozenset())
+    if quedan: fallas.append("%s: al terminar quedan valores de los datos en %s" % (nombre, ", ".join(sorted(quedan))))
+    return len(ins)
+AS64 = ("", "as") if platform.machine() == "aarch64" else ("aarch64-linux-gnu-", "aarch64-linux-gnu-as")
+for nombre, publico in A64.items():
+    ruta = os.path.join(HW, nombre + ".a64.s")
+    fuente = open(ruta, encoding="utf-8").read()
+    cuantas, comparada = revisar_a64(nombre, publico, fuente), "sin ensamblador para ARM64: bytes sin comparar"
+    if shutil.which(AS64[1]):
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run([AS64[1], ruta, "-o", t + "/o"], check=True)
+            subprocess.run([AS64[0] + "objcopy", "-O", "binary", "-j", ".text", t + "/o", t + "/b"], check=True)
+            if '"__a64_%s")) { ar = 1  hex = "%s"' % (nombre, open(t + "/b", "rb").read().hex()) not in COMPILADOR:
+                fallas.append("%s: los bytes del compilador no son los de su fuente" % nombre)
+            comparada = "mismos bytes que el compilador"
+    print("  · %s (ARM64): %d instrucciones, %s" % (nombre, cuantas, comparada))
+# Control: tres daños puestos a propósito tienen que verse.
+f0, buena = list(fallas), open(os.path.join(HW, "rsa_mul.a64.s"), encoding="utf-8").read()
+for viejo, nuevo in (("umulh x10,x8,x15\n", "umulh x10,x8,x15\nstr x10,[sp,#160]\n"), ("csetm x9,cs\n", "csetm x9,cs\ncbz x9,6f\n"), ("mov x1,xzr\n", "mov x1,x10\nldr x1,[x3]\n")):
+    antes = len(fallas); revisar_a64("control", A64["rsa_mul"], buena.replace(viejo, nuevo, 1))
+    if len(fallas) == antes: f0.append("control: la revisión de ARM64 no ve un daño")
+fallas[:] = f0
+
+if platform.machine() == "aarch64":
+    for f in fallas: print("  ✗ " + f)
+    sys.exit(1 if fallas else 0)
 
 programas = [(p, open(p, "rb").read()) for p in sys.argv[1:]]
 with tempfile.TemporaryDirectory() as t:
