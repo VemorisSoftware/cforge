@@ -69,7 +69,7 @@ sea NOMBRE = QUE
 si (ORACULO) { NOMBRE = "cbc-heredado" }
 si (N == 0) {
     N = 700
-    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "cbc-relleno" o QUE == "base64" o QUE == "hex" o QUE == "sha512" o QUE == "hmac512" o QUE == "pbkdf2" o QUE == "chacha" o QUE == "blake3" o QUE == "pem" o QUE == "comparar" o QUE == "gcm-etiqueta" o QUE == "gcm-valido" o QUE == "control" o QUE == "nada" o QUE == "copia" o QUE == "sha") { N = 20000 }
+    si (QUE == "aes" o QUE == "hmac" o QUE == "hkdf" o QUE == "cbc" o QUE == "cbc-relleno" o QUE == "base64" o QUE == "hex" o QUE == "sha512" o QUE == "hmac512" o QUE == "pbkdf2" o QUE == "chacha" o QUE == "poly1305" o QUE == "blake3" o QUE == "pem" o QUE == "comparar" o QUE == "gcm-etiqueta" o QUE == "gcm-valido" o QUE == "control" o QUE == "nada" o QUE == "copia" o QUE == "sha") { N = 20000 }
     si (QUE == "gcm") { N = 4000 }
 }
 // operaciones por medición
@@ -162,6 +162,33 @@ funcion distinta() {
     // dentro del rango de todas las curvas: el primer byte, menor que 0x80
     retornar bytes_de_hex("7f" + subtexto(hex_de_bytes(azar_bytes(LARGO)), 2, 2 * LARGO))
 }
+// Otros modelos de clases (DUDECT_MODELO), para ubicar de dónde viene una
+// diferencia: «f2» compara dos datos fijos distintos, sin bytes en cero;
+// «fi» usa el mismo dato en las dos clases (si marca, es el arnés).
+sea MODELO = variable_entorno("DUDECT_MODELO")
+si (MODELO == nulo) { MODELO = "" }
+funcion sin_ceros(nombre) {
+    sea h = hex_de_bytes(sha512_bytes(nombre) + sha512_bytes(nombre + " 2") + sha512_bytes(nombre + " 3") + sha512_bytes(nombre + " 4"))
+    sea r = ""
+    para i en rango(0, LARGO) {
+        sea par = subtexto(h, 2 * i, 2 * i + 2)
+        si (par == "00") { par = "5a" }
+        r = r + par
+    }
+    // dentro del rango de todas las curvas y del módulo RSA
+    retornar bytes_de_hex("7f" + subtexto(r, 2, 2 * LARGO))
+}
+sea UNA_FIJA = sin_ceros("dudect fija")
+sea OTRA_FIJA = sin_ceros("dudect otra")
+funcion entrada_fija() {
+    si (MODELO == "f2" o MODELO == "fi") { retornar UNA_FIJA }
+    retornar fija()
+}
+funcion entrada_distinta() {
+    si (MODELO == "f2") { retornar OTRA_FIJA }
+    si (MODELO == "fi") { retornar UNA_FIJA }
+    retornar distinta()
+}
 funcion operar(s) {
     si (QUE == "aes") { retornar aes_bloque(CLAVE_AES, s) }
     si (QUE == "gcm") { retornar aes_gcm_cifrar(CLAVE_AES, NONCE, s, nulo) }
@@ -182,6 +209,7 @@ funcion operar(s) {
     si (QUE == "hmac512") { retornar hmac_sha512_bytes(s, "un mensaje de prueba para dudect") }
     si (QUE == "pbkdf2") { retornar pbkdf2_sha256(s, "sal de dudect", 2, 32) }
     si (QUE == "chacha") { retornar chacha20_poly1305_cifrar(s, NONCE, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", nulo) }
+    si (QUE == "poly1305") { retornar poly1305(s, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
     si (QUE == "blake3") { retornar blake3(s) }
     si (QUE == "argon2") { retornar argon2id(s, "sal de dudect 16", 1, 8, 1, 32) }
     si (QUE == "ecdsa") { retornar _bl_ecdsa_firmar(_bl_curva("P-256"), s, RESUMEN_FIJO) }
@@ -259,8 +287,8 @@ funcion lote() {
     sea tiempos = []
     para i en rango(0, LOTE) {
         sea c = byte_al_azar() % 4
-        sea xa = fija()
-        sea xb = distinta()
+        sea xa = entrada_fija()
+        sea xb = entrada_distinta()
         sea elegida = xa
         si (c >= 2) { elegida = xb }
         entradas.agregar(bytes_de_hex(hex_de_bytes(elegida)))
