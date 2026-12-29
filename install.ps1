@@ -7,6 +7,7 @@
 # Variables opcionales:
 #   $env:CFORGE_VERSION = "6.0.0"   instala una version concreta
 #   $env:CFORGE_SIN_ICONOS = "1"    no registra el icono de los archivos .cfv
+#   $env:CFORGE_SIN_TERMINAL = "1"  no pregunta nada aunque haya terminal (para scripts y pruebas)
 #   $env:CFORGE_GITHUB_URL          solo para probar con un servidor local
 # ============================================================================
 $ErrorActionPreference = 'Stop'
@@ -52,6 +53,66 @@ if (-not $Version) {
 }
 $Version = $Version.TrimStart('v')
 if ($Version -notmatch '^[0-9]+(\.[0-9]+)*$') { Fail "versi$([char]0x00F3)n inv$([char]0x00E1)lida: $Version (ejemplo: 6.0.0)" }
+
+# -- Una version que abre una serie nueva ----------------------------------
+# Cuando la ultima version no continua la serie anterior (cambia cosas del
+# lenguaje), su latest.json trae en "version" la ultima de la serie anterior
+# y en "actual" la nueva. Quien instala por primera vez recibe la nueva.
+# Quien ya tiene una serie anterior instalada recibe un aviso y decide: con
+# terminal se le pregunta; sin terminal queda en la ultima de la serie
+# anterior. Con $env:CFORGE_VERSION no se pregunta nada: se instala esa.
+function SerieDe($v) {
+  $p = "$v".Split('.')
+  if ($p.Count -lt 2) { return 0 }
+  $a = 0; $b = 0
+  if (-not ([int]::TryParse($p[0], [ref]$a) -and [int]::TryParse($p[1], [ref]$b))) { return 0 }
+  return $a * 1000 + $b
+}
+if (-not $env:CFORGE_VERSION) {
+  $Instalada = ''
+  $YaHay = Join-Path (Join-Path $env:LOCALAPPDATA 'Programs\cforge') 'cforge.exe'
+  if (Test-Path $YaHay) {
+    try {
+      $primera = (& $YaHay --version 2>$null | Select-Object -First 1)
+      if ("$primera" -match '^C-Forge ([0-9]+\.[0-9]+\.[0-9]+)') { $Instalada = $Matches[1] }
+    } catch { }
+  }
+  if ($Instalada -and (SerieDe $Instalada) -gt 0 -and (SerieDe $Instalada) -lt (SerieDe $Version)) {
+    $VSerie = ''; $VActual = ''; $TieneActual = $false; $Leido = $false
+    try {
+      $texto = (Invoke-WebRequest "$GitHub/releases/latest/download/latest.json" -UseBasicParsing).Content
+      if ($texto -is [byte[]]) { $texto = [Text.Encoding]::UTF8.GetString($texto) }
+      $j = $texto | ConvertFrom-Json
+      if ($j -is [System.Management.Automation.PSCustomObject]) {
+        $Leido = $true
+        if ($j.version -is [string] -and $j.version -match '^[0-9]+\.[0-9]+\.[0-9]+$') { $VSerie = $j.version }
+        if ($j.PSObject.Properties.Name -contains 'actual') {
+          $TieneActual = $true
+          if ($j.actual -is [System.Management.Automation.PSCustomObject] -and $j.actual.version -is [string] -and $j.actual.version -match '^[0-9]+\.[0-9]+\.[0-9]+$') { $VActual = $j.actual.version }
+        }
+      }
+    } catch { $Leido = $false }
+    if ($Leido -and $VSerie -and -not $TieneActual) {
+      # la ultima version continua la serie: se instala como siempre
+    } elseif ($Leido -and $VSerie -and $VActual -eq $Version -and (SerieDe $VSerie) -lt (SerieDe $Version) -and (SerieDe $VSerie) -ge (SerieDe $Instalada)) {
+      Info "tienes instalada la $Instalada. La ultima version, la $Version, abre una serie nueva: cambia cosas del lenguaje y algunos programas tienen que cambiar."
+      Info "antes de pasar, revisa tu proyecto con: cforge migrar --revisar"
+      $Respuesta = ''
+      $HayTerminal = (-not $env:CFORGE_SIN_TERMINAL) -and [Environment]::UserInteractive
+      try { if ([Console]::IsInputRedirected) { $HayTerminal = $false } } catch { $HayTerminal = $false }
+      if ($HayTerminal) {
+        try { $Respuesta = Read-Host "[C-Forge] instalar la ${Version}? Con 'no' queda la $VSerie, la ultima de la serie anterior. [s/N]" } catch { $Respuesta = '' }
+      } else {
+        Info "sin terminal no se pregunta: se instala la $VSerie, la ultima de la serie anterior. Para pasar a la ${Version}: `$env:CFORGE_VERSION = '$Version'"
+      }
+      if ("$Respuesta".Trim() -notmatch "^(s|si|s$([char]0x00ED)|y|yes)$") { $Version = $VSerie }
+    } else {
+      # no se pudo saber si la ultima version abre una serie nueva: no se
+      # cambia de serie sin que lo pidas
+      Fail "tienes instalada la $Instalada y no se pudo leer latest.json para saber si la $Version abre una serie nueva. No se cambio nada. Para instalarla igual: `$env:CFORGE_VERSION = '$Version'"
+    }
+  }
+}
 
 # ARM64 también si esta PowerShell corre emulada como x64 (en Windows 11
 # ARM64 la variable dice AMD64): se pregunta la arquitectura del sistema.

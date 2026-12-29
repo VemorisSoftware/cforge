@@ -1,19 +1,20 @@
-# Getting your program ready for C-Forge 7.0
+# Getting your program ready for C-Forge 6.30
 
 Español: [`migrar-a-7.md`](migrar-a-7.md).
 
-**C-Forge 7.0 ships on June 16, 2027** (see
-[`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). It changes how memory is
-managed: every value has an owner, it is freed when the owner ends, and the
-garbage collector goes away. It is the one big change in 7.0, and this guide
-says what to do today so it doesn't catch you off guard.
+**This change was announced for 7.0 and has been brought forward to 6.30**
+(see [`COMPATIBILIDAD.md`](../COMPATIBILIDAD.md)). 6.30 has no date: it
+ships when it passes every memory test. It changes how memory is managed:
+every value has an owner, it is freed when the owner ends, and the garbage
+collector goes away. This guide says what to do today so it doesn't catch
+you off guard.
 
-Until 7.0 nothing changes unless you ask: 6.x releases keep compiling your
+Until 6.30 nothing changes unless you ask: 6.29 and earlier releases keep compiling your
 program as always. The new model has been an opt-in preview since 6.27.
 
-## What changes in 7.0
+## What changes in 6.30
 
-| Today (6.x) | In 7.0 |
+| Today (up to 6.29) | In 6.30 |
 |---|---|
 | The collector frees memory, with pauses | Each value is freed when its owner ends; no collector, no pauses |
 | `sea b = a` leaves two names for the same list | `sea b = a` **moves** the list: `a` can no longer be used. For two, `copiar(a)`; to look without keeping it, `&a` |
@@ -114,7 +115,7 @@ sea total: numero = calcular(datos)
 ```
 
 While migrating you can turn that rule off with `--tolerante` (unknown
-values are not tracked, as in 6.27), but 7.0 will not have it.
+values are not tracked, as in 6.27), but 6.30 will not have it.
 
 ### 5. If you use the standard library
 
@@ -128,23 +129,25 @@ Since 6.28, `cforge build` and `cforge check` warn in one line if your
 program will need changes:
 
 ```text
-[C-Forge] warning: in 7.0 (June 16, 2027) ownership becomes mandatory and the garbage collector goes away. This program needs at least 3 changes (3 automatic). …
+[C-Forge] warning: in 6.30 ownership becomes mandatory and the garbage collector goes away. This program needs at least 3 changes (3 automatic). …
 ```
 
 It doesn't appear if the program already passes the checker. To silence
-it: `CFORGE_AVISOS_7=0`.
+it: `CFORGE_AVISOS_7=0`. Up to 6.29.1 the warning named 7.0 and a date;
+from 6.29.2 on it names 6.30. The count comes from the 6.29 checker: 6.30
+also requires function signatures, so it may ask for more.
 
 ## Timeline
 
 | Version | What it brings |
 |---|---|
 | 6.27 | Preview: `--propiedad` |
-| 6.28 | `cforge migrate --check`, 7.0 warnings, the stdlib core ported, inferred types |
-| 6.30 | `cforge migrate` writes the changes (after checking the program prints the same output) |
-| 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector |
+| 6.28 | `cforge migrate --check`, warnings about what changes, the stdlib core ported, inferred types |
+| 6.29.2 | The warning names 6.30. It is the last release of the 6.29 series |
+| 6.30 (no date) | Mandatory ownership, no garbage collector. `cforge migrate` writes the changes (after checking the program prints the same output) |
 
 ## What the preview doesn't do yet
 
-See [`PROPIEDAD.en.md` §15](../PROPIEDAD.en.md). The main points: in 6.x
-memory is still freed by the collector (the pauses go away with 7.0), and
+See [`PROPIEDAD.en.md` §15](../PROPIEDAD.en.md). The main points: up to 6.29
+memory is still freed by the collector (the pauses go away with 6.30), and
 the checker doesn't yet look at what a method does to `esto`.

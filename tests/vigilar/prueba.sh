@@ -38,6 +38,21 @@ n=$(grep -c "^v1" "$T/salida.txt")
 sleep 0.5
 if command -v pgrep >/dev/null && pgrep -f "cforge-vigilar-" >/dev/null; then mal "quedó un programa vivo"; else bien "no queda ningún programa vivo"; fi
 
+# 1b) Un archivo que se guarda en dos tiempos (se vacía y después se
+# escribe, como hacen muchos editores) cuenta como un solo cambio.
+printf 'importar "lib/paso"\nmostrar(paso())\n' > dos.cfv
+printf 'funcion paso() { retornar "uno" }\n' > lib/paso.cfv
+CFORGE_VIGILAR_CICLOS=2 limite 120 "$C" vigilar dos.cfv > "$T/dos.txt" 2>&1 &
+V=$!
+esperar_texto "$T/dos.txt" "^uno" 60 || mal "no ejecutó la primera vez: $(cat "$T/dos.txt")"
+sleep 1
+: > lib/paso.cfv
+sleep 0.05
+printf 'funcion paso() { retornar "dos" }\n' > lib/paso.cfv
+wait $V; c=$?
+n=$(grep -c "recompilando" "$T/dos.txt")
+[ $c = 0 ] && [ "$n" = 1 ] && grep -q "^dos" "$T/dos.txt" && bien "un guardado en dos tiempos recompila una sola vez" || mal "guardado en dos tiempos (código $c, $n recompilaciones): $(cat "$T/dos.txt")"
+
 # 2) En inglés.
 printf 'mostrar("listo")\n' > "$T/app/solo.cfv"
 salida=$(CFORGE_VIGILAR_CICLOS=1 limite 60 "$C" watch solo.cfv 2>&1); c=$?

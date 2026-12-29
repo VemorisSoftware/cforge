@@ -11,7 +11,7 @@
 
 TARGET   := cforge
 PREFIX   ?= /usr/local
-VERSION  := 6.29.1
+VERSION  := 6.29.2
 # Las pruebas comparan lo que sale por stderr: sin el aviso de la 7.0 (lo
 # prueba tests/migrar/prueba.sh, que lo vuelve a encender).
 export CFORGE_AVISOS_7 ?= 0
@@ -525,8 +525,10 @@ perfilar-check: build
 ## Órdenes nuevas de cforge (herramientas/ordenes/ y paquetes.cfv).
 ordenes-check: build
 	@sh tests/actualizar/prueba.sh ./$(TARGET)
+	@sh tests/publicar/latest_json.sh
 	@sh tests/script/prueba.sh ./$(TARGET)
 	@sh tests/vigilar/prueba.sh ./$(TARGET)
+	@sh tests/idiomas/prueba.sh ./$(TARGET)
 	@sh tests/dependencias/prueba.sh ./$(TARGET)
 	@sh tests/peso/prueba.sh ./$(TARGET)
 	@sh tests/asm/prueba.sh ./$(TARGET)
@@ -574,7 +576,7 @@ paquetes-ejemplo-check: build
 ## de c-forge.dev.
 argumentos-check: build
 	@set -e; dir=$$(mktemp -d /tmp/cforge-arg.XXXXXX); \
-	{ find ejemplos tests site benchmarks docs README.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
+	{ find ejemplos tests site benchmarks docs README.md README.en.md -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' \); find stdlib -name '*.cfv'; \
 	  if [ -n "$$CFORGE_DEV" ]; then find "$$CFORGE_DEV" -type f \( -name '*.cfv' -o -name '*.md' -o -name '*.html' -o -name '*.json' \) -not -path '*/.git/*' -not -path '*/assets/fragua/stdlib*'; fi; } > "$$dir/lista"; \
 	CFORGE_STDLIB=./stdlib ./$(TARGET) herramientas/auditoria/argumentos.cfv stdlib "$$dir/lista" > "$$dir/salida" || { cat "$$dir/salida"; echo "  ✗ argumentos: llamadas a la biblioteca con argumentos de menos"; exit 1; }; \
 	echo "  ✓ $$(tail -1 "$$dir/salida")"; rm -rf "$$dir"

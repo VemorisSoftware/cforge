@@ -393,10 +393,28 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      es_ultima: ${{ steps.serie.outputs.es_ultima }}
     env:
       VERSION: ${{ needs.validate-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+
+      # ¿Esta versión pasa a ser la última (Latest), o es un mantenimiento de
+      # una serie anterior? Si ya hay publicada una versión más nueva, es un
+      # mantenimiento: no se marca como Latest y la web no cambia.
+      - name: ¿Es la última versión?
+        id: serie
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ULTIMA=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          case "$ULTIMA" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::no se pudo saber la última versión publicada ($ULTIMA)"; exit 1 ;; esac
+          ES=$(python3 herramientas/publicar/latest_json.py es-ultima "$VERSION" "$ULTIMA")
+          if [ "$ES" = si ]; then echo "es_ultima=true" >> "$GITHUB_OUTPUT"; else echo "es_ultima=false" >> "$GITHUB_OUTPUT"; fi
+          echo "ultima=$ULTIMA" >> "$GITHUB_OUTPUT"
+          echo "la última publicada es $ULTIMA; esta ($VERSION) pasa a ser la última: $ES"
 
       - name: Descargar todos los artefactos
         uses: actions/download-artifact@v4
@@ -448,6 +466,8 @@ jobs:
           echo "✓ SHA256SUMS.sig corresponde a la llave pública de install.sh"
 
       - name: Generar release-manifest.json y latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${{ env.VERSION }}"
           DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -488,17 +508,48 @@ jobs:
           }
           EOF
           python3 -m json.tool release-assets/release-manifest.json >/dev/null
-          cat > release-assets/latest.json <<EOF
-          {
-            "version": "${VERSION}",
-            "released_at": "${DATE}",
-            "manifest": "${BASE}/release-manifest.json"
-          }
-          EOF
+          # latest.json: lo leen «cforge actualizar» e install.sh. Si esta
+          # versión abre una serie nueva (packaging/serie-anterior.txt nombra
+          # la serie anterior que sigue con soporte, por ejemplo 6.29),
+          # «version» queda en la última de esa serie, que es la que instalan
+          # los actualizadores de antes, y esta versión va en «actual».
+          SERIE_ANT=$(tr -d ' \n\r' < packaging/serie-anterior.txt 2>/dev/null || true)
+          if [ "${{ steps.serie.outputs.es_ultima }}" = true ] && [ -n "$SERIE_ANT" ] && [ "${VERSION%.*}" != "$SERIE_ANT" ]; then
+            case "$SERIE_ANT" in [0-9]*.[0-9]*) ;; *) echo "::error::packaging/serie-anterior.txt: serie inválida ($SERIE_ANT)"; exit 1 ;; esac
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft | not) | "\(.tag_name) \(.published_at)"' > /tmp/publicadas.txt
+            ANT=$(grep "^v${SERIE_ANT}\.[0-9][0-9]* " /tmp/publicadas.txt | sort -t. -k3,3n | tail -1)
+            [ -n "$ANT" ] || { echo "::error::no hay ninguna versión publicada de la serie $SERIE_ANT"; exit 1; }
+            V_ANT=${ANT%% *}; V_ANT=${V_ANT#v}; F_ANT=${ANT#* }
+            python3 herramientas/publicar/latest_json.py nuevo "$VERSION" "$DATE" --anterior "$V_ANT" --fecha-anterior "$F_ANT" > release-assets/latest.json
+            echo "latest.json: «version» queda en la $V_ANT (serie $SERIE_ANT) y «actual» es la $VERSION"
+          else
+            python3 herramientas/publicar/latest_json.py nuevo "$VERSION" "$DATE" > release-assets/latest.json
+          fi
+          python3 -m json.tool release-assets/latest.json
+          # Un mantenimiento de la serie anterior: el latest.json de la Latest
+          # pasa a nombrarlo en «version». Se arma y se comprueba ahora, antes
+          # de publicar nada; se sube después de crear el release.
+          rm -f /tmp/latest-ultima.json
+          if [ "${{ steps.serie.outputs.es_ultima }}" != true ]; then
+            ULTIMA="${{ steps.serie.outputs.ultima }}"
+            mkdir -p /tmp/ultima && rm -f /tmp/ultima/latest.json
+            gh release download "$ULTIMA" --pattern latest.json --dir /tmp/ultima
+            echo "latest.json de $ULTIMA, como está hoy:"; cat /tmp/ultima/latest.json
+            c=0; python3 herramientas/publicar/latest_json.py mantenimiento /tmp/ultima/latest.json "$VERSION" "$DATE" > /tmp/latest-ultima.json || c=$?
+            if [ "$c" = 10 ]; then rm -f /tmp/latest-ultima.json; echo "la $ULTIMA no abre una serie nueva: su latest.json no cambia"
+            elif [ "$c" != 0 ]; then echo "::error::no se pudo armar el latest.json de $ULTIMA con la $VERSION"; exit 1
+            else echo "latest.json de $ULTIMA, como va a quedar:"; python3 -m json.tool /tmp/latest-ultima.json; fi
+          fi
 
       # Firmas (Sigstore, sin llaves propias): procedencia de cada archivo y
       # el SBOM atado a los paquetes. Van antes de publicar: si la firma
       # falla, no hay release.
+      # latest.json y release-manifest.json quedan fuera de la firma a
+      # propósito: latest.json cambia después de publicado (cuando sale un
+      # mantenimiento de la serie anterior) y una firma de procedencia vale
+      # para un contenido fijo. No protege nada por sí solo: «cforge
+      # actualizar» comprueba la firma de SHA256SUMS de la versión que
+      # nombra y no baja de versión. Lo vigila tests/publicar/latest_json.sh.
       - name: Firmar la procedencia de cada archivo
         uses: actions/attest-build-provenance@v2
         with:
@@ -530,9 +581,15 @@ jobs:
             | sed '/^<!-- web/,/^-->/d' > /tmp/notas.md
           [ -s /tmp/notas.md ] || { echo "::error::CHANGELOG.md no tiene la sección ## $VERSION"; exit 1; }
           cat /tmp/notas-verificar.md >> /tmp/notas.md
-          # Sin betas: cada versión que pasa los gates sale como Latest.
-          TITULO="C-Forge v${VERSION}"
-          EXTRA="--latest"
+          # Sin betas: cada versión que pasa los gates sale como Latest, salvo
+          # un mantenimiento de una serie anterior (ya hay una más nueva).
+          if [ "${{ steps.serie.outputs.es_ultima }}" = true ]; then
+            TITULO="C-Forge v${VERSION}"
+            EXTRA="--latest"
+          else
+            TITULO="C-Forge v${VERSION} (mantenimiento)"
+            EXTRA="--latest=false"
+          fi
           gh release create "v${VERSION}" --target "${GITHUB_SHA}" \
             release-assets/cforge-${VERSION}-linux-x64.tar.gz \
             release-assets/SHA256SUMS.sig \
@@ -553,11 +610,30 @@ jobs:
             --generate-notes \
             --notes-file /tmp/notas.md \
             $EXTRA
+          # Mantenimiento de la serie anterior: el latest.json de la Latest
+          # pasa a nombrar esta versión (ya armado y comprobado arriba). Se
+          # sube, se vuelve a bajar y se compara.
+          if [ -s /tmp/latest-ultima.json ]; then
+            ULTIMA="${{ steps.serie.outputs.ultima }}"
+            mkdir -p /tmp/subir && cp /tmp/latest-ultima.json /tmp/subir/latest.json
+            gh release upload "$ULTIMA" /tmp/subir/latest.json --clobber
+            rm -rf /tmp/vuelta && mkdir -p /tmp/vuelta
+            for i in 1 2 3 4 5; do
+              rm -f /tmp/vuelta/latest.json
+              gh release download "$ULTIMA" --pattern latest.json --dir /tmp/vuelta && cmp -s /tmp/vuelta/latest.json /tmp/subir/latest.json && break
+              sleep 10
+            done
+            cmp /tmp/vuelta/latest.json /tmp/subir/latest.json || { echo "::error::el latest.json de $ULTIMA no quedó como se subió"; exit 1; }
+            echo "✓ latest.json de $ULTIMA: «version» pasa a la $VERSION"
+          fi
 
   # ── 6. La web, el README y VERSION_ESTABLE apuntan a la versión publicada ──
   version-publicada:
     name: Web y README → versión publicada
     needs: [validate-version, publish-release]
+    # Un mantenimiento de una serie anterior no cambia la web: sigue
+    # apuntando a la última versión.
+    if: needs.publish-release.outputs.es_ultima == 'true'
     # En serie entre publicaciones: dos no escriben en main a la vez. Si se
     # juntan varias en espera, GitHub deja solo la última, y está bien: lo
     # que queda escrito en la web es la versión más nueva.
@@ -578,12 +654,12 @@ jobs:
           ANTES=$(sed -n 's/^VERSION_ESTABLE *:= *//p' Makefile)
           if [ "$ANTES" = "$VERSION" ]; then echo "ya apuntan a $VERSION"; exit 0; fi
           sed -i "s/^VERSION_ESTABLE *:= .*/VERSION_ESTABLE := $VERSION/" Makefile
-          sed -i "s/$(echo "$ANTES" | sed 's/\./\\./g')/$VERSION/g" README.md
+          sed -i "s/$(echo "$ANTES" | sed 's/\./\\./g')/$VERSION/g" README.md README.en.md
           make build
           ./cforge site/generar.cfv --sitio site
           git config user.name "Vemoris Software"
           git config user.email "javierignaciollantenabrigo1@gmail.com"
-          git add Makefile README.md site docs/SPEC.md
+          git add Makefile README.md README.en.md site docs/SPEC.md
           git commit -m "Web y README: C-Forge $VERSION publicada"
           for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 10; done
           echo "✓ VERSION_ESTABLE, README y sitio: $ANTES → $VERSION"

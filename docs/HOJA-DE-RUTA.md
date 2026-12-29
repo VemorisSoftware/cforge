@@ -16,6 +16,18 @@ honesta.
 - La 6.x recibe parches de seguridad durante 12 meses, según
   [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md).
 
+**Decisión del 27 y 28 de diciembre de 2026, que reemplaza los dos últimos
+puntos:**
+
+- La propiedad obligatoria y el fin del recolector **se adelantan a la
+  6.30**, para todos los programas. La 6.30 no tiene fecha: sale cuando pase
+  todas las pruebas de memoria. La 7.0 tampoco tiene fecha.
+- La serie 6.29 termina en la 6.29.2 y recibe arreglos solo para fallas
+  graves de seguridad, hasta 6 meses después de que salga la 6.30 (antes:
+  12 meses). La serie 6.28 terminó con la 6.28.4 y ya no recibe arreglos.
+- Es un cambio de lo prometido y está dicho así en
+  [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md).
+
 **Reglas para todas las versiones:**
 
 - Cada bloque sale en su propia versión, en el orden de abajo. Las
@@ -28,7 +40,11 @@ honesta.
 - Al terminar cada bloque hay un reporte con números reales: qué frenos se
   eliminaron y cuáles quedan.
 
-## Lo que pide `COMPATIBILIDAD.md` para la 7.0
+## Lo que pedía `COMPATIBILIDAD.md` para la 7.0 (plan anterior, reemplazado)
+
+*Esta sección describe el plan del 16 y 17 de diciembre de 2026. La
+propiedad obligatoria ya no espera a la 7.0: llega en la 6.30 (decisión de
+arriba), y los plazos de soporte son los de `COMPATIBILIDAD.md`.*
 
 La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 
@@ -45,13 +61,15 @@ La 7.0 rompe programas, así que sigue las reglas de «La versión mayor»:
 3. **Guía de migración completa** (`docs/MIGRAR-A-7.md`, en español e
    inglés) el día que sale la 7.0.
 4. **La 6.29 recibe arreglos de seguridad durante 12 meses** desde que sale
-   la 7.0.
+   la 7.0. *(Reemplazado: solo fallas graves, hasta 6 meses después de la
+   6.30.)*
 
-## Plan vigente (18 de diciembre de 2026)
+## Plan vigente (18 de diciembre de 2026, con el cambio del 27 y 28)
 
 Vemoris reordenó el plan el 18 de diciembre de 2026: cada bloque es su
-propia versión 6.x, todo llega como vista previa opcional y la 7.0 (16 de
-junio de 2027) hace obligatoria la propiedad y quita el recolector. Esta
+propia versión 6.x y todo llega como vista previa opcional. Ese plan ponía
+la propiedad obligatoria y el fin del recolector en la 7.0, con fecha; desde
+el 27 de diciembre llegan en la 6.30, sin fecha (última fila). Esta
 tabla reemplaza los números de versión del resumen de abajo; el detalle de
 cada bloque sigue valiendo.
 
@@ -65,7 +83,7 @@ cada bloque sigue valiendo.
 | 5 | — | Concurrencia: tareas M:N, concurrencia estructurada | Pendiente |
 | 6 | — | Herramientas: DWARF/PDB y DAP, `cforge perfil`, incremental, LSP, pila entre lenguajes | Pendiente |
 | 7 | — | Ecosistema: núcleo chico, registro firmado, bindgen, SDKs, web, móvil, GPU | Pendiente |
-| — | 7.0 (16 de junio de 2027) | Propiedad obligatoria y sin recolector | Anunciada |
+| — | 6.30 (sin fecha) | Propiedad obligatoria y sin recolector (antes anunciada para la 7.0) | En curso |
 
 ## Resumen
 

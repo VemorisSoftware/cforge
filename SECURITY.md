@@ -1,12 +1,27 @@
 # Seguridad de C-Forge
 
-Sitio oficial: **[c-forge.org](https://c-forge.org)**
+Sitio oficial: **[c-forge.org](https://c-forge.org)** · English: [SECURITY.en.md](SECURITY.en.md)
 
 ## Versiones con soporte
 
-Reciben correcciones de seguridad **la versión menor actual y la anterior**
-(política en `docs/COMPATIBILIDAD.md`). Hoy: `6.29.x` y `6.28.x`. Las anteriores no: actualiza con el
-instalador (`install.sh` o `install.ps1`), que instala encima.
+Hoy recibe correcciones de seguridad **la serie `6.29`, y solo para fallas
+graves**. La 6.29.2 cierra la serie: no tiene más versiones previstas. Ese
+soporte dura hasta **6 meses después de que salga la 6.30** (política en
+`docs/COMPATIBILIDAD.md`).
+
+**Esto cambia lo que estaba prometido** (28 de diciembre de 2026):
+
+- Antes eran 12 meses de arreglos de seguridad. Ahora son 6 meses, y solo
+  para fallas graves.
+- **La serie `6.28` ya no recibe arreglos.** Terminó con la 6.28.4. Antes
+  esta página decía que la versión menor anterior tenía soporte. Actualiza a
+  la 6.29.2 con el instalador (`install.sh` o `install.ps1`), que instala
+  encima.
+- La 6.27 y las anteriores tampoco reciben arreglos.
+
+Desde la 6.30 recibe arreglos solo la versión menor actual. La anterior
+recibe arreglos de fallas graves de seguridad durante 6 meses solo cuando
+pasar a la nueva obliga a cambiar código, como de la 6.29 a la 6.30.
 
 C-Forge no tiene certificación regulatoria para entornos críticos. No
 ejecutes programas `.cfv` de origen desconocido: un programa puede leer
@@ -71,25 +86,61 @@ tablas indexadas por datos secretos y sin ramas sobre ellos.
 
 | Primitiva | Tiempo constante | Desde |
 |---|---|---|
-| AES (GCM, bloque y CBC) | sí, por software (sin AES-NI todavía) | 6.28.1 |
-| GHASH, ChaCha20-Poly1305, X25519, Ed25519 | sí | 4.x |
+| AES-GCM y AES por bloque | sí; con las instrucciones del procesador (AES-NI) cuando existen y por software si no | 6.28.1 (instrucciones: 6.29.1 y 6.28.4) |
+| SHA-256, HMAC-SHA256, HKDF-SHA256, PBKDF2-SHA256 y pasar a hexadecimal | sí | 6.28.2 (en AMD EPYC 7763 y 9V74: 6.29.1 y 6.28.4) |
+| SHA-512, SHA-384 y sus HMAC, HKDF-SHA512 | **sí, con excepciones** (ver abajo) | 4.x |
+| ChaCha20-Poly1305 (también `crypto_cifrar`) | **sí, con excepciones** (ver abajo) | 4.x |
+| GHASH, X25519, Ed25519 | sí | 4.x |
 | P-256, P-384 y secp256k1: k·P, ECDH, firma ECDSA y Schnorr | sí; ECDSA con número de un solo uso determinista (RFC 6979) | 6.28.2 |
-| RSA con clave privada (`rsa_potencia_segura`, DKIM) | sí, con cegado y comprobación del resultado | 6.28.2 |
-| HMAC-SHA256, SHA-256, HKDF, PBKDF2 y pasar a hexadecimal | sí | 6.28.2 |
+| RSA con clave privada (`rsa_potencia_segura`, DKIM) | **sí, con excepciones** (ver abajo); con cegado y comprobación del resultado | 6.28.2 |
+| base64 y claves en PEM | sí | 6.29.1 y 6.28.4 |
 | Comparación de códigos y firmas (`comparar_seguro`) | sí | 4.x |
+| AES-CBC sin autenticar (`aes_cifrar`, `aes_descifrar_heredado`) | no se promete: solo para leer datos viejos | — |
+
+**Excepciones conocidas** (medidas; detalle en [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)):
+
+- **AMD EPYC 7763 y EPYC 9V74:** el tiempo de SHA-512 depende del dato.
+  Al comparar dos datos fijos distintos, con la 6.29.1, mostró diferencia
+  en 11 de 18 mediciones en EPYC 7763 (otras 3 no fueron concluyentes) y
+  en 24 de 24 en EPYC 9V74; HMAC-SHA-512, en 3 de 18 y en 7 de 24 (otras
+  5 no concluyentes); ChaCha20-Poly1305, en 0 de 18 y en 3 de 24 (otra 1
+  no concluyente). Alcanza a lo que las usa por dentro: SHA-384, HKDF-SHA512,
+  `crypto_cifrar` y los conjuntos de TLS con ChaCha20-Poly1305 o SHA-384.
+  En esos dos modelos, SHA-256 y el paso a hexadecimal se midieron también
+  con dos datos fijos y salieron limpios, y también AES, AES-256-GCM,
+  HMAC-SHA256, HKDF-SHA256 y PBKDF2-SHA256 (0 con diferencia de 24 y de
+  18). Ed25519 salió limpio con el modelo de dato fijo contra datos al
+  azar; con dos datos fijos no se midió. SHA-512 de OpenSSL, con el mismo
+  modelo y en las mismas máquinas, no mostró diferencia: viene del código
+  de C-Forge. La causa no se conoce. **Esta diferencia sigue en la 6.29.2;
+  su corrección está prevista para la 6.30.**
+- **ARM64 Neoverse-N2:** la potencia modular de RSA sin cegado mostró una
+  diferencia según cómo quedó armado el ejecutable. No se observó en la
+  versión publicada ni en Neoverse-V3. La causa no se conoce. No cambia en
+  la 6.29.2; se vuelve a medir con la 6.30.
+- En Intel Xeon y AMD EPYC 9V45 no se observó ninguna de las dos.
+
+Avisos relacionados: [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2)
+(AES-CBC sin autenticar), [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g)
+(tiempo en AMD y ARM64) y [GHSA-24h7-28hv-892r](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-24h7-28hv-892r)
+(base64).
 
 - **Cómo se comprueba:** vectores oficiales (NIST, RFC), 5 740 vectores de
   Wycheproof en el gate (`tests/wycheproof`) y una medición estadística del
-  tiempo al estilo dudect (`make dudect`), que se corre antes de cada versión
-  que toca criptografía. La medición no es una demostración.
+  tiempo al estilo dudect (`make dudect`), que corre en la CI en cinco
+  plataformas. La medición no es una demostración.
 - **Límites:** verificar firmas no es de tiempo constante (solo usa datos
   públicos); bcrypt y Argon2 acceden a memoria según la contraseña, por
   diseño de esos algoritmos; el inverso del factor de cegado de RSA no es
   de tiempo constante (el factor es al azar y de un solo uso); el largo de
   un texto y el de una clave no se ocultan.
-- **Obsoletas:** `aes_cifrar`, `aes_descifrar` y `crypto_descifrar_heredado`
-  (AES-CBC sin autenticar) dan un aviso al compilar y se quitan en la 7.0. Usa `aes_cifrar_autenticado`,
+- **Obsoleta:** `aes_cifrar` (AES-CBC sin autenticar) da un aviso al
+  compilar y se quita en la 7.0. Usa `aes_cifrar_autenticado`,
   `aes_gcm_cifrar` o `crypto_cifrar`.
+- **Retiradas en la 6.29.1:** `aes_descifrar` y `crypto_descifrar_heredado`
+  ya no compilan. Para leer datos viejos está `aes_descifrar_heredado`;
+  `cforge migrar --retiradas` hace el cambio (regla en
+  `docs/COMPATIBILIDAD.md`).
 - No hay todavía una auditoría independiente de la criptografía.
 
 Guía: `docs/guias/criptografia.md`.

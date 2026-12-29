@@ -59,7 +59,10 @@ sea ES = {
     "borrado": "C-Forge se desinstaló. Gracias por usarlo.",
     "nada": "no hay nada que borrar en %",
     "cache": "caché de paquetes: %",
-    "windows-fin": "cforge.exe se termina de borrar en unos segundos, al cerrarse este proceso."
+    "windows-fin": "cforge.exe se termina de borrar en unos segundos, al cerrarse este proceso.",
+    "serie-nueva": "hay una versión nueva, la %, que no continúa tu serie (la %): cambia cosas del lenguaje y algunos programas tienen que cambiar para compilar con ella.",
+    "serie-revisar": "Antes de pasar, revisa tu proyecto con: cforge migrar --revisar (no toca ningún archivo).",
+    "serie-confirmar": "Para pasar a la %: cforge actualizar --si. Sin eso sigues en la serie %, que es lo que se instala ahora."
 }
 sea EN = {
     "ya": "you already have the latest version: %",
@@ -88,7 +91,10 @@ sea EN = {
     "borrado": "C-Forge was uninstalled. Thanks for using it.",
     "nada": "nothing to delete in %",
     "cache": "package cache: %",
-    "windows-fin": "cforge.exe finishes being deleted in a few seconds, once this process exits."
+    "windows-fin": "cforge.exe finishes being deleted in a few seconds, once this process exits.",
+    "serie-nueva": "there is a new version, %, that does not continue your series (%): it changes parts of the language and some programs must change to build with it.",
+    "serie-revisar": "Before moving, review your project with: cforge migrate --check (it touches no file).",
+    "serie-confirmar": "To move to %: cforge update --yes. Without it you stay on the % series, which is what gets installed now."
 }
 
 sea args = argumentos()
@@ -381,7 +387,36 @@ funcion actualizar() {
     si (version == nulo) {
         decir(msg("buscando"))
         descargar(base + "/releases/latest/download/latest.json", tmp + "/latest.json")
-        version = json_parsear(leer_archivo(tmp + "/latest.json"))["version"]
+        sea ultimo = json_parsear(leer_archivo(tmp + "/latest.json"))
+        version = ultimo["version"]
+        // Cuando la versión más nueva no continúa la serie instalada (cambia
+        // el lenguaje), latest.json trae en «version» la última de la serie
+        // anterior, que es la que instalan los actualizadores de antes, y en
+        // «actual» la más nueva. Quien ya está en la serie nueva sigue en
+        // ella; quien está en la anterior se queda ahí salvo que lo confirme.
+        sea nueva = nulo
+        sea actual = ultimo["actual"] ?? nulo
+        si (tipo(actual) == "mapa") { nueva = actual["version"] ?? nulo }
+        si (tipo(nueva) != "texto") { nueva = nulo }
+        si (nueva != nulo) { nueva = texto_reemplazar(nueva, "v", "") }
+        si (nueva != nulo y valida(nueva)) {
+            si (valida(ACTUAL) y comparar(serie(ACTUAL), serie(nueva)) >= 0) {
+                version = nueva
+            } sino si (bandera("--si", "--yes")) {
+                version = nueva
+            } sino {
+                // la serie en la que se queda: la de «version» (quien viene
+                // de una más vieja pasa a la última de esa)
+                sea mia = texto_reemplazar(version, "v", "")
+                decir(msg("serie-nueva", nueva, nombre_serie(mia)))
+                // la explicación que trae latest.json, en el idioma de la orden
+                sea aviso = actual["aviso_es"] ?? nulo
+                si (INGLES) { aviso = actual["aviso_en"] ?? nulo }
+                si (tipo(aviso) == "texto") { decir(solo_texto(aviso)) }
+                decir(msg("serie-revisar"))
+                decir(msg("serie-confirmar", nueva, nombre_serie(mia)))
+            }
+        }
     }
     version = texto_reemplazar(version, "v", "")
     si (valida(version) == falso) { fallar(msg("version-mala", version)) }
@@ -413,6 +448,35 @@ funcion actualizar() {
     ejecutar_programa(nuevo, ["--version"])
     decir(msg("listo", version))
     retornar 0
+}
+
+// Un texto que llegó de la red, para mostrarlo: sin caracteres de control
+// (no puede mover el cursor ni cambiar colores) y de 600 bytes como máximo.
+funcion solo_texto(t) {
+    sea r = ""
+    sea desde = 0
+    sea i = 0
+    sea n = longitud_bytes(t)
+    si (n > 600) { n = 600 }
+    mientras (i < n) {
+        si (byte_en(t, i) < 32 o byte_en(t, i) == 127) {
+            r = r + subtexto_bytes(t, desde, i) + " "
+            desde = i + 1
+        }
+        i = i + 1
+    }
+    retornar r + subtexto_bytes(t, desde, n)
+}
+// La serie de una versión: 6.29.1 → 6.29.0 (para comparar) y «6.29» (para decirla).
+funcion serie(v) {
+    sea p = texto_dividir(v, ".")
+    si (longitud(p) < 2) { retornar v }
+    retornar p[0] + "." + p[1] + ".0"
+}
+funcion nombre_serie(v) {
+    sea p = texto_dividir(v, ".")
+    si (longitud(p) < 2) { retornar v }
+    retornar p[0] + "." + p[1]
 }
 
 // ── Desinstalar ────────────────────────────────────────────────────────────

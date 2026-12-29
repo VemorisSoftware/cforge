@@ -4,6 +4,62 @@ Qué puede cambiar entre versiones y qué no. Vale desde la 6.25.0.
 
 *English summary at the end.*
 
+## Un cambio que rompe programas, una sola vez: la 6.30
+
+Esta política decía que ninguna versión 6.x rompería un programa que
+funcionaba, y que la propiedad obligatoria y el fin del recolector
+llegarían en la 7.0, con seis meses de aviso. **Eso cambia una vez, en la
+6.30.** Es una promesa que no se cumple tal como se escribió, y preferimos
+decirlo así.
+
+**Qué cambia en el lenguaje.** Desde la 6.30 no hay recolector de basura.
+Cada valor tiene un dueño y se libera cuando su dueño termina. El
+compilador revisa la propiedad y los préstamos en todos los programas, no
+solo en los que lo pedían. Las funciones declaran sus tipos y cómo reciben
+cada parámetro. Un programa escrito para la 6.29 puede no compilar en la
+6.30 hasta migrarlo.
+
+**Qué cambia en el soporte.** También aquí cambia lo prometido:
+
+- **La serie 6.29 termina en la 6.29.2.** No tiene más versiones previstas.
+  Recibe arreglos **solo para fallas graves de seguridad**, hasta **6 meses
+  después de que salga la 6.30**. Antes esta política prometía 12 meses de
+  arreglos de seguridad.
+- **La serie 6.28 ya no recibe arreglos.** Terminó con la 6.28.4. Antes
+  esta política decía que la versión menor anterior recibía arreglos de
+  seguridad. Pasar a la 6.29.2 no pide cambios de código, salvo las dos
+  funciones retiradas en la 6.29.1, que `cforge migrar --retiradas` cambia.
+- La 6.27 y las anteriores siguen sin arreglos.
+- **Desde la 6.30 recibe arreglos solo la versión menor actual.** Antes
+  esta política decía «la actual y la anterior». La anterior recibe
+  arreglos de fallas graves de seguridad durante 6 meses solo cuando pasar
+  a la nueva obliga a cambiar código, como de la 6.29 a la 6.30.
+
+**Por qué ahora.** C-Forge es joven y hay pocos programas escritos.
+Mantener dos formas de manejar la memoria hasta la 7.0 habría significado
+más programas que migrar después, y un lenguaje que durante meses se
+comporta de dos maneras. Preferimos pedir el cambio ahora, cuando cuesta
+menos, y poner todo el trabajo en la 6.30 en vez de repartirlo entre tres
+series.
+
+**Qué puedes hacer.**
+
+- **Ver cuánto cambia tu programa.** `cforge migrar --revisar` muestra lo
+  que el revisor de la 6.29 ya detecta, sin tocar ningún archivo. La 6.30
+  pide además las firmas de las funciones, así que la lista completa la da
+  la 6.30. Escribir los cambios (`cforge migrar`) llega con la 6.30.
+- **Quedarte en la 6.29.** Con el soporte de arriba. `cforge actualizar` y
+  los instaladores no pasan de la 6.29 a la 6.30 sin explicarte el cambio y
+  pedirte confirmación.
+- **Esperar.** La 6.30 no tiene fecha. Sale cuando pase todas las pruebas
+  de memoria.
+
+**Qué no cambia.** Lo demás de esta política sigue en pie desde la 6.30:
+las versiones de parche no rompen nada, y una versión menor solo cambia el
+comportamiento con las cuatro condiciones de abajo. Lo que quede para la
+7.0 entra como edición: un proyecto lo adopta cuando quiere, y si no lo
+adopta sigue compilando.
+
 ## Las versiones
 
 `MAYOR.MENOR.PARCHE`, por ejemplo `6.25.1`.
@@ -87,7 +143,8 @@ Linux (qemu y Node.js); sus límites están en `capabilities.json`.
 ## La versión mayor (7.0)
 
 Una versión mayor es el único lugar donde se puede romper algo que no era
-una fuente de errores. Qué puede traer:
+una fuente de errores. La única excepción es la 6.30, declarada al
+principio de este documento. Qué puede traer:
 
 - quitar lo que ya estaba marcado como obsoleto;
 - cambiar el significado de sintaxis o de funciones estables;
@@ -102,19 +159,24 @@ Con cuánto aviso:
    cambiar da un aviso en la última versión menor de la 6, con el reemplazo.
    Un programa que compila sin avisos en esa versión compila en la 7.0.
 3. **Guía de migración completa** el día que sale.
-4. **La 6 no se abandona ese día:** su última versión menor recibe arreglos
-   de seguridad durante 12 meses desde que sale la 7.0.
+4. **La serie anterior no se abandona ese día:** recibe arreglos para
+   fallas graves de seguridad durante 6 meses desde que sale la versión
+   nueva. (Hasta el 28 de diciembre de 2026 esta regla decía 12 meses.)
 
-**La 7.0 se anunció el 16 de diciembre de 2026:** ownership y préstamos
-obligatorios y sin recolector de basura (`docs/HOJA-DE-RUTA.md`,
-`docs/PROPIEDAD.md`). Con estas reglas no sale antes del 16 de junio de
-2027; desde la 6.28, las 6.x avisan de todo lo que cambia, y la última 6.x
-recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
+**La 7.0 se anunció el 16 de diciembre de 2026** con ownership y préstamos
+obligatorios y sin recolector de basura. **Eso ya no espera a la 7.0: llega
+en la 6.30** (ver «Un cambio que rompe programas, una sola vez», arriba).
+Desde la 6.28, las 6.x avisan de lo que cambia. La 7.0 no tiene fecha.
 
 ## Seguridad
 
-- **Qué versiones reciben arreglos de seguridad:** la versión menor actual
-  y la anterior (hoy, 6.29 y 6.28). Las más viejas, no: hay que actualizar.
+- **Qué versiones reciben arreglos de seguridad:** hoy, la 6.29, y solo
+  para fallas graves (termina en la 6.29.2; el plazo está arriba). La 6.28
+  terminó con la 6.28.4 y ya no recibe arreglos; las más viejas tampoco:
+  hay que actualizar.
+- **Desde la 6.30, recibe arreglos solo la versión menor actual.** La
+  anterior recibe arreglos de fallas graves de seguridad durante 6 meses
+  solo cuando pasar a la nueva obliga a cambiar código.
 - El arreglo sale como versión de parche de cada una (por ejemplo `6.25.1`
   y `6.24.3`).
 - Una corrección de seguridad puede cambiar el comportamiento en una
@@ -147,19 +209,46 @@ recibe arreglos de seguridad durante 12 meses desde que sale la 7.0.
   the change. The retirement is announced in the changelog and in the
   security advisory. Retired this way in 6.29.1: `aes_descifrar` and
   `crypto_descifrar_heredado` (replacement: `aes_descifrar_heredado`).
-- **Security support:** the current minor release and the previous one
-  receive security fixes (today 6.29 and 6.28), as patch releases.
-- **Major release (7.0):** the only place where stable things may break
-  (removing deprecated features, changing stable syntax, functions or
+- **One breaking change, once: 6.30.** This policy said that no 6.x
+  release would break a working program, and that mandatory ownership and
+  the end of the garbage collector would arrive in 7.0, with six months'
+  notice. **That changes once, in 6.30.** It is a promise that is not kept
+  as written, and we would rather say so. From 6.30 on there is no garbage
+  collector: every value has an owner and is freed when its owner ends, the
+  compiler checks ownership and borrows in every program, and functions
+  declare their types and how they receive each parameter. A program
+  written for 6.29 may not compile on 6.30 until it is migrated.
+  `cforge migrate --check` shows what the 6.29 checker already detects,
+  without touching any file; 6.30 also requires function signatures, so the
+  full list comes with 6.30, and so does writing the changes
+  (`cforge migrate`). `cforge update` and the installers do not move from
+  6.29 to 6.30 without explaining the change and asking you to confirm.
+  6.30 has no date: it ships when it passes every memory test. Everything
+  else in this policy stands from 6.30 on, and whatever is left for 7.0 arrives as
+  an edition: a project adopts it when it chooses, and keeps compiling if
+  it does not.
+- **Security support, and what changes in it.** The promise changes here
+  too. **The 6.29 series ends with 6.29.2**: no further releases are
+  planned, and it receives fixes **only for serious security flaws, until
+  6 months after 6.30 is released** (this policy used to promise 12 months
+  of security fixes). **The 6.28 series no longer receives fixes**: it
+  ended with 6.28.4 (this policy used to say the previous minor release
+  received security fixes). Moving to 6.29.2 needs no code changes, except
+  for the two functions retired in 6.29.1, which `cforge migrate --retired`
+  rewrites. 6.27 and earlier get none. **From 6.30 on, only the current
+  minor release receives fixes** (this policy used to say "the current one
+  and the previous one"). The previous one receives fixes for serious
+  security flaws for 6 months only when moving to the new one requires code
+  changes, as from 6.29 to 6.30.
+- **Major release (7.0):** the only place where stable things may break,
+  with 6.30 as the one declared exception (removing deprecated features, changing stable syntax, functions or
   formats, dropping a platform). Announced at least 6 months and two minor
-  releases ahead; the last 6.x minor warns about everything 7.0 changes, so
-  a program that compiles there without warnings compiles on 7.0; a full
-  migration guide ships with it; the last 6.x minor gets security fixes for
-  12 months after 7.0. 7.0 was announced on December 16, 2026: mandatory
-  ownership and borrowing and no garbage collector (`docs/HOJA-DE-RUTA.en.md`,
-  `docs/PROPIEDAD.md`). Under these rules it ships no earlier than June 16,
-  2027; from 6.28 on, 6.x releases warn about everything that changes, and
-  the last 6.x gets security fixes for 12 months after 7.0 ships.
+  releases ahead; a full migration guide ships with it; the previous series
+  gets fixes for serious security flaws for 6 months after the new release
+  (until December 28, 2026 this rule said 12 months). 7.0 was announced on
+  December 16, 2026 with mandatory ownership and borrowing and no garbage
+  collector; that no longer waits for 7.0 and arrives in 6.30. 7.0 has no
+  date.
 - Stable: what `docs/SPEC.md` marks ✅, the documented language and standard
   library functions, the documented command line, package formats and the C
   interface of `--lib` libraries. Not stable: anything marked 🧪 or

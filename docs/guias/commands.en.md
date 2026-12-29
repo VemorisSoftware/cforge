@@ -214,7 +214,7 @@ reaches `main`, `.github/workflows/avisos.yml` signs and publishes it.
 
 ## `cforge migrate --check` (`migrar --revisar`)
 
-Says what has to change in a program for 7.0's ownership model, without
+Says what has to change in a program for 6.30's ownership model, without
 touching any file:
 
 ```sh

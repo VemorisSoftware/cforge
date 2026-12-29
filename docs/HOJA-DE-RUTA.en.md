@@ -16,6 +16,18 @@ measured honestly.
 - 6.x gets security patches for 12 months, as
   [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) requires.
 
+**Decision of December 27 and 28, 2026, which replaces the last two
+points:**
+
+- Mandatory ownership and the end of the garbage collector **are brought
+  forward to 6.30**, for every program. 6.30 has no date: it ships when it
+  passes every memory test. 7.0 has no date either.
+- The 6.29 series ends with 6.29.2 and receives fixes only for serious
+  security flaws, until 6 months after 6.30 is released (before: 12
+  months). The 6.28 series ended with 6.28.4 and no longer receives fixes.
+- This changes what was promised, and
+  [`COMPATIBILIDAD.md`](COMPATIBILIDAD.md) says so.
+
 **Rules for every version:**
 
 - Each block ships in its own version, in the order below. The version
@@ -28,7 +40,11 @@ measured honestly.
 - Each block ends with a report with real numbers: which limitations were
   removed and which remain.
 
-## What `COMPATIBILIDAD.md` requires for 7.0
+## What `COMPATIBILIDAD.md` required for 7.0 (earlier plan, replaced)
+
+*This section describes the plan of December 16 and 17, 2026. Mandatory
+ownership no longer waits for 7.0: it arrives in 6.30 (decision above),
+and the support periods are the ones in `COMPATIBILIDAD.md`.*
 
 7.0 breaks programs, so it follows the "major release" rules:
 
@@ -44,12 +60,14 @@ measured honestly.
 3. **A full migration guide** (`docs/MIGRAR-A-7.md`, in Spanish and English)
    on the day 7.0 ships.
 4. **6.29 gets security fixes for 12 months** after 7.0 ships.
+   *(Replaced: serious flaws only, until 6 months after 6.30.)*
 
-## Current plan (December 18, 2026)
+## Current plan (December 18, 2026, with the change of the 27th and 28th)
 
 Vemoris reordered the plan on December 18, 2026: each block is its own 6.x
-release, everything ships as an opt-in preview, and 7.0 (June 16, 2027)
-makes ownership mandatory and removes the garbage collector. This table
+release and everything ships as an opt-in preview. That plan put mandatory
+ownership and the end of the garbage collector in 7.0, with a date; since
+December 27 they arrive in 6.30, with no date (last row). This table
 replaces the version numbers in the summary below; the detail of each block
 still holds.
 
@@ -63,7 +81,7 @@ still holds.
 | 5 | — | Concurrency: M:N tasks, structured concurrency | Pending |
 | 6 | — | Tooling: DWARF/PDB and DAP, `cforge profile`, incremental builds, LSP, cross-language stacks | Pending |
 | 7 | — | Ecosystem: small core, signed registry, bindgen, SDKs, web, mobile, GPU | Pending |
-| — | 7.0 (June 16, 2027) | Mandatory ownership, no garbage collector | Announced |
+| — | 6.30 (no date) | Mandatory ownership, no garbage collector (previously announced for 7.0) | In progress |
 
 ## Summary
 

@@ -2,6 +2,116 @@
 
 Sitio oficial: [c-forge.org](https://c-forge.org)
 
+## 6.29.2 — 2026-12-29
+
+<!-- web
+change | La 6.30 no tendrá recolector, y esta versión cierra la serie 6.29 | El compilador avisa de lo que cambia en la 6.30, cforge actualizar pide confirmación antes de pasar a ella y los acentos llegan bien a la consola de Windows. | 6.30 will have no garbage collector, and this release closes the 6.29 series | The compiler warns about what changes in 6.30, cforge update asks for confirmation before moving to it, and accents reach the Windows console correctly.
+-->
+
+> **La 6.30 no tendrá recolector de basura, y esta es la última versión de
+> la serie 6.29.** Habíamos dicho que la propiedad obligatoria llegaría en
+> la 7.0: se adelanta a la 6.30, y algunos programas tendrán que cambiar.
+> También cambia el soporte prometido: la 6.29 recibe arreglos solo para
+> fallas graves de seguridad, hasta 6 meses después de que salga la 6.30
+> (antes eran 12 meses), y la 6.28 ya no recibe arreglos. El anuncio está
+> en [`docs/anuncios/6.30-sin-recolector.md`](https://github.com/VemorisSoftware/cforge/blob/main/docs/anuncios/6.30-sin-recolector.md)
+> y la política en `docs/COMPATIBILIDAD.md`.
+>
+> *6.30 will have no garbage collector, and this is the last release of
+> the 6.29 series. We had said mandatory ownership would arrive in 7.0: it
+> is brought forward to 6.30, and some programs will have to change. The
+> promised support changes too: 6.29 receives fixes only for serious
+> security flaws, until 6 months after 6.30 is released (it used to be 12
+> months), and 6.28 no longer receives fixes. The announcement is in
+> [`docs/anuncios/6.30-sin-recolector.en.md`](https://github.com/VemorisSoftware/cforge/blob/main/docs/anuncios/6.30-sin-recolector.en.md)
+> and the policy in `docs/COMPATIBILIDAD.md`.*
+
+Después de actualizar, **recompila y redistribuye tus programas**: cada
+programa compilado lleva el runtime adentro.
+*After updating, **rebuild and redistribute your programs**: every compiled
+program embeds the runtime.*
+
+### Hacia la 6.30
+
+- El aviso de `cforge build` y `cforge check` nombra la 6.30 (antes decía
+  «7.0 (16 de junio de 2027)»). Cuenta lo que detecta el revisor de la
+  6.29; la 6.30 pide además las firmas de las funciones. Se apaga igual que
+  antes, con `CFORGE_AVISOS_7=0`.
+  *The `cforge build` and `cforge check` warning names 6.30 (it used to say
+  "7.0 (June 16, 2027)"). It counts what the 6.29 checker detects; 6.30
+  also requires function signatures. `CFORGE_AVISOS_7=0` still silences
+  it.*
+- Anuncio en español e inglés: `docs/anuncios/6.30-sin-recolector.md` y
+  `docs/anuncios/6.30-sin-recolector.en.md`.
+- `docs/COMPATIBILIDAD.md`: sección nueva «Un cambio que rompe programas,
+  una sola vez: la 6.30», con lo que cambia en el lenguaje y en el soporte.
+  Desde la 6.30 recibe arreglos solo la versión menor actual; la anterior,
+  solo fallas graves de seguridad durante 6 meses y solo cuando pasar a la
+  nueva obliga a cambiar código.
+- `SECURITY.md` y `SECURITY.en.md`: las series con soporte, y que la
+  diferencia de tiempo de SHA-512, HMAC-SHA-512 y ChaCha20-Poly1305 en AMD
+  EPYC 7763 y 9V74 sigue en la 6.29.2 y su corrección está prevista para la
+  6.30.
+- La guía `docs/guias/migrar-a-7.md` y su versión en inglés hablan de la
+  6.30.
+- Esta versión no cambia la criptografía ni el revisor de préstamos.
+
+### Windows
+
+- El texto llega a la consola como UTF-16: los acentos y la «ñ» se ven
+  bien con cualquier página de códigos, sin `chcp 65001`. Con la salida
+  redirigida a un archivo o a otro programa sigue saliendo UTF-8.
+  *Text reaches the console as UTF-16: accents display correctly with any
+  code page. Redirected output is still UTF-8.*
+
+### Órdenes
+
+- `cforge actualizar` / `cforge update`: si la versión más nueva no
+  continúa la serie instalada (cambia cosas del lenguaje), lo dice, muestra
+  la explicación, ofrece `cforge migrar --revisar` y se queda en la serie;
+  con `--si` / `--yes` pasa a la nueva. Los actualizadores anteriores (6.26
+  a 6.29.1) siguen recibiendo la última versión de su serie.
+  *If the newest release does not continue the installed series, the
+  updater says so, offers `cforge migrate --check` and stays in the series;
+  `--yes` moves to the new one.*
+- `install.sh` e `install.ps1`: con una serie anterior ya instalada, avisan
+  y preguntan antes de pasar a una serie nueva; sin terminal dejan la última
+  de la serie anterior. Quien instala por primera vez recibe la más nueva.
+  Con `CFORGE_VERSION` se instala la que se pide.
+  *With an earlier series installed, the installers warn and ask before
+  moving to a new series; without a terminal they keep the last release of
+  the earlier series.*
+- `cforge vigilar`: un guardado en dos tiempos recompila una sola vez.
+  *`cforge watch`: a two-step save rebuilds once.*
+
+### Documentación
+
+- `README.en.md` y `SECURITY.en.md`: el README y la política de seguridad
+  en inglés.
+- `SECURITY.md`: tabla de qué es de tiempo constante, con las excepciones
+  medidas en AMD EPYC 7763 y 9V74 (las mediciones no concluyentes van
+  aparte) y enlaces a los avisos.
+- Español e inglés: qué cambia entre los dos idiomas (los mensajes de error
+  y algunos valores al imprimir) y recomendación de usar uno solo en
+  proyectos grandes.
+
+### Publicación
+
+- `latest.json` puede nombrar una versión que abre una serie nueva sin que
+  los actualizadores anteriores cambien de serie; una versión de una serie
+  anterior sale como mantenimiento y actualiza ese archivo sola.
+- Cada versión publicada se comprueba (instalación limpia y encima de la
+  anterior) en Linux, macOS y Windows, x64 y ARM64.
+
+### Pruebas
+
+- Los actualizadores publicados (6.26.0 a 6.29.1) y los instaladores frente
+  a una serie nueva, con paquetes reales firmados, en Linux, macOS (Intel y
+  ARM64) y Windows (x64 y ARM64).
+- Español, inglés y mezclado dan el mismo programa (`tests/idiomas`).
+- La consola de Windows con acentos (`tests/consola`).
+- Fuzz Lab de 30 minutos: 0 fallas (`docs/fuzz/6.29.2.md`).
+
 ## 6.29.1 — 2026-12-26
 
 <!-- web
@@ -49,6 +159,69 @@ program embeds the runtime.*
 - `aes_descifrar_heredado` abre datos cifrados con las versiones 6.11.5,
   6.15.0, 6.24.2, 6.27.0, 6.27.3 y 6.29.0.
 - Fuzz Lab de 30 minutos: 0 fallas (`docs/fuzz/6.29.1.md`).
+
+### Avisos de seguridad
+
+- [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2): AES-CBC sin autenticar.
+- [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g): tiempo en AMD EPYC 7763 y 9V74, y límite de RSA en ARM64 Neoverse-N2.
+- [GHSA-24h7-28hv-892r](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-24h7-28hv-892r): base64 y claves en PEM.
+
+## 6.28.4 — 2026-12-26
+
+<!-- web
+fix | Mantenimiento de la criptografía (serie 6.28) | AES y SHA-256 usan las instrucciones del procesador en x86-64; aes_descifrar y crypto_descifrar_heredado se retiran y las reemplaza aes_descifrar_heredado. | Cryptography maintenance | AES and SHA-256 use the processor's instructions on x86-64; aes_descifrar and crypto_descifrar_heredado are retired, replaced by aes_descifrar_heredado.
+-->
+
+Versión de mantenimiento de la serie 6.28, con los mismos cambios de la 6.29.1. La versión actual es la 6.29.1.
+*Maintenance release for the 6.28 series, with the same changes as 6.29.1. The current version is 6.29.1.*
+
+> **Retiradas en esta versión: `aes_descifrar` y `crypto_descifrar_heredado`.**
+> Usarlas es ahora un error al compilar. Reemplazo para migrar datos
+> guardados: `aes_descifrar_heredado(clave, cifrado)`, que entrega el texto
+> o `nulo`. `cforge migrar --retiradas [carpeta]` hace el cambio. Lo ya
+> cifrado se sigue abriendo: el formato no cambió. Regla aplicada:
+> `docs/COMPATIBILIDAD.md`, «Seguridad».
+>
+> *Retired in this release: `aes_descifrar` and `crypto_descifrar_heredado`.
+> Using them is now a compile error. Replacement to migrate stored data:
+> `aes_descifrar_heredado(key, ciphertext)`, which returns the text or
+> `null`. `cforge migrate --retired [folder]` applies the change. Existing
+> ciphertexts still open: the format did not change. Rule applied:
+> `docs/COMPATIBILIDAD.md`, "Security".*
+
+Después de actualizar, **recompila y redistribuye tus programas**: cada
+programa compilado lleva el runtime adentro.
+*After updating, **rebuild and redistribute your programs**: every compiled
+program embeds the runtime.*
+
+### Criptografía
+
+- AES (bloque y expansión de clave) y SHA-256 usan las instrucciones del
+  procesador (AES-NI y SHA) en x86-64 cuando existen; el código anterior
+  queda de respaldo. Mismas salidas. SHA-256 de 1,28 MB: 1,1 ms contra
+  54,7 ms con el respaldo (una máquina, una medición).
+- La conversión a hexadecimal y los bloques de clave de HMAC trabajan con
+  operaciones de 64 bits.
+- `base64_codificar` y `base64_decodificar` calculan cada símbolo con
+  máscaras de bits. Mismas salidas.
+- Función nueva `aes_descifrar_heredado`. Se retiran `aes_descifrar` y
+  `crypto_descifrar_heredado`.
+- `cforge migrar --retiradas` / `cforge migrate --retired`.
+
+### Pruebas
+
+- Arnés de mediciones nuevo (`tests/seguridad/dudect/`), obligatorio en CI
+  en Linux x86-64 y ARM64, macOS Intel y Apple Silicon y Windows x64.
+- Wycheproof (5.740 vectores) por los dos caminos de AES y SHA-256.
+- `aes_descifrar_heredado` abre datos cifrados con las versiones 6.11.5,
+  6.15.0, 6.24.2, 6.27.0, 6.27.3 y 6.29.0.
+- Fuzz Lab de 30 minutos: 0 fallas (`docs/fuzz/6.28.4.md`).
+
+### Avisos de seguridad
+
+- [GHSA-3r95-6jjg-66w2](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-3r95-6jjg-66w2): AES-CBC sin autenticar.
+- [GHSA-5w74-25g3-cx4g](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-5w74-25g3-cx4g): tiempo en AMD EPYC 7763 y 9V74, y límite de RSA en ARM64 Neoverse-N2.
+- [GHSA-24h7-28hv-892r](https://github.com/VemorisSoftware/cforge/security/advisories/GHSA-24h7-28hv-892r): base64 y claves en PEM.
 
 ## 6.29.0 — 2026-12-22
 

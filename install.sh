@@ -11,6 +11,7 @@
 #   CFORGE_FROM_SOURCE=1   compila desde el código fuente en vez de bajar binario
 #   CFORGE_SIN_ICONOS=1   no registra el ícono de los archivos .cfv
 #   CFORGE_SIN_FIRMA=1     instala sin comprobar la firma (no recomendado; muestra una advertencia)
+#   CFORGE_SIN_TERMINAL=1  no pregunta nada aunque haya terminal (para scripts y pruebas)
 # ============================================================================
 set -eu
 
@@ -84,6 +85,70 @@ VERSION="${VERSION#v}"
 case "$VERSION" in
   ""|*[!0-9.]*) fail "versión inválida: ${VERSION} (ejemplo: CFORGE_VERSION=6.0.0)" ;;
 esac
+
+# ── Una versión que abre una serie nueva ───────────────────────
+# Cuando la última versión no continúa la serie anterior (cambia cosas del
+# lenguaje), su latest.json trae en «version» la última de la serie anterior
+# y en «actual» la nueva. Quien instala por primera vez recibe la nueva.
+# Quien ya tiene una serie anterior instalada recibe un aviso y decide: con
+# terminal se le pregunta; sin terminal queda en la última de la serie
+# anterior. Con CFORGE_VERSION no se pregunta nada: se instala esa.
+serie_de() { # 6.29.1 -> 6029 (para comparar)
+  s_may=${1%%.*}; s_res=${1#*.}; s_men=${s_res%%.*}
+  case "$s_may$s_men" in ""|*[!0-9]*) echo 0; return ;; esac
+  echo $((s_may * 1000 + s_men))
+}
+version_instalada() {
+  for i_bin in "${CFORGE_PREFIX:+$CFORGE_PREFIX/bin/cforge}" /usr/local/bin/cforge "$HOME/.local/bin/cforge" "$(command -v cforge 2>/dev/null || true)"; do
+    [ -n "$i_bin" ] && [ -x "$i_bin" ] || continue
+    i_v=$("$i_bin" --version 2>/dev/null | sed -n '1s/^C-Forge \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+    [ -n "$i_v" ] && { echo "$i_v"; return; }
+  done
+  # (con CFORGE_PREFIX solo cuenta lo que hay en esa carpeta)
+}
+if [ -z "${CFORGE_VERSION:-}" ]; then
+  if [ -n "${CFORGE_PREFIX:-}" ]; then
+    INSTALADA=""
+    [ -x "$CFORGE_PREFIX/bin/cforge" ] && INSTALADA=$("$CFORGE_PREFIX/bin/cforge" --version 2>/dev/null | sed -n '1s/^C-Forge \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+  else
+    INSTALADA=$(version_instalada)
+  fi
+  if [ -n "$INSTALADA" ] && [ "$(serie_de "$INSTALADA")" -gt 0 ] && [ "$(serie_de "$INSTALADA")" -lt "$(serie_de "$VERSION")" ]; then
+    TMP_SERIE=$(mktemp -d)
+    V_SERIE=""; V_ACTUAL=""
+    if descargar "${GITHUB}/releases/latest/download/latest.json" "$TMP_SERIE/latest.json" 2>/dev/null; then
+      # una sola línea, y de ahí «version» (la primera) y la de «actual»
+      UNA=$(tr -d '\n\r' < "$TMP_SERIE/latest.json" | cut -c1-4000)
+      V_SERIE=$(printf '%s' "$UNA" | sed -n 's/^[[:space:]]*{[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p')
+      V_ACTUAL=$(printf '%s' "$UNA" | sed -n 's/.*"actual"[[:space:]]*:[[:space:]]*{[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p')
+      LEIDO=1
+    else
+      LEIDO=0
+    fi
+    rm -rf "$TMP_SERIE"
+    if [ "$LEIDO" = 1 ] && [ -n "$V_SERIE" ] && [ -z "$V_ACTUAL" ] && ! printf '%s' "$UNA" | grep -q '"actual"'; then
+      : # la última versión continúa la serie: se instala como siempre
+    elif [ "$LEIDO" = 1 ] && [ -n "$V_SERIE" ] && [ "$V_ACTUAL" = "$VERSION" ] && [ "$(serie_de "$V_SERIE")" -lt "$(serie_de "$VERSION")" ] && [ "$(serie_de "$V_SERIE")" -ge "$(serie_de "$INSTALADA")" ]; then
+      warn "tienes instalada la ${INSTALADA}. La última versión, la ${VERSION}, abre una serie nueva: cambia cosas del lenguaje y algunos programas tienen que cambiar."
+      warn "antes de pasar, revisa tu proyecto con: cforge migrar --revisar"
+      RESPUESTA=""
+      if [ -z "${CFORGE_SIN_TERMINAL:-}" ] && [ -r /dev/tty ] && [ -w /dev/tty ] && (exec < /dev/tty) 2>/dev/null; then
+        printf '[C-Forge] ¿instalar la %s? Con «no» queda la %s, la última de la serie anterior. [s/N] ' "$VERSION" "$V_SERIE" > /dev/tty
+        read -r RESPUESTA < /dev/tty || RESPUESTA=""
+      else
+        warn "sin terminal no se pregunta: se instala la ${V_SERIE}, la última de la serie anterior. Para pasar a la ${VERSION}: CFORGE_VERSION=${VERSION}"
+      fi
+      case "$RESPUESTA" in
+        s|S|si|SI|Si|sí|Sí|SÍ|y|Y|yes|YES|Yes) : ;;
+        *) VERSION=$V_SERIE ;;
+      esac
+    else
+      # no se pudo saber si la última versión abre una serie nueva: no se
+      # cambia de serie sin que lo pidas
+      fail "tienes instalada la ${INSTALADA} y no se pudo leer latest.json para saber si la ${VERSION} abre una serie nueva. No se cambió nada. Para instalarla igual: CFORGE_VERSION=${VERSION}"
+    fi
+  fi
+fi
 
 # ── Plataforma ─────────────────────────────────────────────────────────────
 OS=$(uname -s); ARCH=$(uname -m)
