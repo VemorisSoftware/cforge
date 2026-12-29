@@ -34,7 +34,12 @@
 // entrada de cada bloque. Códigos: 26, 38, 41, 43, 46 y 126 (E0026 «puede haberse movido»).
 
 funcion mv_nuevo(P) {
-    sea R = mem_reservar(208)
+    sea R = mem_reservar(216)
+    // R + 208: CFORGE_DESCONOCIDO=dueno (para medir la regla de la etapa 5):
+    // lo que no se sabe qué guarda se trata como algo con dueño
+    __guardar64(R + 208, 0)
+    sea desconocido = sys_variable_entorno("CFORGE_DESCONOCIDO")
+    si (desconocido != 0) { si (str_igual(desconocido, "dueno")) { __guardar64(R + 208, 1) } }
     // R + 200: por local, la palabra donde empieza la sentencia que le dio su vista
     __guardar64(R + 200, 0)
     // R + 192: por local, la vista de la que salió su vista (local + 1; 0 ninguna)
@@ -1392,8 +1397,17 @@ funcion mv_sentencia(R, F, e, s, linea) {
         si (m != 0) { retornar mv_recibe(R, F, e, vec_obtener(s, 1), 4, elementos, dentro, m) }
         retornar mv_recibe(R, F, e, vec_obtener(s, 1), 2, elementos, dentro, 0)
     }
-    // a + b con listas: la lista nueva tendría los mismos elementos
-    si (str_igual(vec_obtener(valor, 1), "+")) {
+    // a + b con listas: la lista nueva tendría los mismos elementos. Con un
+    // número o un texto de un lado el resultado se copia y nada queda en dos
+    // listas («"Error: " + e»).
+    m = 0
+    mientras (i < vec_largo(ops)) {
+        mv_resultado(R, e, vec_obtener(ops, i))
+        si (vec_obtener(r, 0) == 1) { m = 1 }
+        i = i + 1
+    }
+    i = 0
+    si (m == 0 y str_igual(vec_obtener(valor, 1), "+")) {
         mientras (i < vec_largo(ops)) {
             op = vec_obtener(ops, i)
             si (vec_obtener(op, 0) != 3) { si (vec_largo(vec_obtener(op, 1)) == 1) {
@@ -1553,9 +1567,31 @@ funcion mv_pasar(R, entradas, pendientes, b, e) {
     retornar 0
 }
 // Recorre un bloque desde su estado de entrada y reparte el de salida.
+// La regla de la etapa 5, para medirla: lo que no se sabe qué guarda tiene
+// dueño (y una vista de no se sabe qué es una vista de algo con dueño).
+funcion mv_como_dueno(e) {
+    sea guarda = vec_obtener(e, 1)
+    sea elementos = vec_obtener(e, 2)
+    sea dentro = vec_obtener(e, 4)
+    sea n = vec_largo(guarda)
+    sea i = 0
+    sea g = 0
+    mientras (i < n) {
+        g = vec_obtener(guarda, i)
+        si (g == 0) { vec_fijar(guarda, i, 2) }
+        si (g == 5) { vec_fijar(guarda, i, 4) }
+        si (g == 9) { vec_fijar(guarda, i, 8) }
+        si (vec_obtener(elementos, i) == 0) { vec_fijar(elementos, i, 2) }
+        si (vec_obtener(dentro, i) == 0) { vec_fijar(dentro, i, 2) }
+        i = i + 1
+    }
+    retornar 0
+}
 funcion mv_bloque(R, F, entradas, pendientes, b) {
     sea bloque = vec_obtener(__cargar64(F + 16), b)
     sea e = mv_abrir(R, __cargar64(R + 88), vec_obtener(entradas, b))
+    sea regla = __cargar64(R + 208)
+    si (regla) { mv_como_dueno(e) }
     sea ss = vec_obtener(bloque, 0)
     sea lineas = vec_obtener(bloque, 2)
     sea i = 0
@@ -1566,6 +1602,7 @@ funcion mv_bloque(R, F, entradas, pendientes, b) {
         si (palabra != 0) { linea = __cargar64(palabra + 16) }
         __guardar64(R + 80, palabra)
         mv_sentencia(R, F, e, vec_obtener(ss, i), linea)
+        si (regla) { mv_como_dueno(e) }
         i = i + 1
     }
     sea t = vec_obtener(bloque, 1)
@@ -1574,6 +1611,7 @@ funcion mv_bloque(R, F, entradas, pendientes, b) {
     si (palabra != 0) { linea = __cargar64(palabra + 16) }
     __guardar64(R + 80, palabra)
     mv_terminador(R, F, e, t, linea)
+    si (regla) { mv_como_dueno(e) }
     sea k = vec_obtener(t, 0)
     sea normal = 0
     sea dest = 0
@@ -1591,6 +1629,7 @@ funcion mv_bloque(R, F, entradas, pendientes, b) {
         mv_pasar(R, entradas, pendientes, vec_obtener(t, 5), e)
         vec_fijar(vec_obtener(e, 6), 0, normal)
         mv_recibe(R, F, e, vec_obtener(t, 3), vec_obtener(r, 0), vec_obtener(r, 1), vec_obtener(r, 2), 0)
+        si (regla) { mv_como_dueno(e) }
         // el tipo de retorno declarado dice qué guardan los elementos
         // (cuarto dato del temporal; solo al medir con CFORGE_ELEMENTOS=tipos)
         si (vec_largo(vec_obtener(t, 3)) == 1) {
