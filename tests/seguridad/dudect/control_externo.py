@@ -7,7 +7,8 @@ mismo veredicto)
 aplicado a la criptografía de OpenSSL (hashlib/hmac y el paquete
 «cryptography»), no a la de C-Forge.
 
-    python3 tests/seguridad/dudect/control_externo.py aes|hmac|cbc|sha512|hmac512|chacha|poly1305|rsa [muestras] [corridas]
+    python3 tests/seguridad/dudect/control_externo.py aes|hmac|cbc|sha512|hmac512|chacha|poly1305|rsa|
+        sha384|sha|gcm|hkdf|pbkdf2 [muestras] [corridas]
 
 Con DUDECT_MODELO=f2 o fi, los mismos datos fijos que dudect.cfv.
 
@@ -57,6 +58,24 @@ def main():
         else:
             from cryptography.hazmat.primitives.poly1305 import Poly1305
             def operar(e): return Poly1305.generate_tag(e, b"0123456789abcdef" * 4)
+    elif que in ("sha384", "sha", "gcm", "hkdf", "pbkdf2"):
+        largo = 256 if que == "gcm" else 32
+        fija = lambda: bytes(largo - 1) + b"\x01"
+        distinta = lambda: b"\x7f" + bytes(azar.getrandbits(8) for _ in range(largo - 1))
+        if que == "gcm":
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            gcm = AESGCM(bytes(azar.getrandbits(8) for _ in range(32)))
+            nonce = bytes(azar.getrandbits(8) for _ in range(12))
+            def operar(e): return gcm.encrypt(nonce, e, None)
+        elif que == "hkdf":
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+            def operar(e): return HKDF(hashes.SHA256(), 32, b"sal de dudect", b"info de dudect").derive(e)
+        elif que == "pbkdf2":
+            def operar(e): return hashlib.pbkdf2_hmac("sha256", e, b"sal de dudect", 2, 32)
+        else:
+            resumir = hashlib.sha384 if que == "sha384" else hashlib.sha256
+            def operar(e): return resumir(e).digest()
     elif que == "rsa":
         # la misma potencia que mide dudect.cfv (mismo módulo y misma base),
         # con la función de OpenSSL para exponentes secretos
@@ -116,7 +135,7 @@ def main():
     if modelo in ("f2", "fi", "fr"):
         # dos datos fijos sin bytes en cero, o el mismo en las dos clases
         def sin_ceros(nombre):
-            m = b"".join(hashlib.sha512((nombre + x).encode()).digest() for x in ("", " 2"))[:128 if que == "rsa" else 32]
+            m = b"".join(hashlib.sha512((nombre + x).encode()).digest() for x in ("", " 2", " 3", " 4"))[:{"rsa": 128, "gcm": 256, "aes": 16}.get(que, 32)]
             return b"\x7f" + bytes(0x5a if c == 0 else c for c in m)[1:]
         uno = sin_ceros("dudect fija")
         dos = uno if modelo == "fi" else sin_ceros("dudect otra")

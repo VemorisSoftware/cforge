@@ -22,40 +22,55 @@ jobs:
     if: inputs.alcance == 'ensayo' || inputs.alcance == 'completa'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      maquinas: ${{ steps.plan.outputs.maquinas }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Máquinas
+        id: plan
+        run: |
+          python3 - "${{ inputs.alcance }}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          clases = [("Linux x86-64", "ubuntu-latest", "bin", 20, 10), ("Windows x64", "windows-latest", "bin", 5, 8),
+                    ("Linux ARM64", "ubuntu-24.04-arm", "arm", 8, 5), ("macOS Apple Silicon", "macos-latest", "apple", 3, 4)]
+          print("maquinas=" + json.dumps([dict(nombre=n, runner=r, carpeta=c, vueltas=v, copia=i + 1)
+                for n, r, c, copias, v in clases for i in range(1 if sys.argv[1] == "ensayo" else copias)]))
+          PY
       - name: Ejecutables del arnés por versión, armado y plataforma
         run: |
           set -e
           export CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_AVISOS_OBSOLETAS=0
-          mkdir -p bin arm
+          mkdir -p bin arm apple
           RAIZ="$PWD"
           armar() {   # carpeta del compilador, fuente, etiqueta, plataformas
             for t in $4; do
               s=""; dest="$RAIZ/bin"
               [ $t = windows ] && s=".exe"
               [ $t = linux-arm64 ] && dest="$RAIZ/arm"
+              [ $t = macos-arm64 ] && dest="$RAIZ/apple"
               (cd $1 && CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-a$s)
               (cd $1 && CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t --release -o $dest/dudect-$3-b$s)
-              (cd $1 && CFORGE_PRUEBA_ARMADO=37 CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-c$s) || true
+              (cd $1 && CFORGE_PRUEBA_ARMADO=37 CFORGE_STDLIB=$1/stdlib timeout 300 ./cforge build $2 --target $t -o $dest/dudect-$3-c$s)
             done
           }
           timeout 900 make build
-          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv C "linux windows linux-arm64"
+          armar "$RAIZ" tests/seguridad/dudect/dudect.cfv C "linux windows linux-arm64 macos-arm64"
           # La 6.29.1 publicada, con este mismo arnés.
           git worktree add -q /tmp/publicada v6.29.1 && (cd /tmp/publicada && timeout 900 make build)
           cp tests/seguridad/dudect/dudect.cfv /tmp/publicada/arnes.cfv
-          armar /tmp/publicada arnes.cfv V "linux windows linux-arm64"
+          armar /tmp/publicada arnes.cfv V "linux windows linux-arm64 macos-arm64"
           for t in "" .exe; do for v in a b c; do test -f "bin/dudect-V-$v$t" && test -f "bin/dudect-C-$v$t"; done; done
-          ls -la bin arm
+          test "$(ls bin arm apple | grep -c dudect)" = 24
+          ls -la bin arm apple
       - uses: actions/upload-artifact@v4
         with:
           name: mediciones-bin
           path: |
             bin/
             arm/
+            apple/
 
   escritura:
     name: Escritura del resumen · máquina ${{ matrix.copia }}
@@ -101,16 +116,17 @@ jobs:
           export TANDA_VERSIONES="A-a C-a V-a A-b C-b V-b A-c C-c V-c"
           sh tests/seguridad/dudect/tanda.sh ./bin "" 12 x86
 
+  # La versión publicada (V), el candidato (C) y OpenSSL en la misma máquina,
+  # con tres armados: lo que cambia y todo lo que se recomienda usar.
   medir:
     name: ${{ matrix.nombre }} · máquina ${{ matrix.copia }}
     needs: compilar
     strategy:
       fail-fast: false
       matrix:
-        nombre: ${{ fromJSON('["Linux x86-64", "Windows x64"]') }}
-        copia: ${{ fromJSON(inputs.alcance == 'ensayo' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]') }}
-    runs-on: ${{ matrix.nombre == 'Windows x64' && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 330
+        include: ${{ fromJSON(needs.compilar.outputs.maquinas) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -120,18 +136,20 @@ jobs:
       - name: Tanda
         shell: bash
         run: |
-          chmod +x art/bin/* || true
+          chmod +x art/*/* || true
+          timeout() { if [ "$RUNNER_OS" = macOS ]; then shift; "$@"; else command timeout "$@"; fi; }
           timeout 300 python3 -m pip install --quiet cryptography || timeout 300 python3 -m pip install --quiet --break-system-packages cryptography
           python3 -c "import cryptography"
           SUF=""; [ "$RUNNER_OS" = "Windows" ] && SUF=".exe"
-          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000
-          VUELTAS=10
-          [ "${{ inputs.alcance }}" = "ensayo" ] && { TANDA_N=2000; VUELTAS=1; }
-          sh tests/seguridad/dudect/tanda.sh ./art/bin "$SUF" "$VUELTAS" x86
+          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000 TANDA_MODELOS="f2 fi"
+          export TANDA_QUE="sha512 sha384 hmac512 chacha xchacha poly1305 aes gcm sha hmac hkdf pbkdf2"
+          VUELTAS=${{ matrix.vueltas }}; RSA=700
+          if [ "${{ inputs.alcance }}" = "ensayo" ]; then TANDA_N=2000; VUELTAS=1; RSA=20; fi
+          sh tests/seguridad/dudect/tanda.sh "./art/${{ matrix.carpeta }}" "$SUF" "$VUELTAS" x86
+          if [ "${{ matrix.carpeta }}" = arm ]; then
+            TANDA_N=$RSA TANDA_QUE="rsa rsa-e" TANDA_MODELOS="fa fc fr f2 fi" TANDA_VERSIONES="C-a C-b C-c" sh tests/seguridad/dudect/tanda.sh ./art/arm "" "$VUELTAS" arm
+          fi
 
-  # RSA de la versión publicada con sus tres armados (este código no cambia en
-  # esta rama) y las demás funciones, en ARM64. Una potencia RSA tarda miles de
-  # veces más que un resumen: va con 700 muestras, como en las tandas de antes.
   # RSA en ARM64, antes y después: la versión publicada con sus tres armados
   # (P), un armado de otra tanda que marcó siempre (F-b) y el candidato (K).
   rsa-armar:
@@ -193,32 +211,3 @@ jobs:
           TANDA_QUE=rsa-e TANDA_VERSIONES="K-a K-b K-c" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 4 arm
           TANDA_QUE=rsa TANDA_VERSIONES="F-b P-a P-b P-c" TANDA_MODELOS="fa fc fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
           TANDA_QUE=rsa-e TANDA_VERSIONES="P-b" TANDA_MODELOS="fr f2 fi" sh tests/seguridad/dudect/tanda.sh ./rsa "" 2 arm
-
-  medir-arm:
-    name: Linux ARM64 · máquina ${{ matrix.copia }}
-    needs: compilar
-    strategy:
-      fail-fast: false
-      matrix:
-        copia: ${{ fromJSON(inputs.alcance == 'ensayo' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: mediciones-bin
-          path: art
-      - name: Tanda
-        shell: bash
-        run: |
-          chmod +x art/arm/* || true
-          timeout 300 python3 -m pip install --quiet cryptography || timeout 300 python3 -m pip install --quiet --break-system-packages cryptography
-          python3 -c "import cryptography"
-          export TANDA=comparar TANDA_OPENSSL=1 TANDA_N=20000
-          export TANDA_MUESTRAS_RSA=700
-          VUELTAS=5
-          [ "${{ inputs.alcance }}" = "ensayo" ] && { TANDA_N=2000; TANDA_MUESTRAS_RSA=20; VUELTAS=1; }
-          sh tests/seguridad/dudect/tanda.sh ./art/arm "" "$VUELTAS" arm
-          mkdir -p solo && mv art/arm/dudect-V-* solo/
-          TANDA_QUE=rsa TANDA_N=$TANDA_MUESTRAS_RSA sh tests/seguridad/dudect/tanda.sh ./solo "" $((VUELTAS * 2)) arm

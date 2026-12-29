@@ -9,7 +9,10 @@ AQUI="$(dirname "$0")"
 DET="$(mktemp 2>/dev/null || echo /tmp/tanda.$$)"
 CPU=$(grep -m1 "model name" /proc/cpuinfo 2>/dev/null | sed 's/.*: //')
 [ -z "$CPU" ] && CPU=$(lscpu 2>/dev/null | grep -m1 "Model name" | sed 's/.*: *//')
+[ -z "$CPU" ] && CPU=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
 [ -z "$CPU" ] && CPU="$PROCESSOR_IDENTIFIER"
+# macOS no trae timeout
+command -v timeout >/dev/null 2>&1 || timeout() { shift; "$@"; }
 echo "procesador: $CPU" > "$DET"
 mal=0
 una() {   # etiqueta, ejecutable, qué, [n]
@@ -43,7 +46,7 @@ if [ "$TANDA" = "comparar" ]; then
             export DUDECT_MODELO
             for q in $QUE; do
                 for v in ${TANDA_VERSIONES:-V-a C-a V-b C-b V-c C-c}; do una "$v·$m" "$D/dudect-$v$SUF" $q "$N"; done
-                if [ -n "$TANDA_OPENSSL" ]; then
+                if [ -n "$TANDA_OPENSSL" ] && [ "$q" != "xchacha" ] && [ "$q" != "rsa-e" ]; then
                     linea=$(timeout 1500 python3 "$AQUI/control_externo.py" $q "$N" 2>&1 | tr -d '\r' | tail -n 1)
                     echo "openssl·$m · $q · $linea" >> "$DET"
                 fi
