@@ -15,6 +15,8 @@ on:
   pull_request:
     paths:
       - "tests/seguridad/dudect/**"
+      - "tests/cripto_hw/**"
+      - "herramientas/cripto_hw/**"
       - "runtime/cripto.cfv"
       - "runtime/biblioteca.cfv"
       - "stdlib/crypto.cfv"
@@ -28,6 +30,8 @@ on:
     branches: [main, "mantenimiento-*"]
     paths:
       - "tests/seguridad/dudect/**"
+      - "tests/cripto_hw/**"
+      - "herramientas/cripto_hw/**"
       - "runtime/cripto.cfv"
       - "runtime/biblioteca.cfv"
       - "stdlib/crypto.cfv"
@@ -54,11 +58,53 @@ jobs:
             CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target $t -o dudect-bin/dudect-$t
           done
           CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/seguridad/dudect/dudect.cfv --target windows -o dudect-bin/dudect-windows.exe
+          for t in linux linux-arm64 macos macos-arm64 windows windows-arm64; do
+            s=""; case $t in windows*) s=".exe" ;; esac
+            CFORGE_PRUEBAS_INTERNAS=1 CFORGE_AVISOS_7=0 CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/cripto_hw/largos.cfv --target $t -o dudect-bin/largos-$t$s
+            CFORGE_STDLIB=stdlib timeout 300 ./cforge build tests/cripto_hw/rsa.cfv --target $t -o dudect-bin/rsa-$t$s
+          done
           ls -la dudect-bin
       - uses: actions/upload-artifact@v4
         with:
           name: dudect-bin
           path: dudect-bin/
+
+  # Las mismas salidas en las seis plataformas (por los dos caminos) y, en
+  # x86-64, que las rutinas conservan los registros de quien llama.
+  salidas:
+    name: Salidas y registros en ${{ matrix.nombre }}
+    needs: compilar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, nombre: "Linux x86-64", bin: largos-linux }
+          - { runner: ubuntu-24.04-arm, nombre: "Linux ARM64", bin: largos-linux-arm64 }
+          - { runner: macos-15-intel, nombre: "macOS Intel", bin: largos-macos }
+          - { runner: macos-latest, nombre: "macOS Apple Silicon", bin: largos-macos-arm64 }
+          - { runner: windows-latest, nombre: "Windows x64", bin: largos-windows.exe }
+          - { runner: windows-11-arm, nombre: "Windows ARM64", bin: largos-windows-arm64.exe }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dudect-bin
+          path: dudect-bin
+      - name: Todos los largos y los registros
+        shell: bash
+        run: |
+          chmod +x dudect-bin/${{ matrix.bin }}
+          for modo in "" respaldo; do
+            ./dudect-bin/${{ matrix.bin }} $modo | tr -d '\r' > salida.txt
+            diff salida.txt <(tr -d '\r' < tests/cripto_hw/largos.salida)
+          done
+          rsa=$(echo ${{ matrix.bin }} | sed 's/^largos/rsa/'); chmod +x dudect-bin/$rsa
+          ./dudect-bin/$rsa
+          PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+          $PY tests/cripto_hw/registros.py
+          if [ "$(uname -sm)" = "Linux aarch64" ]; then $PY tests/cripto_hw/codigo.py; fi
 
   medir:
     name: dudect en ${{ matrix.nombre }}
