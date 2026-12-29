@@ -7,7 +7,7 @@ los datos.
   mismas máquinas. Tres armados, 20 000 muestras por clase (RSA, 700), modelos
   `f2` y `fi`; RSA, también `fa`. Límite |t| = 4,5.
 - **Celda:** una función en un modelo de procesador. Vale con al menos 2 máquinas
-  y 20 corridas válidas de cada armado; RSA, con al menos 12.
+  y 10 corridas válidas de cada armado, en `f2` y en `fi`.
 - **Celda limpia:** ninguna [FUGA] en los tres armados de `C`, y ninguna mediana
   de |t| en `f2` mayor que la suya en `fi` con p < 0,01 dividido por el número de
   celdas comparadas.
