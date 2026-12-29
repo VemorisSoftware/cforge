@@ -6,7 +6,7 @@
 
 C-Forge is a programming language created by Vemoris Group. Its goal is a clear syntax, native execution and a standard library written in the language itself.
 
-> **C-Forge 6.29.1** — A **100% self-hosted** language (compiler, runtime and standard library written in C-Forge, with no C or C++), checked on every change with **fuzzing and offensive tests** (hostile input, compression bombs, attacks on HTTP/WebSocket and on the package manager) and **ready for production**: the reproducible gate `make release-check` passes on macOS (ARM64 and Intel), Linux (x64 and ARM64) and Windows x64. The cryptography is tested against official vectors, but it does not have an independent external audit yet.
+> **C-Forge 6.29.2** — A **100% self-hosted** language (compiler, runtime and standard library written in C-Forge, with no C or C++), checked on every change with **fuzzing and offensive tests** (hostile input, compression bombs, attacks on HTTP/WebSocket and on the package manager) and **ready for production**: the reproducible gate `make release-check` passes on macOS (ARM64 and Intel), Linux (x64 and ARM64) and Windows x64. The cryptography is tested against official vectors, but it does not have an independent external audit yet.
 
 ---
 
@@ -31,7 +31,7 @@ C++ in the project.
 Options:
 
 ```sh
-curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.29.1 sh   # fixed version
+curl -fsSL https://c-forge.org/install.sh | CFORGE_VERSION=6.29.2 sh   # fixed version
 curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # without sudo
 ```
 
@@ -41,13 +41,13 @@ curl -fsSL https://c-forge.org/install.sh | CFORGE_PREFIX=$HOME/.local sh   # wi
 ### Linux x64 (.deb)
 
 ```sh
-wget https://github.com/VemorisSoftware/cforge/releases/download/v6.29.1/cforge_6.29.1_amd64.deb
-sudo dpkg -i cforge_6.29.1_amd64.deb
+wget https://github.com/VemorisSoftware/cforge/releases/download/v6.29.2/cforge_6.29.2_amd64.deb
+sudo dpkg -i cforge_6.29.2_amd64.deb
 ```
 
 ### Windows x64
 
-1. Download `cforge-6.29.1-windows-x64.zip` from [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
+1. Download `cforge-6.29.2-windows-x64.zip` from [Releases](https://github.com/VemorisSoftware/cforge/releases/latest).
 2. Extract the ZIP to a fixed folder, for example `C:\cforge`.
 3. Add that folder to `PATH`. The `stdlib` shipped next to `cforge.exe` is found automatically.
 4. Open a new terminal and run `cforge --version`.
@@ -67,7 +67,7 @@ With the `.deb`: `sudo dpkg -r cforge`.
 
 ```sh
 cforge --version
-# → C-Forge 6.29.1
+# → C-Forge 6.29.2
 
 cforge --help
 # → shows every available command
@@ -157,7 +157,7 @@ s.decir()                     // Hola desde C-Forge
 
 ## Visual Studio Code extension
 
-1. Download `c-forge-6.29.1.vsix` from [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.29.1).
+1. Download `c-forge-6.29.2.vsix` from [Releases](https://github.com/VemorisSoftware/cforge/releases/tag/v6.29.2).
 2. In VS Code: **Extensions** (⇧⌘X) → **···** → **Install from VSIX…** → pick the file.
 3. `.cfv` files get syntax highlighting, snippets and automatic diagnostics on save.
 
@@ -295,7 +295,7 @@ byte to the ones built on each system: `make windows-cruzado`,
 
 ---
 
-## Platforms verified in 6.29.1
+## Platforms verified in 6.29.2
 
 | Platform | CI build | Tests | Package |
 |-----------|----------|-------|-------------|
