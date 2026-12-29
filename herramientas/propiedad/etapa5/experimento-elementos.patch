@@ -1,0 +1,75 @@
+--- a/bootstrap/nativo/movimientos.cfv
++++ b/bootstrap/nativo/movimientos.cfv
+@@ -39,7 +39,9 @@
+     // lo que no se sabe qué guarda se trata como algo con dueño
+     __guardar64(R + 208, 0)
+     sea desconocido = sys_variable_entorno("CFORGE_DESCONOCIDO")
+-    si (desconocido != 0) { si (str_igual(desconocido, "dueno")) { __guardar64(R + 208, 1) } }
++    si (desconocido != 0) { si (str_igual(desconocido, "dueno")) { __guardar64(R + 208, 1) }
++        si (str_igual(desconocido, "elem")) { __guardar64(R + 208, 2) }
++        si (str_igual(desconocido, "valor")) { __guardar64(R + 208, 3) } }
+     // R + 200: por local, la palabra donde empieza la sentencia que le dio su vista
+     __guardar64(R + 200, 0)
+     // R + 192: por local, la vista de la que salió su vista (local + 1; 0 ninguna)
+@@ -1569,7 +1571,9 @@
+ // Recorre un bloque desde su estado de entrada y reparte el de salida.
+ // La regla de la etapa 5, para medirla: lo que no se sabe qué guarda tiene
+ // dueño (y una vista de no se sabe qué es una vista de algo con dueño).
+-funcion mv_como_dueno(e) {
++funcion mv_como_dueno(e, regla) {
++    sea ge = 2
++    si (regla == 2) { ge = 1 }
+     sea guarda = vec_obtener(e, 1)
+     sea elementos = vec_obtener(e, 2)
+     sea dentro = vec_obtener(e, 4)
+@@ -1578,11 +1582,11 @@
+     sea g = 0
+     mientras (i < n) {
+         g = vec_obtener(guarda, i)
+-        si (g == 0) { vec_fijar(guarda, i, 2) }
++        si (g == 0) { si (regla == 3) { vec_fijar(guarda, i, 1) } sino { vec_fijar(guarda, i, 2) } }
+         si (g == 5) { vec_fijar(guarda, i, 4) }
+         si (g == 9) { vec_fijar(guarda, i, 8) }
+-        si (vec_obtener(elementos, i) == 0) { vec_fijar(elementos, i, 2) }
+-        si (vec_obtener(dentro, i) == 0) { vec_fijar(dentro, i, 2) }
++        si (vec_obtener(elementos, i) == 0) { vec_fijar(elementos, i, ge) }
++        si (vec_obtener(dentro, i) == 0) { vec_fijar(dentro, i, ge) }
+         i = i + 1
+     }
+     retornar 0
+@@ -1591,7 +1595,7 @@
+     sea bloque = vec_obtener(__cargar64(F + 16), b)
+     sea e = mv_abrir(R, __cargar64(R + 88), vec_obtener(entradas, b))
+     sea regla = __cargar64(R + 208)
+-    si (regla) { mv_como_dueno(e) }
++    si (regla) { mv_como_dueno(e, regla) }
+     sea ss = vec_obtener(bloque, 0)
+     sea lineas = vec_obtener(bloque, 2)
+     sea i = 0
+@@ -1602,7 +1606,7 @@
+         si (palabra != 0) { linea = __cargar64(palabra + 16) }
+         __guardar64(R + 80, palabra)
+         mv_sentencia(R, F, e, vec_obtener(ss, i), linea)
+-        si (regla) { mv_como_dueno(e) }
++        si (regla) { mv_como_dueno(e, regla) }
+         i = i + 1
+     }
+     sea t = vec_obtener(bloque, 1)
+@@ -1611,7 +1615,7 @@
+     si (palabra != 0) { linea = __cargar64(palabra + 16) }
+     __guardar64(R + 80, palabra)
+     mv_terminador(R, F, e, t, linea)
+-    si (regla) { mv_como_dueno(e) }
++    si (regla) { mv_como_dueno(e, regla) }
+     sea k = vec_obtener(t, 0)
+     sea normal = 0
+     sea dest = 0
+@@ -1629,7 +1633,7 @@
+         mv_pasar(R, entradas, pendientes, vec_obtener(t, 5), e)
+         vec_fijar(vec_obtener(e, 6), 0, normal)
+         mv_recibe(R, F, e, vec_obtener(t, 3), vec_obtener(r, 0), vec_obtener(r, 1), vec_obtener(r, 2), 0)
+-        si (regla) { mv_como_dueno(e) }
++        si (regla) { mv_como_dueno(e, regla) }
+         // el tipo de retorno declarado dice qué guardan los elementos
+         // (cuarto dato del temporal; solo al medir con CFORGE_ELEMENTOS=tipos)
+         si (vec_largo(vec_obtener(t, 3)) == 1) {
