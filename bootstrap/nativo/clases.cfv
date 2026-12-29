@@ -553,6 +553,502 @@ funcion cl_firmas_supuestas(P) {
     __guardar64(P + 168, __cargar64(P + 168) + 1)
     retornar 1
 }
+// ── Firmas deducidas del cuerpo (CFORGE_FIRMAS=deducir) ──────────────────
+// Lo que cforge migrar escribiría en cada función sin firma, mirando solo su
+// cuerpo: el tipo de cada parámetro según cómo se usa (aritmética, comparar
+// con un literal, pasarlo a algo que declara su tipo) y el de retorno según
+// lo que entregan sus «retornar». No es una regla del revisor: es una
+// propuesta de la herramienta, que después comprueban el revisor y las
+// pruebas. Cuando no hay con qué decidir no inventa: lo deja señalado.
+// Tipo: 0 nada · 1 numero · 2 texto · 3 booleano · 4 lista · 5 mapa ·
+// 6 funcion · 8 nulo · 9 se contradice.
+// K: por posición de palabra, el tipo del parámetro declarado ahí y, en la
+// posición del nombre de una función, el de su retorno (20: no entrega
+// nada · 21 no se sabe · 22 tipos distintos · 23 a veces nulo o nada).
+// Los hijos de un nodo; en un mapa literal cada par (clave: valor) va
+// guardado como un nodo 7 sin operador: entran la clave y el valor.
+funcion fd_hijos(n, out) {
+    sea a = __cargar64(n + 8)
+    sea i = 0
+    sea t = 0
+    si (__cargar64(n) != 12) { retornar ar_hijos(n, out) }
+    mientras (i < vec_largo(a)) {
+        t = vec_obtener(a, i)
+        si (t != 0) {
+            si (__cargar64(t) == 7) {
+                si (__cargar64(t + 8) != 0) { vec_agregar(out, __cargar64(t + 8)) }
+                si (__cargar64(t + 16) != 0) { vec_agregar(out, __cargar64(t + 16)) }
+            } sino { vec_agregar(out, t) }
+        }
+        i = i + 1
+    }
+    retornar 0
+}
+funcion fd_numero(t) {
+    sea n = 0
+    sea i = 0
+    mientras (i < str_largo(t)) {
+        si (str_byte(t, i) >= 48 y str_byte(t, i) <= 57) { n = n * 10 + str_byte(t, i) - 48 }
+        i = i + 1
+    }
+    retornar n
+}
+// ¿La función f (44) es del programa? Lo de antes de la línea K[0]
+// (CFORGE_FIRMAS_DESDE) es el runtime y lo importado: ahí todo se ve como
+// números (son direcciones) y de su cuerpo no se deduce nada.
+funcion fd_propia(P, K, f) {
+    sea cab = 0
+    si (f == 0) { retornar 0 }
+    si (__cargar64(f) != 44) { retornar 0 }
+    cab = __cargar64(f + 32)
+    si (cab == 0) { retornar 0 }
+    si (__cargar64(cab) != 60) { retornar 0 }
+    retornar __cargar64(ar_tok(P, __cargar64(cab + 8)) + 16) >= vec_obtener(K, 0)
+}
+funcion fd_unir(a, b) {
+    si (a == 0) { retornar b }
+    si (b == 0) { retornar a }
+    si (a == b) { retornar a }
+    retornar 9
+}
+funcion fd_marca(K, pos) {
+    sea n = vec_largo(K) / 2
+    si (pos < 0 o pos >= n) { retornar 0 }
+    retornar vec_obtener(K, n + pos)
+}
+// Marca un parámetro sin tipo: 1 se compara con nulo (su tipo va como
+// opcional) · 2 el cuerpo le asigna otra cosa (no se le deduce tipo).
+funcion fd_marcar(P, K, n, bit) {
+    sea d = 0
+    sea pos = 0
+    sea v = 0
+    sea mitad = vec_largo(K) / 2
+    si (n == 0) { retornar 0 }
+    si (__cargar64(n) == 5 o __cargar64(n) == 21) { retornar fd_marcar(P, K, __cargar64(n + 8), bit) }
+    si (__cargar64(n) != 3 y __cargar64(n) != 31 y __cargar64(n) != 32) { retornar 0 }
+    si (__cargar64(n + 64) != 2) { retornar 0 }
+    d = __cargar64(n + 72)
+    si (d == 0) { retornar 0 }
+    si (__cargar64(d) != 53) { retornar 0 }
+    pos = nm_pos_parametro(d)
+    si (pos < 0 o pos >= mitad) { retornar 0 }
+    v = vec_obtener(K, mitad + pos)
+    si (bit == 1 y v % 2 == 0) { v = v + 1 }
+    si (bit == 2 y v < 2) { v = v + 2 }
+    vec_fijar(K, mitad + pos, v)
+    retornar 0
+}
+funcion fd_anotar(K, pos, t) {
+    si (t == 0 o t == 8 o pos < 0 o pos >= vec_largo(K) / 2) { retornar 0 }
+    vec_fijar(K, pos, fd_unir(vec_obtener(K, pos), t))
+    retornar 0
+}
+funcion fd_de_tipo(P, t) {
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) == 56) { t = __cargar64(t + 8) }
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 55) { retornar 0 }
+    si (__cargar64(t + 24) != 0) { retornar 0 }
+    si (__cargar64(t + 32) > 0) { retornar 4 }
+    sea n = cl_lex(P, __cargar64(t + 8))
+    si (str_igual(n, "numero") o str_igual(n, "number") o str_igual(n, "entero") o str_igual(n, "int") o str_igual(n, "decimal") o str_igual(n, "float")) { retornar 1 }
+    si (str_igual(n, "texto") o str_igual(n, "text") o str_igual(n, "string")) { retornar 2 }
+    si (str_igual(n, "booleano") o str_igual(n, "bool") o str_igual(n, "boolean")) { retornar 3 }
+    si (str_igual(n, "lista") o str_igual(n, "list")) { retornar 4 }
+    si (str_igual(n, "mapa") o str_igual(n, "map")) { retornar 5 }
+    si (str_igual(n, "funcion") o str_igual(n, "function")) { retornar 6 }
+    retornar 0
+}
+// El tipo que se sabe de un parámetro (nodo 53): el declarado o el deducido.
+funcion fd_de_parametro(P, K, d) {
+    sea pos = 0
+    sea t = 0
+    si (d == 0) { retornar 0 }
+    si (__cargar64(d) != 53) { retornar 0 }
+    si (__cargar64(d + 24) != 0) { retornar fd_de_tipo(P, __cargar64(d + 24)) }
+    pos = nm_pos_parametro(d)
+    si (pos < 0 o pos >= vec_largo(K) / 2) { retornar 0 }
+    t = vec_obtener(K, pos)
+    si (t == 9 o fd_marca(K, pos) >= 2) { retornar 0 }
+    retornar t
+}
+funcion fd_local(L, d) {
+    sea i = 0
+    mientras (i + 1 < vec_largo(L)) {
+        si (vec_obtener(L, i) == d) {
+            si (vec_obtener(L, i + 1) == 9) { retornar 0 }
+            retornar vec_obtener(L, i + 1)
+        }
+        i = i + 2
+    }
+    retornar 0
+}
+funcion fd_es_aritmetica(op) {
+    retornar str_igual(op, "-") o str_igual(op, "*") o str_igual(op, "/") o str_igual(op, "%") o str_igual(op, "**")
+}
+funcion fd_es_orden(op) {
+    retornar str_igual(op, "<") o str_igual(op, ">") o str_igual(op, "<=") o str_igual(op, ">=")
+}
+funcion fd_es_igualdad(op) { retornar str_igual(op, "==") o str_igual(op, "!=") }
+funcion fd_es_logica(op) {
+    retornar str_igual(op, "y") o str_igual(op, "o") o str_igual(op, "and") o str_igual(op, "or") o str_igual(op, "&&") o str_igual(op, "||")
+}
+funcion fd_runtime_da(lx) {
+    si (str_igual(lx, "longitud") o str_igual(lx, "length") o str_igual(lx, "a_numero") o str_igual(lx, "piso") o str_igual(lx, "techo") o str_igual(lx, "redondear") o str_igual(lx, "round") o str_igual(lx, "absoluto") o str_igual(lx, "raiz") o str_igual(lx, "potencia")) { retornar 1 }
+    si (str_igual(lx, "tiene_clave") o str_igual(lx, "texto_contiene") o str_igual(lx, "texto_empieza_con") o str_igual(lx, "texto_termina_con")) { retornar 3 }
+    si (str_igual(lx, "texto_dividir") o str_igual(lx, "claves") o str_igual(lx, "valores")) { retornar 4 }
+    si (p_da_texto(lx)) { retornar 2 }
+    retornar 0
+}
+// El tipo de una expresión, con lo que se sabe hasta ahora.
+funcion fd_expr(P, K, L, n) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea lx = 0
+    sea ta = 0
+    sea tb = 0
+    sea d = 0
+    sea c = 0
+    si (k == 1) { retornar 1 }
+    si (k == 2) { retornar 2 }
+    si (k == 4) {
+        lx = cl_lex(P, __cargar64(n + 40))
+        si (str_igual(lx, "verdadero") o str_igual(lx, "falso") o str_igual(lx, "true") o str_igual(lx, "false")) { retornar 3 }
+        retornar 8
+    }
+    si (k == 5 o k == 21) { retornar fd_expr(P, K, L, a) }
+    si (k == 6) {
+        lx = cl_lex(P, __cargar64(n + 40))
+        si (str_igual(lx, "-")) { retornar 1 }
+        si (str_igual(lx, "no") o str_igual(lx, "!") o str_igual(lx, "not")) { retornar 3 }
+        retornar 0
+    }
+    si (k == 7) {
+        lx = cl_lex(P, __cargar64(n + 24))
+        si (fd_es_aritmetica(lx)) { retornar 1 }
+        si (fd_es_orden(lx) o fd_es_igualdad(lx)) { retornar 3 }
+        ta = fd_expr(P, K, L, a)
+        tb = fd_expr(P, K, L, b)
+        si (str_igual(lx, "+")) {
+            si (ta == 2 o tb == 2) { retornar 2 }
+            si (ta == 1 y tb == 1) { retornar 1 }
+            si (ta == 4 y tb == 4) { retornar 4 }
+            retornar 0
+        }
+        si (fd_es_logica(lx)) { si (ta == 3 y tb == 3) { retornar 3 } }
+        retornar 0
+    }
+    si (k == 11) { retornar 4 }
+    si (k == 12) { retornar 5 }
+    si (k == 13) { retornar 6 }
+    si (k == 3) {
+        c = __cargar64(n + 64)
+        d = __cargar64(n + 72)
+        si (c == 2) { retornar fd_de_parametro(P, K, d) }
+        si (c == 1) { retornar fd_local(L, d) }
+        retornar 0
+    }
+    si (k == 8) {
+        si (a == 0) { retornar 0 }
+        si (__cargar64(a) != 3) { retornar 0 }
+        lx = cl_lex(P, __cargar64(a + 40))
+        c = __cargar64(a + 64)
+        si (c == 5) {
+            d = __cargar64(a + 72)
+            si (d == 0) { retornar 0 }
+            si (__cargar64(d) != 44) { retornar 0 }
+            si (__cargar64(d + 24) != 0) { retornar fd_de_tipo(P, __cargar64(d + 24)) }
+            si (fd_propia(P, K, d) == 0) { retornar fd_runtime_da(lx) }
+            ta = __cargar64(d + 32)
+            tb = vec_obtener(K, __cargar64(ta + 8))
+            si (tb >= 1 y tb <= 6) { retornar tb }
+            retornar 0
+        }
+        si (c == 9) { retornar fd_runtime_da(lx) }
+        retornar 0
+    }
+    si (k == 14 o k == 20) {
+        ta = fd_unir(fd_expr(P, K, L, b), fd_expr(P, K, L, __cargar64(n + 24)))
+        si (ta == 9) { retornar 0 }
+        retornar ta
+    }
+    retornar 0
+}
+// n se usa como algo de tipo t: si es un parámetro sin tipo, queda anotado.
+funcion fd_evidencia(P, K, n, t) {
+    sea d = 0
+    si (n == 0 o t == 0 o t >= 8) { retornar 0 }
+    si (__cargar64(n) == 5 o __cargar64(n) == 21) { retornar fd_evidencia(P, K, __cargar64(n + 8), t) }
+    si (__cargar64(n) != 3) { retornar 0 }
+    si (__cargar64(n + 64) != 2) { retornar 0 }
+    d = __cargar64(n + 72)
+    si (d == 0) { retornar 0 }
+    si (__cargar64(d) != 53) { retornar 0 }
+    si (__cargar64(d + 24) != 0) { retornar 0 }
+    retornar fd_anotar(K, nm_pos_parametro(d), t)
+}
+// Los locales de una función: [nodo que declara, tipo]* (9: no se sabe).
+funcion fd_locales(P, K, L, n) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea t = 0
+    sea d = 0
+    sea i = 0
+    sea antes = 0
+    si (k == 44 o k == 13) { retornar 0 }
+    si (k == 30) {
+        t = fd_expr(P, K, L, __cargar64(n + 8))
+        si (t == 0 o t == 8) { t = 9 }
+        vec_agregar(L, n)
+        vec_agregar(L, t)
+    }
+    si (k == 31 o k == 32) {
+        fd_marcar(P, K, n, 2)
+        d = __cargar64(n + 72)
+        mientras (i + 1 < vec_largo(L)) {
+            si (vec_obtener(L, i) == d) {
+                antes = vec_obtener(L, i + 1)
+                t = fd_expr(P, K, L, __cargar64(n + 8))
+                si (t != antes) { vec_fijar(L, i + 1, 9) }
+            }
+            i = i + 2
+        }
+    }
+    sea hijos = vec_nuevo()
+    fd_hijos(n, hijos)
+    i = 0
+    mientras (i < vec_largo(hijos)) {
+        fd_locales(P, K, L, vec_obtener(hijos, i))
+        i = i + 1
+    }
+    vec_liberar(hijos)
+    retornar 0
+}
+// Recorre el cuerpo y anota la evidencia de cada parámetro.
+funcion fd_ver(P, K, L, n) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea lx = 0
+    sea ta = 0
+    sea tb = 0
+    sea d = 0
+    sea i = 0
+    sea params = 0
+    si (k == 44) { retornar 0 }
+    si (k == 6) {
+        lx = cl_lex(P, __cargar64(n + 40))
+        si (str_igual(lx, "-")) { fd_evidencia(P, K, a, 1) }
+    }
+    si (k == 7) {
+        lx = cl_lex(P, __cargar64(n + 24))
+        si (fd_es_aritmetica(lx) o fd_es_orden(lx)) {
+            fd_evidencia(P, K, a, 1)
+            fd_evidencia(P, K, b, 1)
+        }
+        si (str_igual(lx, "+")) {
+            si (b != 0) { si (__cargar64(b) == 1) { fd_evidencia(P, K, a, 1) } }
+            si (a != 0) { si (__cargar64(a) == 1) { fd_evidencia(P, K, b, 1) } }
+        }
+        si (fd_es_igualdad(lx)) {
+            // comparar con un literal no dice el tipo («v == "auto"» vale con
+            // v texto, mapa o nulo): solo se anota si se compara con nulo
+            si (b != 0) { si (__cargar64(b) == 4) {
+                si (fd_expr(P, K, L, b) == 8) { fd_marcar(P, K, a, 1) }
+            } }
+            si (a != 0) { si (__cargar64(a) == 4) { si (fd_expr(P, K, L, a) == 8) { fd_marcar(P, K, b, 1) } } }
+        }
+    }
+    si (k == 8 y a != 0) {
+        si (__cargar64(a) == 3) {
+            lx = cl_lex(P, __cargar64(a + 40))
+            ta = 0
+            si (__cargar64(a + 64) == 5) {
+                d = __cargar64(a + 72)
+                si (d != 0) { si (__cargar64(d) == 44) {
+                    ta = fd_propia(P, K, d)
+                    params = __cargar64(d + 8)
+                    mientras (i < vec_largo(b) y i < vec_largo(params)) {
+                        // de una función del runtime solo vale el tipo que declara
+                        tb = 0
+                        si (ta) { tb = fd_de_parametro(P, K, vec_obtener(params, i)) } sino { si (__cargar64(vec_obtener(params, i)) == 53) { tb = fd_de_tipo(P, __cargar64(vec_obtener(params, i) + 24)) } }
+                        fd_evidencia(P, K, vec_obtener(b, i), tb)
+                        i = i + 1
+                    }
+                } }
+            }
+            si (ta == 0 y vec_largo(b) > 0) {
+                si (str_igual(lx, "agregar") o str_igual(lx, "insertar") o str_igual(lx, "append")) { fd_evidencia(P, K, vec_obtener(b, 0), 4) }
+                si (cf_empieza_con(lx, "texto_") y str_igual(lx, "texto_unir") == 0) { fd_evidencia(P, K, vec_obtener(b, 0), 2) }
+            }
+        }
+        si (__cargar64(a) == 10) {
+            lx = cl_lex(P, __cargar64(a + 24))
+            si (str_igual(lx, "agregar") o str_igual(lx, "append")) { fd_evidencia(P, K, __cargar64(a + 8), 4) }
+        }
+    }
+    sea hijos = vec_nuevo()
+    fd_hijos(n, hijos)
+    i = 0
+    mientras (i < vec_largo(hijos)) {
+        fd_ver(P, K, L, vec_obtener(hijos, i))
+        i = i + 1
+    }
+    vec_liberar(hijos)
+    retornar 0
+}
+// Lo que entregan los «retornar» de un cuerpo. r: [tipo unido, con valor,
+// sin valor o nulo, alguno que no se sabe].
+funcion fd_retornos(P, K, L, n, r) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea t = 0
+    sea i = 0
+    si (k == 44 o k == 13) { retornar 0 }
+    si (k == 39) {
+        si (__cargar64(n + 8) == 0) { vec_fijar(r, 2, 1) } sino {
+            t = fd_expr(P, K, L, __cargar64(n + 8))
+            si (t == 8) { vec_fijar(r, 2, 1) } sino {
+                vec_fijar(r, 1, 1)
+                si (t == 0) { vec_fijar(r, 3, 1) } sino { vec_fijar(r, 0, fd_unir(vec_obtener(r, 0), t)) }
+            }
+        }
+    }
+    sea hijos = vec_nuevo()
+    fd_hijos(n, hijos)
+    mientras (i < vec_largo(hijos)) {
+        fd_retornos(P, K, L, vec_obtener(hijos, i), r)
+        i = i + 1
+    }
+    vec_liberar(hijos)
+    retornar 0
+}
+funcion fd_nombre_tipo(t) {
+    si (t == 1) { retornar "numero" }
+    si (t == 2) { retornar "texto" }
+    si (t == 3) { retornar "booleano" }
+    si (t == 4) { retornar "lista" }
+    si (t == 5) { retornar "mapa" }
+    si (t == 6) { retornar "funcion" }
+    si (t == 9) { retornar "!" }
+    retornar "?"
+}
+// Una función (44): una vuelta de evidencia (decir = 0) o su línea (decir = 1).
+funcion fd_funcion(P, K, f, decir) {
+    sea params = __cargar64(f + 8)
+    sea cuerpo = __cargar64(f + 16)
+    sea cab = __cargar64(f + 32)
+    sea L = vec_nuevo()
+    sea r = vec_nuevo()
+    sea i = 0
+    sea p = 0
+    sea t = 0
+    sea m = 0
+    sea pos = 0
+    sea mk = 0
+    si (cab == 0 o cuerpo == 0) { retornar 0 }
+    si (__cargar64(cab) != 60) { retornar 0 }
+    pos = __cargar64(cab + 8)
+    si (fd_propia(P, K, f) == 0) { retornar 0 }
+    // el valor por defecto de un parámetro dice su tipo
+    mientras (i < vec_largo(params)) {
+        p = vec_obtener(params, i)
+        si (__cargar64(p) == 53) { si (__cargar64(p + 24) == 0 y __cargar64(p + 8) != 0) { fd_anotar(K, nm_pos_parametro(p), fd_expr(P, K, L, __cargar64(p + 8))) } }
+        i = i + 1
+    }
+    fd_locales(P, K, L, cuerpo)
+    fd_ver(P, K, L, cuerpo)
+    vec_agregar(r, 0)
+    vec_agregar(r, 0)
+    vec_agregar(r, 0)
+    vec_agregar(r, 0)
+    fd_retornos(P, K, L, cuerpo, r)
+    t = 21
+    si (vec_obtener(r, 1) == 0) { t = 20 } sino {
+        si (vec_obtener(r, 3) == 0) {
+            t = vec_obtener(r, 0)
+            si (t == 9) { t = 22 }
+            si (vec_obtener(r, 2) != 0) { t = 23 }
+        }
+    }
+    si (pos >= 0 y pos < vec_largo(K) / 2) { vec_fijar(K, pos, t) }
+    si (decir == 0) { retornar 0 }
+    m = str_nuevo(0)
+    str_agregar(m, "firmas: ")
+    str_agregar(m, cl_lex(P, pos))
+    str_agregar(m, "\t")
+    str_agregar(m, str_desde_entero(__cargar64(ar_tok(P, pos) + 16)))
+    str_agregar(m, "\t")
+    i = 0
+    mientras (i < vec_largo(params)) {
+        p = vec_obtener(params, i)
+        si (i > 0) { str_agregar(m, ",") }
+        si (__cargar64(p) == 53) {
+            str_agregar(m, cl_lex(P, nm_pos_parametro(p)))
+            str_agregar(m, "=")
+            si (__cargar64(p + 24) != 0) { str_agregar(m, "=") } sino {
+                si (__cargar64(p + 16) != 0) { str_agregar(m, "?") } sino {
+                    mk = fd_marca(K, nm_pos_parametro(p))
+                    si (mk >= 2) { str_agregar(m, "?") } sino {
+                        str_agregar(m, fd_nombre_tipo(vec_obtener(K, nm_pos_parametro(p))))
+                        // con «= nulo» por defecto, o si se compara con nulo, el tipo va como opcional
+                        si (mk == 1) { str_agregar(m, "?") } sino { si (__cargar64(p + 8) != 0) { si (fd_expr(P, K, L, __cargar64(p + 8)) == 8) { str_agregar(m, "?") } } }
+                    }
+                }
+            }
+            si (__cargar64(p + 32) != 0) { str_agregar(m, "&") }
+        } sino { str_agregar(m, "?=?") }
+        i = i + 1
+    }
+    str_agregar(m, "\t")
+    si (__cargar64(f + 24) != 0) { str_agregar(m, "=") } sino {
+        si (t == 20) { str_agregar(m, "-") }
+        si (t == 21) { str_agregar(m, "?") }
+        si (t == 22) { str_agregar(m, "!") }
+        si (t == 23) { str_agregar(m, "n") }
+        si (t >= 1 y t <= 6) { str_agregar(m, fd_nombre_tipo(t)) }
+    }
+    str_agregar(m, "\n")
+    rt_escribir_texto(2, m)
+    retornar 0
+}
+funcion fd_todas(P, K, n, decir) {
+    si (n == 0) { retornar 0 }
+    sea i = 0
+    si (__cargar64(n) == 44) { fd_funcion(P, K, n, decir) }
+    sea hijos = vec_nuevo()
+    fd_hijos(n, hijos)
+    mientras (i < vec_largo(hijos)) {
+        fd_todas(P, K, vec_obtener(hijos, i), decir)
+        i = i + 1
+    }
+    vec_liberar(hijos)
+    retornar 0
+}
+funcion fd_deducir(P) {
+    sea e = sys_variable_entorno("CFORGE_FIRMAS")
+    si (e == 0) { retornar 0 }
+    si (str_igual(e, "deducir") == 0) { retornar 0 }
+    sea K = vec_nuevo()
+    sea n = vec_largo(__cargar64(P))
+    sea i = 0
+    mientras (i < n * 2) {
+        vec_agregar(K, 0)
+        i = i + 1
+    }
+    e = sys_variable_entorno("CFORGE_FIRMAS_DESDE")
+    si (e != 0) { vec_fijar(K, 0, fd_numero(e)) }
+    i = 0
+    mientras (i < 4) {
+        fd_todas(P, K, __cargar64(P + 48), 0)
+        i = i + 1
+    }
+    fd_todas(P, K, __cargar64(P + 48), 1)
+    retornar 0
+}
 // Da su clase a cada declaración del árbol de P (los nombres ya resueltos).
 funcion cl_clasificar(P) {
     sea v = vec_nuevo()
@@ -667,6 +1163,7 @@ funcion cl_clasificar(P) {
     str_agregar(m, str_desde_entero(rondas))
     str_agregar(m, "\n")
     si (__cargar64(P + 152) == 0) { rt_escribir_texto(2, m) }
+    fd_deducir(P)
     retornar 0
 }
 
