@@ -157,10 +157,34 @@ jobs:
     if: inputs.alcance == 'rsa'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: mediciones-bin
+          path: antes
+          run-id: 52095064834
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rsa-bin
+          path: antes-rsa
+          run-id: 52166552922
+          github-token: ${{ github.token }}
+      - name: Los originales, sin recompilar
+        run: |
+          mkdir -p rsa
+          cp antes/arm/dudect-F-b rsa/dudect-F-o-b; cp antes-rsa/dudect-P-b rsa/dudect-P-o-b
+          cd rsa; sha256sum dudect-?-o-b
+          sha256sum -c <<'FIN'
+          d4a3395251fa0aa2f733788fbf3eff72f1fa03c99cbbb185750ccbcbcbe8d262  dudect-F-o-b
+          8f0fdb5eabebcf452a39b789a64e4bd105418f05735e961b2ef2b5ab873cdfbf  dudect-P-o-b
+          FIN
       - name: Armar
         run: |
           set -e
@@ -183,8 +207,8 @@ jobs:
           }
           armar /tmp/anterior F "v n" b; armar "$RAIZ" K "v n" "a b c"
           CFORGE_STDLIB=$PWD/stdlib timeout 300 ./cforge build tests/cripto_hw/rsa.cfv --target linux-arm64 -o rsa/potencias
-          sha256sum rsa/*
-          ls -la rsa; test "$(ls rsa | wc -l)" = 9
+          ls -la rsa; test "$(ls rsa | wc -l)" = 11
+          (cd rsa && sha256sum dudect-* potencias > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: rsa-bin
@@ -199,27 +223,12 @@ jobs:
         copia: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
-    permissions:
-      actions: read
-      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: rsa-bin
           path: rsa
-      - uses: actions/download-artifact@v4
-        with:
-          name: mediciones-bin
-          path: antes
-          run-id: 52095064834
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: rsa-bin
-          path: antes-rsa
-          run-id: 52166552922
-          github-token: ${{ github.token }}
       - name: Código y registros
         continue-on-error: true
         run: python3 tests/cripto_hw/codigo.py && python3 tests/cripto_hw/registros.py
@@ -227,8 +236,7 @@ jobs:
         shell: bash
         run: |
           lscpu | grep "Model name"
-          cp antes/arm/dudect-F-b rsa/dudect-F-o-b; cp antes-rsa/dudect-P-b rsa/dudect-P-o-b
-          sha256sum rsa/*
+          (cd rsa && sha256sum -c SHA256SUMS)
           chmod +x rsa/*
           ./rsa/potencias
           export TANDA=comparar TANDA_N=700 TANDA_CPU="Neoverse-N2"
