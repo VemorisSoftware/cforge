@@ -30,6 +30,7 @@ y documentación en español e inglés (`docs/guias/ordenes.md`,
 | `asm` | `tests/asm/prueba.sh` (todo el código x86-64 del compilador se desensambla) | RISC-V se muestra en palabras; WebAssembly; 56 instrucciones NEON de ARM64 quedan como `.word` |
 | `explicar` / `explain` | `tests/explicar/prueba.sh` (35 códigos, los 74 errores de `tests/tipos` llevan código) | Darle código a los errores menos frecuentes |
 | `expandir` / `expand` | `tests/expandir/prueba.sh` | Mostrar cómo se bajan genéricos, `async` y `coincidir` |
+| `flujo` / `flow` | `tests/arbol/prueba.sh` | Mostrar el grafo de bloques que mira el revisor de préstamos: qué se mueve, qué se presta y dónde se suelta cada valor |
 | `auditar` / `audit` | `tests/auditar/prueba.sh` (base firmada, alterada, caché sin red) | La base `registry/avisos.json` empieza vacía |
 | `migrar --revisar` / `migrate --check` | `tests/migrar/prueba.sh` (informe en español, inglés y JSON, por vueltas, sin tocar archivos) | Escribir los cambios (`cforge migrar`, 6.29) |
 

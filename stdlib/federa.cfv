@@ -21,9 +21,9 @@ importar "json"
 
 // ── base64url ─────────────────────────────────────────────────────────────
 
-funcion federa_b64url(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(base64_codificar(t), "+", "-"), "/", "_"), "=", "") }
+funcion federa_b64url(t): texto { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(base64_codificar(t), "+", "-"), "/", "_"), "=", "") }
 
-funcion federa_b64url_decodificar(s) {
+funcion federa_b64url_decodificar(s): texto {
     sea t = texto_reemplazar(texto_reemplazar("" + s, "-", "+"), "_", "/")
     mientras (longitud(t) % 4 != 0) { t = t + "=" }
     sea r = nulo
@@ -32,7 +32,7 @@ funcion federa_b64url_decodificar(s) {
 }
 
 /// Texto aleatorio seguro (base64url) para state, nonce, etc.
-funcion federa_aleatorio(bytes = nulo) { retornar federa_b64url(bytes_aleatorios(bytes ?? 32)) }
+funcion federa_aleatorio(bytes = nulo): texto { retornar federa_b64url(bytes_aleatorios(bytes ?? 32)) }
 
 /// PKCE (RFC 7636): {"verificador", "desafio", "metodo": "S256"}.
 funcion federa_pkce() {
@@ -40,7 +40,7 @@ funcion federa_pkce() {
     retornar {"verificador": v, "desafio": federa_b64url(sha256_bytes(v)), "metodo": "S256"}
 }
 
-funcion federa_codificar(s) {
+funcion federa_codificar(s): texto {
     sea t = "" + s
     sea r = ""
     sea hx = "0123456789ABCDEF"
@@ -53,7 +53,7 @@ funcion federa_codificar(s) {
     retornar r
 }
 
-funcion _fd_form(pares) {
+funcion _fd_form(pares): texto {
     sea l = []
     para p en pares { si (p[1] != nulo) { l.agregar(federa_codificar(p[0]) + "=" + federa_codificar(p[1])) } }
     retornar unir(l, "&")
@@ -67,7 +67,7 @@ funcion _fd_op(c, k, k2) {
 
 /// URL a la que se envía al usuario. config: autorizacion, cliente,
 /// redireccion, alcance ("openid"), estado, nonce, desafio (PKCE), extra (mapa).
-funcion federa_url_autorizacion(c) {
+funcion federa_url_autorizacion(c): texto {
     sea base = _fd_op(c, "autorizacion", "authorization_endpoint")
     si (base == nulo) { lanzar "federa: falta la URL de autorización" }
     si (texto_empieza_con(base, "https://") == falso y texto_empieza_con(base, "http://localhost") == falso) { lanzar "federa: la URL de autorización debe ser https" }
@@ -119,7 +119,7 @@ funcion federa_callback(consulta, estado_esperado) {
 }
 
 /// Cuerpo (application/x-www-form-urlencoded) para canjear el código.
-funcion federa_cuerpo_canje(c, codigo, verificador) {
+funcion federa_cuerpo_canje(c, codigo, verificador): texto {
     retornar _fd_form([["grant_type", "authorization_code"], ["code", codigo], ["redirect_uri", _fd_op(c, "redireccion", "redirect_uri")], ["client_id", _fd_op(c, "cliente", "client_id")], ["client_secret", _fd_op(c, "secreto", "client_secret")], ["code_verifier", verificador]])
 }
 
@@ -140,7 +140,7 @@ funcion federa_respuesta_token(texto, ahora_ms = nulo) {
 }
 
 /// ¿Conviene refrescar? (faltan menos de margen_s segundos, 60 por defecto).
-funcion federa_por_vencer(tokens, ahora_ms = nulo, margen_s = nulo) {
+funcion federa_por_vencer(tokens, ahora_ms = nulo, margen_s = nulo): booleano {
     si (tokens["vence_ms"] == nulo) { retornar falso }
     retornar (ahora_ms ?? tiempo_ms()) + (margen_s ?? 60) * 1000 >= tokens["vence_ms"]
 }
@@ -359,14 +359,14 @@ funcion _fd_modexp(m_bytes, e_bytes, n_bytes) {
 
 sea _FD_DIGEST = {"RS256": "3031300d060960864801650304020105000420", "RS384": "3041300d060960864801650304020205000430", "RS512": "3051300d060960864801650304020305000440"}
 
-funcion _fd_resumen(alg, t) {
+funcion _fd_resumen(alg, t): texto {
     si (alg == "RS256") { retornar sha256_bytes(t) }
     si (alg == "RS384") { retornar sha384_bytes(t) }
     retornar sha512_bytes(t)
 }
 
 /// Verifica una firma RSA PKCS#1 v1.5 (n y e como bytes big-endian).
-funcion federa_rsa_verificar(n_bytes, e_bytes, mensaje, firma, alg = nulo) {
+funcion federa_rsa_verificar(n_bytes, e_bytes, mensaje, firma, alg = nulo): booleano {
     sea a = alg ?? "RS256"
     si (tiene_clave(_FD_DIGEST, a) == falso) { lanzar "federa: algoritmo RSA no soportado " + a }
     // El módulo puede venir con ceros a la izquierda (como en DER).

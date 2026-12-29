@@ -19,14 +19,14 @@
 importar "compacta"
 importar "sin_copia"
 
-funcion _co_b(n) { retornar bytes_entero(n, 1, 0) }
+funcion _co_b(n): texto { retornar bytes_entero(n, 1, 0) }
 
 // ---------- tablas ----------
 
 sea _CO_TIPOS = {"bool": 1, "int8": 1, "int16": 1, "int32": 1, "int64": 1, "uint8": 1, "uint16": 1, "uint32": 1, "uint64": 1, "float32": 1, "float64": 1, "utf8": 1, "binary": 1, "date32": 1,
     "timestamp_ms": 1, "timestamp_us": 1, "timestamp_ns": 1, "timestamp_s": 1}
 
-funcion _co_inferir(vals) {
+funcion _co_inferir(vals): texto {
     para v en vals {
         si (v != nulo) {
             si (v == verdadero o v == falso) { retornar "bool" }
@@ -129,7 +129,7 @@ funcion columnas_filtrar(t, fn) {
 
 // ---------- números en bytes ----------
 
-funcion _co_le(v, n) {
+funcion _co_le(v, n): texto {
     sea x = v
     sea neg = x < 0
     si (neg) { x = 0 - x - 1 }
@@ -145,14 +145,14 @@ funcion _co_le(v, n) {
     retornar unir(r, "")
 }
 
-funcion _co_lee(t, p, n, con_signo) {
+funcion _co_lee(t, p, n, con_signo): numero {
     sea v = bytes_leer_entero(t, p, n, 1)
     si (con_signo y n < 8 y v >= potencia(2, n * 8 - 1)) { v = v - potencia(2, n * 8) }
     si (con_signo == falso y n == 8 y v < 0) { v = v + 18446744073709551616 }
     retornar v
 }
 
-funcion _co_float(v, n) {
+funcion _co_float(v, n): texto {
     sea l = _sc_ieee(v, n)
     sea r = []
     para b en l { r.agregar(_co_b(b)) }
@@ -161,7 +161,7 @@ funcion _co_float(v, n) {
 
 // ---------- Thrift compacto ----------
 
-funcion _co_varint(n) {
+funcion _co_varint(n): texto {
     sea r = []
     sea v = n
     mientras (v >= 128) {
@@ -172,18 +172,18 @@ funcion _co_varint(n) {
     retornar unir(r, "")
 }
 
-funcion _co_zz(n) {
+funcion _co_zz(n): numero {
     si (n >= 0) { retornar n * 2 }
     retornar (0 - n) * 2 - 1
 }
 
-funcion _co_dezz(n) {
+funcion _co_dezz(n): numero {
     si (n % 2 == 0) { retornar n / 2 }
     retornar 0 - (n + 1) / 2
 }
 
 // Lector: estado {"t", "p"}.
-funcion _co_rvar(&mut st) {
+funcion _co_rvar(&mut st): numero {
     sea v = 0
     sea f = 1
     mientras (verdadero) {
@@ -269,7 +269,7 @@ funcion _co_tstruct(&mut st) {
 }
 
 // Escritor: campos [[id, tipo, valor]] ya ordenados por id.
-funcion _co_wstruct(campos) {
+funcion _co_wstruct(campos): texto {
     sea r = []
     sea ultimo = 0
     para c en campos {
@@ -291,7 +291,7 @@ funcion _co_wstruct(campos) {
     retornar unir(r, "")
 }
 
-funcion _co_wvalor(tp, v) {
+funcion _co_wvalor(tp, v): texto {
     si (tp == 3) { retornar _co_b((v + 256) % 256) }
     si (tp == 4 o tp == 5 o tp == 6) { retornar _co_varint(_co_zz(v)) }
     si (tp == 7) { retornar _co_float(v, 8) }
@@ -301,7 +301,7 @@ funcion _co_wvalor(tp, v) {
 }
 
 // Lista: tipo de elemento y valores ya codificados (para structs) o crudos.
-funcion _co_wlista(et, vals) {
+funcion _co_wlista(et, vals): texto {
     sea n = longitud(vals)
     sea cab = ""
     si (n < 15) { cab = _co_b(n * 16 + et) } sino { cab = _co_b(240 + et) + _co_varint(n) }
@@ -359,7 +359,7 @@ funcion _co_rle_leer(t, p, fin, w, n) {
 }
 
 // Codifica valores con RLE puro (runs) de ancho w.
-funcion _co_rle_escribir(vals, w) {
+funcion _co_rle_escribir(vals, w): texto {
     sea ancho_b = piso((w + 7) / 8)
     sea r = []
     sea i = 0
@@ -379,7 +379,7 @@ funcion _co_rle_escribir(vals, w) {
     retornar unir(r, "")
 }
 
-funcion _co_ancho_bits(maximo_v) {
+funcion _co_ancho_bits(maximo_v): numero {
     sea w = 0
     mientras (potencia(2, w) <= maximo_v) { w = w + 1 }
     retornar w
@@ -417,7 +417,7 @@ funcion _co_pq_tipo(t) {
     retornar [2, conv, [[8, 12, _co_wstruct([[1, 1, falso], [2, 12, _co_wstruct([[unidad, 12, _co_wstruct([])]])]])]]]
 }
 
-funcion _co_pq_tipo_leer(se) {
+funcion _co_pq_tipo_leer(se): texto {
     sea fis = se["1"] ?? nulo
     sea conv = se["6"] ?? nulo
     sea lg = se["10"] ?? nulo
@@ -500,7 +500,7 @@ funcion _co_plain_leer(t, p, fis, n, largo_fijo) {
     retornar [r, q]
 }
 
-funcion _co_plain_escribir(vals, fis) {
+funcion _co_plain_escribir(vals, fis): texto {
     sea r = []
     si (fis == 0) {
         sea b = 0
@@ -854,7 +854,7 @@ funcion _co_ar_tipo(t) {
     retornar ["Timestamp", {"unit": u[t]}]
 }
 
-funcion _co_ar_tipo_leer(tt, tv) {
+funcion _co_ar_tipo_leer(tt, tv): texto {
     si (tt == "Bool") { retornar "bool" }
     si (tt == "Int") {
         sea pre = "uint"
@@ -879,20 +879,20 @@ funcion _co_ar_tipo_leer(tt, tv) {
     lanzar "arrow: tipo no soportado " + tt
 }
 
-funcion _co_ancho_tipo(t) {
+funcion _co_ancho_tipo(t): numero {
     si (t == "int8" o t == "uint8") { retornar 1 }
     si (t == "int16" o t == "uint16") { retornar 2 }
     si (t == "int32" o t == "uint32" o t == "float32" o t == "date32") { retornar 4 }
     retornar 8
 }
 
-funcion _co_relleno8(t) {
+funcion _co_relleno8(t): texto {
     sea r = t
     mientras (longitud(r) % 8 != 0) { r = r + _co_b(0) }
     retornar r
 }
 
-funcion _co_bits(bools) {
+funcion _co_bits(bools): texto {
     sea r = []
     sea b = 0
     sea k = 0
@@ -908,7 +908,7 @@ funcion _co_bits(bools) {
     retornar unir(r, "")
 }
 
-funcion _co_mensaje(cabecera_tipo, cabecera, cuerpo_largo) {
+funcion _co_mensaje(cabecera_tipo, cabecera, cuerpo_largo): texto {
     sea fb = sin_copia_codificar(_co_esq(), {"version": "V5", "header_type": cabecera_tipo, "header": cabecera, "bodyLength": cuerpo_largo}, "Message")
     sea fbp = fb
     mientras ((longitud(fbp) + 8) % 8 != 0) { fbp = fbp + _co_b(0) }
@@ -985,7 +985,7 @@ funcion _co_lote(t) {
 }
 
 /// Flujo IPC de Arrow (esquema + un lote + fin).
-funcion columnas_arrow_flujo(t) {
+funcion columnas_arrow_flujo(t): texto {
     sea sch = _co_mensaje("Schema", _co_schema_fb(t), 0)
     sea l = _co_lote(t)
     sea rb = _co_mensaje("RecordBatch", l[0], longitud(l[1]))
@@ -993,7 +993,7 @@ funcion columnas_arrow_flujo(t) {
 }
 
 /// Archivo IPC de Arrow ("ARROW1", con pie para acceso aleatorio).
-funcion columnas_arrow_archivo(t) {
+funcion columnas_arrow_archivo(t): texto {
     sea cab = "ARROW1" + _co_b(0) + _co_b(0)
     sea sch = _co_mensaje("Schema", _co_schema_fb(t), 0)
     sea l = _co_lote(t)
@@ -1003,10 +1003,10 @@ funcion columnas_arrow_archivo(t) {
     retornar cab + sch + rb + l[1] + bytes_entero(4294967295, 4, 1) + bytes_entero(0, 4, 1) + pie + bytes_entero(longitud(pie), 4, 1) + "ARROW1"
 }
 
-funcion _co_leer_lote(esquema, rb, cuerpo, base) {
-    sea nodos = sin_copia_a_mapa(sin_copia_campo(rb, "nodes"))
-    sea bufs = sin_copia_a_mapa(sin_copia_campo(rb, "buffers"))
-    sea n = sin_copia_campo(rb, "length")
+funcion _co_leer_lote(esquema, &mut rb, cuerpo, base) {
+    sea nodos = sin_copia_a_mapa(sin_copia_campo(&mut rb, "nodes"))
+    sea bufs = sin_copia_a_mapa(sin_copia_campo(&mut rb, "buffers"))
+    sea n = sin_copia_campo(&mut rb, "length")
     sea bi = 0
     sea r = []
     sea k = 0
@@ -1063,16 +1063,16 @@ funcion _co_leer_lote(esquema, rb, cuerpo, base) {
     retornar [r, n]
 }
 
-funcion _co_esquema_de(sch) {
+funcion _co_esquema_de(&mut sch) {
     sea r = []
-    sea fs = sin_copia_campo(sch, "fields")
+    sea fs = sin_copia_campo(&mut sch, "fields")
     sea i = 0
     mientras (i < sin_copia_largo(fs)) {
-        sea f = sin_copia_elemento(fs, i)
-        si (sin_copia_campo(f, "dictionary") != nulo) { lanzar "arrow: columnas con diccionario no soportadas" }
-        sea tt = sin_copia_campo(f, "type_type")
-        sea tv = sin_copia_a_mapa(sin_copia_campo(f, "type")) ?? {}
-        r.agregar({"nombre": sin_copia_campo(f, "name"), "tipo": _co_ar_tipo_leer(tt, tv), "nulable": sin_copia_campo(f, "nullable")})
+        sea f = sin_copia_elemento(&mut fs, i)
+        si (sin_copia_campo(&mut f, "dictionary") != nulo) { lanzar "arrow: columnas con diccionario no soportadas" }
+        sea tt = sin_copia_campo(&mut f, "type_type")
+        sea tv = sin_copia_a_mapa(sin_copia_campo(&mut f, "type")) ?? {}
+        r.agregar({"nombre": sin_copia_campo(&mut f, "name"), "tipo": _co_ar_tipo_leer(tt, tv), "nulable": sin_copia_campo(&mut f, "nullable")})
         i = i + 1
     }
     retornar r
@@ -1096,26 +1096,26 @@ funcion columnas_arrow_leer(datos) {
         si (largo == 0) { romper }
         sea fb = subcadena(datos, q, q + largo)
         sea m = sin_copia_raiz(_co_esq(), fb, "Message")
-        sea ht = sin_copia_campo(m, "header_type")
-        sea h = sin_copia_campo(m, "header")
-        sea cuerpo_largo = sin_copia_campo(m, "bodyLength")
+        sea ht = sin_copia_campo(&mut m, "header_type")
+        sea h = sin_copia_campo(&mut m, "header")
+        sea cuerpo_largo = sin_copia_campo(&mut m, "bodyLength")
         sea cuerpo_ini = q + largo
         si (ht == "Schema") {
-            esquema = _co_esquema_de(h)
+            esquema = _co_esquema_de(&mut h)
             columnas_v = []
             para c en esquema { columnas_v.agregar([]) }
-            sea cm = sin_copia_campo(h, "custom_metadata")
+            sea cm = sin_copia_campo(&mut h, "custom_metadata")
             si (cm != nulo) {
                 sea i = 0
                 mientras (i < sin_copia_largo(cm)) {
-                    sea kv = sin_copia_elemento(cm, i)
-                    meta[sin_copia_campo(kv, "key")] = sin_copia_campo(kv, "value")
+                    sea kv = sin_copia_elemento(&mut cm, i)
+                    meta[sin_copia_campo(&mut kv, "key")] = sin_copia_campo(&mut kv, "value")
                     i = i + 1
                 }
             }
         } sino si (ht == "RecordBatch") {
-            si (sin_copia_campo(h, "compression") != nulo) { lanzar "arrow: búferes comprimidos no soportados" }
-            sea l = _co_leer_lote(esquema, h, datos, cuerpo_ini)
+            si (sin_copia_campo(&mut h, "compression") != nulo) { lanzar "arrow: búferes comprimidos no soportados" }
+            sea l = _co_leer_lote(esquema, &mut h, datos, cuerpo_ini)
             sea k = 0
             mientras (k < longitud(esquema)) {
                 para v en l[0][k] { columnas_v[k].agregar(v) }

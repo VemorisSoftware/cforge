@@ -96,13 +96,13 @@ funcion tuberia_analizar(descripcion) {
 // Audio interno: lista de canales con muestras en punto flotante [-1, 1].
 funcion _tub_audio(rate, canales, muestras) { retornar {"tipo": "audio/x-raw", "rate": rate, "channels": canales, "datos": muestras} }
 
-funcion _tub_s16(v) {
+funcion _tub_s16(v): numero {
     sea x = piso(v * 32767 + si(v < 0, -0.5, 0.5))
     si (v >= 0) { x = piso(v * 32767 + 0.5) } sino { x = 0 - piso(0 - v * 32767 + 0.5) }
     retornar maximo(-32768, minimo(32767, x))
 }
 
-funcion _tub_a_bytes(buf, formato) {
+funcion _tub_a_bytes(buf, formato): texto {
     sea partes = []
     sea n = longitud(buf["datos"][0])
     para i en lista_rango(0, n) {
@@ -401,7 +401,7 @@ funcion _tub_procesar(&mut e, &mut buf, &mut ctx) {
     lanzar "tuberia: '" + n + "' no puede procesar búferes"
 }
 
-funcion _tub_relleno(k, n) {
+funcion _tub_relleno(k, n): texto {
     sea t = "" + k
     mientras (longitud(t) < n) { t = "0" + t }
     retornar t
@@ -488,8 +488,8 @@ funcion tuberia_lanzar(descripcion) {
         sea bufs = _tub_fuente(tub, 0, ctx)
         sea ini = 1
         si (longitud(tub) > 1 y tub[1]["nombre"] == "capsfilter" y tub[0]["nombre"] != "filesrc") { ini = 2 }
-        para b en bufs { _tub_empujar(tub, ini, b, &mut ctx) }
-        _tub_fin(tub, ini, &mut ctx)
+        para b en bufs { _tub_empujar(&mut tub, ini, b, &mut ctx) }
+        _tub_fin(&mut tub, ini, &mut ctx)
         ctx["mensajes"].agregar({"tipo": "eos"})
         retornar {"estado": "eos", "mensajes": ctx["mensajes"], "sumideros": ctx["sumideros"]}
     } capturar (x) {
@@ -499,19 +499,19 @@ funcion tuberia_lanzar(descripcion) {
     retornar nulo
 }
 
-funcion _tub_empujar(tub, i, &mut buf, &mut ctx) {
+funcion _tub_empujar(&mut tub, i, &mut buf, &mut ctx) {
     si (i >= longitud(tub)) { retornar nulo }
     sea e = tub[i]
     sea sig = nulo
     si (i + 1 < longitud(tub)) { sig = tub[i + 1] }
-    para s en _tub_procesar(e, &mut buf, &mut ctx) { _tub_empujar(tub, i + 1, _tub_ajustar(e, sig, s), &mut ctx) }
+    para s en _tub_procesar(&mut e, &mut buf, &mut ctx) { _tub_empujar(&mut tub, i + 1, _tub_ajustar(e, sig, s), &mut ctx) }
     retornar nulo
 }
 
-funcion _tub_fin(tub, i, &mut ctx) {
+funcion _tub_fin(&mut tub, i, &mut ctx) {
     si (i >= longitud(tub)) { retornar nulo }
-    para s en _tub_eos(tub[i], ctx) { _tub_empujar(tub, i + 1, s, &mut ctx) }
-    _tub_fin(tub, i + 1, &mut ctx)
+    para s en _tub_eos(tub[i], ctx) { _tub_empujar(&mut tub, i + 1, s, &mut ctx) }
+    _tub_fin(&mut tub, i + 1, &mut ctx)
     retornar nulo
 }
 

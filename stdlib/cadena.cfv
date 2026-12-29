@@ -19,7 +19,7 @@
 
 importar "curva"
 
-funcion _cd_byte(v) { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
+funcion _cd_byte(v): texto { retornar bytes_de_hex(subcadena("0123456789abcdef", piso(v / 16), piso(v / 16) + 1) + subcadena("0123456789abcdef", v % 16, v % 16 + 1)) }
 
 // ── Keccak-256 (carriles de 64 bits como pares de 32) ────────────────────
 
@@ -100,7 +100,7 @@ funcion _cd_f(&mut A) {
 }
 
 /// Keccak-256 (el de Ethereum, no SHA3-256): 32 bytes.
-funcion cadena_keccak(datos) {
+funcion cadena_keccak(datos): texto {
     sea tasa = 136
     sea m = datos + bytes_de_hex("01")
     mientras (longitud(m) % tasa != 0) { m = m + bytes_de_hex("00") }
@@ -138,14 +138,14 @@ funcion cadena_keccak(datos) {
 
 // ── Enteros grandes como dígitos decimales ───────────────────────────────
 
-funcion _cd_hex_limpio(h) {
+funcion _cd_hex_limpio(h): texto {
     sea t = texto_minusculas("" + h)
     si (texto_empieza_con(t, "0x")) { t = subcadena(t, 2, longitud(t)) }
     retornar t
 }
 
 /// Entero (número, decimal en texto o "0x…") → bytes big-endian mínimos.
-funcion cadena_entero_bytes(v) {
+funcion cadena_entero_bytes(v): texto {
     si (v == nulo) { retornar "" }
     si (tipo(v) == "numero") {
         si (v < 0 o piso(v) != v) { lanzar "cadena: se esperaba un entero no negativo" }
@@ -183,7 +183,7 @@ funcion cadena_entero_bytes(v) {
 }
 
 /// Bytes big-endian → decimal en texto.
-funcion cadena_bytes_entero(b) {
+funcion cadena_bytes_entero(b): texto {
     sea digitos = [0]
     sea i = 0
     mientras (i < longitud(b)) {
@@ -208,7 +208,7 @@ funcion cadena_bytes_entero(b) {
 sea _CD_UNIDADES = {"wei": 0, "kwei": 3, "mwei": 6, "gwei": 9, "szabo": 12, "finney": 15, "ether": 18, "eth": 18}
 
 /// "1.5" ether → "1500000000000000000" (wei, en texto; exacto).
-funcion cadena_wei(cantidad, unidad = nulo) {
+funcion cadena_wei(cantidad, unidad = nulo): texto {
     sea dec = _CD_UNIDADES[texto_minusculas(unidad ?? "ether")] ?? nulo
     si (dec == nulo) { dec = a_numero(unidad) }
     sea t = texto_recortar("" + cantidad)
@@ -226,7 +226,7 @@ funcion cadena_wei(cantidad, unidad = nulo) {
 }
 
 /// wei (texto) → cantidad legible en la unidad ("ether" por defecto).
-funcion cadena_formatear(wei, unidad = nulo) {
+funcion cadena_formatear(wei, unidad = nulo): texto {
     sea dec = _CD_UNIDADES[texto_minusculas(unidad ?? "ether")] ?? a_numero(unidad)
     sea t = cadena_bytes_entero(cadena_entero_bytes(wei))
     mientras (longitud(t) <= dec) { t = "0" + t }
@@ -240,7 +240,7 @@ funcion cadena_formatear(wei, unidad = nulo) {
 // ── Direcciones ───────────────────────────────────────────────────────────
 
 /// Checksum EIP-55 de una dirección.
-funcion cadena_checksum(dir) {
+funcion cadena_checksum(dir): texto {
     sea h = _cd_hex_limpio(dir)
     si (longitud(h) != 40) { lanzar "cadena: una dirección tiene 20 bytes" }
     sea k = hex_de_bytes(cadena_keccak(h))
@@ -256,7 +256,7 @@ funcion cadena_checksum(dir) {
 }
 
 /// ¿Es válida? (si trae mayúsculas, el checksum EIP-55 debe cuadrar).
-funcion cadena_direccion_valida(dir) {
+funcion cadena_direccion_valida(dir): booleano {
     sea t = "" + dir
     si (texto_empieza_con(t, "0x") == falso o longitud(t) != 42) { retornar falso }
     sea h = subcadena(t, 2, 42)
@@ -270,27 +270,27 @@ funcion cadena_direccion_valida(dir) {
 }
 
 /// Dirección desde una clave privada (32 bytes) o pública (33/65 bytes).
-funcion cadena_direccion(clave) {
+funcion cadena_direccion(clave): texto {
     sea pub = clave
     si (longitud(clave) == 32) { pub = curva_publica(clave, falso) } sino { pub = curva_convertir(clave, falso) }
     retornar cadena_checksum(hex_de_bytes(subcadena(cadena_keccak(subcadena(pub, 1, 65)), 12, 32)))
 }
 
-funcion _cd_dir_bytes(d) {
+funcion _cd_dir_bytes(d): texto {
     si (cadena_direccion_valida(d) == falso) { lanzar "cadena: dirección inválida " + d }
     retornar bytes_de_hex(_cd_hex_limpio(d))
 }
 
 // ── RLP ───────────────────────────────────────────────────────────────────
 
-funcion _cd_largo(n, base) {
+funcion _cd_largo(n, base): texto {
     si (n < 56) { retornar _cd_byte(base + n) }
     sea b = cadena_entero_bytes(n)
     retornar _cd_byte(base + 55 + longitud(b)) + b
 }
 
 /// RLP de bytes o listas (anidadas) de bytes.
-funcion cadena_rlp(v) {
+funcion cadena_rlp(v): texto {
     si (tipo(v) == "lista") {
         sea cuerpo = ""
         para x en v { cuerpo = cuerpo + cadena_rlp(x) }
@@ -336,7 +336,7 @@ funcion cadena_de_rlp(b) {
 
 // ── ABI ───────────────────────────────────────────────────────────────────
 
-funcion _cd_relleno(b, izquierda) {
+funcion _cd_relleno(b, izquierda): texto {
     sea r = b
     mientras (longitud(r) % 32 != 0 o longitud(r) == 0) {
         si (izquierda) { r = bytes_de_hex("00") + r } sino { r = r + bytes_de_hex("00") }
@@ -361,7 +361,7 @@ funcion _cd_tipos(lista) {
     retornar r
 }
 
-funcion _cd_es_dinamico(t) {
+funcion _cd_es_dinamico(t): booleano {
     si (t == "bytes" o t == "string") { retornar verdadero }
     si (texto_termina_con(t, "[]")) { retornar verdadero }
     si (texto_termina_con(t, "]")) {
@@ -374,13 +374,13 @@ funcion _cd_es_dinamico(t) {
     retornar falso
 }
 
-funcion _cd_ultimo_corchete(t) {
+funcion _cd_ultimo_corchete(t): numero {
     sea i = longitud(t) - 1
     mientras (i >= 0 y subcadena(t, i, i + 1) != "[") { i = i - 1 }
     retornar i
 }
 
-funcion _cd_complemento(b, negativo) {
+funcion _cd_complemento(b, negativo): texto {
     // Complemento a dos de 32 bytes.
     sea r = _cd_relleno(b, verdadero)
     si (negativo == falso) { retornar r }
@@ -400,7 +400,7 @@ funcion _cd_complemento(b, negativo) {
     retornar s
 }
 
-funcion _cd_cod(t, v) {
+funcion _cd_cod(t, v): texto {
     si (texto_termina_con(t, "]")) {
         sea p = _cd_ultimo_corchete(t)
         sea base = subcadena(t, 0, p)
@@ -440,7 +440,7 @@ funcion _cd_cod(t, v) {
     lanzar "cadena: tipo ABI desconocido " + t
 }
 
-funcion _cd_tupla(tipos, valores) {
+funcion _cd_tupla(tipos, valores): texto {
     si (longitud(tipos) != longitud(valores)) { lanzar "cadena: se esperaban " + longitud(tipos) + " valores y llegaron " + longitud(valores) }
     sea cabeza = []
     sea cola = []
@@ -463,13 +463,13 @@ funcion _cd_tupla(tipos, valores) {
 }
 
 /// Codifica valores según tipos: ["address", "uint256"] → bytes.
-funcion cadena_abi(tipos, valores) { retornar _cd_tupla(tipos, valores) }
+funcion cadena_abi(tipos, valores): texto { retornar _cd_tupla(tipos, valores) }
 
 /// Selector de 4 bytes de una firma "transfer(address,uint256)".
-funcion cadena_selector(firma) { retornar subcadena(cadena_keccak(texto_reemplazar(firma, " ", "")), 0, 4) }
+funcion cadena_selector(firma): texto { retornar subcadena(cadena_keccak(texto_reemplazar(firma, " ", "")), 0, 4) }
 
 /// Datos de una llamada (hex con 0x): selector + argumentos.
-funcion cadena_abi_llamada(firma, valores) {
+funcion cadena_abi_llamada(firma, valores): texto {
     sea f = texto_reemplazar(firma, " ", "")
     sea a = texto_indice(f, "(")
     sea tipos = _cd_tipos(subcadena(f, a + 1, longitud(f) - 1))
@@ -477,9 +477,9 @@ funcion cadena_abi_llamada(firma, valores) {
 }
 
 /// topic0 de un evento "Transfer(address,address,uint256)" (hex con 0x).
-funcion cadena_topico(firma) { retornar "0x" + hex_de_bytes(cadena_keccak(texto_reemplazar(firma, " ", ""))) }
+funcion cadena_topico(firma): texto { retornar "0x" + hex_de_bytes(cadena_keccak(texto_reemplazar(firma, " ", ""))) }
 
-funcion _cd_palabra(b, i) {
+funcion _cd_palabra(b, i): texto {
     si (i + 32 > longitud(b)) { lanzar "cadena: datos ABI truncados" }
     retornar subcadena(b, i, i + 32)
 }
@@ -535,7 +535,7 @@ funcion _cd_dec(t, b, i) {
     lanzar "cadena: tipo ABI desconocido " + t
 }
 
-funcion _cd_ancho(t) {
+funcion _cd_ancho(t): numero {
     si (_cd_es_dinamico(t)) { retornar 32 }
     si (texto_termina_con(t, "]")) {
         sea p = _cd_ultimo_corchete(t)
@@ -569,24 +569,24 @@ funcion cadena_abi_decodificar(tipos, datos) {
 // ── Firmas de mensajes ────────────────────────────────────────────────────
 
 /// Hash EIP-191 ("\x19Ethereum Signed Message:\n" + largo + mensaje).
-funcion cadena_hash_mensaje(mensaje) {
+funcion cadena_hash_mensaje(mensaje): texto {
     sea m = "" + mensaje
     retornar cadena_keccak(bytes_de_hex("19") + "Ethereum Signed Message:\n" + longitud(m) + m)
 }
 
-funcion _cd_firma_hex(f) {
+funcion _cd_firma_hex(f): texto {
     sea v = byte_en(f, 64) + 27
     retornar "0x" + hex_de_bytes(subcadena(f, 0, 64) + _cd_byte(v))
 }
 
 /// personal_sign: firma de 65 bytes en hex (r ‖ s ‖ v con v = 27/28).
-funcion cadena_firmar_mensaje(priv, mensaje) { retornar _cd_firma_hex(curva_firmar_recuperable(priv, cadena_hash_mensaje(mensaje))) }
+funcion cadena_firmar_mensaje(priv, mensaje): texto { retornar _cd_firma_hex(curva_firmar_recuperable(priv, cadena_hash_mensaje(mensaje))) }
 
 /// Firma un hash de 32 bytes ya calculado (p. ej. el de EIP-712).
 funcion cadena_firmar_hash(priv, hash) { retornar _cd_firma_hex(curva_firmar_recuperable(priv, hash)) }
 
 /// Dirección que firmó un mensaje (o un hash con es_hash = verdadero).
-funcion cadena_recuperar(mensaje, firma_hex, es_hash = nulo) {
+funcion cadena_recuperar(mensaje, firma_hex, es_hash = nulo): texto {
     sea f = bytes_de_hex(_cd_hex_limpio(firma_hex))
     si (longitud(f) != 65) { lanzar "cadena: la firma tiene 65 bytes" }
     sea v = byte_en(f, 64)
@@ -607,13 +607,13 @@ funcion _cd_op(t, k, k2) {
     retornar nulo
 }
 
-funcion _cd_datos(t) {
+funcion _cd_datos(t): texto {
     sea d = _cd_op(t, "datos", "data") ?? ""
     si (texto_empieza_con(d, "0x")) { retornar bytes_de_hex(_cd_hex_limpio(d)) }
     retornar d
 }
 
-funcion _cd_para(t) {
+funcion _cd_para(t): texto {
     sea p = _cd_op(t, "para", "to")
     si (p == nulo) { retornar "" }
     retornar _cd_dir_bytes(p)
@@ -666,6 +666,6 @@ funcion cadena_firmar_tx(priv, t) {
 }
 
 /// Dirección de un contrato creado con CREATE (de + nonce).
-funcion cadena_direccion_contrato(de, nonce) {
+funcion cadena_direccion_contrato(de, nonce): texto {
     retornar cadena_checksum(hex_de_bytes(subcadena(cadena_keccak(cadena_rlp([_cd_dir_bytes(de), cadena_entero_bytes(nonce)])), 12, 32)))
 }

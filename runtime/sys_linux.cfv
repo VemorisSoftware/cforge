@@ -147,7 +147,9 @@ funcion sys_estado_archivo(ruta) {
 
 // Ejecuta un programa (ruta) con argumentos y junta su salida (stdout y
 // stderr): bloque [código][texto], o 0 si no se pudo crear el proceso.
-funcion sys_ejecutar_capturando(ruta, argumentos) {
+// limite_ms > 0: si el programa no termina en ese tiempo se lo mata y el
+// código es 124 (como el comando timeout).
+funcion sys_ejecutar_capturando(ruta, argumentos, limite_ms) {
     sea n = vec_largo(argumentos)
     sea argv = mem_reservar((n + 2) * 8)
     __guardar64(argv, str_c(ruta))
@@ -175,16 +177,36 @@ funcion sys_ejecutar_capturando(ruta, argumentos) {
     sea salida = str_nuevo(4096)
     sea buf = mem_reservar(65536)
     sea seguir = 1
+    sea pasado = 0
+    sea vencido = 0
+    sea pfd = mem_reservar(8)
     mientras (seguir) {
-        sea k = __syscall(0, lee, buf, 65536)
-        si (k != 0 - 4) {                                      // EINTR: reintentar
-            si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+        sea listo = 1
+        si (limite_ms > 0) {
+            __guardar64(pfd, lee + 4294967296)                 // {fd, events = POLLIN}
+            si (__syscall(7, pfd, 1, 100) == 0) {              // poll: 100 ms sin datos
+                listo = 0
+                pasado = pasado + 100
+                si (pasado >= limite_ms) {
+                    __syscall(62, pid, 9)                      // kill(SIGKILL)
+                    vencido = 1
+                    seguir = 0
+                }
+            }
+        }
+        si (listo) {
+            sea k = __syscall(0, lee, buf, 65536)
+            si (k != 0 - 4) {                                  // EINTR: reintentar
+                si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+            }
         }
     }
+    mem_liberar(pfd)
     mem_liberar(buf)
     __syscall(3, lee)
     sea r = mem_reservar(16)
     __guardar64(r, sys_esperar(pid))
+    si (vencido) { __guardar64(r, 124) }
     __guardar64(r + 8, salida)
     retornar r
 }

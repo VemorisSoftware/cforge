@@ -90,7 +90,7 @@ funcion _co_tcp(host, puerto) {
 
 // ---------- HTTP ----------
 
-funcion _co_dechunk(b) {
+funcion _co_dechunk(b): texto {
     sea p = []
     sea i = 0
     mientras (i < longitud(b)) {
@@ -105,7 +105,7 @@ funcion _co_dechunk(b) {
     retornar unir(p, "")
 }
 
-funcion _co_hex(t) {
+funcion _co_hex(t): numero {
     sea d = "0123456789abcdef"
     sea v = 0
     para ch en texto_dividir(texto_minusculas(t), "") {
@@ -135,7 +135,7 @@ funcion contenedor_respuesta_http(crudo) {
     retornar {"estado": estado, "cabeceras": cab, "cuerpo": cuerpo}
 }
 
-funcion _co_query(q) {
+funcion _co_query(q): texto {
     si (q == nulo) { retornar "" }
     sea p = []
     para k en claves(q) {
@@ -151,7 +151,7 @@ funcion _co_query(q) {
     retornar "?" + unir(p, "&")
 }
 
-funcion _co_cod(s) {
+funcion _co_cod(s): texto {
     sea seguros = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
     sea hexa = "0123456789ABCDEF"
     sea r = []
@@ -242,7 +242,7 @@ funcion _co_lineas_json(t) {
 }
 
 /// Texto de un error de contenedor.
-funcion contenedor_error_texto(e) {
+funcion contenedor_error_texto(e): texto {
     si (tipo(e) == "mapa" y tiene_clave(e, "estado")) { retornar "HTTP " + e["estado"] + ": " + e["mensaje"] }
     retornar "" + e
 }
@@ -268,7 +268,7 @@ funcion contenedor_demultiplexar(b) {
 }
 
 /// Arma un flujo multiplexado (para pruebas).
-funcion contenedor_multiplexar(tramas) {
+funcion contenedor_multiplexar(tramas): texto {
     sea p = []
     para t en tramas { p.agregar(bytes_entero(t[0], 1, 0) + caracter(0) + caracter(0) + caracter(0) + bytes_entero(longitud(t[1]), 4, 0) + t[1]) }
     retornar unir(p, "")
@@ -276,7 +276,7 @@ funcion contenedor_multiplexar(tramas) {
 
 // ---------- sistema ----------
 
-funcion contenedor_ping(c) { retornar contenedor_api(c, "GET", "/_ping", nulo, nulo, nulo)["cuerpo"] == "OK" }
+funcion contenedor_ping(c): booleano { retornar contenedor_api(c, "GET", "/_ping", nulo, nulo, nulo)["cuerpo"] == "OK" }
 funcion contenedor_version(c) { retornar _co_pedir(c, "GET", "/version", nulo, nulo, nulo) }
 funcion contenedor_info(c) { retornar _co_pedir(c, "GET", "/info", nulo, nulo, nulo) }
 
@@ -294,7 +294,7 @@ funcion contenedor_imagenes(c, filtros) { retornar _co_pedir(c, "GET", "/images/
 funcion contenedor_imagen(c, nombre) { retornar _co_pedir(c, "GET", "/images/" + nombre + "/json", nulo, nulo, nulo) }
 
 /// ¿Existe la imagen localmente?
-funcion contenedor_hay_imagen(c, nombre) {
+funcion contenedor_hay_imagen(c, nombre): booleano {
     retornar contenedor_api(c, "GET", "/images/" + nombre + "/json", nulo, nulo, nulo)["estado"] == 200
 }
 
@@ -355,7 +355,7 @@ funcion contenedor_borrar_imagen(c, imagen, forzar = nulo) { retornar _co_pedir(
 /// "reinicio" ("no" | "always" | "on-failure" | "unless-stopped"),
 /// "salud" ({"cmd": [...], "intervalo_ms", "reintentos"}), "crudo" (mapa
 /// que se mezcla tal cual).
-funcion contenedor_config(oc) {
+funcion contenedor_config(&mut oc) {
     sea cfg = {"Image": oc["imagen"], "Labels": oc["etiquetas"] ?? {}, "Tty": oc["tty"] ?? falso, "HostConfig": {}}
     sea cmd = oc["cmd"] ?? nulo
     si (cmd != nulo) {
@@ -371,7 +371,7 @@ funcion contenedor_config(oc) {
     si ((oc["dir_trabajo"] ?? nulo) != nulo) { cfg["WorkingDir"] = oc["dir_trabajo"] }
     si ((oc["usuario"] ?? nulo) != nulo) { cfg["User"] = oc["usuario"] }
     si ((oc["nombre_host"] ?? nulo) != nulo) { cfg["Hostname"] = oc["nombre_host"] }
-    sea hc = cfg["HostConfig"]
+    sea hc = &mut cfg["HostConfig"]
     si ((oc["puertos"] ?? nulo) != nulo) {
         sea ex = {}
         sea pb = {}
@@ -415,10 +415,10 @@ funcion contenedor_config(oc) {
 
 /// Crea un contenedor (opciones como en contenedor_config, más "nombre").
 /// Devuelve el id.
-funcion contenedor_crear(c, opciones = nulo) {
+funcion contenedor_crear(c, &mut opciones = nulo): texto {
     sea q = nulo
     si ((opciones["nombre"] ?? nulo) != nulo) { q = {"name": opciones["nombre"]} }
-    retornar _co_pedir(c, "POST", "/containers/create", q, contenedor_config(opciones), nulo)["Id"]
+    retornar _co_pedir(c, "POST", "/containers/create", q, contenedor_config(&mut opciones), nulo)["Id"]
 }
 
 funcion contenedor_iniciar(c, id) { _co_pedir(c, "POST", "/containers/" + id + "/start", nulo, nulo, nulo) }
@@ -438,7 +438,7 @@ funcion contenedor_inspeccionar(c, id) { retornar _co_pedir(c, "GET", "/containe
 funcion contenedor_listar(c, todos, filtros) { retornar _co_pedir(c, "GET", "/containers/json", {"all": todos ?? falso, "filters": filtros}, nulo, nulo) }
 
 /// Espera a que termine y devuelve el código de salida.
-funcion contenedor_esperar(c, id) { retornar _co_pedir(c, "POST", "/containers/" + id + "/wait", nulo, nulo, nulo)["StatusCode"] }
+funcion contenedor_esperar(c, id): numero { retornar _co_pedir(c, "POST", "/containers/" + id + "/wait", nulo, nulo, nulo)["StatusCode"] }
 
 /// Logs: {"stdout", "stderr"}. opciones: "cola" (últimas n líneas),
 /// "desde" (segundos Unix), "marcas" (marcas de tiempo).
@@ -481,7 +481,7 @@ funcion contenedor_procesos(c, id) {
 funcion contenedor_estadisticas(c, id) { retornar _co_pedir(c, "GET", "/containers/" + id + "/stats", {"stream": falso}, nulo, nulo) }
 
 /// Puerto del host publicado para un puerto del contenedor ("6379/tcp").
-funcion contenedor_puerto(c, id, puerto) {
+funcion contenedor_puerto(c, id, puerto): numero {
     sea k = puerto
     si (contiene("" + k, "/") == falso) { k = k + "/tcp" }
     sea info = contenedor_inspeccionar(c, id)
@@ -541,7 +541,7 @@ funcion contenedor_simulado() {
     retornar {"estado": est, "transporte": fab}
 }
 
-funcion _co_sim_http(estado, cuerpo, tipo_c) {
+funcion _co_sim_http(estado, cuerpo, tipo_c): texto {
     sea tc = tipo_c ?? "application/json"
     sea b = cuerpo
     si (tipo(b) != "texto") { b = json_texto(b) }
@@ -557,7 +557,7 @@ funcion _co_sim_http(estado, cuerpo, tipo_c) {
     retornar "HTTP/1.1 " + estado + " X\r\nContent-Type: " + tc + "\r\nTransfer-Encoding: chunked\r\n\r\n" + unir(partes, "") + "0\r\n\r\n"
 }
 
-funcion _co_sim_responder(&mut est, req) {
+funcion _co_sim_responder(&mut est, req): texto {
     sea f = texto_indice(req, "\r\n\r\n")
     sea cab = texto_dividir(subcadena(req, 0, f), "\r\n")
     sea cuerpo = subcadena(req, f + 4, longitud(req))

@@ -32,7 +32,7 @@ funcion __serie_declaraciones() {
     extern "libc" funcion fcntl(fd: entero, cmd: entero, arg: entero): entero
 }
 
-funcion _se_linux() { retornar existe_archivo("/proc/meminfo") }
+funcion _se_linux(): booleano { retornar existe_archivo("/proc/meminfo") }
 
 // Constantes por sistema.
 funcion _se_k() {
@@ -50,7 +50,7 @@ sea _SE_BAUD_LINUX = {"0": 0, "50": 1, "75": 2, "110": 3, "134": 4, "150": 5, "2
     "57600": 4097, "115200": 4098, "230400": 4099, "460800": 4100, "500000": 4101, "576000": 4102, "921600": 4103, "1000000": 4104, "1152000": 4105, "1500000": 4106, "2000000": 4107, "2500000": 4108, "3000000": 4109, "3500000": 4110, "4000000": 4111}
 
 /// Código de velocidad para cfsetispeed (en macOS es el número mismo).
-funcion serie_codigo_velocidad(v) {
+funcion serie_codigo_velocidad(v): numero {
     si (_se_linux() == falso) { retornar v }
     sea c = _SE_BAUD_LINUX["" + v] ?? nulo
     si (c == nulo) { lanzar "velocidad no soportada en Linux: " + v }
@@ -68,7 +68,7 @@ funcion _se_poner_byte(t, off, v) {
     c_escribir32(t, base, w)
 }
 
-funcion _se_leer_flag(t, off, ancho) {
+funcion _se_leer_flag(t, off, ancho): numero {
     si (ancho == 4) { retornar c_leer32(t, off) }
     retornar c_leer64(t, off)
 }
@@ -78,7 +78,7 @@ funcion _se_escribir_flag(t, off, ancho, v) {
 }
 
 /// Valor de c_cflag para la configuración (útil para probar sin puerto).
-funcion serie_cflag(base, opciones = nulo, k = nulo) {
+funcion serie_cflag(base, opciones = nulo, k = nulo): numero {
     sea op = opciones ?? {}
     sea kk = k ?? _se_k()
     sea c = base - bits_y(base, kk["CSIZE"] + kk["CSTOPB"] + kk["PARENB"] + kk["PARODD"] + kk["CRTSCTS"] + kk["CMSPAR"])
@@ -130,7 +130,7 @@ funcion serie_abrir(ruta, opciones = nulo) {
 }
 
 /// Escribe texto o bytes. Devuelve los bytes escritos.
-funcion serie_escribir(p, datos) {
+funcion serie_escribir(p, datos): numero {
     sea d = "" + datos
     sea total = 0
     sea intentos = 0
@@ -149,7 +149,7 @@ funcion serie_escribir(p, datos) {
 funcion serie_drenar(p) { tcdrain(p["fd"]) }
 
 /// Lee lo disponible ahora (texto de bytes, puede ser "").
-funcion serie_leer(&mut p) {
+funcion serie_leer(&mut p): texto {
     sea partes = [p["pendiente"]]
     p["pendiente"] = ""
     mientras (verdadero) {
@@ -161,7 +161,7 @@ funcion serie_leer(&mut p) {
 }
 
 /// Lee hasta tener `n` bytes o vencer el tiempo (ms).
-funcion serie_leer_exacto(&mut p, n, tiempo_max = nulo) {
+funcion serie_leer_exacto(&mut p, n, tiempo_max = nulo): texto {
     sea fin = tiempo_ms() + (tiempo_max ?? 1000)
     sea acum = ""
     mientras (longitud(acum) < n y tiempo_ms() < fin) {
@@ -176,7 +176,7 @@ funcion serie_leer_exacto(&mut p, n, tiempo_max = nulo) {
 }
 
 /// Lee una línea (sin el delimitador) o nulo si vence el tiempo.
-funcion serie_leer_linea(&mut p, tiempo_max = nulo, delimitador = nulo) {
+funcion serie_leer_linea(&mut p, tiempo_max = nulo, delimitador = nulo): texto? {
     sea del_ = delimitador ?? "\n"
     sea fin = tiempo_ms() + (tiempo_max ?? 1000)
     sea acum = ""
@@ -323,10 +323,10 @@ funcion serie_alimentar(&mut a, datos) {
     retornar r
 }
 
-funcion _se_b(n) { retornar bytes_entero(n, 1, 0) }
+funcion _se_b(n): texto { retornar bytes_entero(n, 1, 0) }
 
 /// SLIP (RFC 1055): codifica una trama con END al final.
-funcion serie_slip_codificar(datos) {
+funcion serie_slip_codificar(datos): texto {
     sea r = []
     sea i = 0
     mientras (i < longitud(datos)) {
@@ -339,7 +339,7 @@ funcion serie_slip_codificar(datos) {
     retornar unir(r, "") + _se_b(192)
 }
 
-funcion serie_slip_decodificar(datos) {
+funcion serie_slip_decodificar(datos): texto {
     sea r = []
     sea i = 0
     mientras (i < longitud(datos)) {
@@ -357,7 +357,7 @@ funcion serie_slip_decodificar(datos) {
 }
 
 /// COBS: codifica sin ceros; agrega el 0 delimitador si `delimitar`.
-funcion serie_cobs_codificar(datos, delimitar = nulo) {
+funcion serie_cobs_codificar(datos, delimitar = nulo): texto {
     sea r = []
     sea bloque = []
     sea i = 0
@@ -388,7 +388,7 @@ funcion serie_cobs_codificar(datos, delimitar = nulo) {
     retornar unir(r, "")
 }
 
-funcion serie_cobs_decodificar(datos) {
+funcion serie_cobs_decodificar(datos): texto {
     sea r = []
     sea i = 0
     sea n = longitud(datos)
@@ -410,7 +410,7 @@ funcion serie_cobs_decodificar(datos) {
 // ---------- Modbus RTU ----------
 
 /// CRC-16/MODBUS de un texto de bytes.
-funcion serie_crc_modbus(datos) {
+funcion serie_crc_modbus(datos): numero {
     sea crc = 65535
     sea i = 0
     mientras (i < longitud(datos)) {
@@ -425,9 +425,9 @@ funcion serie_crc_modbus(datos) {
     retornar crc
 }
 
-funcion _se_u16(v) { retornar bytes_entero(v, 2, 0) }
+funcion _se_u16(v): texto { retornar bytes_entero(v, 2, 0) }
 
-funcion _se_con_crc(t) {
+funcion _se_con_crc(t): texto {
     sea c = serie_crc_modbus(t)
     retornar t + _se_b(c % 256) + _se_b(piso(c / 256))
 }
@@ -436,7 +436,7 @@ funcion _se_con_crc(t) {
 /// (registros de retención), 4 (registros de entrada), 5 (escribir bobina),
 /// 6 (escribir registro), 15 (bobinas), 16 (registros). valor: cantidad
 /// para 1-4, valor para 5/6, lista para 15/16.
-funcion serie_modbus_peticion(unidad, funcion_m, direccion, valor) {
+funcion serie_modbus_peticion(unidad, funcion_m, direccion, valor): texto {
     sea t = _se_b(unidad) + _se_b(funcion_m) + _se_u16(direccion)
     si (funcion_m >= 1 y funcion_m <= 4) { t = t + _se_u16(valor) }
     sino si (funcion_m == 5) {

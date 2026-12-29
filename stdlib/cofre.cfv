@@ -26,13 +26,13 @@ funcion __cofre_declaraciones() {
 sea _CF_PAG = 4096
 sea _CF_MAGIA = "CFCOFRE1"
 
-funcion _cf_b(n) { retornar bytes_entero(n, 1, 0) }
-funcion _cf_u16(n) { retornar bytes_entero(n, 2, 1) }
-funcion _cf_u32(n) { retornar bytes_entero(n, 4, 1) }
-funcion _cf_l16(t, p) { retornar bytes_leer_entero(t, p, 2, 1) }
-funcion _cf_l32(t, p) { retornar bytes_leer_entero(t, p, 4, 1) }
+funcion _cf_b(n): texto { retornar bytes_entero(n, 1, 0) }
+funcion _cf_u16(n): texto { retornar bytes_entero(n, 2, 1) }
+funcion _cf_u32(n): texto { retornar bytes_entero(n, 4, 1) }
+funcion _cf_l16(t, p): numero { retornar bytes_leer_entero(t, p, 2, 1) }
+funcion _cf_l32(t, p): numero { retornar bytes_leer_entero(t, p, 4, 1) }
 
-funcion _cf_varint(n) {
+funcion _cf_varint(n): texto {
     sea r = []
     sea v = n
     mientras (v >= 128) {
@@ -57,7 +57,7 @@ funcion _cf_leer_varint(t, p) {
 }
 
 sea _CF_CRC = nulo
-funcion _cf_crc(t) {
+funcion _cf_crc(t): numero {
     si (_CF_CRC == nulo) {
         sea tab = []
         sea i = 0
@@ -82,11 +82,11 @@ funcion _cf_crc(t) {
     retornar bits_xo(c, 4294967295)
 }
 
-funcion _cf_linux() { retornar existe_archivo("/proc/meminfo") }
+funcion _cf_linux(): booleano { retornar existe_archivo("/proc/meminfo") }
 
 // ---------- páginas ----------
 
-funcion _cf_leer_pagina(db, id) {
+funcion _cf_leer_pagina(db, id): texto {
     sea buf = c_reservar(_CF_PAG)
     sea n = pread(db["fd"], buf, _CF_PAG, id * _CF_PAG)
     sea r = ""
@@ -104,7 +104,7 @@ funcion _cf_escribir_pagina(db, id, datos) {
 }
 
 // Meta: magia, versión, tamaño de página, txid, raíz de tablas, lista libre, marca de agua, CRC.
-funcion _cf_meta_codificar(m) {
+funcion _cf_meta_codificar(m): texto {
     sea t = _CF_MAGIA + _cf_u32(1) + _cf_u32(_CF_PAG) + _cf_u32(piso(m["txid"] / 4294967296)) + _cf_u32(m["txid"] % 4294967296) + _cf_u32(m["raiz"]) + _cf_u32(m["libre"]) + _cf_u32(m["marca"])
     retornar t + _cf_u32(_cf_crc(t))
 }
@@ -161,7 +161,7 @@ funcion _cf_decodificar(db, p) {
     lanzar "cofre: página dañada (tipo " + tp + ")"
 }
 
-funcion _cf_tam_nodo(nd) {
+funcion _cf_tam_nodo(nd): numero {
     sea t = 7
     sea i = 0
     mientras (i < longitud(nd["claves"])) {
@@ -253,7 +253,7 @@ funcion _cf_tx(db, escritura) {
 
 funcion _cf_nodo(&mut tx, pid) {
     si (tiene_clave(tx["sucios"], "" + pid)) { retornar tx["sucios"]["" + pid] }
-    sea c = tx["db"]["cache"]
+    sea c = &tx["db"]["cache"]
     si (tiene_clave(c, "" + pid)) { retornar c["" + pid] }
     sea nd = _cf_decodificar(tx["db"], _cf_leer_pagina(tx["db"], pid))
     si (longitud(claves(c)) > 512) { tx["db"]["cache"] = {} }
@@ -261,7 +261,7 @@ funcion _cf_nodo(&mut tx, pid) {
     retornar nd
 }
 
-funcion _cf_asignar(&mut tx) {
+funcion _cf_asignar(&mut tx): numero {
     si (longitud(tx["libres"]) > 0) {
         sea l = tx["libres"]
         sea id = l[longitud(l) - 1]
@@ -280,7 +280,7 @@ funcion _cf_asignar(&mut tx) {
 }
 
 // Copia en escritura: devuelve un id sucio con una copia del nodo.
-funcion _cf_copiar(&mut tx, pid) {
+funcion _cf_copiar(&mut tx, pid): numero {
     si (tiene_clave(tx["sucios"], "" + pid)) { retornar pid }
     sea nd = _cf_nodo(&mut tx, pid)
     sea nuevo = {"hoja": nd["hoja"], "claves": [], "valores": [], "hijos": []}
@@ -293,14 +293,14 @@ funcion _cf_copiar(&mut tx, pid) {
     retornar id
 }
 
-funcion _cf_nuevo(&mut tx, nd) {
+funcion _cf_nuevo(&mut tx, nd): numero {
     sea id = _cf_asignar(&mut tx)
     tx["sucios"]["" + id] = nd
     retornar id
 }
 
 // Posición de la primera clave >= k (búsqueda binaria).
-funcion _cf_buscar(ks, k) {
+funcion _cf_buscar(ks, k): numero {
     sea a = 0
     sea b = longitud(ks)
     mientras (a < b) {
@@ -311,7 +311,7 @@ funcion _cf_buscar(ks, k) {
 }
 
 // Hijo de una rama para la clave.
-funcion _cf_hijo(nd, k) {
+funcion _cf_hijo(nd, k): numero {
     sea i = _cf_buscar(nd["claves"], k)
     si (i < longitud(nd["claves"]) y nd["claves"][i] == k) { i = i + 1 }
     retornar i
@@ -397,7 +397,7 @@ funcion _cf_insertar(&mut tx, pid, k, v) {
 }
 
 // Inserta en el árbol con raíz `raiz` (0 = vacío). Devuelve la raíz nueva.
-funcion _cf_arbol_poner(&mut tx, raiz, k, v) {
+funcion _cf_arbol_poner(&mut tx, raiz, k, v): numero {
     si (raiz == 0) { retornar _cf_nuevo(&mut tx, {"hoja": verdadero, "claves": [k], "valores": [v], "hijos": []}) }
     sea partes = _cf_insertar(&mut tx, raiz, k, v)
     mientras (longitud(partes) > 1) {
@@ -492,7 +492,7 @@ funcion _cf_arbol_obtener(&mut tx, raiz, k) {
 }
 
 // Recorre en orden; fn(k, v) devuelve falso para cortar.
-funcion _cf_recorrer(&mut tx, pid, desde, hasta, inverso, fn) {
+funcion _cf_recorrer(&mut tx, pid, desde, hasta, inverso, fn): booleano {
     si (pid == 0) { retornar verdadero }
     sea nd = _cf_nodo(&mut tx, pid)
     si (nd["hoja"]) {
@@ -629,7 +629,7 @@ funcion _cf_confirmar(&mut tx) {
     db["cache"] = {}
 }
 
-funcion _cf_escribir_desborde(&mut tx, v) {
+funcion _cf_escribir_desborde(&mut tx, v): numero {
     sea cap = _CF_PAG - 7
     sea n = piso((longitud(v) + cap - 1) / cap)
     sea ids = []
@@ -681,7 +681,7 @@ funcion cofre_poner(&mut tx, tabla, clave, valor) {
 }
 
 /// Valor o nulo.
-funcion cofre_obtener(&mut tx, tabla, clave) {
+funcion cofre_obtener(&mut tx, tabla, clave): texto? {
     sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar nulo }
     sea v = _cf_arbol_obtener(&mut tx, raiz, "" + clave)
@@ -690,7 +690,7 @@ funcion cofre_obtener(&mut tx, tabla, clave) {
 }
 
 /// Borra una clave. Devuelve verdadero si existía.
-funcion cofre_borrar(&mut tx, tabla, clave) {
+funcion cofre_borrar(&mut tx, tabla, clave): booleano {
     _cf_exigir_escritura(tx)
     sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1 o raiz == 0) { retornar falso }
@@ -756,7 +756,7 @@ funcion cofre_tablas(&mut tx) {
 }
 
 /// Borra una tabla entera.
-funcion cofre_borrar_tabla(&mut tx, tabla) {
+funcion cofre_borrar_tabla(&mut tx, tabla): booleano {
     _cf_exigir_escritura(tx)
     sea raiz = _cf_raiz_tabla(&mut tx, tabla)
     si (raiz == nulo o raiz == -1) { retornar falso }

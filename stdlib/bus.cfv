@@ -33,10 +33,10 @@ sea _BU_ASV = "a" + _BU_LL + "sv" + _BU_RR
 
 /// Normaliza una firma: acepta « » en lugar de llaves (que en los textos de
 /// C-Forge interpolan), por ejemplo "a«sv»".
-funcion bus_firma(f) { retornar texto_reemplazar(texto_reemplazar(f ?? "", "«", _BU_LL), "»", _BU_RR) }
+funcion bus_firma(f): texto { retornar texto_reemplazar(texto_reemplazar(f ?? "", "«", _BU_LL), "»", _BU_RR) }
 
 // Índice donde termina el tipo completo que empieza en i.
-funcion _bu_fin_tipo(f, i) {
+funcion _bu_fin_tipo(f, i): numero {
     sea c = subcadena(f, i, i + 1)
     si (c == "a") { retornar _bu_fin_tipo(f, i + 1) }
     si (c == "(" o c == _BU_LL) {
@@ -70,7 +70,7 @@ funcion bus_tipos(firma) {
 funcion bus_variante(firma, valor) { retornar {"__firma__": bus_firma(firma), "valor": valor} }
 
 // Firma que se infiere para una variante sin firma explícita.
-funcion bus_inferir(v) {
+funcion bus_inferir(v): texto {
     si (tipo(v) == "mapa" y tiene_clave(v, "__firma__")) { retornar v["__firma__"] }
     si (v == verdadero o v == falso) { retornar "b" }
     si (tipo(v) == "texto") { retornar "s" }
@@ -127,7 +127,7 @@ funcion _bu_ieee(v) {
     retornar [lo, hi]
 }
 
-funcion _bu_de_ieee(lo, hi) {
+funcion _bu_de_ieee(lo, hi): numero {
     sea s = 1
     si (hi >= 2147483648) {
         s = -1
@@ -156,7 +156,7 @@ funcion _bu_alinear(&mut st, a) {
     mientras (st["n"] % a != 0) { _bu_poner(&mut st, caracter(0)) }
 }
 
-funcion _bu_u32(v) { retornar bytes_entero(v, 4, 1) }
+funcion _bu_u32(v): texto { retornar bytes_entero(v, 4, 1) }
 
 funcion _bu_esc(&mut st, f, v) {
     sea c = subcadena(f, 0, 1)
@@ -237,7 +237,7 @@ funcion _bu_esc(&mut st, f, v) {
 
 /// Codifica valores según una firma (little endian; desplazamiento inicial
 /// para la alineación, normalmente 0).
-funcion bus_codificar(firma, valores = nulo) {
+funcion bus_codificar(firma, valores = nulo): texto {
     firma = bus_firma(firma)
     sea st = _bu_escritor()
     sea tk = bus_tipos(firma)
@@ -258,7 +258,7 @@ funcion _bu_lalinear(&mut st, a) {
     mientras ((st["p"] - st["base"]) % a != 0) { st["p"] = st["p"] + 1 }
 }
 
-funcion _bu_lnum(&mut st, n) {
+funcion _bu_lnum(&mut st, n): numero {
     si (st["p"] + n > longitud(st["b"])) { lanzar "bus: mensaje truncado" }
     sea orden = 0
     si (st["le"]) { orden = 1 }
@@ -374,7 +374,7 @@ sea _BU_CAMPOS = [["ruta", 1, "o"], ["interfaz", 2, "s"], ["miembro", 3, "s"], [
 /// Arma un mensaje. m: {"tipo": "llamada"|"retorno"|"error"|"senal",
 /// "serial", "ruta", "interfaz", "miembro", "error", "responde_a",
 /// "destino", "firma", "cuerpo": [valores], "sin_respuesta"}.
-funcion bus_mensaje(&mut m) {
+funcion bus_mensaje(&mut m): texto {
     sea firma = bus_firma(m["firma"] ?? "")
     m["firma"] = firma
     sea cuerpo = bus_codificar(firma, m["cuerpo"] ?? [])
@@ -400,7 +400,7 @@ funcion bus_mensaje(&mut m) {
 }
 
 /// Largo total del mensaje a partir de sus primeros 16 bytes.
-funcion bus_largo_mensaje(cabeza) {
+funcion bus_largo_mensaje(cabeza): numero {
     sea le = subcadena(cabeza, 0, 1) == "l"
     sea st = _bu_lector(cabeza, 4, le)
     sea cuerpo = _bu_lnum(&mut st, 4)
@@ -585,7 +585,7 @@ funcion bus_conectar(direccion, opciones = nulo) {
     retornar c
 }
 
-funcion _bu_linea(t) {
+funcion _bu_linea(t): texto {
     sea p = []
     mientras (verdadero) {
         sea ch = t["recibir"](1)
@@ -598,7 +598,7 @@ funcion _bu_linea(t) {
     }
 }
 
-funcion _bu_enviar(&mut c, &mut m) {
+funcion _bu_enviar(&mut c, &mut m): numero {
     c["serial"] = c["serial"] + 1
     m["serial"] = c["serial"]
     c["t"]["enviar"](bus_mensaje(&mut m))
@@ -668,7 +668,7 @@ funcion bus_soltar_nombre(&mut c, nombre) {
 
 /// Regla de coincidencia a partir de un mapa: {"tipo", "remitente",
 /// "interfaz", "miembro", "ruta", "ruta_espacio", "destino", "arg0"…}.
-funcion bus_regla(m) {
+funcion bus_regla(m): texto {
     sea nombres = {"tipo": "type", "remitente": "sender", "interfaz": "interface", "miembro": "member", "ruta": "path", "ruta_espacio": "path_namespace", "destino": "destination"}
     sea tipos = {"senal": "signal", "llamada": "method_call", "retorno": "method_return", "error": "error"}
     sea p = []
@@ -722,7 +722,7 @@ funcion bus_atender(&mut c) { retornar _bu_despachar(&mut c, _bu_recibir(c)) }
 
 /// Procesa mensajes hasta que no quede nada en el transporte (si el
 /// transporte sabe decirlo con "hay").
-funcion bus_atender_pendientes(&mut c) {
+funcion bus_atender_pendientes(&mut c): numero {
     sea hay = c["t"]["hay"] ?? nulo
     si (hay == nulo) { retornar 0 }
     sea n = 0
@@ -781,10 +781,10 @@ funcion _bu_responder_error(&mut c, m, nombre, texto) {
     _bu_enviar(&mut c, {"tipo": "error", "responde_a": m["serial"], "destino": m["remitente"], "error": nombre, "firma": "s", "cuerpo": [texto]})
 }
 
-funcion _bu_xml(t) { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), caracter(34), "&quot;") }
+funcion _bu_xml(t): texto { retornar texto_reemplazar(texto_reemplazar(texto_reemplazar(texto_reemplazar(t, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), caracter(34), "&quot;") }
 
 /// XML de introspección de una ruta propia.
-funcion bus_introspeccion(c, ruta) {
+funcion bus_introspeccion(c, ruta): texto {
     sea Q = caracter(34)
     sea l = ["<!DOCTYPE node PUBLIC " + Q + "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" + Q + " " + Q + "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd" + Q + ">", "<node>"]
     sea obj = c["objetos"][ruta] ?? nulo

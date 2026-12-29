@@ -34,7 +34,7 @@ sea _EMU_M = 4294967295
 
 // ---------- enteros de 64 bits como pares [alto, bajo] de 32 bits ----------
 
-funcion _emu_mod(n, m) {
+funcion _emu_mod(n, m): numero {
     sea r = n % m
     si (r < 0) { r = r + m }
     retornar r
@@ -45,14 +45,14 @@ funcion _emu_de(n) {
     retornar [_emu_mod(cociente(n - l, _EMU_T), _EMU_T), l]
 }
 
-funcion _emu_cero(a) { retornar a[0] == 0 y a[1] == 0 }
+funcion _emu_cero(a): booleano { retornar a[0] == 0 y a[1] == 0 }
 
-funcion _emu_igual(a, b) { retornar a[0] == b[0] y a[1] == b[1] }
+funcion _emu_igual(a, b): booleano { retornar a[0] == b[0] y a[1] == b[1] }
 
 funcion _emu_menor_u(a, b) { retornar a[0] < b[0] o (a[0] == b[0] y a[1] < b[1]) }
 
 // Entero con signo (si cabe en 63 bits) o número aproximado.
-funcion _emu_num(a) {
+funcion _emu_num(a): numero {
     si (a[0] < 1073741824) { retornar a[0] * _EMU_T + a[1] }
     si (a[0] >= 3221225472) { retornar (a[0] - _EMU_T) * _EMU_T + a[1] }
     si (a[0] >= 2147483648) { retornar (a[0] - _EMU_T) * 4294967296.0 + a[1] }
@@ -60,12 +60,12 @@ funcion _emu_num(a) {
 }
 
 // Dirección de memoria (sin signo; las del espacio de usuario caben).
-funcion _emu_dir(a) {
+funcion _emu_dir(a): numero {
     si (a[0] >= 1073741824) { lanzar "emulador: dirección fuera de rango 0x" + _emu_hex(a) }
     retornar a[0] * _EMU_T + a[1]
 }
 
-funcion _emu_hex(a) {
+funcion _emu_hex(a): texto {
     sea h = "0123456789abcdef"
     sea r = ""
     sea x = a[1]
@@ -139,12 +139,12 @@ funcion _emu_masc(a, n) {
     retornar [0, a[1] % potencia(2, n)]
 }
 
-funcion _emu_bit(a, i) {
+funcion _emu_bit(a, i): numero {
     si (i >= 32) { retornar cociente(a[0], potencia(2, i - 32)) % 2 }
     retornar cociente(a[1], potencia(2, i)) % 2
 }
 
-funcion _emu_signo(a, n) { retornar _emu_bit(a, n - 1) }
+funcion _emu_signo(a, n): numero { retornar _emu_bit(a, n - 1) }
 
 funcion _emu_ext(a, n) {
     sea m = _emu_masc(a, n)
@@ -317,7 +317,7 @@ funcion emulador_escribir(&mut e, dir, datos) {
 }
 
 /// Lee n bytes de memoria mapeada.
-funcion emulador_leer(e, dir, n) {
+funcion emulador_leer(e, dir, n): texto {
     sea partes = []
     sea i = 0
     mientras (i < n) {
@@ -385,10 +385,10 @@ funcion _emu_reg_par(e, nombre) {
 
 /// Valor de un registro como entero con signo ("rax", "eax", "al", "x0",
 /// "w0", "sp", "pc", "rip"…).
-funcion emulador_reg(e, nombre) { retornar _emu_num(_emu_reg_par(e, nombre)) }
+funcion emulador_reg(e, nombre): numero { retornar _emu_num(_emu_reg_par(e, nombre)) }
 
 /// Valor de un registro en hexadecimal sin signo ("0x…"), exacto en 64 bits.
-funcion emulador_reg_hex(e, nombre) { retornar "0x" + _emu_hex(_emu_reg_par(e, nombre)) }
+funcion emulador_reg_hex(e, nombre): texto { retornar "0x" + _emu_hex(_emu_reg_par(e, nombre)) }
 
 /// Fija un registro; el valor puede ser un número o un texto "0x…".
 funcion emulador_fijar_reg(&mut e, nombre, valor) {
@@ -418,7 +418,7 @@ funcion emulador_fijar_reg(&mut e, nombre, valor) {
 }
 
 /// Banderas activas como texto: x86 "C P Z S O" (en ese orden), ARM64 "N Z C V".
-funcion emulador_banderas(e) {
+funcion emulador_banderas(e): texto {
     sea r = ""
     sea orden = si(e["arq"] == "x86_64", ["C", "P", "Z", "S", "O"], ["N", "Z", "C", "V"])
     para k en orden {
@@ -530,7 +530,7 @@ funcion _emu_x86_dir_par(e, op, siguiente) {
     retornar r
 }
 
-funcion _emu_x86_dir(e, op, siguiente) { retornar _emu_dir(_emu_x86_dir_par(e, op, siguiente)) }
+funcion _emu_x86_dir(e, op, siguiente): numero { retornar _emu_dir(_emu_x86_dir_par(e, op, siguiente)) }
 
 funcion _emu_x86_tam(op) {
     si (op["t"] == "imm") { retornar 0 }
@@ -576,7 +576,7 @@ funcion _emu_restar_n(a, b, c, tam) {
     retornar [[0, _emu_mod(s, m)], si(s < 0, 1, 0)]
 }
 
-funcion _emu_x86_cond(e, cc) {
+funcion _emu_x86_cond(e, cc): booleano {
     sea f = e["f"]
     si (cc == "o") { retornar f["O"] == 1 }
     si (cc == "no") { retornar f["O"] == 0 }
@@ -612,7 +612,7 @@ funcion _emu_x86_pop(&mut e) {
 
 sea _EMU_CC = ["o", "no", "b", "ae", "e", "ne", "be", "a", "s", "ns", "p", "np", "l", "ge", "le", "g"]
 
-funcion _emu_x86_paso(&mut e) {
+funcion _emu_x86_paso(&mut e): texto? {
     sea c = _emu_decodificar(&mut e)
     sea g = e["ganchos"]["instruccion"] ?? nulo
     si (g != nulo) { g(e, e["pc"], c["texto"]) }
@@ -905,12 +905,12 @@ funcion _emu_a64_fijar(&mut e, t, v) {
     retornar nulo
 }
 
-funcion _emu_a64_ancho(t) {
+funcion _emu_a64_ancho(t): numero {
     sea r = desarma_reg_arm64(t)
     retornar si(r["sf"], 64, 32)
 }
 
-funcion _emu_a64_cond(e, cc) {
+funcion _emu_a64_cond(e, cc): booleano {
     sea f = e["f"]
     si (cc == "eq") { retornar f["Z"] == 1 }
     si (cc == "ne") { retornar f["Z"] == 0 }
@@ -930,7 +930,7 @@ funcion _emu_a64_cond(e, cc) {
     lanzar "emulador: condición desconocida " + cc
 }
 
-funcion _emu_es_reg(t) { retornar desarma_reg_arm64(t) != nulo }
+funcion _emu_es_reg(t): booleano { retornar desarma_reg_arm64(t) != nulo }
 
 // Segundo operando: inmediato (con "lsl #12") o registro desplazado.
 funcion _emu_a64_op2(e, ops, i, ancho) {
@@ -965,7 +965,7 @@ funcion _emu_a64_sumar(&mut e, x, w, acarreo, ancho, banderas) {
     retornar r
 }
 
-funcion _emu_a64_dir_mem(e, t) {
+funcion _emu_a64_dir_mem(e, t): numero {
     // "[base]", "[base, #imm]", "[base, xm{, ext #n}]"
     sea dentro = subtexto(t, 1, texto_indice(t, "]"))
     sea p = desarma_partir_arm64(dentro)
@@ -1166,7 +1166,7 @@ funcion _emu_a64_paso(&mut e) {
     retornar nulo
 }
 
-funcion _emu_cc_inv(cc) {
+funcion _emu_cc_inv(cc): texto {
     sea pares = {"eq": "ne", "ne": "eq", "hs": "lo", "lo": "hs", "mi": "pl", "pl": "mi", "vs": "vc", "vc": "vs", "hi": "ls", "ls": "hi", "ge": "lt", "lt": "ge", "gt": "le", "le": "gt", "cs": "cc", "cc": "cs"}
     retornar pares[texto_recortar(cc)]
 }

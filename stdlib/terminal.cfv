@@ -52,7 +52,7 @@ funcion _tm_estilo_aplicar(&mut cel, e) {
     }
 }
 
-funcion _tm_ancho(c) {
+funcion _tm_ancho(c): numero {
     sea w = unicode_ancho(c)
     si (w < 1) { retornar 1 }
     retornar w
@@ -60,7 +60,7 @@ funcion _tm_ancho(c) {
 
 /// Escribe texto en (x, y) sin pasar de max_ancho; devuelve la columna
 /// siguiente. Los caracteres anchos (CJK, emoji) ocupan dos celdas.
-funcion terminal_escribir(b, x, y, texto, estilo = nulo, max_ancho = nulo) {
+funcion terminal_escribir(&mut b, x, y, texto, estilo = nulo, max_ancho = nulo) {
     si (y < 0 o y >= b["alto"]) { retornar x }
     sea limite = b["ancho"]
     si (max_ancho != nulo) { limite = minimo(limite, x + max_ancho) }
@@ -71,11 +71,11 @@ funcion terminal_escribir(b, x, y, texto, estilo = nulo, max_ancho = nulo) {
         si (cx >= 0) {
             sea cel = b["celdas"][y * b["ancho"] + cx]
             cel["c"] = g
-            _tm_estilo_aplicar(cel, estilo)
+            _tm_estilo_aplicar(&mut cel, estilo)
             si (w == 2 y cx + 1 < b["ancho"]) {
                 sea sig = b["celdas"][y * b["ancho"] + cx + 1]
                 sig["c"] = ""
-                _tm_estilo_aplicar(sig, estilo)
+                _tm_estilo_aplicar(&mut sig, estilo)
             }
         }
         cx = cx + w
@@ -122,7 +122,7 @@ funcion terminal_texto(b) {
 /// restricciones: ["largo", n], ["porcentaje", p], ["proporcion", a, b],
 /// ["min", n], ["max", n], ["relleno"] (o ["relleno", peso]). opciones:
 /// margen, espacio (entre partes).
-funcion terminal_dividir(area, direccion, restricciones, opciones = nulo) {
+funcion terminal_dividir(area, direccion, &mut restricciones, opciones = nulo) {
     sea o = opciones ?? {}
     sea m = o["margen"] ?? 0
     sea a = {"x": area["x"] + m, "y": area["y"] + m, "ancho": maximo(0, area["ancho"] - 2 * m), "alto": maximo(0, area["alto"] - 2 * m)}
@@ -256,20 +256,20 @@ funcion terminal_bloque(&mut b, area, opciones = nulo) {
         sea y1 = area["y"] + area["alto"] - 1
         sea x = x0 + 1
         mientras (x < x1) {
-            terminal_escribir(b, x, y0, ch[4], eb, 1)
-            terminal_escribir(b, x, y1, ch[4], eb, 1)
+            terminal_escribir(&mut b, x, y0, ch[4], eb, 1)
+            terminal_escribir(&mut b, x, y1, ch[4], eb, 1)
             x = x + 1
         }
         sea yy = y0 + 1
         mientras (yy < y1) {
-            terminal_escribir(b, x0, yy, ch[5], eb, 1)
-            terminal_escribir(b, x1, yy, ch[5], eb, 1)
+            terminal_escribir(&mut b, x0, yy, ch[5], eb, 1)
+            terminal_escribir(&mut b, x1, yy, ch[5], eb, 1)
             yy = yy + 1
         }
-        terminal_escribir(b, x0, y0, ch[0], eb, 1)
-        terminal_escribir(b, x1, y0, ch[1], eb, 1)
-        terminal_escribir(b, x0, y1, ch[2], eb, 1)
-        terminal_escribir(b, x1, y1, ch[3], eb, 1)
+        terminal_escribir(&mut b, x0, y0, ch[0], eb, 1)
+        terminal_escribir(&mut b, x1, y0, ch[1], eb, 1)
+        terminal_escribir(&mut b, x0, y1, ch[2], eb, 1)
+        terminal_escribir(&mut b, x1, y1, ch[3], eb, 1)
         interior = terminal_interior(area, 1)
     }
     si ((o["titulo"] ?? nulo) != nulo) {
@@ -280,7 +280,7 @@ funcion terminal_bloque(&mut b, area, opciones = nulo) {
         sea al = o["titulo_alinear"] ?? "izquierda"
         si (al == "centro") { x = area["x"] + 1 + maximo(0, cociente(disp - w, 2)) }
         si (al == "derecha") { x = area["x"] + 1 + maximo(0, disp - w) }
-        terminal_escribir(b, x, area["y"], t, o["estilo_titulo"] ?? nulo, disp)
+        terminal_escribir(&mut b, x, area["y"], t, o["estilo_titulo"] ?? nulo, disp)
     }
     sea r = o["relleno"] ?? 0
     si (r > 0) { interior = terminal_interior(interior, r) }
@@ -311,7 +311,7 @@ funcion _tm_lineas(contenido) {
     retornar lineas
 }
 
-funcion _tm_ancho_linea(l) {
+funcion _tm_ancho_linea(l): numero {
     sea w = 0
     para tr en l { w = w + unicode_ancho(tr[0]) }
     retornar w
@@ -358,7 +358,7 @@ funcion _tm_ajustar(l, ancho) {
 /// Párrafo: texto (o tramos [[texto, estilo]…]) con opciones: ajustar
 /// (falso), alinear ("izquierda" | "centro" | "derecha"), desplazar (filas
 /// a saltar), estilo. Devuelve cuántas líneas ocupa el contenido.
-funcion terminal_parrafo(b, area, contenido, opciones = nulo) {
+funcion terminal_parrafo(&mut b, area, contenido, opciones = nulo): numero {
     sea o = opciones ?? {}
     sea lineas = _tm_lineas(contenido)
     si (o["ajustar"] ?? falso) {
@@ -376,7 +376,7 @@ funcion terminal_parrafo(b, area, contenido, opciones = nulo) {
         si ((o["alinear"] ?? "izquierda") == "derecha") { x = area["x"] + maximo(0, area["ancho"] - w) }
         para tr en l {
             sea e = tr[1] ?? (o["estilo"] ?? nulo)
-            x = terminal_escribir(b, x, area["y"] + yy, tr[0], e, area["x"] + area["ancho"] - x)
+            x = terminal_escribir(&mut b, x, area["y"] + yy, tr[0], e, area["x"] + area["ancho"] - x)
         }
         yy = yy + 1
     }
@@ -404,11 +404,11 @@ funcion terminal_lista(&mut b, area, elementos, estado = nulo, opciones = nulo) 
         sea yy = area["y"] + i
         sea x = area["x"]
         si (sel != nulo) {
-            si (k == sel) { x = terminal_escribir(b, x, yy, simbolo, o["estilo_seleccion"] ?? nulo, area["ancho"]) } sino { x = x + ancho_sim }
+            si (k == sel) { x = terminal_escribir(&mut b, x, yy, simbolo, o["estilo_seleccion"] ?? nulo, area["ancho"]) } sino { x = x + ancho_sim }
         }
         sea e = elementos[k]
         si (tipo(e) == "lista") { e = [e] }
-        para tr en _tm_lineas(e)[0] { x = terminal_escribir(b, x, yy, tr[0], tr[1], area["x"] + area["ancho"] - x) }
+        para tr en _tm_lineas(e)[0] { x = terminal_escribir(&mut b, x, yy, tr[0], tr[1], area["x"] + area["ancho"] - x) }
         si (k == sel y (o["estilo_seleccion"] ?? nulo) != nulo) { terminal_pintar(&mut b, {"x": area["x"], "y": yy, "ancho": area["ancho"], "alto": 1}, o["estilo_seleccion"]) }
         i = i + 1
     }
@@ -418,14 +418,14 @@ funcion terminal_lista(&mut b, area, elementos, estado = nulo, opciones = nulo) 
 /// Tabla: filas de celdas (texto), anchos (restricciones como en
 /// terminal_dividir), opciones: cabecera ([...]), estilo_cabecera,
 /// espacio (1), seleccion, estilo_seleccion.
-funcion terminal_tabla(&mut b, area, filas, anchos, opciones = nulo) {
+funcion terminal_tabla(&mut b, area, filas, &mut anchos, opciones = nulo) {
     sea o = opciones ?? {}
-    sea cols = terminal_dividir({"x": area["x"], "y": area["y"], "ancho": area["ancho"], "alto": 1}, "horizontal", anchos, {"espacio": o["espacio"] ?? 1})
+    sea cols = terminal_dividir({"x": area["x"], "y": area["y"], "ancho": area["ancho"], "alto": 1}, "horizontal", &mut anchos, {"espacio": o["espacio"] ?? 1})
     sea yy = area["y"]
     si ((o["cabecera"] ?? nulo) != nulo) {
         sea j = 0
         mientras (j < longitud(cols) y j < longitud(o["cabecera"])) {
-            terminal_escribir(b, cols[j]["x"], yy, "" + o["cabecera"][j], o["estilo_cabecera"] ?? {"negrita": verdadero}, cols[j]["ancho"])
+            terminal_escribir(&mut b, cols[j]["x"], yy, "" + o["cabecera"][j], o["estilo_cabecera"] ?? {"negrita": verdadero}, cols[j]["ancho"])
             j = j + 1
         }
         yy = yy + 1
@@ -434,7 +434,7 @@ funcion terminal_tabla(&mut b, area, filas, anchos, opciones = nulo) {
     mientras (i < longitud(filas) y yy < area["y"] + area["alto"]) {
         sea j = 0
         mientras (j < longitud(cols) y j < longitud(filas[i])) {
-            terminal_escribir(b, cols[j]["x"], yy, "" + filas[i][j], nulo, cols[j]["ancho"])
+            terminal_escribir(&mut b, cols[j]["x"], yy, "" + filas[i][j], nulo, cols[j]["ancho"])
             j = j + 1
         }
         si ((o["seleccion"] ?? -1) == i y (o["estilo_seleccion"] ?? nulo) != nulo) { terminal_pintar(&mut b, {"x": area["x"], "y": yy, "ancho": area["ancho"], "alto": 1}, o["estilo_seleccion"]) }
@@ -444,7 +444,7 @@ funcion terminal_tabla(&mut b, area, filas, anchos, opciones = nulo) {
 }
 
 /// Medidor: proporción 0–1 con etiqueta centrada ("42%" por defecto).
-funcion terminal_medidor(b, area, proporcion, opciones = nulo) {
+funcion terminal_medidor(&mut b, area, proporcion, opciones = nulo) {
     sea o = opciones ?? {}
     sea p = maximo(0, minimo(1, proporcion))
     sea etiqueta = o["etiqueta"] ?? ("" + redondear(p * 100) + "%")
@@ -459,17 +459,17 @@ funcion terminal_medidor(b, area, proporcion, opciones = nulo) {
             si (x < completos) { c = "█" }
             si (x == completos) { c = parciales[piso((lleno - completos) * 8)] }
             si (c == "") { c = " " }
-            terminal_escribir(b, area["x"] + x, yy, c, o["estilo"] ?? nulo, 1)
+            terminal_escribir(&mut b, area["x"] + x, yy, c, o["estilo"] ?? nulo, 1)
             x = x + 1
         }
         yy = yy + 1
     }
     sea w = unicode_ancho(etiqueta)
-    terminal_escribir(b, area["x"] + maximo(0, cociente(area["ancho"] - w, 2)), area["y"] + cociente(area["alto"], 2), etiqueta, o["estilo_etiqueta"] ?? nulo, area["ancho"])
+    terminal_escribir(&mut b, area["x"] + maximo(0, cociente(area["ancho"] - w, 2)), area["y"] + cociente(area["alto"], 2), etiqueta, o["estilo_etiqueta"] ?? nulo, area["ancho"])
 }
 
 /// Chispa (sparkline): valores escalados a la altura con ▁▂▃▄▅▆▇█.
-funcion terminal_chispa(b, area, valores, opciones = nulo) {
+funcion terminal_chispa(&mut b, area, valores, opciones = nulo) {
     sea o = opciones ?? {}
     sea niveles = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
     sea maxv = o["maximo"] ?? 0
@@ -482,7 +482,7 @@ funcion terminal_chispa(b, area, valores, opciones = nulo) {
         sea fila = area["alto"] - 1
         mientras (fila >= 0) {
             sea nivel = minimo(8, maximo(0, piso(total)))
-            terminal_escribir(b, area["x"] + i, area["y"] + fila, niveles[nivel], o["estilo"] ?? nulo, 1)
+            terminal_escribir(&mut b, area["x"] + i, area["y"] + fila, niveles[nivel], o["estilo"] ?? nulo, 1)
             total = total - 8
             fila = fila - 1
         }
@@ -492,7 +492,7 @@ funcion terminal_chispa(b, area, valores, opciones = nulo) {
 
 /// Barras verticales: [[etiqueta, valor]…], opciones: ancho_barra (3),
 /// espacio (1), maximo.
-funcion terminal_barras(b, area, datos, opciones = nulo) {
+funcion terminal_barras(&mut b, area, datos, opciones = nulo) {
     sea o = opciones ?? {}
     sea ab = o["ancho_barra"] ?? 3
     sea esp = o["espacio"] ?? 1
@@ -510,26 +510,26 @@ funcion terminal_barras(b, area, datos, opciones = nulo) {
         mientras (fila >= 0) {
             sea nivel = minimo(8, maximo(0, piso(total)))
             sea k = 0
-            mientras (k < ab) { terminal_escribir(b, x + k, area["y"] + fila, niveles[nivel], o["estilo"] ?? nulo, 1)  k = k + 1 }
+            mientras (k < ab) { terminal_escribir(&mut b, x + k, area["y"] + fila, niveles[nivel], o["estilo"] ?? nulo, 1)  k = k + 1 }
             total = total - 8
             fila = fila - 1
         }
-        terminal_escribir(b, x, area["y"] + alto, "" + datos[i][0], o["estilo_etiqueta"] ?? nulo, ab)
+        terminal_escribir(&mut b, x, area["y"] + alto, "" + datos[i][0], o["estilo_etiqueta"] ?? nulo, ab)
         i = i + 1
     }
 }
 
 /// Pestañas: títulos con separador " │ " y la elegida resaltada.
-funcion terminal_pestanas(b, area, titulos, elegida, opciones = nulo) {
+funcion terminal_pestanas(&mut b, area, titulos, elegida, opciones = nulo) {
     sea o = opciones ?? {}
     sea sep = o["separador"] ?? " │ "
     sea x = area["x"]
     sea i = 0
     mientras (i < longitud(titulos)) {
-        si (i > 0) { x = terminal_escribir(b, x, area["y"], sep, nulo, area["x"] + area["ancho"] - x) }
+        si (i > 0) { x = terminal_escribir(&mut b, x, area["y"], sep, nulo, area["x"] + area["ancho"] - x) }
         sea e = nulo
         si (i == elegida) { e = o["estilo_elegida"] ?? {"invertido": verdadero} }
-        x = terminal_escribir(b, x, area["y"], "" + titulos[i], e, area["x"] + area["ancho"] - x)
+        x = terminal_escribir(&mut b, x, area["y"], "" + titulos[i], e, area["x"] + area["ancho"] - x)
         i = i + 1
     }
 }
@@ -539,7 +539,7 @@ funcion terminal_pestanas(b, area, titulos, elegida, opciones = nulo) {
 sea _TM_COLORES = {"negro": 0, "rojo": 1, "verde": 2, "amarillo": 3, "azul": 4, "magenta": 5, "cian": 6, "blanco": 7, "gris": 8, "rojo_claro": 9, "verde_claro": 10, "amarillo_claro": 11, "azul_claro": 12, "magenta_claro": 13, "cian_claro": 14, "blanco_claro": 15,
     "black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4, "cyan": 6, "white": 7, "gray": 8}
 
-funcion _tm_color(c, fondo) {
+funcion _tm_color(c, fondo): texto {
     si (c == nulo) {
         si (fondo) { retornar "49" }
         retornar "39"
@@ -568,7 +568,7 @@ funcion _tm_color(c, fondo) {
     retornar "38;5;" + n
 }
 
-funcion _tm_sgr(cel) {
+funcion _tm_sgr(cel): texto {
     sea p = ["0"]
     sea codigos = {"negrita": "1", "tenue": "2", "cursiva": "3", "subrayado": "4", "parpadeo": "5", "invertido": "7", "tachado": "9"}
     para k en ["negrita", "tenue", "cursiva", "subrayado", "parpadeo", "invertido", "tachado"] { si (cel["m"][k] ?? falso) { p.agregar(codigos[k]) } }
@@ -577,13 +577,13 @@ funcion _tm_sgr(cel) {
     retornar _TM_ESC + "[" + unir(p, ";") + "m"
 }
 
-funcion _tm_clave_estilo(cel) {
+funcion _tm_clave_estilo(cel): texto {
     sea ms = claves(cel["m"])
     retornar "" + cel["fg"] + "|" + cel["bg"] + "|" + unir(ms, ",")
 }
 
 /// Todo el búfer como ANSI (empieza arriba a la izquierda).
-funcion terminal_ansi(b) {
+funcion terminal_ansi(b): texto {
     sea partes = [_TM_ESC + "[H"]
     sea previo = nulo
     sea yy = 0
@@ -607,7 +607,7 @@ funcion terminal_ansi(b) {
 }
 
 /// Sólo las celdas que cambiaron entre dos búferes del mismo tamaño.
-funcion terminal_diferencia(anterior, actual) {
+funcion terminal_diferencia(anterior, actual): texto {
     si (anterior == nulo o anterior["ancho"] != actual["ancho"] o anterior["alto"] != actual["alto"]) { retornar _TM_ESC + "[2J" + terminal_ansi(actual) }
     sea partes = []
     sea previo = nulo

@@ -18,14 +18,14 @@
 
 funcion _gf_monticulo() { retornar {"h": [], "n": 0} }
 
-funcion _gf_menor(a, b) {
+funcion _gf_menor(a, b): booleano {
     si (a[0] != b[0]) { retornar a[0] < b[0] }
     retornar a[1] < b[1]
 }
 
 funcion _gf_meter(&mut m, prioridad, valor) {
     m["n"] = m["n"] + 1
-    sea h = m["h"]
+    sea h = &mut m["h"]
     h.agregar([prioridad, m["n"], valor])
     sea i = longitud(h) - 1
     mientras (i > 0) {
@@ -39,8 +39,8 @@ funcion _gf_meter(&mut m, prioridad, valor) {
     }
 }
 
-funcion _gf_sacar(m) {
-    sea h = m["h"]
+funcion _gf_sacar(&mut m) {
+    sea h = &mut m["h"]
     sea r = h[0]
     sea ult = quitar_ultimo(h)
     si (longitud(h) > 0) {
@@ -63,7 +63,7 @@ funcion _gf_sacar(m) {
     retornar r
 }
 
-funcion _gf_vacio(m) { retornar longitud(m["h"]) == 0 }
+funcion _gf_vacio(m): booleano { retornar longitud(m["h"]) == 0 }
 
 // ══ Estructura ═════════════════════════════════════════════════════════════
 // Nodos por id (texto). Aristas en listas de adyacencia [destino, peso, id].
@@ -72,10 +72,10 @@ funcion grafos_nuevo(dirigido) {
     retornar {"dirigido": dirigido == verdadero, "nodos": {}, "orden": [], "ady": {}, "entrada": {}, "aristas": {}, "sig_arista": 0}
 }
 
-funcion _gf_id(x) { retornar "" + x }
+funcion _gf_id(x): texto { retornar "" + x }
 
 /// Agrega (o actualiza) un nodo con datos opcionales.
-funcion grafos_nodo(&mut g, id, datos = nulo) {
+funcion grafos_nodo(&mut g, id, datos = nulo): texto {
     sea k = _gf_id(id)
     si (tiene_clave(g["nodos"], k) == falso) {
         g["orden"].agregar(k)
@@ -87,7 +87,7 @@ funcion grafos_nodo(&mut g, id, datos = nulo) {
 }
 
 /// Agrega una arista (crea los nodos que falten). Devuelve su id.
-funcion grafos_arista(&mut g, a, b, peso = nulo, datos = nulo) {
+funcion grafos_arista(&mut g, a, b, peso = nulo, datos = nulo): numero {
     sea x = grafos_nodo(&mut g, a, nulo)
     sea y = grafos_nodo(&mut g, b, nulo)
     sea id = g["sig_arista"]
@@ -169,7 +169,7 @@ funcion grafos_vecinos(g, id) {
     retornar r
 }
 
-funcion grafos_grado(g, id) { retornar longitud(g["ady"][_gf_id(id)] ?? []) }
+funcion grafos_grado(g, id): numero { retornar longitud(g["ady"][_gf_id(id)] ?? []) }
 funcion grafos_grado_entrada(g, id) { retornar longitud(g["entrada"][_gf_id(id)] ?? []) }
 
 funcion grafos_tiene_arista(g, a, b) {
@@ -245,7 +245,7 @@ funcion grafos_astar(g, inicio, destino = nulo, heuristica = nulo) {
     sea m = _gf_monticulo()
     _gf_meter(&mut m, 0, s)
     mientras (_gf_vacio(m) == falso) {
-        sea x = _gf_sacar(m)
+        sea x = _gf_sacar(&mut m)
         sea u = x[2]
         si (tiene_clave(cerrado, u) == falso) {
             cerrado[u] = verdadero
@@ -392,7 +392,7 @@ funcion grafos_k_caminos(g, inicio, destino, k) {
     retornar a
 }
 
-funcion _gf_costo(g, camino) {
+funcion _gf_costo(g, camino): numero {
     sea c = 0
     sea i = 0
     mientras (i < longitud(camino) - 1) {
@@ -428,7 +428,7 @@ funcion grafos_topologico(g) {
     retornar r
 }
 
-funcion grafos_tiene_ciclo(g) {
+funcion grafos_tiene_ciclo(g): booleano {
     si (g["dirigido"]) {
         sea hay = falso
         intentar { grafos_topologico(g) } capturar (e) { hay = verdadero }
@@ -452,18 +452,18 @@ funcion _gf_uf(nodos) {
     retornar {"p": p, "r": r}
 }
 
-funcion _gf_uf_buscar(&mut uf, x) {
+funcion _gf_uf_buscar(&mut uf, x): texto {
     sea raiz = x
     mientras (uf["p"][raiz] != raiz) { raiz = uf["p"][raiz] }
     mientras (uf["p"][x] != raiz) {
-        sea s = uf["p"][x]
+        sea s: texto = uf["p"][x]
         uf["p"][x] = raiz
         x = s
     }
     retornar raiz
 }
 
-funcion _gf_uf_unir(&mut uf, a, b) {
+funcion _gf_uf_unir(&mut uf, a, b): booleano {
     sea x = _gf_uf_buscar(&mut uf, a)
     sea y = _gf_uf_buscar(&mut uf, b)
     si (x == y) { retornar falso }
@@ -508,7 +508,7 @@ funcion grafos_fuertemente_conexas(g) {
             pila.agregar(raiz)
             en_pila[raiz] = verdadero
             mientras (longitud(llamadas) > 0) {
-                sea marco = llamadas[longitud(llamadas) - 1]
+                sea marco = &mut llamadas[longitud(llamadas) - 1]
                 sea v = marco[0]
                 sea ady = g["ady"][v]
                 si (marco[1] < longitud(ady)) {
@@ -573,7 +573,7 @@ funcion grafos_arbol_minimo(g, maximo = nulo) {
 /// Flujo máximo (Dinic) de fuente a sumidero usando los pesos como
 /// capacidades. {"flujo", "corte": [nodos del lado de la fuente],
 /// "flujos": {"a>b": f}}.
-funcion grafos_flujo_maximo(g, fuente, sumidero) {
+funcion grafos_flujo_maximo(&mut g, fuente, sumidero) {
     sea s = _gf_id(fuente)
     sea t = _gf_id(sumidero)
     // Red residual: aristas [destino, capacidad, índice de la inversa].
@@ -704,7 +704,7 @@ funcion grafos_emparejamiento(g, izquierda) {
     retornar par_i
 }
 
-funcion _gf_hk_dfs(g, u, &mut par_i, &mut par_d, &mut dist) {
+funcion _gf_hk_dfs(g, u, &mut par_i, &mut par_d, &mut dist): booleano {
     para e en g["ady"][u] {
         sea v = e[0]
         sea w = par_d[v] ?? nulo
@@ -734,7 +734,7 @@ funcion grafos_puentes(g) {
             sea llamadas = [[raiz, 0, -1]]
             sea hijos_raiz = 0
             mientras (longitud(llamadas) > 0) {
-                sea marco = llamadas[longitud(llamadas) - 1]
+                sea marco = &mut llamadas[longitud(llamadas) - 1]
                 sea v = marco[0]
                 sea ady = g["ady"][v]
                 si (marco[1] < longitud(ady)) {
@@ -922,7 +922,7 @@ funcion grafos_euleriano(g) {
 }
 
 /// Texto en formato DOT de Graphviz.
-funcion grafos_dot(g, nombre = nulo) {
+funcion grafos_dot(g, nombre = nulo): texto {
     sea tipo_ = "graph"
     sea flecha = " -- "
     si (g["dirigido"]) { tipo_ = "digraph"  flecha = " -> " }
@@ -937,4 +937,4 @@ funcion grafos_dot(g, nombre = nulo) {
     retornar unir(l, "\n") + "\n"
 }
 
-funcion _gf_dot_id(t) { retornar "\"" + texto_reemplazar(texto_reemplazar("" + t, "\\", "\\\\"), "\"", "\\\"") + "\"" }
+funcion _gf_dot_id(t): texto { retornar "\"" + texto_reemplazar(texto_reemplazar("" + t, "\\", "\\\\"), "\"", "\\\"") + "\"" }

@@ -35,7 +35,7 @@ funcion _mr_tabla() {
 }
 
 /// CRC16-XMODEM (el de Redis Cluster).
-funcion memoria_crc16(t) {
+funcion memoria_crc16(t): numero {
     sea tb = _mr_tabla()
     sea c = 0
     sea i = 0
@@ -47,7 +47,7 @@ funcion memoria_crc16(t) {
 }
 
 /// Ranura de una clave (0..16383), respetando la etiqueta {…}.
-funcion memoria_ranura(clave) {
+funcion memoria_ranura(clave): numero {
     sea k = "" + clave
     sea a = texto_indice(k, caracter(123))
     si (a >= 0) {
@@ -61,7 +61,7 @@ funcion memoria_ranura(clave) {
 // ---------- RESP ----------
 
 /// Codifica un comando como arreglo RESP de textos.
-funcion memoria_resp(args) {
+funcion memoria_resp(args): texto {
     sea p = ["*" + longitud(args) + "\r\n"]
     para a en args {
         sea s = "" + a
@@ -71,9 +71,9 @@ funcion memoria_resp(args) {
 }
 
 /// ¿El valor es un error de Redis?
-funcion memoria_es_error(v) { retornar tipo(v) == "mapa" y tiene_clave(v, "__error__") }
+funcion memoria_es_error(v): booleano { retornar tipo(v) == "mapa" y tiene_clave(v, "__error__") }
 
-funcion _mr_linea(c) {
+funcion _mr_linea(c): texto {
     sea partes = []
     mientras (verdadero) {
         sea ch = c["t"]["recibir"](1)
@@ -85,7 +85,7 @@ funcion _mr_linea(c) {
     }
 }
 
-funcion _mr_num(t) {
+funcion _mr_num(t): numero {
     si (t == "inf") { retornar 1e308 * 10 }
     si (t == "-inf") { retornar -1e308 * 10 }
     retornar a_numero(t)
@@ -360,7 +360,7 @@ funcion _mr_nodo(&mut cl, dir) {
 }
 
 // Lee CLUSTER SLOTS y arma la tabla de rangos [inicio, fin, "host:puerto"].
-funcion _mr_mapear(&mut cl) {
+funcion _mr_mapear(&mut cl): numero? {
     sea err = "sin semillas"
     sea fuentes = cl["semillas"] + claves(cl["nodos"])
     para s en fuentes {
@@ -386,7 +386,7 @@ funcion _mr_mapear(&mut cl) {
 
 funcion _mr_dueno(cl, ranura) {
     // Búsqueda binaria sobre los rangos.
-    sea t = cl["ranuras"]
+    sea t = &cl["ranuras"]
     sea a = 0
     sea b = longitud(t) - 1
     mientras (a <= b) {
@@ -397,7 +397,7 @@ funcion _mr_dueno(cl, ranura) {
 }
 
 /// Nodo dueño de una clave: "host:puerto".
-funcion memoria_nodo_de(cl, clave) { retornar _mr_dueno(cl, memoria_ranura(clave)) }
+funcion memoria_nodo_de(cl, clave): texto { retornar _mr_dueno(cl, memoria_ranura(clave)) }
 
 /// Maestros del clúster.
 funcion memoria_maestros(cl) {
@@ -569,7 +569,7 @@ funcion memoria_mget(&mut c, ks) {
 }
 
 /// MSET que cruza ranuras: mapa {clave: valor}.
-funcion memoria_mset(&mut c, m) {
+funcion memoria_mset(&mut c, m): texto {
     si ((c["cluster"] ?? falso) == falso) {
         sea a = ["MSET"]
         para k en claves(m) { a = a + [k, m[k]] }
@@ -588,7 +588,7 @@ funcion memoria_mset(&mut c, m) {
 }
 
 /// DEL que cruza ranuras; devuelve cuántas borró.
-funcion memoria_borrar(&mut c, ks) {
+funcion memoria_borrar(&mut c, ks): numero {
     si ((c["cluster"] ?? falso) == falso) { retornar memoria_cmd(&mut c, ["DEL"] + ks) }
     sea cmds = []
     para k en ks { cmds.agregar(["DEL", k]) }
@@ -645,7 +645,7 @@ funcion memoria_simulado(direcciones) {
         retornar {
             "enviar": funcion(d) {
                 cn["entrada"] = cn["entrada"] + d
-                _mr_sim_procesar(sim, nodo, &mut cn)
+                _mr_sim_procesar(sim, &mut nodo, &mut cn)
             },
             "recibir": funcion(k) {
                 si (longitud(cn["salida"]) < k) { lanzar "redis: el simulado no tiene datos" }
@@ -681,7 +681,7 @@ funcion memoria_simulado(direcciones) {
     retornar sim
 }
 
-funcion _mr_sim_es_mia(nodo, ranura) {
+funcion _mr_sim_es_mia(nodo, ranura): booleano {
     si (tiene_clave(nodo["fuera"], "" + ranura)) { retornar falso }
     retornar (ranura >= nodo["inicio"] y ranura <= nodo["fin"]) o tiene_clave(nodo["extra"], "" + ranura)
 }
@@ -691,13 +691,13 @@ funcion _mr_sim_dueno(sim, ranura) {
     retornar nulo
 }
 
-funcion _mr_bulk(v) {
+funcion _mr_bulk(v): texto {
     si (v == nulo) { retornar "$-1\r\n" }
     sea s = "" + v
     retornar "$" + longitud(s) + "\r\n" + s + "\r\n"
 }
 
-funcion _mr_arr(l) {
+funcion _mr_arr(l): texto {
     sea p = ["*" + longitud(l) + "\r\n"]
     para x en l {
         si (tipo(x) == "lista") { p.agregar(_mr_arr(x)) } sino si (tipo(x) == "numero") { p.agregar(":" + x + "\r\n") } sino { p.agregar(_mr_bulk(x)) }
@@ -707,7 +707,7 @@ funcion _mr_arr(l) {
 
 // Lee un comando RESP completo de la entrada (o nulo si falta).
 funcion _mr_sim_comando(&mut cn) {
-    sea e = cn["entrada"]
+    sea e: texto = cn["entrada"]
     si (longitud(e) == 0) { retornar nulo }
     sea f = texto_indice(e, "\r\n")
     si (f < 0) { retornar nulo }
@@ -737,7 +737,7 @@ funcion _mr_sim_procesar(sim, &mut nodo, &mut cn) {
     }
 }
 
-funcion _mr_sim_ejecutar(sim, &mut nodo, &mut cn, a) {
+funcion _mr_sim_ejecutar(sim, &mut nodo, &mut cn, a): texto {
     sea c = texto_mayusculas(a[0])
     si (c == "ASKING") {
         cn["asking"] = verdadero
@@ -769,7 +769,7 @@ funcion _mr_sim_ejecutar(sim, &mut nodo, &mut cn, a) {
     }
     si (c == "EXEC") {
         si (cn["tx"] == nulo) { retornar "-ERR EXEC without MULTI\r\n" }
-        sea cola = cn["tx"]
+        sea cola = &cn["tx"]
         cn["tx"] = nulo
         sea p = ["*" + longitud(cola) + "\r\n"]
         para x en cola { p.agregar(_mr_sim_ejecutar(sim, &mut nodo, &mut cn, x)) }

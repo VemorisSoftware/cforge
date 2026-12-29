@@ -28,8 +28,8 @@ funcion __archivo_kv_declaraciones() {
     extern "libc" funcion rmdir(ruta: texto): entero
 }
 
-funcion _kv_linux() { retornar existe_archivo("/proc/meminfo") }
-funcion _kv_banderas_anexar() {
+funcion _kv_linux(): booleano { retornar existe_archivo("/proc/meminfo") }
+funcion _kv_banderas_anexar(): numero {
     // O_WRONLY | O_CREAT | O_APPEND
     si (_kv_linux()) { retornar 1 + 64 + 1024 }
     retornar 1 + 512 + 8
@@ -37,9 +37,9 @@ funcion _kv_banderas_anexar() {
 
 // ---------- codificación ----------
 
-funcion _kv_b(n) { retornar bytes_entero(n, 1, 0) }
+funcion _kv_b(n): texto { retornar bytes_entero(n, 1, 0) }
 
-funcion _kv_varint(n) {
+funcion _kv_varint(n): texto {
     sea r = []
     sea v = n
     mientras (v >= 128) {
@@ -65,7 +65,7 @@ funcion _kv_leer_varint(t, p) {
 }
 
 sea _KV_CRC = nulo
-funcion _kv_crc(t) {
+funcion _kv_crc(t): numero {
     si (_KV_CRC == nulo) {
         sea tab = []
         sea i = 0
@@ -90,11 +90,11 @@ funcion _kv_crc(t) {
     retornar bits_xo(c, 4294967295)
 }
 
-funcion _kv_u32(n) { retornar bytes_entero(n, 4, 0) }
-funcion _kv_leer_u32(t, p) { retornar byte_en(t, p) * 16777216 + byte_en(t, p + 1) * 65536 + byte_en(t, p + 2) * 256 + byte_en(t, p + 3) }
+funcion _kv_u32(n): texto { retornar bytes_entero(n, 4, 0) }
+funcion _kv_leer_u32(t, p): numero { retornar byte_en(t, p) * 16777216 + byte_en(t, p + 1) * 65536 + byte_en(t, p + 2) * 256 + byte_en(t, p + 3) }
 
 // Entrada: tipo (1 poner, 0 borrar), secuencia, clave, valor.
-funcion _kv_entrada(tipo_e, sec, clave, valor) {
+funcion _kv_entrada(tipo_e, sec, clave, valor): texto {
     sea v = valor ?? ""
     retornar _kv_b(tipo_e) + _kv_varint(sec) + _kv_varint(longitud(clave)) + clave + _kv_varint(longitud(v)) + v
 }
@@ -111,9 +111,9 @@ funcion _kv_leer_entrada(t, p) {
 
 // ---------- archivos ----------
 
-funcion _kv_unir(a, b) { retornar a + "/" + b }
+funcion _kv_unir(a, b): texto { retornar a + "/" + b }
 
-funcion _kv_leer_rango(ruta, desde, n) {
+funcion _kv_leer_rango(ruta, desde, n): texto {
     sea fd = open(ruta, 0, 0)
     si (fd < 0) { lanzar "kv: no se pudo abrir " + ruta }
     sea buf = c_reservar(n + 1)
@@ -125,14 +125,14 @@ funcion _kv_leer_rango(ruta, desde, n) {
     retornar r
 }
 
-funcion _kv_tamano(ruta) {
+funcion _kv_tamano(ruta): numero {
     si (existe_archivo(ruta) == falso) { retornar 0 }
     retornar longitud(leer_archivo(ruta))
 }
 
 // ---------- filtro de Bloom ----------
 
-funcion _kv_hash(t, semilla) {
+funcion _kv_hash(t, semilla): numero {
     sea h = 2166136261 + semilla * 16777619
     sea i = 0
     mientras (i < longitud(t)) {
@@ -167,7 +167,7 @@ funcion _kv_bloom_poner(&mut f, clave) {
     }
 }
 
-funcion _kv_bloom_quizas(bytes_, k, clave) {
+funcion _kv_bloom_quizas(bytes_, k, clave): booleano {
     sea m = longitud(bytes_) * 8
     si (m == 0) { retornar verdadero }
     sea h1 = _kv_hash(clave, 0)
@@ -425,7 +425,7 @@ funcion kv_poner(&mut db, clave, valor) { kv_lote(&mut db, [["poner", clave, val
 funcion kv_borrar(&mut db, clave) { kv_lote(&mut db, [["borrar", clave]]) }
 funcion kv_combinar(&mut db, clave, operando) { kv_lote(&mut db, [["combinar", clave, operando]]) }
 
-funcion _kv_buscar(db, clave, sec_max) {
+funcion _kv_buscar(&mut db, clave, sec_max) {
     sea l = db["mem"][clave] ?? nulo
     si (l != nulo) { para e en l { si (e["sec"] <= sec_max) { retornar e } } }
     // L0: de la más nueva a la más vieja; los demás niveles no se solapan.
@@ -435,7 +435,7 @@ funcion _kv_buscar(db, clave, sec_max) {
         sea mejor = nulo
         sea i = longitud(nivel) - 1
         mientras (i >= 0) {
-            sea e = _kv_tabla_buscar(nivel[i], clave, sec_max)
+            sea e = _kv_tabla_buscar(&mut nivel[i], clave, sec_max)
             si (e != nulo y (mejor == nulo o e["sec"] > mejor["sec"])) { mejor = e }
             i = i - 1
         }
@@ -446,11 +446,11 @@ funcion _kv_buscar(db, clave, sec_max) {
 }
 
 /// Valor de una clave o nulo. instantanea: de kv_instantanea.
-funcion kv_obtener(&mut db, clave, instantanea = nulo) {
+funcion kv_obtener(&mut db, clave, instantanea = nulo): texto? {
     db["estadisticas"]["lecturas"] = db["estadisticas"]["lecturas"] + 1
     sea sec_max = db["sec"]
     si (instantanea != nulo) { sec_max = instantanea["sec"] }
-    sea e = _kv_buscar(db, "" + clave, sec_max)
+    sea e = _kv_buscar(&mut db, "" + clave, sec_max)
     si (e == nulo o e["tipo"] == 0) { retornar nulo }
     retornar e["valor"]
 }
@@ -466,7 +466,7 @@ funcion kv_instantanea(&mut db) {
 
 funcion kv_soltar(db, s) { quitar_clave(db["instantaneas"], s["id"]) }
 
-funcion _kv_min_instantanea(db) {
+funcion _kv_min_instantanea(db): numero {
     sea m = db["sec"]
     para k en claves(db["instantaneas"]) { si (db["instantaneas"][k] < m) { m = db["instantaneas"][k] } }
     retornar m
@@ -529,7 +529,7 @@ funcion kv_vaciar(&mut db) {
     si (longitud(db["niveles"][0]) >= (db["op"]["tablas_l0"] ?? 4)) { kv_compactar(&mut db, 0) }
 }
 
-funcion _kv_bytes_nivel(nivel) {
+funcion _kv_bytes_nivel(nivel): numero {
     sea s = 0
     para t en nivel { s = s + _kv_tamano(t["ruta"]) }
     retornar s
@@ -644,7 +644,7 @@ funcion kv_rango(db, opciones = nulo) {
 }
 
 /// Cantidad de claves vivas (recorre todo).
-funcion kv_contar(db, opciones = nulo) { retornar longitud(kv_rango(db, opciones)) }
+funcion kv_contar(db, opciones = nulo): numero { retornar longitud(kv_rango(db, opciones)) }
 
 /// Estadísticas y archivos por nivel.
 funcion kv_estado(db) {

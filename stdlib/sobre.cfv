@@ -18,8 +18,8 @@ importar "base64"
 sea _SO_MAGIA = "cforge-sobre/1\n"
 sea _SO_BLOQUE = 65536
 
-funcion _so_b64(t) { retornar texto_reemplazar(base64_codificar(t), "=", "") }
-funcion _so_de_b64(t) {
+funcion _so_b64(t): texto { retornar texto_reemplazar(base64_codificar(t), "=", "") }
+funcion _so_de_b64(t): texto {
     sea s = "" + t
     mientras (longitud(s) % 4 != 0) { s = s + "=" }
     retornar base64_decodificar(s)
@@ -31,24 +31,24 @@ funcion sobre_claves() {
     retornar {"secreta": "SOBRE-SECRETA-" + texto_mayusculas(hex_de_bytes(s)), "publica": "sobre1" + hex_de_bytes(x25519_base(s))}
 }
 
-funcion _so_secreta(t) {
+funcion _so_secreta(t): texto {
     sea x = texto_recortar("" + t)
     si (texto_empieza_con(x, "SOBRE-SECRETA-") == falso o longitud(x) != 78) { lanzar "sobre: clave secreta inválida" }
     retornar bytes_de_hex(texto_minusculas(subcadena(x, 14, 78)))
 }
 
-funcion _so_publica(t) {
+funcion _so_publica(t): texto {
     sea x = texto_recortar("" + t)
     si (texto_empieza_con(x, "sobre1") == falso o longitud(x) != 70) { lanzar "sobre: clave pública inválida: " + t }
     retornar bytes_de_hex(subcadena(x, 6, 70))
 }
 
-funcion sobre_publica_de(secreta) { retornar "sobre1" + hex_de_bytes(x25519_base(_so_secreta(secreta))) }
+funcion sobre_publica_de(secreta): texto { retornar "sobre1" + hex_de_bytes(x25519_base(_so_secreta(secreta))) }
 
-funcion _so_ceros(n) { retornar texto_repetir(bytes_entero(0, 1, 0), n) }
+funcion _so_ceros(n): texto { retornar texto_repetir(bytes_entero(0, 1, 0), n) }
 
 // Cuerpo: nonce base de 11 bytes + contador (4) + bandera de último (1) → 12+.
-funcion _so_cuerpo(clave, datos) {
+funcion _so_cuerpo(clave, datos): texto {
     sea partes = []
     sea n = longitud(datos)
     sea k = 0
@@ -68,7 +68,7 @@ funcion _so_cuerpo(clave, datos) {
     retornar unir(partes, "")
 }
 
-funcion _so_abrir_cuerpo(clave, cuerpo) {
+funcion _so_abrir_cuerpo(clave, cuerpo): texto {
     sea partes = []
     sea pos = 0
     sea k = 0
@@ -91,7 +91,7 @@ funcion _so_abrir_cuerpo(clave, cuerpo) {
     retornar unir(partes, "")
 }
 
-funcion _so_armar(lineas, clave_archivo, datos) {
+funcion _so_armar(lineas, clave_archivo, datos): texto {
     sea cab = _SO_MAGIA + unir(lineas, "\n") + "\n"
     sea mac = hmac_sha256_bytes(hkdf_sha256(clave_archivo, "", "cabecera", 32), cab)
     sea sal = bytes_aleatorios(16)
@@ -100,7 +100,7 @@ funcion _so_armar(lineas, clave_archivo, datos) {
 }
 
 /// Cifra para uno o más destinatarios (claves públicas "sobre1…").
-funcion sobre_cifrar(datos, destinatarios) {
+funcion sobre_cifrar(datos, destinatarios): texto {
     si (longitud(destinatarios) == 0) { lanzar "sobre: falta al menos un destinatario" }
     sea clave_archivo = bytes_aleatorios(16)
     sea lineas = []
@@ -117,7 +117,7 @@ funcion sobre_cifrar(datos, destinatarios) {
 }
 
 /// Cifra con contraseña (PBKDF2-SHA256, 200 000 vueltas por defecto).
-funcion sobre_cifrar_clave(datos, contrasena, vueltas = nulo) {
+funcion sobre_cifrar_clave(datos, contrasena, vueltas = nulo): texto {
     si (longitud("" + contrasena) < 8) { lanzar "sobre: la contraseña debe tener al menos 8 caracteres" }
     sea n = vueltas ?? 200000
     sea clave_archivo = bytes_aleatorios(16)
@@ -142,14 +142,14 @@ funcion _so_partir(sobre) {
     retornar {"cabecera": cab, "mac": mac, "lineas": lineas, "sal": subcadena(resto, 0, 16), "cuerpo": subcadena(resto, 16, longitud(resto))}
 }
 
-funcion _so_terminar(p, clave_archivo) {
+funcion _so_terminar(p, clave_archivo): texto {
     sea esperado = hmac_sha256_bytes(hkdf_sha256(clave_archivo, "", "cabecera", 32), p["cabecera"])
     si (esperado != p["mac"]) { lanzar "sobre: cabecera alterada" }
     retornar _so_abrir_cuerpo(hkdf_sha256(clave_archivo, p["sal"], "cuerpo", 32), p["cuerpo"])
 }
 
 /// Descifra con la clave secreta propia.
-funcion sobre_descifrar(sobre, secreta) {
+funcion sobre_descifrar(sobre, secreta): texto {
     sea p = _so_partir(sobre)
     sea s = _so_secreta(secreta)
     sea pub = x25519_base(s)
@@ -169,7 +169,7 @@ funcion sobre_descifrar(sobre, secreta) {
     lanzar "sobre: esta clave no es destinataria del sobre"
 }
 
-funcion sobre_descifrar_clave(sobre, contrasena) {
+funcion sobre_descifrar_clave(sobre, contrasena): texto {
     sea p = _so_partir(sobre)
     para l en p["lineas"] {
         sea x = texto_dividir(l, " ")
@@ -186,7 +186,7 @@ funcion sobre_descifrar_clave(sobre, contrasena) {
 }
 
 /// Versión armada en texto (para pegar en un correo o en un repositorio).
-funcion sobre_armar(sobre) {
+funcion sobre_armar(sobre): texto {
     sea b = base64_codificar(sobre)
     sea l = ["-----BEGIN CFORGE SOBRE-----"]
     sea i = 0
@@ -195,7 +195,7 @@ funcion sobre_armar(sobre) {
     retornar unir(l, "\n") + "\n"
 }
 
-funcion sobre_desarmar(texto) {
+funcion sobre_desarmar(texto): texto {
     sea t = texto_recortar("" + texto)
     si (texto_empieza_con(t, "-----BEGIN CFORGE SOBRE-----") == falso) { lanzar "sobre: no es un sobre armado" }
     sea lineas = texto_dividir(t, "\n")

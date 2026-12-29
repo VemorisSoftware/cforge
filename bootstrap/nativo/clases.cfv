@@ -1,0 +1,760 @@
+// SPDX-License-Identifier: Apache-2.0 WITH Swift-exception
+// bootstrap/nativo/clases.cfv — la clase de cada valor (etapa 2 del revisor
+// «Flujo», docs/DISENO-REVISOR-ARBOL.md §2.2), sobre el árbol de arbol.cfv
+// con los nombres ya resueltos por nombres.cfv.
+//
+//   1 Escalar     número, booleano, nulo                se copia
+//   2 Texto       texto                                 se copia
+//   3 Dueño       lista, mapa, objeto, función anónima  se mueve
+//   4 Préstamo    &x, &mut x, parámetro sin «mover»     vive mientras se use
+//   7 Compartido  compartido(…)                         se copia la referencia
+//
+// REGLA SEGURA: lo que no se sabe es Dueño. La clase sale solo de hechos: el
+// tipo declarado, un literal, un constructor, la tabla del runtime o el tipo
+// de retorno declarado de la función llamada. Nunca de cómo se usa después.
+//
+// La clase va con una bandera: +16 «se sabe» (salió de un hecho). Un Dueño
+// sin esa bandera es un Dueño por la regla segura. Queda en cada nodo que
+// declara una variable (sea, parámetro, para, capturar, patrón) en 72… no:
+// el 72 es de nombres.cfv. Las clases van aparte, por posición de la
+// palabra que declara: P + 128 es un vec con la clase de cada declaración.
+//
+// No genera código ni cambia qué programas compilan.
+
+funcion cl_sabe(c) { retornar __y_bits(c, 16) != 0 }
+funcion cl_base(c) { retornar __y_bits(c, 15) }
+funcion cl_lex(P, pos) { retornar __cargar64(ar_tok(P, pos) + 8) }
+
+// La clase que dice un tipo anotado (nodo 56 o 55), o 0 si no dice nada.
+// Igual que p_clase_de_tipo: entero, numero, booleano → Escalar; texto →
+// Texto; lista, mapa o una clase → Dueño; con & → Préstamo.
+funcion cl_de_tipo(P, t) {
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) == 56) { t = __cargar64(t + 8) }
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 55) { retornar 0 }
+    sea marcas = __cargar64(t + 24)
+    si (__y_bits(marcas, 1) != 0) { retornar 4 + 16 }
+    // una lista de algo (tipo[]) es un Dueño
+    si (__cargar64(t + 32) > 0) { retornar 3 + 16 }
+    sea n = cl_lex(P, __cargar64(t + 8))
+    sea cod = tipo_por_nombre(n)
+    si (cod == 2) { retornar 2 + 16 }
+    si (es_numerico(cod) o cod == 3) { retornar 1 + 16 }
+    sea b0 = str_byte(n, 0)
+    si (str_igual(n, "lista") o str_igual(n, "mapa") o str_igual(n, "list") o str_igual(n, "map") o (b0 >= 65 y b0 <= 90)) { retornar 3 + 16 }
+    retornar 0
+}
+// Qué guardan los elementos según un tipo anotado: lista<T>, mapa<K, V> o
+// T[]. 0 no lo dice · 1 se copian (números, textos, booleanos) · 2 tienen
+// dueño (listas, mapas, objetos).
+funcion cl_elementos_de_tipo(P, t) {
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) == 56) { t = __cargar64(t + 8) }
+    si (t == 0) { retornar 0 }
+    si (__cargar64(t) != 55) { retornar 0 }
+    sea n = cl_lex(P, __cargar64(t + 8))
+    sea cod = tipo_por_nombre(n)
+    sea args = __cargar64(t + 16)
+    sea c = 0
+    // T[][]: listas de listas · T[]: lo que diga T
+    si (__cargar64(t + 32) > 1) { retornar 2 }
+    si (__cargar64(t + 32) == 1) {
+        si (cod == 2 o es_numerico(cod) o cod == 3) { retornar 1 }
+        retornar 2
+    }
+    si (args == 0) { retornar 0 }
+    si (vec_largo(args) == 0) { retornar 0 }
+    si (str_igual(n, "lista") o str_igual(n, "list")) { c = cl_de_tipo(P, vec_obtener(args, 0)) } sino {
+        si ((str_igual(n, "mapa") o str_igual(n, "map")) y vec_largo(args) == 2) { c = cl_de_tipo(P, vec_obtener(args, 1)) } sino { retornar 0 }
+    }
+    si (c == 1 + 16 o c == 2 + 16) { retornar 1 }
+    si (c == 3 + 16) { retornar 2 }
+    retornar 0
+}
+// ¿Se usan los tipos de los elementos? Solo con CFORGE_ELEMENTOS=tipos: es
+// para medir (el tipo de los elementos todavía no se comprueba al guardar).
+funcion cl_con_elementos(P) {
+    sea m = __cargar64(P + 184)
+    sea e = 0
+    si (m == 0) {
+        m = 2
+        e = sys_variable_entorno("CFORGE_ELEMENTOS")
+        si (e != 0) { si (str_igual(e, "tipos")) { m = 1 } }
+        __guardar64(P + 184, m)
+    }
+    retornar m == 1
+}
+// Qué guardan los elementos de la declaración de la palabra pos (0: no se dijo).
+funcion cl_elementos(P, pos) {
+    sea v = __cargar64(P + 176)
+    si (cl_con_elementos(P) == 0) { retornar 0 }
+    si (v == 0 o pos < 0 o pos >= vec_largo(v)) { retornar 0 }
+    retornar vec_obtener(v, pos)
+}
+funcion cl_fijar_elementos(P, pos, e) {
+    sea v = __cargar64(P + 176)
+    si (v != 0 y pos >= 0 y pos < vec_largo(v) y e != 0) { vec_fijar(v, pos, e) }
+    retornar 0
+}
+// Qué guardan los elementos de lo que entrega la llamada n, según el tipo
+// de retorno declarado de la función llamada.
+funcion cl_elementos_llamada(P, n) {
+    sea a = __cargar64(n + 8)
+    sea f = 0
+    si (cl_con_elementos(P) == 0 o a == 0) { retornar 0 }
+    si (__cargar64(a) != 3 o __cargar64(a + 64) != 5) { retornar 0 }
+    f = __cargar64(a + 72)
+    si (f == 0) { retornar 0 }
+    si (__cargar64(f) != 44) { retornar 0 }
+    retornar cl_elementos_de_tipo(P, __cargar64(f + 24))
+}
+// La clase que guarda la declaración de la palabra pos (0: no hay).
+funcion cl_de_declaracion(P, pos) {
+    sea v = __cargar64(P + 128)
+    si (v == 0 o pos < 0 o pos >= vec_largo(v)) { retornar 0 }
+    retornar vec_obtener(v, pos)
+}
+funcion cl_fijar(P, pos, clase) {
+    sea v = __cargar64(P + 128)
+    si (v != 0 y pos >= 0 y pos < vec_largo(v)) { vec_fijar(v, pos, clase) }
+    retornar 0
+}
+// La palabra con el nombre que declara el nodo d (sea, parámetro, para,
+// si |n|, capturar n), o -1.
+funcion cl_pos_declara(d) {
+    sea k = __cargar64(d)
+    si (k == 30 o k == 36) { retornar __cargar64(d + 40) + 1 }
+    si (k == 53) { retornar nm_pos_parametro(d) }
+    retornar 0 - 1
+}
+// Une dos clases (las dos ramas de un ?: o de un si): iguales, esa; si no,
+// Dueño por la regla segura.
+funcion cl_unir(a, b) {
+    si (cl_base(a) == cl_base(b)) {
+        si (cl_sabe(a) y cl_sabe(b)) { retornar a }
+        retornar cl_base(a)
+    }
+    retornar 3
+}
+// La clase del valor de la expresión n.
+funcion cl_expr(P, n) {
+    si (n == 0) { retornar 3 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea ini = __cargar64(n + 40)
+    sea lx = 0
+    sea ca = 0
+    sea cb = 0
+    sea d = 0
+    si (k == 1) { retornar 1 + 16 }
+    si (k == 2) { retornar 2 + 16 }
+    si (k == 4) {
+        lx = cl_lex(P, ini)
+        si (str_igual(lx, "Ninguno") o str_igual(lx, "None")) { retornar 3 }
+        // nulo se copia, pero «sea x = nulo» no dice qué va a guardar x:
+        // como valor de una variable no es un hecho (ver cl_nodo, 30)
+        si (str_igual(lx, "nulo") o str_igual(lx, "null")) { retornar 1 + 16 + 64 }
+        retornar 1 + 16
+    }
+    si (k == 5) { retornar cl_expr(P, a) }
+    si (k == 11 o k == 12 o k == 13) { retornar 3 + 16 }
+    si (k == 21) {
+        // &x y &mut x son un préstamo; «mover x» entrega lo que es x
+        si (__cargar64(n + 32) == 3) { retornar cl_expr(P, a) }
+        retornar 4 + 16
+    }
+    si (k == 6) {
+        lx = cl_lex(P, ini)
+        si (str_igual(lx, "-") o str_igual(lx, "!") o str_igual(lx, "no") o str_igual(lx, "~")) { retornar 1 + 16 }
+        si (str_igual(lx, "&")) { retornar 4 + 16 }
+        retornar 3
+    }
+    si (k == 7) {
+        lx = cl_lex(P, __cargar64(n + 24))
+        // comparar y combinar condiciones da un booleano
+        si (str_igual(lx, "==") o str_igual(lx, "!=") o str_igual(lx, "<") o str_igual(lx, ">") o str_igual(lx, "<=") o str_igual(lx, ">=")) { retornar 1 + 16 }
+        si (str_igual(lx, "en") o str_igual(lx, "in") o str_igual(lx, "es") o str_igual(lx, "is")) { retornar 1 + 16 }
+        // «a y b» y «a o b» piden booleanos y dan un booleano (con otra cosa
+        // el programa se detiene: «se esperaba verdadero o falso»)
+        si (str_igual(lx, "y") o str_igual(lx, "o") o str_igual(lx, "&&") o str_igual(lx, "||")) { retornar 1 + 16 }
+        // «-», «*», «/» y «%» piden números y dan un número (con otra cosa
+        // el programa se detiene: «se esperaba un número»). No hay
+        // operadores definidos por las clases.
+        si (str_igual(lx, "-") o str_igual(lx, "*") o str_igual(lx, "/") o str_igual(lx, "%")) { retornar 1 + 16 }
+        ca = cl_expr(P, a)
+        cb = cl_expr(P, b)
+        // «+»: entre escalares que se saben, un escalar; con un texto que se
+        // sabe, un texto (texto + lo que sea es un texto); si no, no se
+        // sabe: «+» también une listas.
+        si (ca == 1 + 16 y cb == 1 + 16) { retornar 1 + 16 }
+        si (str_igual(lx, "+") y (ca == 2 + 16 o cb == 2 + 16)) { retornar 2 + 16 }
+        retornar 3
+    }
+    si (k == 3) {
+        // una variable: la clase de su declaración
+        d = __cargar64(n + 72)
+        ca = __cargar64(n + 64)
+        si (d != 0 y ca >= 1 y ca <= 3) {
+            cb = cl_de_declaracion(P, cl_pos_declara(d))
+            si (cb != 0) { retornar cb }
+        }
+        // un global: su tipo anotado; si no tiene, la clase de su «sea», que
+        // vale porque todas las asignaciones del programa (cl_nodo las mira
+        // en todas las funciones) le dan esa misma clase: si alguna le da
+        // otra cosa, la declaración ya quedó como Dueño por la regla segura
+        si (d != 0 y ca == 4) {
+            si (__cargar64(d) == 30) {
+                cb = cl_de_tipo(P, __cargar64(d + 16))
+                si (cb != 0) { retornar cb }
+                cb = cl_de_declaracion(P, cl_pos_declara(d))
+                si (cb != 0) { retornar cb }
+            }
+        }
+        retornar 3
+    }
+    si (k == 8) {
+        si (__cargar64(a) != 3) { retornar 3 }
+        lx = cl_lex(P, __cargar64(a + 40))
+        ca = __cargar64(a + 64)
+        // una variable que guarda una función: no se sabe qué entrega
+        si (ca >= 1 y ca <= 4) { retornar 3 }
+        si (str_igual(lx, "compartido") o str_igual(lx, "shared")) { retornar 7 + 16 }
+        si (ca == 6) { retornar 3 + 16 }
+        si (ca == 5) {
+            // una función del programa: su tipo de retorno declarado
+            d = __cargar64(a + 72)
+            si (d != 0) {
+                cb = cl_de_tipo(P, __cargar64(d + 24))
+                si (cb != 0) { retornar cb }
+                // o lo que entregan todos sus «retornar» (cl_retorno)
+                si (__cargar64(d) == 44 y __cargar64(d + 64) != 0) { retornar __cargar64(d + 64) }
+            }
+        }
+        si (str_igual(lx, "copiar") o str_igual(lx, "copy") o p_da_duenos(lx)) { retornar 3 + 16 }
+        si (p_da_escalar(lx)) { retornar 1 + 16 }
+        si (p_da_texto(lx)) { retornar 2 + 16 }
+        cb = p_clase_runtime(lx)
+        si (cb == 1 o cb == 2 o cb == 3) { retornar cb + 16 }
+        retornar 3
+    }
+    si (k == 14) { retornar cl_unir(cl_expr(P, b), cl_expr(P, __cargar64(n + 24))) }
+    si (k == 20) { retornar cl_unir(cl_expr(P, b), cl_expr(P, __cargar64(n + 24))) }
+    // a[b], a.campo, coincidir, await y lo demás: no se sabe
+    retornar 3
+}
+
+// Lo que entrega una función sin tipo de retorno declarado: la clase de
+// todos sus «retornar valor», si se saben y son la misma. Es un hecho del
+// cuerpo, no una suposición por uso. acc: [clase, cuántos]. No entra en las
+// funciones de adentro. «retornar nulo» y «retornar» solo no cambian la
+// clase si hay otra (nulo se copia igual que un escalar o un texto).
+funcion cl_retorno(P, n, acc) {
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea c = __cargar64(n + 24)
+    sea i = 0
+    sea cl = 0
+    si (k == 39) {
+        cl = 1 + 16 + 64
+        si (a != 0) { cl = cl_expr(P, a) }
+        vec_fijar(acc, 1, vec_obtener(acc, 1) + 1)
+        si (cl_sabe(cl) == 0) {
+            vec_fijar(acc, 0, 3)
+            retornar 0
+        }
+        si (__y_bits(cl, 64) != 0) { retornar 0 }
+        si (vec_obtener(acc, 0) == 0) { vec_fijar(acc, 0, cl) } sino {
+            si (vec_obtener(acc, 0) != cl) { vec_fijar(acc, 0, 3) }
+        }
+        retornar 0
+    }
+    si (k == 43) {
+        mientras (i < vec_largo(a)) {
+            cl_retorno(P, vec_obtener(a, i), acc)
+            i = i + 1
+        }
+        retornar 0
+    }
+    si (k == 34 o k == 40) {
+        si (k == 40) { cl_retorno(P, a, acc) }
+        cl_retorno(P, b, acc)
+        retornar cl_retorno(P, c, acc)
+    }
+    si (k == 35 o k == 36) { retornar cl_retorno(P, b, acc) }
+    si (k == 48) { retornar cl_retorno(P, a, acc) }
+    si (k == 42) {
+        // un coincidir como sentencia: sus ramas pueden retornar
+        si (a != 0) { si (__cargar64(a) == 19) {
+            b = __cargar64(a + 16)
+            mientras (i < vec_largo(b)) {
+                cl_retorno(P, __cargar64(vec_obtener(b, i) + 16), acc)
+                i = i + 1
+            }
+        } }
+        retornar 0
+    }
+    retornar 0
+}
+funcion cl_lista(P, v, cuenta) {
+    si (v == 0) { retornar 0 }
+    sea i = 0
+    mientras (i < vec_largo(v)) {
+        cl_nodo(P, vec_obtener(v, i), cuenta)
+        i = i + 1
+    }
+    retornar 0
+}
+funcion cl_contar(cuenta, clase) {
+    sea i = cl_base(clase)
+    si (cl_sabe(clase) == 0) { i = 0 }
+    vec_fijar(cuenta, i, vec_obtener(cuenta, i) + 1)
+    retornar 0
+}
+// Recorre el árbol en orden y deja la clase de cada declaración.
+funcion cl_nodo(P, n, cuenta) {
+    sea sup = 0
+    si (n == 0) { retornar 0 }
+    sea k = __cargar64(n)
+    sea a = __cargar64(n + 8)
+    sea b = __cargar64(n + 16)
+    sea c = __cargar64(n + 24)
+    sea d = __cargar64(n + 32)
+    sea ini = __cargar64(n + 40)
+    sea clase = 0
+    sea i = 0
+    sea p = 0
+    si (k == 30) {
+        cl_nodo(P, a, cuenta)
+        // el tipo anotado manda; si no hay, el valor
+        clase = cl_de_tipo(P, b)
+        si (clase == 0) {
+            clase = cl_expr(P, a)
+            si (__y_bits(clase, 64) != 0) { clase = 3 }
+        }
+        // una variable que más abajo recibe otra cosa ya quedó como Dueño
+        // (bit 32): no se vuelve a subir
+        si (__y_bits(cl_de_declaracion(P, ini + 1), 32) != 0) { clase = 3 + 32 }
+        cl_fijar(P, ini + 1, clase)
+        cl_fijar_elementos(P, ini + 1, cl_elementos_de_tipo(P, b))
+        si (cuenta != 0) { cl_contar(cuenta, clase) }
+        retornar 0
+    }
+    si (k == 31 o k == 32) {
+        // «x = valor» y «x op= valor»: el lenguaje es dinámico y la variable
+        // puede recibir otra clase de valor. Si lo que recibe no es de la
+        // misma clase, sabida, la variable es un Dueño por la regla segura.
+        cl_nodo(P, a, cuenta)
+        d = __cargar64(n + 72)
+        si (d != 0 y __cargar64(n + 64) >= 1 y __cargar64(n + 64) <= 4) {
+            p = cl_pos_declara(d)
+            clase = cl_de_declaracion(P, p)
+            i = cl_expr(P, a)
+            si (clase != 0 y __y_bits(clase, 32) == 0 y (cl_base(clase) == 1 o cl_base(clase) == 2)) {
+                si (cl_sabe(i) == 0 o __y_bits(i, 64) != 0 o (cl_base(i) != cl_base(clase) y (k == 31 o cl_base(clase) != 2 o cl_base(i) != 1))) {
+                    cl_fijar(P, p, 3 + 32)
+                    __guardar64(P + 136, __cargar64(P + 136) + 1)
+                }
+            }
+        }
+        retornar 0
+    }
+    si (k == 13 o k == 44) {
+        mientras (i < vec_largo(a)) {
+            p = vec_obtener(a, i)
+            cl_nodo(P, __cargar64(p + 8), cuenta)
+            // sin marca: prestado para leer · &mut: prestado para modificar
+            // · mover: lo que diga su tipo, o Dueño
+            clase = 4 + 16
+            si (__cargar64(p + 32) == 3) {
+                clase = cl_de_tipo(P, __cargar64(p + 24))
+                si (clase == 0) { clase = 3 }
+            }
+            si (__cargar64(p + 32) == 0) {
+                // un parámetro con tipo escalar o texto se copia; con tipo
+                // lista, mapa o una clase, presta algo que tiene dueño (+128)
+                si (cl_de_tipo(P, __cargar64(p + 24)) == 1 + 16 o cl_de_tipo(P, __cargar64(p + 24)) == 2 + 16) { clase = cl_de_tipo(P, __cargar64(p + 24)) }
+                si (cl_de_tipo(P, __cargar64(p + 24)) == 3 + 16) { clase = 4 + 16 + 128 }
+                // sin tipo: lo que diría la firma que escribiría cforge migrar
+                // (solo con CFORGE_FIRMAS=supuestas, para medir)
+                si (cl_de_tipo(P, __cargar64(p + 24)) == 0) {
+                    sup = cl_supuesta(P, nm_pos_parametro(p))
+                    si (sup == 1 o sup == 2) { clase = sup + 16 }
+                    si (sup == 3) { clase = 4 + 16 + 128 }
+                }
+            }
+            si (__y_bits(cl_de_declaracion(P, nm_pos_parametro(p)), 32) != 0) { clase = 3 + 32 }
+            cl_fijar(P, nm_pos_parametro(p), clase)
+            cl_fijar_elementos(P, nm_pos_parametro(p), cl_elementos_de_tipo(P, __cargar64(p + 24)))
+            si (cuenta != 0) { cl_contar(cuenta, clase) }
+            i = i + 1
+        }
+        cl_nodo(P, b, cuenta)
+        si (k == 44 y b != 0) {
+            // lo que entrega, para la vuelta siguiente (queda en 72)
+            p = vec_nuevo()
+            vec_agregar(p, 0)
+            vec_agregar(p, 0)
+            cl_retorno(P, b, p)
+            clase = vec_obtener(p, 0)
+            // sin ningún «retornar valor»: entrega nulo, que se copia
+            si (clase == 0) { clase = 1 + 16 }
+            si (cl_sabe(clase) == 0) { clase = 0 }
+            __guardar64(n + 72, clase)
+        }
+        retornar 0
+    }
+    si (k == 36) {
+        cl_nodo(P, a, cuenta)
+        // el elemento de lo que se recorre: no se sabe
+        cl_fijar(P, ini + 1, 3)
+        si (cuenta != 0) { cl_contar(cuenta, 3) }
+        retornar cl_nodo(P, b, cuenta)
+    }
+    si (k == 43 o k == 54 o k == 45) { retornar cl_lista(P, a, cuenta) }
+    si (k == 11 o k == 12) { retornar cl_lista(P, a, cuenta) }
+    si (k == 8) {
+        cl_nodo(P, a, cuenta)
+        retornar cl_lista(P, b, cuenta)
+    }
+    si (k == 19) {
+        cl_nodo(P, a, cuenta)
+        retornar cl_lista(P, b, cuenta)
+    }
+    si (k == 22) { retornar cl_lista(P, b, cuenta) }
+    si (k == 24) { retornar cl_nodo(P, b, cuenta) }
+    si (k >= 55) { retornar 0 }
+    si (k == 1 o k == 2 o k == 3 o k == 4 o k == 46 o k == 47 o k == 50 o k == 51 o k == 37 o k == 38 o k == 23) { retornar 0 }
+    // el resto: sus hijos, en orden
+    si (k == 52 o k == 53) { retornar cl_nodo(P, a, cuenta) }
+    cl_nodo(P, a, cuenta)
+    si (k == 7 o k == 9 o k == 15 o k == 33 o k == 35 o k == 49 o k == 14 o k == 18 o k == 20 o k == 34 o k == 40) { cl_nodo(P, b, cuenta) }
+    si (k == 14 o k == 18 o k == 20 o k == 34 o k == 40) { cl_nodo(P, c, cuenta) }
+    retornar 0
+}
+
+// Las funciones del programa que se llaman por su nombre dentro de n.
+funcion cl_llamadas(n, out) {
+    si (n == 0) { retornar 0 }
+    sea a = 0
+    si (__cargar64(n) == 8) {
+        a = __cargar64(n + 8)
+        si (a != 0) { si (__cargar64(a) == 3 y __cargar64(a + 64) == 5 y __cargar64(a + 72) != 0) { vec_agregar(out, __cargar64(a + 72)) } }
+    }
+    sea hijos = vec_nuevo()
+    ar_hijos(n, hijos)
+    sea i = 0
+    mientras (i < vec_largo(hijos)) {
+        cl_llamadas(vec_obtener(hijos, i), out)
+        i = i + 1
+    }
+    retornar 0
+}
+// Pasa a 64 lo que cada función entrega según la última vuelta (72).
+// Devuelve cuántas cambiaron. Solo las funciones de lo más alto del
+// programa: son las que se llaman por su nombre.
+funcion cl_subir_funciones(programa) {
+    sea v = __cargar64(programa + 8)
+    sea i = 0
+    sea n = 0
+    sea cambios = 0
+    mientras (i < vec_largo(v)) {
+        n = vec_obtener(v, i)
+        si (__cargar64(n) == 44) {
+            si (__cargar64(n + 64) != __cargar64(n + 72)) {
+                __guardar64(n + 64, __cargar64(n + 72))
+                cambios = cambios + 1
+            }
+        }
+        i = i + 1
+    }
+    retornar cambios
+}
+// ── Firmas supuestas (para medir) ─────────────────────────────────────
+// Qué tipo escribiría cforge migrar en cada parámetro sin tipo: la clase de
+// lo que le pasan en todas las llamadas del programa, si se sabe y es
+// siempre la misma. El revisor no deduce entre funciones (§18.2): esto es
+// lo que haría la herramienta que escribe las firmas, no una regla suya.
+// P + 160: por posición del parámetro, 0 nada · 1 escalar · 2 texto · 3 algo
+// con dueño · 9 no se sabe o no coincide.
+funcion cl_supuesta(P, pos) {
+    sea v = __cargar64(P + 160)
+    si (v == 0 o pos < 0 o pos >= vec_largo(v)) { retornar 0 }
+    retornar vec_obtener(v, pos)
+}
+funcion cl_juntar_llamadas(P, n, v) {
+    si (n == 0) { retornar 0 }
+    sea a = 0
+    sea f = 0
+    sea args = 0
+    sea params = 0
+    sea i = 0
+    sea c = 0
+    sea k = 0
+    sea pos = 0
+    si (__cargar64(n) == 8) {
+        a = __cargar64(n + 8)
+        si (a != 0) { si (__cargar64(a) == 3 y __cargar64(a + 64) == 5 y __cargar64(a + 72) != 0) {
+            f = __cargar64(a + 72)
+            si (__cargar64(f) == 44) {
+                params = __cargar64(f + 8)
+                args = __cargar64(n + 16)
+                mientras (i < vec_largo(args) y i < vec_largo(params)) {
+                    c = cl_expr(P, vec_obtener(args, i))
+                    k = 9
+                    si (cl_sabe(c)) {
+                        si (cl_base(c) == 1 o cl_base(c) == 2 o cl_base(c) == 3) { k = cl_base(c) }
+                        si (cl_base(c) == 4 y __y_bits(c, 128) != 0) { k = 3 }
+                    }
+                    pos = nm_pos_parametro(vec_obtener(params, i))
+                    si (pos >= 0 y pos < vec_largo(v)) {
+                        si (vec_obtener(v, pos) == 0) { vec_fijar(v, pos, k) } sino { si (vec_obtener(v, pos) != k) { vec_fijar(v, pos, 9) } }
+                    }
+                    i = i + 1
+                }
+            }
+        } }
+    }
+    sea hijos = vec_nuevo()
+    ar_hijos(n, hijos)
+    i = 0
+    mientras (i < vec_largo(hijos)) {
+        cl_juntar_llamadas(P, vec_obtener(hijos, i), v)
+        i = i + 1
+    }
+    retornar 0
+}
+// Una vuelta: junta las llamadas y dice si las firmas supuestas cambiaron.
+funcion cl_firmas_supuestas(P) {
+    sea e = sys_variable_entorno("CFORGE_FIRMAS")
+    si (e == 0) { retornar 0 }
+    si (str_igual(e, "supuestas") == 0) { retornar 0 }
+    si (__cargar64(P + 168) >= 4) { retornar 0 }
+    sea n = vec_largo(__cargar64(P))
+    sea v = vec_nuevo()
+    sea i = 0
+    sea cambio = 0
+    sea antes = __cargar64(P + 160)
+    mientras (i < n) {
+        vec_agregar(v, 0)
+        i = i + 1
+    }
+    cl_juntar_llamadas(P, __cargar64(P + 48), v)
+    i = 0
+    mientras (i < n y cambio == 0) {
+        si (antes == 0) { si (vec_obtener(v, i) != 0) { cambio = 1 } } sino { si (vec_obtener(v, i) != vec_obtener(antes, i)) { cambio = 1 } }
+        i = i + 1
+    }
+    si (cambio == 0) { retornar 0 }
+    __guardar64(P + 160, v)
+    __guardar64(P + 168, __cargar64(P + 168) + 1)
+    retornar 1
+}
+// Da su clase a cada declaración del árbol de P (los nombres ya resueltos).
+funcion cl_clasificar(P) {
+    sea v = vec_nuevo()
+    sea i = 0
+    mientras (i < vec_largo(__cargar64(P))) {
+        vec_agregar(v, 0)
+        i = i + 1
+    }
+    __guardar64(P + 128, v)
+    sea ve = vec_nuevo()
+    i = 0
+    mientras (i < vec_largo(__cargar64(P))) {
+        vec_agregar(ve, 0)
+        i = i + 1
+    }
+    __guardar64(P + 176, ve)
+    sea cuenta = vec_nuevo()
+    i = 0
+    mientras (i < 8) {
+        vec_agregar(cuenta, 0)
+        i = i + 1
+    }
+    // Se repite hasta que ninguna variable cambie: una que baja a Dueño
+    // puede bajar a otra que se declara con su valor. Solo se baja, así que
+    // termina. (P + 136 cuenta los cambios de la pasada; después lo usa el
+    // cotejo con el revisor viejo.)
+    //
+    // Por fuera, las funciones: con lo que se sabe de las variables se ve
+    // qué entrega cada función; eso permite saber más variables. Cada
+    // sentencia de lo más alto (una función, una clase) se trabaja sola, y
+    // en las rondas siguientes solo se repiten las que llaman a una función
+    // que cambió en la ronda anterior (sello en 80).
+    sea tops = __cargar64(__cargar64(P + 48) + 8)
+    sea llamadas = vec_nuevo()
+    sea j = 0
+    sea lista = 0
+    mientras (j < vec_largo(tops)) {
+        lista = vec_nuevo()
+        cl_llamadas(vec_obtener(tops, j), lista)
+        vec_agregar(llamadas, lista)
+        j = j + 1
+    }
+    sea vueltas = 0
+    sea sigue = 1
+    sea rondas = 0
+    sea cambia = 1
+    sea nodo = 0
+    sea q = 0
+    sea sucio = 0
+    mientras (cambia y rondas < 8) {
+        rondas = rondas + 1
+        cambia = 0
+        j = 0
+        mientras (j < vec_largo(tops)) {
+            nodo = vec_obtener(tops, j)
+            sucio = rondas == 1
+            si (sucio == 0) {
+                lista = vec_obtener(llamadas, j)
+                q = 0
+                mientras (q < vec_largo(lista) y sucio == 0) {
+                    si (__cargar64(vec_obtener(lista, q) + 80) == rondas - 1) { sucio = 1 }
+                    q = q + 1
+                }
+            }
+            si (sucio) {
+                si (rondas > 1) {
+                    // desde cero: lo que antes bajó a Dueño puede saberse ahora
+                    q = __cargar64(nodo + 40)
+                    mientras (q < __cargar64(nodo + 48) y q < vec_largo(v)) {
+                        vec_fijar(v, q, 0)
+                        q = q + 1
+                    }
+                }
+                sigue = 1
+                vueltas = 0
+                mientras (sigue y vueltas < 20) {
+                    __guardar64(P + 136, 0)
+                    cl_nodo(P, nodo, 0)
+                    sigue = __cargar64(P + 136) != 0
+                    vueltas = vueltas + 1
+                }
+                si (__cargar64(nodo) == 44) {
+                    si (__cargar64(nodo + 64) != __cargar64(nodo + 72)) {
+                        __guardar64(nodo + 64, __cargar64(nodo + 72))
+                        __guardar64(nodo + 80, rondas)
+                        cambia = cambia + 1
+                    }
+                }
+            }
+            j = j + 1
+        }
+    }
+    // con firmas supuestas: si cambiaron, todo de nuevo con ellas
+    si (cl_firmas_supuestas(P)) { retornar cl_clasificar(P) }
+    __guardar64(P + 136, 0)
+    cl_nodo(P, __cargar64(P + 48), cuenta)
+    __guardar64(P + 136, 0)
+    sea m = str_nuevo(0)
+    str_agregar(m, "clases: ok · escalar ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 1)))
+    str_agregar(m, " · texto ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 2)))
+    str_agregar(m, " · dueño ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 3)))
+    str_agregar(m, " · préstamo ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 4)))
+    str_agregar(m, " · compartido ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 7)))
+    str_agregar(m, " · dueño por la regla segura ")
+    str_agregar(m, str_desde_entero(vec_obtener(cuenta, 0)))
+    str_agregar(m, " · rondas ")
+    str_agregar(m, str_desde_entero(rondas))
+    str_agregar(m, "\n")
+    si (__cargar64(P + 152) == 0) { rt_escribir_texto(2, m) }
+    retornar 0
+}
+
+// ── Cotejo con el revisor viejo ──────────────────────────────────────────
+// El revisor viejo (cforge_self.cfv, p_declarar) anota cada variable que
+// declara; al terminar se compara su clase con la de aquí, por la palabra
+// donde se declara. Clases del viejo: 1 escalar · 2 texto · 3 dueña ·
+// 4 préstamo · 5 parámetro prestado · 6 parámetro &mut · 7 compartida ·
+// 8 no se sabe.
+funcion cl_anotar_vieja(r) {
+    sea P = __cargar64(cf_estado() + 280)
+    si (P == 0) { retornar 0 }
+    sea v = __cargar64(P + 136)
+    si (v == 0) {
+        v = vec_nuevo()
+        __guardar64(P + 136, v)
+    }
+    vec_agregar(v, r)
+    retornar 0
+}
+funcion cl_cotejar() {
+    sea P = __cargar64(cf_estado() + 280)
+    si (P == 0) { retornar 0 }
+    sea v = __cargar64(P + 136)
+    si (v == 0 o __cargar64(P + 128) == 0) { retornar 0 }
+    // tabla[vieja * 8 + nueva]
+    sea t = vec_nuevo()
+    sea i = 0
+    mientras (i < 72) {
+        vec_agregar(t, 0)
+        i = i + 1
+    }
+    sea r = 0
+    sea vieja = 0
+    sea nueva = 0
+    sea sin = 0
+    sea m = str_nuevo(0)
+    sea peligro = 0
+    i = 0
+    mientras (i < vec_largo(v)) {
+        r = vec_obtener(v, i)
+        vieja = __cargar64(r + 8)
+        nueva = cl_de_declaracion(P, __cargar64(r + 120))
+        si (nueva == 0 o vieja < 1 o vieja > 8) { sin = sin + 1 } sino {
+            vec_fijar(t, vieja * 8 + cl_base(nueva), vec_obtener(t, vieja * 8 + cl_base(nueva)) + 1)
+            // lo que no puede pasar: el viejo dice dueña y aquí se copia
+            // lo que no puede pasar: el viejo dice dueña (o compartida) y aquí se copia
+            si ((vieja == 3 o vieja == 7) y (cl_base(nueva) == 1 o cl_base(nueva) == 2)) {
+                peligro = peligro + 1
+                si (peligro <= 40) {
+                    str_agregar(m, "clases: línea ")
+                    str_agregar(m, str_desde_entero(__cargar64(ar_tok(P, __cargar64(r + 120)) + 16)))
+                    str_agregar(m, " «")
+                    str_agregar(m, __cargar64(r))
+                    str_agregar(m, "»: el revisor viejo dice ")
+                    str_agregar(m, str_desde_entero(vieja))
+                    str_agregar(m, " y el árbol dice ")
+                    str_agregar(m, str_desde_entero(cl_base(nueva)))
+                    str_agregar(m, "\n")
+                }
+            }
+        }
+        i = i + 1
+    }
+    str_agregar(m, "clases: revisor viejo")
+    sea a = 1
+    sea b = 0
+    mientras (a <= 8) {
+        b = 1
+        mientras (b <= 7) {
+            si (vec_obtener(t, a * 8 + b) > 0) {
+                str_agregar(m, " · ")
+                str_agregar(m, str_desde_entero(a))
+                str_agregar(m, ">")
+                str_agregar(m, str_desde_entero(b))
+                str_agregar(m, " ")
+                str_agregar(m, str_desde_entero(vec_obtener(t, a * 8 + b)))
+            }
+            b = b + 1
+        }
+        a = a + 1
+    }
+    str_agregar(m, " · sin pareja ")
+    str_agregar(m, str_desde_entero(sin))
+    str_agregar(m, " · dueña que aquí se copia ")
+    str_agregar(m, str_desde_entero(peligro))
+    str_agregar(m, "\n")
+    rt_escribir_texto(2, m)
+    __guardar64(P + 136, 0)
+    retornar peligro
+}

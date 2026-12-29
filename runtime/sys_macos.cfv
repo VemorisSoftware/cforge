@@ -235,7 +235,9 @@ funcion sys_estado_archivo(ruta) {
 
 // Ejecuta un programa (ruta) con argumentos y junta su salida (stdout y
 // stderr): bloque [código][texto], o 0 si no se pudo crear el proceso.
-funcion sys_ejecutar_capturando(ruta, argumentos) {
+// limite_ms > 0: si el programa no termina en ese tiempo se lo mata y el
+// código es 124 (como el comando timeout).
+funcion sys_ejecutar_capturando(ruta, argumentos, limite_ms) {
     sea n = vec_largo(argumentos)
     sea argv = mem_reservar((n + 2) * 8)
     __guardar64(argv, str_c(ruta))
@@ -265,15 +267,34 @@ funcion sys_ejecutar_capturando(ruta, argumentos) {
     sea salida = str_nuevo(4096)
     sea buf = mem_reservar(65536)
     sea seguir = 1
+    sea pasado = 0
+    sea vencido = 0
+    sea pfd = mem_reservar(8)
     mientras (seguir) {
-        sea k = __libsistema("read", lee, buf, 65536)
-        si (k == 0 - 1) {
-            // EINTR (4): reintentar; otro error: terminar
-            si (sys_i32(__cargar64(__libsistema("__error"))) != 4) { seguir = 0 }
-        } sino {
-            si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+        sea listo = 1
+        si (limite_ms > 0) {
+            __guardar64(pfd, lee + 4294967296)                 // {fd, events = POLLIN}
+            si (sys_i32(__libsistema("poll", pfd, 1, 100)) == 0) {
+                listo = 0
+                pasado = pasado + 100
+                si (pasado >= limite_ms) {
+                    __libsistema("kill", pid, 9)
+                    vencido = 1
+                    seguir = 0
+                }
+            }
+        }
+        si (listo) {
+            sea k = __libsistema("read", lee, buf, 65536)
+            si (k == 0 - 1) {
+                // EINTR (4): reintentar; otro error: terminar
+                si (sys_i32(__cargar64(__libsistema("__error"))) != 4) { seguir = 0 }
+            } sino {
+                si (k <= 0) { seguir = 0 } sino { str_agregar_memoria(salida, buf, k) }
+            }
         }
     }
+    mem_liberar(pfd)
     mem_liberar(buf)
     __libsistema("close", lee)
     sea estado = mem_reservar(8)
@@ -283,6 +304,7 @@ funcion sys_ejecutar_capturando(ruta, argumentos) {
     mem_liberar(estado)
     sea codigo = 128 + __y_bits(s, 127)
     si (__y_bits(s, 127) == 0) { codigo = __y_bits(__desplazar_der(s, 8), 255) }
+    si (vencido) { codigo = 124 }
     sea r = mem_reservar(16)
     __guardar64(r, codigo)
     __guardar64(r + 8, salida)

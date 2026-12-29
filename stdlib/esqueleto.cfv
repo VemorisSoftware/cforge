@@ -30,7 +30,7 @@ importar "vector"
 sea _ESQ_PI = 3.141592653589793
 sea _ESQ_GRAD = 0.017453292519943295
 
-funcion _esq_atan2(dy, dx) {
+funcion _esq_atan2(dy, dx): numero {
     si (dx == 0) {
         si (dy > 0) { retornar _ESQ_PI / 2 }
         si (dy < 0) { retornar 0 - _ESQ_PI / 2 }
@@ -44,7 +44,7 @@ funcion _esq_atan2(dy, dx) {
 }
 
 // Ángulo en grados llevado a (-180, 180].
-funcion _esq_envolver(a) {
+funcion _esq_envolver(a): numero {
     sea r = a - piso((a + 180) / 360) * 360
     si (r <= -180) { r = r + 360 }
     retornar r
@@ -116,7 +116,7 @@ funcion esqueleto_cargar(fuente) {
     }
     para k en claves(e["pieles"]) {
         sea pk = e["pieles"][k]
-        para rn en claves(pk) { para an en claves(pk[rn]) { pk[rn][an] = _esq_adjunto(e, an, pk[rn][an]) } }
+        para rn en claves(pk) { para an en claves(pk[rn]) { pk[rn][an] = _esq_adjunto(e, an, &mut pk[rn][an]) } }
     }
     para k en claves(j["events"] ?? {}) { e["eventos"][k] = j["events"][k] }
     para ik en j["ik"] ?? [] {
@@ -130,11 +130,11 @@ funcion esqueleto_cargar(fuente) {
     }
     e["ik"] = ordenar(e["ik"], funcion(a, b) { retornar a["orden"] - b["orden"] })
     para k en claves(j["animations"] ?? {}) { e["animaciones"][k] = _esq_animacion(e, k, j["animations"][k]) }
-    esqueleto_mundo(e)
+    esqueleto_mundo(&mut e)
     retornar e
 }
 
-funcion _esq_adjunto(e, clave, a) {
+funcion _esq_adjunto(e, clave, &mut a) {
     sea t = a["type"] ?? "region"
     sea r = {"tipo": t, "nombre": a["name"] ?? clave, "ruta": a["path"] ?? a["name"] ?? clave, "color": _esq_color(a["color"] ?? nulo)}
     si (t == "region") {
@@ -304,7 +304,7 @@ funcion _esq_orden(e, desplaz) {
 }
 
 // Bezier cúbica en coordenadas absolutas (tiempo, valor).
-funcion _esq_bezier(t0, v0, cx1, cy1, cx2, cy2, t1, v1, t) {
+funcion _esq_bezier(t0, v0, cx1, cy1, cx2, cy2, t1, v1, t): numero {
     sea lo = 0
     sea hi = 1
     sea s = 0.5
@@ -384,7 +384,7 @@ funcion esqueleto_pose_inicial(&mut e) {
     }
 }
 
-funcion _esq_mezclar(actual, objetivo, alfa) { retornar actual + (objetivo - actual) * alfa }
+funcion _esq_mezclar(actual, objetivo, alfa): numero { retornar actual + (objetivo - actual) * alfa }
 
 /// Aplica una animación en el tiempo t con peso alfa (0..1). Devuelve los
 /// eventos entre "desde" (exclusivo) y t (inclusivo) si se da "desde".
@@ -538,12 +538,12 @@ funcion _esq_hueso_mundo(e, &mut h) {
 }
 
 /// Calcula las transformaciones del mundo (con IK) de todos los huesos.
-funcion esqueleto_mundo(e) {
+funcion esqueleto_mundo(&mut e) {
     para h en e["huesos"] { _esq_hueso_mundo(e, h) }
     si (longitud(e["ik"]) > 0) {
         para ik en e["ik"] {
             si (ik["mezcla"] > 0) {
-                si (longitud(ik["huesos"]) == 1) { _esq_ik1(e, ik) } sino { _esq_ik2(e, ik) }
+                si (longitud(ik["huesos"]) == 1) { _esq_ik1(&mut e, ik) } sino { _esq_ik2(&mut e, ik) }
                 para h en e["huesos"] { _esq_hueso_mundo(e, h) }
             }
         }
@@ -553,7 +553,7 @@ funcion esqueleto_mundo(e) {
 
 // Rotación local que deja el eje x del hueso apuntando en dirección (dx, dy)
 // del mundo.
-funcion _esq_rot_local(e, h, dx, dy) {
+funcion _esq_rot_local(e, h, dx, dy): numero {
     sea lx = dx
     sea ly = dy
     si (h["padre"] >= 0) {
@@ -570,14 +570,14 @@ funcion _esq_rot_local(e, h, dx, dy) {
     retornar _esq_atan2(ly, lx) / _ESQ_GRAD - h["shx"]
 }
 
-funcion _esq_ik1(e, ik) {
+funcion _esq_ik1(&mut e, ik) {
     sea h = e["huesos"][ik["huesos"][0]]
     sea t = e["huesos"][ik["objetivo"]]
     sea r = _esq_rot_local(e, h, t["wx"] - h["wx"], t["wy"] - h["wy"])
     h["rot"] = h["rot"] + _esq_envolver(r - h["rot"]) * ik["mezcla"]
 }
 
-funcion _esq_ik2(e, ik) {
+funcion _esq_ik2(&mut e, ik) {
     sea p = e["huesos"][ik["huesos"][0]]
     sea c = e["huesos"][ik["huesos"][1]]
     sea t = e["huesos"][ik["objetivo"]]
@@ -589,7 +589,7 @@ funcion _esq_ik2(e, ik) {
     sea dx = t["wx"] - px
     sea dy = t["wy"] - py
     sea d = raiz(dx * dx + dy * dy)
-    si (l1 == 0 o d == 0) { retornar _esq_ik1(e, {"huesos": [ik["huesos"][0]], "objetivo": ik["objetivo"], "mezcla": ik["mezcla"]}) }
+    si (l1 == 0 o d == 0) { retornar _esq_ik1(&mut e, {"huesos": [ik["huesos"][0]], "objetivo": ik["objetivo"], "mezcla": ik["mezcla"]}) }
     sea dd = minimo(maximo(d, abs(l1 - l2)), l1 + l2)
     sea cos_a = (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd)
     cos_a = minimo(maximo(cos_a, -1), 1)
@@ -601,8 +601,8 @@ funcion _esq_ik2(e, ik) {
     sea dir_p = ang_p - fi
     sea r1 = _esq_rot_local(e, p, coseno(dir_p), seno(dir_p))
     p["rot"] = p["rot"] + _esq_envolver(r1 - p["rot"]) * ik["mezcla"]
-    _esq_hueso_mundo(e, p)
-    _esq_hueso_mundo(e, c)
+    _esq_hueso_mundo(e, &mut p)
+    _esq_hueso_mundo(e, &mut c)
     // Ahora el hijo apunta al objetivo (recortado al alcance).
     sea tx = px + dx / d * dd
     sea ty = py + dy / d * dd
@@ -621,7 +621,7 @@ funcion esqueleto_hueso(e, nombre) {
 }
 
 /// Cambia valores locales de un hueso (para manejarlo desde el código).
-funcion esqueleto_mover_hueso(e, nombre, valores) {
+funcion esqueleto_mover_hueso(&mut e, nombre, &mut valores) {
     sea i = e["hueso_idx"][nombre] ?? -1
     si (i < 0) { lanzar "esqueleto: no hay hueso " + nombre }
     sea h = e["huesos"][i]
@@ -650,7 +650,7 @@ funcion esqueleto_mundo_a_local(e, nombre, x, y) {
 
 funcion esqueleto_pieles(e) { retornar claves(e["pieles"]) }
 funcion esqueleto_animaciones(e) { retornar claves(e["animaciones"]) }
-funcion esqueleto_duracion(e, nombre) { retornar e["animaciones"][nombre]["duracion"] }
+funcion esqueleto_duracion(e, nombre): numero { retornar e["animaciones"][nombre]["duracion"] }
 
 /// Elige la piel activa (los adjuntos que falten se buscan en "default").
 funcion esqueleto_piel(&mut e, nombre = nulo) {
@@ -832,7 +832,7 @@ funcion esqueleto_cajas(e) {
 }
 
 /// ¿El punto (x, y) cae dentro de alguna caja? Devuelve su nombre o nulo.
-funcion esqueleto_tocar(e, x, y) {
+funcion esqueleto_tocar(e, x, y): texto? {
     para c en esqueleto_cajas(e) {
         sea v = c["vertices"]
         sea dentro = falso
@@ -1194,9 +1194,9 @@ funcion esqueleto_estado_actualizar(&mut est, segundos) {
 
 /// Deja el esqueleto en la pose del estado (desde la pose inicial) y
 /// calcula el mundo.
-funcion esqueleto_estado_aplicar(est) {
+funcion esqueleto_estado_aplicar(&mut est) {
     sea e = est["esqueleto"]
-    esqueleto_pose_inicial(e)
+    esqueleto_pose_inicial(&mut e)
     sea ks = []
     para k en claves(est["pistas"]) { ks.agregar(a_numero(k)) }
     para k en ordenar(ks, funcion(a, b) { retornar a - b }) {
@@ -1204,12 +1204,12 @@ funcion esqueleto_estado_aplicar(est) {
         sea alfa = ent["alfa"]
         si (ent["desde"] != nulo) {
             sea de = ent["desde"]
-            esqueleto_aplicar(e, de["animacion"], de["tiempo"], de["bucle"], alfa, nulo)
+            esqueleto_aplicar(&mut e, de["animacion"], de["tiempo"], de["bucle"], alfa, nulo)
             alfa = alfa * minimo(1, ent["mezcla_t"] / ent["mezcla"])
         }
-        esqueleto_aplicar(e, ent["animacion"], ent["tiempo"], ent["bucle"], alfa, nulo)
+        esqueleto_aplicar(&mut e, ent["animacion"], ent["tiempo"], ent["bucle"], alfa, nulo)
     }
-    esqueleto_mundo(e)
+    esqueleto_mundo(&mut e)
     retornar e
 }
 

@@ -41,7 +41,7 @@ sea _GP_SIN = {"triangles": "triangulos", "triangle-list": "triangulos", "strip"
     "greater_equal": "mayor_igual", "equal": "igual", "never": "nunca", "always": "siempre", "depth32f": "profundidad32f", "depth32float": "profundidad32f",
     "linear": "lineal", "nearest": "cercano", "repeat": "repetir", "clamp": "recortar", "clamp-to-edge": "recortar", "mirror": "espejo", "mirror-repeat": "espejo"}
 
-funcion _gp_s(v) {
+funcion _gp_s(v): texto {
     si (tipo(v) != "texto") { retornar v }
     retornar _GP_SIN[v] ?? v
 }
@@ -157,7 +157,7 @@ funcion gpu_textura_imagen(dev, t) {
     retornar img
 }
 
-funcion _gp_byte(v) { retornar minimo(255, maximo(0, piso(v * 255 + 0.5))) }
+funcion _gp_byte(v): numero { retornar minimo(255, maximo(0, piso(v * 255 + 0.5))) }
 
 /// Valor de un texel: [r, g, b, a] (o [v, 0, 0, 1] en texturas de un canal).
 funcion gpu_texel(t, x, y) {
@@ -167,7 +167,7 @@ funcion gpu_texel(t, x, y) {
 }
 
 /// Escribe un texel (desde un shader de cómputo, por ejemplo).
-funcion gpu_escribir_texel(&mut t, x, y, c) {
+funcion gpu_escribir_texel(&mut t, x, y, &mut c) {
     si (x < 0 o y < 0 o x >= t["ancho"] o y >= t["alto"]) { retornar nulo }
     sea k = (y * t["ancho"] + x) * t["canales"]
     si (t["canales"] == 1) { t["datos"][k] = c[0] } sino {
@@ -185,7 +185,7 @@ funcion gpu_muestreador(dev, opciones = nulo) {
     retornar {"tipo": "muestreador", "filtro": _gp_s(op["filtro"] ?? "lineal"), "direccion": _gp_s(op["direccion"] ?? "recortar")}
 }
 
-funcion _gp_dir(i, n, modo) {
+funcion _gp_dir(i, n, modo): numero {
     si (modo == "repetir") { retornar ((i % n) + n) % n }
     si (modo == "espejo") {
         sea p = ((i % (2 * n)) + 2 * n) % (2 * n)
@@ -310,7 +310,7 @@ funcion gpu_enviar(&mut dev, buffers) {
 
 // ---------- cómputo ----------
 
-funcion _gp_recursos(grupos) {
+funcion _gp_recursos(&mut grupos) {
     sea r = {}
     sea i = 0
     mientras (i < longitud(grupos)) {
@@ -328,7 +328,7 @@ funcion _gp_pase_computo(&mut dev, pase) {
         sino si (c[0] == "grupo") { grupos[c[1]] = c[2] }
         sino si (c[0] == "despachar") {
             si (p == nulo o p["tipo"] != "computo") { lanzar "gpu: despachar sin tubería de cómputo" }
-            sea rec = _gp_recursos(grupos)
+            sea rec = _gp_recursos(&mut grupos)
             sea g = p["grupo"]
             sea f = p["computo"]
             sea gz = 0
@@ -351,7 +351,7 @@ funcion _gp_pase_computo(&mut dev, pase) {
 
 // ---------- render ----------
 
-funcion _gp_vertice_entrada(p, vbs, indice, instancia) {
+funcion _gp_vertice_entrada(p, &mut vbs, indice, instancia) {
     sea e = {}
     para a en p["atributos"] {
         sea ranura = a["ranura"] ?? 0
@@ -374,7 +374,7 @@ funcion _gp_vertice_entrada(p, vbs, indice, instancia) {
     retornar e
 }
 
-funcion _gp_comparar(modo, nuevo, viejo) {
+funcion _gp_comparar(modo, nuevo, viejo): booleano {
     si (modo == "menor") { retornar nuevo < viejo }
     si (modo == "menor_igual") { retornar nuevo <= viejo }
     si (modo == "mayor") { retornar nuevo > viejo }
@@ -441,7 +441,7 @@ funcion _gp_pase_render(&mut dev, pase) {
         sino si (c[0] == "indices") { ib = c[1] }
         sino si (c[0] == "dibujar" o c[0] == "dibujar_indexado") {
             si (p == nulo o p["tipo"] != "render") { lanzar "gpu: dibujar sin tubería de render" }
-            sea rec = _gp_recursos(grupos)
+            sea rec = _gp_recursos(&mut grupos)
             dev["estadisticas"]["dibujos"] = dev["estadisticas"]["dibujos"] + 1
             sea inst = c[4]
             si (c[0] == "dibujar_indexado") { inst = c[5] }
@@ -469,7 +469,7 @@ funcion _gp_pase_render(&mut dev, pase) {
                     sea clave = "" + idx
                     sea s = cache[clave] ?? nulo
                     si (s == nulo) {
-                        s = p["vertice"](_gp_vertice_entrada(p, vbs, idx, inst), rec, inst)
+                        s = p["vertice"](_gp_vertice_entrada(p, &mut vbs, idx, inst), rec, inst)
                         si (tiene_clave(s, "posicion") == falso y tiene_clave(s, "position")) {
                             sea s2 = {}
                             para k en claves(s) { si (k == "position") { s2["posicion"] = s[k] } sino { s2[k] = s[k] } }
@@ -479,35 +479,35 @@ funcion _gp_pase_render(&mut dev, pase) {
                     }
                     salidas.agregar(s)
                 }
-                _gp_primitivas(&mut dev, ctx, p, rec, salidas)
+                _gp_primitivas(&mut dev, &mut ctx, p, rec, salidas)
                 inst = inst + 1
             }
         }
     }
 }
 
-funcion _gp_primitivas(&mut dev, ctx, p, rec, vs) {
+funcion _gp_primitivas(&mut dev, &mut ctx, p, rec, vs) {
     sea t = p["topologia"]
     si (t == "triangulos") {
         sea i = 0
         mientras (i + 2 < longitud(vs)) {
-            _gp_triangulo(&mut dev, ctx, p, rec, vs[i], vs[i + 1], vs[i + 2])
+            _gp_triangulo(&mut dev, &mut ctx, p, rec, vs[i], vs[i + 1], vs[i + 2])
             i = i + 3
         }
     } sino si (t == "tira") {
         sea i = 0
         mientras (i + 2 < longitud(vs)) {
-            si (i % 2 == 0) { _gp_triangulo(&mut dev, ctx, p, rec, vs[i], vs[i + 1], vs[i + 2]) } sino { _gp_triangulo(&mut dev, ctx, p, rec, vs[i + 1], vs[i], vs[i + 2]) }
+            si (i % 2 == 0) { _gp_triangulo(&mut dev, &mut ctx, p, rec, vs[i], vs[i + 1], vs[i + 2]) } sino { _gp_triangulo(&mut dev, &mut ctx, p, rec, vs[i + 1], vs[i], vs[i + 2]) }
             i = i + 1
         }
     } sino si (t == "lineas") {
         sea i = 0
         mientras (i + 1 < longitud(vs)) {
-            _gp_linea(&mut dev, ctx, p, rec, vs[i], vs[i + 1])
+            _gp_linea(&mut dev, &mut ctx, p, rec, vs[i], vs[i + 1])
             i = i + 2
         }
     } sino si (t == "puntos") {
-        para v en vs { _gp_punto(&mut dev, ctx, p, rec, v) }
+        para v en vs { _gp_punto(&mut dev, &mut ctx, p, rec, v) }
     }
 }
 
@@ -558,22 +558,22 @@ funcion _gp_lerp_v(a, b, t) {
     retornar r
 }
 
-funcion _gp_triangulo(&mut dev, ctx, p, rec, v0, v1, v2) {
+funcion _gp_triangulo(&mut dev, &mut ctx, p, rec, v0, v1, v2) {
     sea poli = [v0, v1, v2]
     si (v0["posicion"][2] < 0 o v1["posicion"][2] < 0 o v2["posicion"][2] < 0) { poli = _gp_recortar(v0, v1, v2) }
     sea i = 1
     mientras (i + 1 < longitud(poli)) {
-        _gp_rasterizar(&mut dev, ctx, p, rec, poli[0], poli[i], poli[i + 1])
+        _gp_rasterizar(&mut dev, &mut ctx, p, rec, poli[0], poli[i], poli[i + 1])
         i = i + 1
     }
 }
 
-funcion _gp_arriba_izquierda(ax, ay, bx, by) {
+funcion _gp_arriba_izquierda(ax, ay, bx, by): booleano {
     // Borde superior (horizontal) o izquierdo, según la orientación.
     retornar (ay == by y bx > ax) o by < ay
 }
 
-funcion _gp_rasterizar(&mut dev, ctx, p, rec, v0, v1, v2) {
+funcion _gp_rasterizar(&mut dev, &mut ctx, p, rec, v0, v1, v2) {
     sea a = _gp_a_pantalla(ctx, v0)
     sea b = _gp_a_pantalla(ctx, v1)
     sea c = _gp_a_pantalla(ctx, v2)
@@ -621,7 +621,7 @@ funcion _gp_rasterizar(&mut dev, ctx, p, rec, v0, v1, v2) {
                 sea l1 = w1 / area
                 sea l2 = w2 / area
                 sea z = l0 * a[2] + l1 * b[2] + l2 * c[2]
-                _gp_fragmento(&mut dev, ctx, p, rec, px, py, z, [l0 * a[3], l1 * b[3], l2 * c[3]], [v0, v1, v2], claves_v)
+                _gp_fragmento(&mut dev, &mut ctx, p, rec, px, py, z, [l0 * a[3], l1 * b[3], l2 * c[3]], [v0, v1, v2], claves_v)
             }
             px = px + 1
         }
@@ -629,7 +629,7 @@ funcion _gp_rasterizar(&mut dev, ctx, p, rec, v0, v1, v2) {
     }
 }
 
-funcion _gp_fragmento(&mut dev, ctx, p, rec, px, py, z, pesos, vs, claves_v) {
+funcion _gp_fragmento(&mut dev, &mut ctx, p, rec, px, py, z, pesos, vs, claves_v) {
     si (z < 0 o z > 1) { retornar nulo }
     sea prof = ctx["prof"]
     sea pd = p["profundidad"]
@@ -652,10 +652,10 @@ funcion _gp_fragmento(&mut dev, ctx, p, rec, px, py, z, pesos, vs, claves_v) {
             f[k] = l
         } sino si (tipo(x0) == "numero") { f[k] = (x0 * pesos[0] + vs[1][k] * pesos[1] + vs[2][k] * pesos[2]) / suma } sino { f[k] = x0 }
     }
-    _gp_escribir(&mut dev, ctx, p, rec, px, py, z, f)
+    _gp_escribir(&mut dev, &mut ctx, p, rec, px, py, z, f)
 }
 
-funcion _gp_escribir(&mut dev, ctx, p, rec, px, py, z, f) {
+funcion _gp_escribir(&mut dev, &mut ctx, p, rec, px, py, z, f) {
     sea c = p["fragmento"](f, rec)
     dev["estadisticas"]["fragmentos"] = dev["estadisticas"]["fragmentos"] + 1
     si (c == nulo) { retornar nulo }
@@ -682,7 +682,7 @@ funcion _gp_escribir(&mut dev, ctx, p, rec, px, py, z, f) {
     }
 }
 
-funcion _gp_linea(&mut dev, ctx, p, rec, v0, v1) {
+funcion _gp_linea(&mut dev, &mut ctx, p, rec, v0, v1) {
     si (v0["posicion"][3] <= 0 o v1["posicion"][3] <= 0) { retornar nulo }
     sea a = _gp_a_pantalla(ctx, v0)
     sea b = _gp_a_pantalla(ctx, v1)
@@ -696,13 +696,13 @@ funcion _gp_linea(&mut dev, ctx, p, rec, v0, v1) {
         sea px = piso(a[0] + (b[0] - a[0]) * t)
         sea py = piso(a[1] + (b[1] - a[1]) * t)
         si (px >= tj[0] y py >= tj[1] y px < tj[0] + tj[2] y py < tj[1] + tj[3]) {
-            _gp_fragmento(&mut dev, ctx, p, rec, px, py, a[2] + (b[2] - a[2]) * t, [(1 - t) * a[3], t * b[3], 0], [v0, v1, v0], claves_v)
+            _gp_fragmento(&mut dev, &mut ctx, p, rec, px, py, a[2] + (b[2] - a[2]) * t, [(1 - t) * a[3], t * b[3], 0], [v0, v1, v0], claves_v)
         }
         i = i + 1
     }
 }
 
-funcion _gp_punto(&mut dev, ctx, p, rec, v) {
+funcion _gp_punto(&mut dev, &mut ctx, p, rec, v) {
     si (v["posicion"][3] <= 0) { retornar nulo }
     sea a = _gp_a_pantalla(ctx, v)
     sea px = piso(a[0])
@@ -711,7 +711,7 @@ funcion _gp_punto(&mut dev, ctx, p, rec, v) {
     si (px < tj[0] o py < tj[1] o px >= tj[0] + tj[2] o py >= tj[1] + tj[3]) { retornar nulo }
     sea claves_v = []
     para k en claves(v) { si (k != "posicion") { claves_v.agregar(k) } }
-    _gp_fragmento(&mut dev, ctx, p, rec, px, py, a[2], [a[3], 0, 0], [v, v, v], claves_v)
+    _gp_fragmento(&mut dev, &mut ctx, p, rec, px, py, a[2], [a[3], 0, 0], [v, v, v], claves_v)
 }
 
 // ---------- matemática para shaders ----------
@@ -737,7 +737,7 @@ funcion _gp_norm(v) {
     retornar [v[0] / l, v[1] / l, v[2] / l]
 }
 funcion _gp_cruz(a, b) { retornar [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-funcion _gp_pe(a, b) { retornar a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+funcion _gp_pe(a, b): numero { retornar a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 
 /// Producto de matrices 4×4 por columnas (a · b).
 funcion gpu_mat_mul(a, b) {

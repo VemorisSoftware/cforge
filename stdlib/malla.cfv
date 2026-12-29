@@ -30,7 +30,7 @@ funcion __malla_declaraciones() {
 
 // ---------- varint y protobuf mínimo ----------
 
-funcion _ml_uvarint(v) {
+funcion _ml_uvarint(v): texto {
     sea r = ""
     sea x = v
     mientras (x >= 128) {
@@ -56,8 +56,8 @@ funcion _ml_leer_uvarint(d, p) {
     retornar nulo
 }
 
-funcion _ml_pb_bytes(campo, datos) { retornar _ml_uvarint(campo * 8 + 2) + _ml_uvarint(longitud(datos)) + datos }
-funcion _ml_pb_varint(campo, v) { retornar _ml_uvarint(campo * 8) + _ml_uvarint(v) }
+funcion _ml_pb_bytes(campo, datos): texto { retornar _ml_uvarint(campo * 8 + 2) + _ml_uvarint(longitud(datos)) + datos }
+funcion _ml_pb_varint(campo, v): texto { retornar _ml_uvarint(campo * 8) + _ml_uvarint(v) }
 
 // Campos de un mensaje: mapa de número a lista de valores (bytes o enteros).
 funcion _ml_pb_leer(d) {
@@ -105,16 +105,16 @@ funcion malla_nodo(opciones = nulo) {
     retornar n
 }
 
-funcion _ml_peer_id_de_clave(clave_pb) {
+funcion _ml_peer_id_de_clave(clave_pb): texto {
     si (longitud(clave_pb) <= 42) { retornar char_de(0) + _ml_uvarint(longitud(clave_pb)) + clave_pb }
     retornar char_de(18) + char_de(32) + sha256_bytes(clave_pb)
 }
 
 /// PeerId del nodo en base58 ("12D3KooW…").
-funcion malla_peer_id(n) { retornar semilla_base58(n["id"]) }
+funcion malla_peer_id(n): texto { retornar semilla_base58(n["id"]) }
 
 /// Convierte un PeerId de texto (base58 o CID en base32 "b…") a bytes.
-funcion malla_peer_id_bytes(texto) {
+funcion malla_peer_id_bytes(texto): texto {
     si (texto_empieza_con(texto, "1") o texto_empieza_con(texto, "Qm")) { retornar semilla_de_base58(texto) }
     si (texto_empieza_con(texto, "b")) {
         // CIDv1 libp2p-key (0x72) en base32 minúscula.
@@ -147,7 +147,7 @@ funcion _ml_base32_dec(t) {
 }
 
 // Clave pública (protobuf) → bytes Ed25519 o error.
-funcion _ml_clave_ed25519(pb) {
+funcion _ml_clave_ed25519(pb): texto {
     sea c = _ml_pb_leer(pb)
     si ((c["1"] ?? [0])[0] != 1) { lanzar "malla: solo se aceptan identidades Ed25519" }
     retornar c["2"][0]
@@ -178,7 +178,7 @@ funcion malla_multiaddr(texto) {
 }
 
 /// Multiaddr a bytes (formato binario).
-funcion malla_multiaddr_bytes(texto) {
+funcion malla_multiaddr_bytes(texto): texto {
     sea r = ""
     para c en malla_multiaddr(texto) {
         sea info = _ML_PROTOS[c[0]]
@@ -194,7 +194,7 @@ funcion malla_multiaddr_bytes(texto) {
     retornar r
 }
 
-funcion _ml_ip6(t) {
+funcion _ml_ip6(t): texto {
     sea mitades = texto_dividir(t, "::")
     sea izq = []
     sea der = []
@@ -212,7 +212,7 @@ funcion _ml_ip6(t) {
     retornar r
 }
 
-funcion _ml_hex_num(g) {
+funcion _ml_hex_num(g): numero {
     sea v = 0
     sea i = 0
     mientras (i < longitud(g)) {
@@ -223,7 +223,7 @@ funcion _ml_hex_num(g) {
 }
 
 /// Multiaddr binario → texto.
-funcion malla_multiaddr_texto(b) {
+funcion malla_multiaddr_texto(b): texto {
     sea r = ""
     sea p = 0
     mientras (p < longitud(b)) {
@@ -265,14 +265,14 @@ funcion malla_multiaddr_texto(b) {
 
 sea _ML_MS = "/multistream/1.0.0\n"
 
-funcion _ml_ms_msj(t) {
+funcion _ml_ms_msj(t): texto {
     sea x = t + "\n"
     retornar _ml_uvarint(longitud(x)) + x
 }
 
 // Saca un mensaje multistream del búfer (sin el "\n") o nulo.
-funcion _ml_ms_leer(&mut c, campo) {
-    sea d = c[campo]
+funcion _ml_ms_leer(&mut c, campo): texto? {
+    sea d: texto = c[campo]
     sea l = _ml_leer_uvarint(d, 0)
     si (l == nulo o l[1] + l[0] > longitud(d)) { retornar nulo }
     sea m = subtexto(d, l[1], l[1] + l[0])
@@ -300,12 +300,12 @@ funcion _ml_fallar(&mut c, msj) {
 
 /// Bytes para mandar por la red (y los quita).
 funcion malla_salida(&mut c) {
-    sea s = c["salida"]
+    sea s: texto = c["salida"]
     c["salida"] = ""
     retornar s
 }
 
-funcion _ml_carga_noise(c) {
+funcion _ml_carga_noise(c): texto {
     sea firma = ed25519_firmar(c["nodo"]["semilla"], "noise-libp2p-static-key:" + c["estatica"]["publica"])
     retornar _ml_pb_bytes(1, c["nodo"]["clave_pb"]) + _ml_pb_bytes(2, firma)
 }
@@ -323,7 +323,7 @@ funcion _ml_verificar_carga(&mut c, carga) {
 }
 
 funcion _ml_noise_enviar(&mut c, m) { c["salida"] = c["salida"] + _ml_u16(longitud(m)) + m }
-funcion _ml_u16(n) { retornar char_de(piso(n / 256)) + char_de(n % 256) }
+funcion _ml_u16(n): texto { retornar char_de(piso(n / 256)) + char_de(n % 256) }
 
 // Texto plano para el canal seguro (se cifra en trozos).
 funcion _ml_seguro(&mut c, datos) {
@@ -395,7 +395,7 @@ funcion malla_entrada(&mut c, datos) {
 }
 
 // Procesa el texto plano del canal seguro; devuelve si avanzó.
-funcion _ml_plano(&mut c) {
+funcion _ml_plano(&mut c): booleano {
     sea avanzo = falso
     mientras (verdadero) {
         si (c["fase"] == "ms_mux") {
@@ -412,7 +412,7 @@ funcion _ml_plano(&mut c) {
             sino si (c["rol"] == "respondedor") { _ml_seguro(&mut c, _ml_ms_msj("na")) }
         } sino si (c["fase"] == "yamux") {
             si (longitud(c["plano"]) < 12) { retornar avanzo }
-            sea d = c["plano"]
+            sea d: texto = c["plano"]
             sea tipo_y = byte_en(d, 1)
             sea banderas = byte_en(d, 2) * 256 + byte_en(d, 3)
             sea id = bytes_leer_entero(d, 4, 4, 0)
@@ -433,7 +433,7 @@ funcion _ml_plano(&mut c) {
 
 sea _ML_VENTANA = 262144
 
-funcion _ml_y_marco(tipo_y, banderas, id, largo) { retornar char_de(0) + char_de(tipo_y) + char_de(piso(banderas / 256)) + char_de(banderas % 256) + bytes_entero(id, 4, 0) + bytes_entero(largo, 4, 0) }
+funcion _ml_y_marco(tipo_y, banderas, id, largo): texto { retornar char_de(0) + char_de(tipo_y) + char_de(piso(banderas / 256)) + char_de(banderas % 256) + bytes_entero(id, 4, 0) + bytes_entero(largo, 4, 0) }
 
 funcion _ml_flujo_nuevo(&mut c, id, protocolo, saliente) {
     sea f = {"id": id, "protocolo": protocolo, "saliente": saliente, "fase": "ms", "buf": "", "datos": "", "fin_rec": falso, "fin_env": falso, "cerrado": falso,
@@ -443,7 +443,7 @@ funcion _ml_flujo_nuevo(&mut c, id, protocolo, saliente) {
 }
 
 /// Abre un flujo con un protocolo (negocia multistream). Devuelve el id.
-funcion malla_abrir_flujo(&mut c, protocolo) {
+funcion malla_abrir_flujo(&mut c, protocolo): numero {
     sea id = c["sig_flujo"]
     c["sig_flujo"] = id + 2
     sea f = _ml_flujo_nuevo(&mut c, id, protocolo, verdadero)
@@ -479,11 +479,11 @@ funcion malla_flujo_escribir(&mut c, id, datos) { _ml_flujo_escribir_crudo(&mut 
 funcion malla_flujo_cerrar(&mut c, id) {
     sea f = c["flujos"]["" + id]
     f["fin_env"] = verdadero
-    _ml_vaciar_flujo(&mut c, f)
+    _ml_vaciar_flujo(&mut c, &mut f)
 }
 
 /// Lee lo recibido en un flujo: {"datos", "fin", "listo" (protocolo aceptado), "rechazado"}.
-funcion malla_flujo_leer(c, id) {
+funcion malla_flujo_leer(&mut c, id) {
     sea f = c["flujos"]["" + id]
     sea d = f["datos"]
     f["datos"] = ""
@@ -568,7 +568,7 @@ funcion _ml_flujo_proceso(&mut c, &mut f) {
     }
 }
 
-funcion _ml_soporta(c, p) { retornar p == "/ipfs/ping/1.0.0" o p == "/ipfs/id/1.0.0" o tiene_clave(c["nodo"]["protocolos"], p) }
+funcion _ml_soporta(c, p): booleano { retornar p == "/ipfs/ping/1.0.0" o p == "/ipfs/id/1.0.0" o tiene_clave(c["nodo"]["protocolos"], p) }
 
 funcion _ml_al_abrir(&mut c, f) {
     si (f["protocolo"] == "/ipfs/id/1.0.0") {
@@ -578,7 +578,7 @@ funcion _ml_al_abrir(&mut c, f) {
     c["eventos"].agregar({"tipo": "flujo", "id": f["id"], "protocolo": f["protocolo"]})
 }
 
-funcion _ml_identify(c) {
+funcion _ml_identify(c): texto {
     sea n = c["nodo"]
     sea r = _ml_pb_bytes(5, "ipfs/0.1.0") + _ml_pb_bytes(6, n["agente"]) + _ml_pb_bytes(1, n["clave_pb"])
     para a en n["direcciones"] { r = r + _ml_pb_bytes(2, malla_multiaddr_bytes(a)) }
@@ -615,11 +615,11 @@ funcion malla_peer_id_texto(c) {
 }
 
 /// ¿Está lista la conexión (canal seguro y yamux)?
-funcion malla_lista(c) { retornar c["fase"] == "yamux" }
+funcion malla_lista(c): booleano { retornar c["fase"] == "yamux" }
 
 /// Eventos (conectado, flujo, cerrado) y los quita.
 funcion malla_eventos(&mut c) {
-    sea r = c["eventos"]
+    sea r = &c["eventos"]
     c["eventos"] = []
     retornar r
 }

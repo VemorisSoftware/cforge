@@ -130,38 +130,38 @@ funcion certifica_claves(privada) {
 }
 
 /// Firma ECDSA P-256 con SHA-256: r‖s (64 bytes).
-funcion certifica_firmar(clave, mensaje) {
+funcion certifica_firmar(clave, mensaje): texto {
     // En el runtime: tiempo constante y número de un solo uso determinista
     // (RFC 6979).
     retornar subcadena(ecdsa_firmar("P-256", clave["privada"], sha256_bytes(mensaje)), 0, 64)
 }
 
 /// Verifica una firma r‖s con la clave pública {"x", "y"}.
-funcion certifica_verificar(publica, mensaje, firma) {
+funcion certifica_verificar(publica, mensaje, firma): booleano {
     si (longitud(firma) != 64) { retornar falso }
     retornar ecdsa_verificar("P-256", publica["x"] + publica["y"], sha256_bytes(mensaje), firma)
 }
 
 // ---------- DER y PEM ----------
 
-funcion _ce_largo(n) {
+funcion _ce_largo(n): texto {
     si (n < 128) { retornar char_de(n) }
     si (n < 256) { retornar char_de(129) + char_de(n) }
     si (n < 65536) { retornar char_de(130) + bytes_entero(n, 2, 0) }
     retornar char_de(131) + bytes_entero(n, 3, 0)
 }
-funcion _ce_tlv(etiqueta, contenido) { retornar char_de(etiqueta) + _ce_largo(longitud(contenido)) + contenido }
-funcion _ce_seq(partes) { retornar _ce_tlv(48, unir(partes, "")) }
-funcion _ce_set(partes) { retornar _ce_tlv(49, unir(partes, "")) }
+funcion _ce_tlv(etiqueta, contenido): texto { retornar char_de(etiqueta) + _ce_largo(longitud(contenido)) + contenido }
+funcion _ce_seq(partes): texto { retornar _ce_tlv(48, unir(partes, "")) }
+funcion _ce_set(partes): texto { retornar _ce_tlv(49, unir(partes, "")) }
 
-funcion _ce_entero(b) {
+funcion _ce_entero(b): texto {
     sea x = b
     mientras (longitud(x) > 1 y byte_en(x, 0) == 0 y byte_en(x, 1) < 128) { x = subtexto(x, 1, longitud(x)) }
     si (byte_en(x, 0) >= 128) { x = char_de(0) + x }
     retornar _ce_tlv(2, x)
 }
 
-funcion _ce_oid(texto) {
+funcion _ce_oid(texto): texto {
     sea p = texto_dividir(texto, ".")
     sea r = char_de(a_numero(p[0]) * 40 + a_numero(p[1]))
     sea i = 2
@@ -216,9 +216,9 @@ funcion _ce_hijos(d, tlv) {
     retornar r
 }
 
-funcion _ce_contenido(d, tlv) { retornar subtexto(d, tlv[1], tlv[1] + tlv[2]) }
+funcion _ce_contenido(d, tlv): texto { retornar subtexto(d, tlv[1], tlv[1] + tlv[2]) }
 
-funcion _ce_pem(tipo_p, der) {
+funcion _ce_pem(tipo_p, der): texto {
     sea b = base64_codificar(der)
     sea l = []
     sea i = 0
@@ -229,7 +229,7 @@ funcion _ce_pem(tipo_p, der) {
     retornar "-----BEGIN " + tipo_p + "-----\n" + unir(l, "\n") + "\n-----END " + tipo_p + "-----\n"
 }
 
-funcion _ce_de_pem(pem) {
+funcion _ce_de_pem(pem): texto {
     sea r = []
     sea dentro = falso
     para linea en texto_dividir(texto_reemplazar(pem, "\r", ""), "\n") {
@@ -242,7 +242,7 @@ funcion _ce_de_pem(pem) {
 }
 
 /// Clave en PEM "EC PRIVATE KEY" (SEC1, como openssl ecparam).
-funcion certifica_clave_pem(clave) {
+funcion certifica_clave_pem(clave): texto {
     sea pub = _ce_tlv(3, char_de(0) + char_de(4) + clave["x"] + clave["y"])
     sea der = _ce_seq([_ce_tlv(2, char_de(1)), _ce_tlv(4, clave["privada"]), _ce_tlv(160, _ce_oid(_CE_OID_P256)), _ce_tlv(161, pub)])
     retornar _ce_pem("EC PRIVATE KEY", der)
@@ -265,16 +265,16 @@ funcion certifica_leer_clave(pem) {
 }
 
 /// Clave pública en PEM (SubjectPublicKeyInfo).
-funcion certifica_publica_pem(clave) { retornar _ce_pem("PUBLIC KEY", _ce_spki(clave)) }
+funcion certifica_publica_pem(clave): texto { retornar _ce_pem("PUBLIC KEY", _ce_spki(clave)) }
 
-funcion _ce_spki(clave) {
+funcion _ce_spki(clave): texto {
     retornar _ce_seq([_ce_seq([_ce_oid(_CE_OID_EC), _ce_oid(_CE_OID_P256)]), _ce_tlv(3, char_de(0) + char_de(4) + clave["x"] + clave["y"])])
 }
 
-funcion _ce_firma_der(rs) { retornar _ce_seq([_ce_entero(subtexto(rs, 0, 32)), _ce_entero(subtexto(rs, 32, 64))]) }
+funcion _ce_firma_der(rs): texto { retornar _ce_seq([_ce_entero(subtexto(rs, 0, 32)), _ce_entero(subtexto(rs, 32, 64))]) }
 
 /// CSR PKCS#10 (DER) para los dominios, firmada con la clave del certificado.
-funcion certifica_csr(clave, dominios) {
+funcion certifica_csr(clave, dominios): texto {
     sea nombre = _ce_seq([_ce_set([_ce_seq([_ce_oid("2.5.4.3"), _ce_tlv(12, dominios[0])])])])
     sea sans = []
     para dn en dominios { sans.agregar(_ce_tlv(130, dn)) }
@@ -285,28 +285,28 @@ funcion certifica_csr(clave, dominios) {
     retornar _ce_seq([info, _ce_seq([_ce_oid("1.2.840.10045.4.3.2")]), _ce_tlv(3, char_de(0) + firma)])
 }
 
-funcion certifica_csr_pem(clave, dominios) { retornar _ce_pem("CERTIFICATE REQUEST", certifica_csr(clave, dominios)) }
+funcion certifica_csr_pem(clave, dominios): texto { retornar _ce_pem("CERTIFICATE REQUEST", certifica_csr(clave, dominios)) }
 
 // ---------- JWS ----------
 
-funcion _ce_b64u(d) {
+funcion _ce_b64u(d): texto {
     sea b = base64_codificar(d)
     b = texto_reemplazar(texto_reemplazar(b, "+", "-"), "/", "_")
     retornar texto_reemplazar(b, "=", "")
 }
 
-funcion _ce_comillas(t) { retornar caracter(34) + t + caracter(34) }
+funcion _ce_comillas(t): texto { retornar caracter(34) + t + caracter(34) }
 
 /// JWK pública (texto JSON con los campos en el orden de RFC 7638).
-funcion certifica_jwk(clave) {
+funcion certifica_jwk(clave): texto {
     retornar "{" + _ce_comillas("crv") + ":" + _ce_comillas("P-256") + "," + _ce_comillas("kty") + ":" + _ce_comillas("EC") + "," + _ce_comillas("x") + ":" + _ce_comillas(_ce_b64u(clave["x"])) + "," + _ce_comillas("y") + ":" + _ce_comillas(_ce_b64u(clave["y"])) + "}"
 }
 
 /// Huella de la JWK (RFC 7638) en base64url.
-funcion certifica_huella(clave) { retornar _ce_b64u(sha256_bytes(certifica_jwk(clave))) }
+funcion certifica_huella(clave): texto { retornar _ce_b64u(sha256_bytes(certifica_jwk(clave))) }
 
 // JWS plano: cabecera con "jwk" (sin kid) o "kid".
-funcion _ce_jws(clave, protegido, carga) {
+funcion _ce_jws(clave, protegido, carga): texto {
     sea p = _ce_b64u(protegido)
     sea c = ""
     si (carga != nulo) { c = _ce_b64u(carga) }
@@ -325,7 +325,7 @@ funcion _ce_transporte(metodo, url, cabeceras, cuerpo) {
     retornar http_solicitud(metodo, url, op)
 }
 
-funcion _ce_cab(r, n) {
+funcion _ce_cab(r, n): texto? {
     sea c = r["cabeceras"] ?? {}
     sea k = texto_minusculas(n)
     para x en claves(c) { si (texto_minusculas(x) == k) { retornar c[x] } }
@@ -468,7 +468,7 @@ funcion certifica_finalizar(&mut c, pedido, clave_cert, dominios) {
 }
 
 /// Baja la cadena de certificados (PEM).
-funcion certifica_bajar(&mut c, pedido) {
+funcion certifica_bajar(&mut c, pedido): texto {
     si ((pedido["certificate"] ?? nulo) == nulo) { lanzar "certifica: el pedido todavía no tiene certificado" }
     retornar _ce_post(&mut c, pedido["certificate"], nulo, falso)["texto"]
 }

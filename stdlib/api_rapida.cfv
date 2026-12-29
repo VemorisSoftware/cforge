@@ -100,7 +100,7 @@ funcion _ar_coincide(r, partes) {
     retornar params
 }
 
-funcion _ar_url_dec(s) {
+funcion _ar_url_dec(s): texto {
     sea t = texto_reemplazar("" + s, "+", " ")
     sea r = ""
     sea hex = ""
@@ -162,7 +162,7 @@ funcion _ar_detalle(donde, err) {
     retornar {"loc": loc, "msg": msg, "type": "value_error"}
 }
 
-funcion _ar_validar_mapa(def, valores, donde, &mut detalles) {
+funcion _ar_validar_mapa(&mut def, &mut valores, donde, &mut detalles) {
     si (def == nulo) { retornar {} }
     sea campos = {}
     para k en claves(def) { campos[k] = def[k] }
@@ -202,7 +202,7 @@ funcion _ar_resp(app, estado, cuerpo, tipo_, &mut cab) {
 
 /// Atiende una solicitud {"metodo", "ruta", "consulta" (texto o mapa),
 /// "cabeceras", "cuerpo"} → {"estado", "tipo", "cuerpo", "cabeceras"}.
-funcion api_manejar(app, solicitud) {
+funcion api_manejar(&mut app, &mut solicitud) {
     sea metodo = texto_mayusculas(solicitud["metodo"] ?? "GET")
     sea ruta_t = "" + (solicitud["ruta"] ?? "/")
     sea consulta = solicitud["consulta"] ?? (solicitud["query"] ?? nulo)
@@ -215,7 +215,7 @@ funcion api_manejar(app, solicitud) {
     sea cab = {}
     para k en claves(solicitud["cabeceras"] ?? {}) { cab[texto_minusculas(k)] = solicitud["cabeceras"][k] }
     si (metodo == "OPTIONS" y app["cors"] != nulo) { retornar _ar_resp(app, 204, nulo, nulo, {}) }
-    si (metodo == "GET" y ruta_t == "/openapi.json") { retornar _ar_resp(app, 200, api_openapi(app), "application/json", {}) }
+    si (metodo == "GET" y ruta_t == "/openapi.json") { retornar _ar_resp(app, 200, api_openapi(&mut app), "application/json", {}) }
     si (metodo == "GET" y app["docs"] != nulo y ruta_t == app["docs"]) { retornar _ar_resp(app, 200, api_docs_html(app), "text/html; charset=utf-8", {}) }
     sea partes = _ar_partes_ruta(ruta_t)
     sea ruta = nulo
@@ -248,8 +248,8 @@ funcion api_manejar(app, solicitud) {
         req["usuario"] = u
     }
     sea detalles = []
-    req["parametros"] = _ar_validar_mapa(s["parametros"] ?? nulo, params, "path", &mut detalles)
-    req["consulta"] = _ar_validar_mapa(s["consulta"] ?? nulo, consulta, "query", &mut detalles)
+    req["parametros"] = _ar_validar_mapa(s["parametros"] ?? nulo, &mut params, "path", &mut detalles)
+    req["consulta"] = _ar_validar_mapa(s["consulta"] ?? nulo, &mut consulta, "query", &mut detalles)
     req["cuerpo"] = nulo
     si ((s["cuerpo"] ?? nulo) != nulo) {
         sea texto = "" + (solicitud["cuerpo"] ?? "")
@@ -344,7 +344,7 @@ funcion _ar_parametros(app, def, donde) {
 }
 
 /// Documento OpenAPI 3.1 (mapa).
-funcion api_openapi(app) {
+funcion api_openapi(&mut app) {
     sea paths = {}
     para r en app["rutas"] {
         sea segs = []
@@ -383,19 +383,19 @@ funcion api_openapi(app) {
 }
 
 /// Página de documentación interactiva (Swagger UI desde unpkg).
-funcion api_docs_html(app) {
+funcion api_docs_html(app): texto {
     sea t = texto_reemplazar(texto_reemplazar(app["titulo"], "<", "&lt;"), "&", "&amp;")
     retornar "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>" + t + " — documentación</title><link rel=\"stylesheet\" href=\"https://unpkg.com/swagger-ui-dist@5/swagger-ui.css\"></head><body><div id=\"swagger-ui\"></div><script src=\"https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js\"></script><script>SwaggerUIBundle(" + _AR_LLAVE_A + "url: \"/openapi.json\", dom_id: \"#swagger-ui\"" + _AR_LLAVE_C + ");</script></body></html>"
 }
 
 /// Sirve la API en un puerto (bloquea).
-funcion api_servir(app, puerto) {
+funcion api_servir(&mut app, puerto) {
     // app["host"]: "0.0.0.0" para atender a otros equipos (por defecto, solo este).
     sea srv = nulo
     si ((app["host"] ?? nulo) != nulo) { srv = servidor_http_escuchar_en(app["host"], puerto) } sino { srv = servidor_http_escuchar(puerto) }
     mientras (verdadero) {
         sea req = servidor_http_solicitud(srv)
-        sea r = api_manejar(app, {"metodo": req["metodo"], "ruta": req["ruta"], "consulta": req["query"] ?? nulo, "cabeceras": req["cabeceras"] ?? {}, "cuerpo": req["cuerpo"] ?? ""})
+        sea r = api_manejar(&mut app, {"metodo": req["metodo"], "ruta": req["ruta"], "consulta": req["query"] ?? nulo, "cabeceras": req["cabeceras"] ?? {}, "cuerpo": req["cuerpo"] ?? ""})
         servidor_http_responder_con(req["_srv_id"], r["estado"], r["cuerpo"], r["tipo"], r["cabeceras"] ?? nulo)
     }
 }

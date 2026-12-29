@@ -38,12 +38,12 @@ funcion contrato_componente(&mut c, nombre, &mut e) {
 }
 
 /// Esquema de "esquema" → JSON Schema.
-funcion contrato_json_schema(e) {
+funcion contrato_json_schema(&mut e) {
     si (tiene_clave(e, "_contrato_nombre")) { retornar {"$ref": "#/components/schemas/" + e["_contrato_nombre"]} }
-    retornar _ct_schema(e)
+    retornar _ct_schema(&mut e)
 }
 
-funcion _ct_schema(e) {
+funcion _ct_schema(&mut e) {
     sea t = e["tipo"]
     sea r = {}
     si (t == "texto") {
@@ -62,7 +62,7 @@ funcion _ct_schema(e) {
     si (t == "booleano") { r["type"] = "boolean" }
     si (t == "lista") {
         r["type"] = "array"
-        r["items"] = contrato_json_schema(e["elemento"])
+        r["items"] = contrato_json_schema(&mut e["elemento"])
         si (e["min"] != nulo) { r["minItems"] = e["min"] }
         si (e["max"] != nulo) { r["maxItems"] = e["max"] }
     }
@@ -71,7 +71,7 @@ funcion _ct_schema(e) {
         sea props = {}
         sea requeridos = []
         para k en claves(e["campos"]) {
-            props[k] = contrato_json_schema(e["campos"][k])
+            props[k] = contrato_json_schema(&mut e["campos"][k])
             si (e["campos"][k]["opcional"] == falso y e["campos"][k]["tiene_defecto"] == falso) { requeridos.agregar(k) }
         }
         r["properties"] = props
@@ -115,7 +115,7 @@ funcion contrato_ruta(&mut c, metodo, ruta, opciones = nulo) {
     sea consulta = _ct_op(opciones, "consulta", {})
     para k en claves(consulta) {
         sea e = consulta[k]
-        parametros.agregar({"name": k, "in": "query", "required": e["opcional"] == falso y e["tiene_defecto"] == falso, "schema": contrato_json_schema(e)})
+        parametros.agregar({"name": k, "in": "query", "required": e["opcional"] == falso y e["tiene_defecto"] == falso, "schema": contrato_json_schema(&mut e)})
     }
     sea op = {}
     si (_ct_op(opciones, "resumen", nulo) != nulo) { op["summary"] = _ct_op(opciones, "resumen", nulo) }
@@ -124,7 +124,7 @@ funcion contrato_ruta(&mut c, metodo, ruta, opciones = nulo) {
     si (_ct_op(opciones, "id", nulo) != nulo) { op["operationId"] = _ct_op(opciones, "id", nulo) }
     si (longitud(parametros) > 0) { op["parameters"] = parametros }
     sea cuerpo = _ct_op(opciones, "cuerpo", nulo)
-    si (cuerpo != nulo) { op["requestBody"] = {"required": verdadero, "content": {"application/json": {"schema": contrato_json_schema(cuerpo)}}} }
+    si (cuerpo != nulo) { op["requestBody"] = {"required": verdadero, "content": {"application/json": {"schema": contrato_json_schema(&mut cuerpo)}}} }
     sea resp = {}
     sea dadas = _ct_op(opciones, "respuestas", {"200": nulo})
     para codigo en claves(dadas) {
@@ -136,7 +136,7 @@ funcion contrato_ruta(&mut c, metodo, ruta, opciones = nulo) {
         }
         si (tipo(v) == "texto") { resp["" + codigo] = {"description": v} } sino {
             si (v == nulo) { resp["" + codigo] = {"description": motivo} } sino {
-                resp["" + codigo] = {"description": motivo, "content": {"application/json": {"schema": contrato_json_schema(v)}}}
+                resp["" + codigo] = {"description": motivo, "content": {"application/json": {"schema": contrato_json_schema(&mut v)}}}
             }
         }
     }
@@ -163,13 +163,13 @@ funcion contrato_seguridad(&mut c, nombre, tipo_s) {
 }
 
 /// Documento OpenAPI como mapa.
-funcion contrato_documento(c) {
+funcion contrato_documento(&mut c) {
     sea d = {"openapi": c["openapi"], "info": c["info"], "paths": c["paths"]}
-    si (longitud(c["servidores"]) > 0) { d["servers"] = c["servidores"] }
+    si (longitud(c["servidores"]) > 0) { d["servers"] = &mut c["servidores"] }
     sea comp = {}
     si (longitud(claves(c["componentes"])) > 0) {
         sea s = {}
-        para k en claves(c["componentes"]) { s[k] = _ct_schema(c["componentes"][k]) }
+        para k en claves(c["componentes"]) { s[k] = _ct_schema(&mut c["componentes"][k]) }
         comp["schemas"] = s
     }
     si (tiene_clave(c, "seguridad")) { comp["securitySchemes"] = c["seguridad"] }
@@ -177,4 +177,4 @@ funcion contrato_documento(c) {
     retornar d
 }
 
-funcion contrato_json(c) { retornar json_texto(contrato_documento(c)) }
+funcion contrato_json(&mut c): texto { retornar json_texto(contrato_documento(&mut c)) }

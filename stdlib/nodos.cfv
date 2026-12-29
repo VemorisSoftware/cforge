@@ -37,7 +37,7 @@ funcion _nd_metodo(n, nombre) {
 }
 
 /// ¿El nodo es de esa clase o la hereda?
-funcion nodos_es(n, tipo_c) {
+funcion nodos_es(n, tipo_c): booleano {
     sea t = n["tipo"]
     mientras (t != nulo) {
         si (t == tipo_c) { retornar verdadero }
@@ -47,7 +47,7 @@ funcion nodos_es(n, tipo_c) {
 }
 
 /// Nuevo nodo suelto.
-funcion nodos_nuevo(nombre, tipo_c = nulo, props = nulo) {
+funcion nodos_nuevo(nombre, tipo_c = nulo, &mut props = nulo) {
     _ND_SIG[0] = _ND_SIG[0] + 1
     sea p = {}
     para k en claves(props ?? {}) { p[k] = props[k] }
@@ -65,7 +65,7 @@ funcion nodos_arbol(&mut raiz, opciones = nulo) {
     retornar a
 }
 
-funcion _nd_llamar(n, metodo, args) {
+funcion _nd_llamar(n, metodo, args): booleano? {
     sea f = _nd_metodo(n, metodo)
     si (f == nulo) { retornar nulo }
     si (longitud(args) == 0) { retornar f(n) }
@@ -96,7 +96,7 @@ funcion _nd_salir(&mut n) {
     _nd_llamar(n, "_salir_arbol", [])
     nodos_emitir(&mut n, "salio_arbol", [])
     sea a = n["arbol"]
-    para g en claves(n["grupos"]) { _nd_grupo_baja(a, g, n) }
+    para g en claves(n["grupos"]) { _nd_grupo_baja(&mut a, g, n) }
     n["arbol"] = nulo
 }
 
@@ -167,7 +167,7 @@ funcion nodos_obtener(n, ruta) {
 }
 
 /// Ruta absoluta del nodo ("/Raiz/A/B").
-funcion nodos_ruta(n) {
+funcion nodos_ruta(n): texto {
     sea p = []
     sea x = n
     mientras (x != nulo) {
@@ -204,7 +204,7 @@ funcion nodos_conectar(&mut emisor, senal, destino, opciones = nulo) {
     emisor["conexiones"][senal].agregar({"destino": destino, "una_vez": op["una_vez"] ?? falso, "diferida": op["diferida"] ?? falso, "ligados": op["ligados"] ?? []})
 }
 
-funcion _nd_mismo(a, b) {
+funcion _nd_mismo(a, b): booleano {
     si (tipo(a) == "lista" y tipo(b) == "lista") { retornar a[0]["id"] == b[0]["id"] y a[1] == b[1] }
     retornar falso
 }
@@ -292,7 +292,7 @@ funcion nodos_modo_pausa(&mut n, modo) { n["pausa"] = modo }
 
 funcion nodos_pausar(&mut a, pausado) { a["pausado"] = pausado }
 
-funcion _nd_modo(n) {
+funcion _nd_modo(n): texto {
     sea x = n
     mientras (x != nulo) {
         si (x["pausa"] != "heredar") { retornar x["pausa"] }
@@ -358,10 +358,10 @@ funcion nodos_cuadro(&mut a, delta) {
 funcion _nd_vaciar(&mut a) {
     sea vueltas = 0
     mientras ((longitud(a["diferidas"]) > 0 o longitud(a["por_liberar"]) > 0) y vueltas < 16) {
-        sea ds = a["diferidas"]
+        sea ds = &a["diferidas"]
         a["diferidas"] = []
         para d en ds { _nd_invocar(d[0], d[1]) }
-        sea pl = a["por_liberar"]
+        sea pl = &a["por_liberar"]
         a["por_liberar"] = []
         para n en pl {
             si (n["padre"] != nulo) { nodos_quitar_hijo(n["padre"], n) } sino si (n["arbol"] != nulo) { _nd_salir(n) }
@@ -437,7 +437,7 @@ funcion _nd_temporizador(&mut n, delta) {
 // ---------- escenas empaquetadas ----------
 
 /// Empaqueta un subárbol (nombres, tipos, propiedades, grupos y pausa).
-funcion nodos_empaquetar(n) {
+funcion nodos_empaquetar(&mut n) {
     sea hs = []
     para h en n["hijos"] { hs.agregar(nodos_empaquetar(h)) }
     sea p = {}
@@ -446,8 +446,8 @@ funcion nodos_empaquetar(n) {
 }
 
 /// Crea nodos nuevos a partir de un paquete (cada instancia es independiente).
-funcion nodos_instanciar(pq) {
-    sea n = nodos_nuevo(pq["nombre"], pq["tipo"], pq["props"])
+funcion nodos_instanciar(&mut pq) {
+    sea n = nodos_nuevo(pq["nombre"], pq["tipo"], &mut pq["props"])
     para g en pq["grupos"] ?? [] { n["grupos"][g] = verdadero }
     n["pausa"] = pq["pausa"] ?? "heredar"
     para h en pq["hijos"] ?? [] { nodos_agregar_hijo(&mut n, nodos_instanciar(h)) }
@@ -455,14 +455,14 @@ funcion nodos_instanciar(pq) {
 }
 
 /// Cantidad de nodos del subárbol.
-funcion nodos_contar(n) {
+funcion nodos_contar(n): numero {
     sea t = 1
     para h en n["hijos"] { t = t + nodos_contar(h) }
     retornar t
 }
 
 /// Árbol como texto con sangría (para depurar).
-funcion nodos_imprimir(n) {
+funcion nodos_imprimir(n): texto {
     sea l = []
     _nd_imprimir(n, 0, &mut l)
     retornar unir(l, "\n")
